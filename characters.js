@@ -11,18 +11,28 @@ function instantiateActor(container, actor, prefix) {
   const {min, max} = mount.getHierarchyBoundingVectors();
   const scale = 1.8 / Math.max(.001, max.y - min.y);
   mount.scaling.setAll(scale);
-  mount.position.set(-(min.x + max.x) * scale / 2, .038 - min.y * scale, -(min.z + max.z) * scale / 2);
+  mount.position.set(-(min.x + max.x) * scale / 2, -min.y * scale, -(min.z + max.z) * scale / 2);
   mount.parent = actor;
   const clips = new Map(instance.animationGroups.map(group => [group.name.slice(prefix.length).toLowerCase(), group]));
   for (const clip of clips.values()) clip.stop();
-  let current;
+  addCharacterMotions(clips, instance, prefix);
+  const playing = new Map();
   return {
-    pose(state) {
-      const next = clips.get(state) || clips.get('walk') || instance.animationGroups[0];
-      if (next === current) return;
-      current?.stop();
-      next?.start(true);
-      current = next;
+    pose(state, dt = .05, cadence = 1) {
+      const next = clips.get(state) || clips.get('idle') || instance.animationGroups[0];
+      if (!next) return;
+      if (!playing.has(next)) {
+        next.start(state !== 'greet');
+        next.setWeightForAllAnimatables(0);
+        playing.set(next, 0);
+      }
+      next.speedRatio = cadence;
+      for (const [clip, oldWeight] of playing) {
+        const weight = clip === next ? Math.min(1, oldWeight + dt*7) : Math.max(0, oldWeight - dt*7);
+        clip.setWeightForAllAnimatables(weight);
+        if (weight > 0) playing.set(clip, weight);
+        else { clip.stop(); playing.delete(clip); }
+      }
     },
     dispose() {
       instance.dispose();
