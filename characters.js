@@ -63,7 +63,7 @@ async function loadCharacters(url, custom = false) {
     activeCharacters = {dispose() { instances.forEach(i => i.dispose()); owned.dispose(); }};
     container = null;
     for (const actor of instances) actor.pose('idle');
-    statusLine.textContent = custom ? 'Imported character' : 'Harley · VTK asset 10 · drag to orbit';
+    statusLine.textContent = custom ? 'Imported character' : 'Character ready · drag to orbit';
   } catch (error) {
     instances.forEach(i => i.dispose());
     if (token === requestId) statusLine.textContent = 'Character could not load · ' + error.message;
@@ -77,4 +77,4 @@ document.getElementById('file').onchange = event => {
   if (file) loadCharacters(URL.createObjectURL(file), true);
   event.target.value = '';
 };
-loadCharacters('assets/character-repaired.glb?v=10');
+loadCharacters('assets/character.glb?v=5');
