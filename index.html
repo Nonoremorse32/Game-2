@@ -1,5 +1,33 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>Game 2 • Character Lab</title><style>*{box-sizing:border-box}body{margin:0;background:#15231d;color:white;font:15px system-ui;touch-action:none}canvas{width:100vw;height:100dvh;display:block;touch-action:none}#hud{position:absolute;top:12px;left:12px;background:#14251ddb;padding:12px;border-radius:12px;max-width:90vw}#pad{position:absolute;bottom:24px;left:24px;width:132px;height:132px;border:2px solid #ffffff66;border-radius:50%;background:#0004;touch-action:none}#knob{position:absolute;left:43px;top:43px;width:44px;height:44px;border-radius:50%;background:#fff9;pointer-events:none}button,label{display:inline-block;background:#395d49;color:white;border:0;border-radius:7px;padding:9px;margin-top:6px}#run{position:absolute;right:24px;bottom:42px;padding:22px}#greet{position:absolute;right:24px;bottom:122px;padding:12px}#greet:disabled{opacity:.48}input{display:none}</style><script src="https://cdn.babylonjs.com/babylon.js"></script><script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script></head><body><canvas id="view"></canvas><div id="hud"><b>GAME 2 · Character Lab</b><div id="status">Loading character…</div><label>Import character GLB<input type="file" id="file" accept=".glb"></label></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><script>
-const B=BABYLON, canvas=document.getElementById('view'),engine=new B.Engine(canvas,true,{adaptToDeviceRatio:false});engine.setHardwareScalingLevel(Math.max(1,devicePixelRatio/1.5));const s=new B.Scene(engine);s.clearColor=new B.Color4(.57,.72,.81,1);const cam=new B.ArcRotateCamera('camera',Math.PI*.43,1.32,3.9,new B.Vector3(0,1,0),s);cam.lowerRadiusLimit=3;cam.upperRadiusLimit=9;cam.attachControl(canvas,true);const light=new B.HemisphericLight('sky',new B.Vector3(.2,1,.3),s);light.intensity=.9;const sun=new B.DirectionalLight('sun',new B.Vector3(-.6,-1,.5),s);sun.intensity=1.1;
+const B=BABYLON, canvas=document.getElementById('view'),engine=new B.Engine(canvas,true,{adaptToDeviceRatio:false});let densityLimit = 1.75;
+let sampleSeconds = 0, sampleFrames = 0, fastWindows = 0;
+function resizeGame() {
+  const pixels = Math.max(1, canvas.clientWidth * canvas.clientHeight);
+  const density = Math.min(window.devicePixelRatio || 1, densityLimit, Math.sqrt(1100000 / pixels));
+  engine.setHardwareScalingLevel(1 / density);
+  engine.resize();
+}
+resizeGame();
+function trackRenderTime(seconds) {
+  if (document.hidden || seconds <= 0 || seconds > .25) {
+    sampleSeconds = sampleFrames = fastWindows = 0;
+    return;
+  }
+  sampleSeconds += seconds;
+  sampleFrames++;
+  if (sampleSeconds < 3) return;
+  const fps = sampleFrames / sampleSeconds;
+  sampleSeconds = sampleFrames = 0;
+  fastWindows = fps > 54 ? fastWindows + 1 : 0;
+  const previous = densityLimit;
+  if (fps < 31) densityLimit = Math.max(1, densityLimit - .25);
+  if (fastWindows >= 5) {
+    densityLimit = Math.min(1.75, densityLimit + .25);
+    fastWindows = 0;
+  }
+  if (previous !== densityLimit) resizeGame();
+}
+const s=new B.Scene(engine);s.clearColor=new B.Color4(.57,.72,.81,1);const cam=new B.ArcRotateCamera('camera',Math.PI*.43,1.32,3.9,new B.Vector3(0,1,0),s);cam.lowerRadiusLimit=3;cam.upperRadiusLimit=9;cam.attachControl(canvas,true);const light=new B.HemisphericLight('sky',new B.Vector3(.2,1,.3),s);light.intensity=.9;const sun=new B.DirectionalLight('sun',new B.Vector3(-.6,-1,.5),s);sun.intensity=1.1;
 function mat(n,c){let m=new B.StandardMaterial(n,s);m.diffuseColor=B.Color3.FromHexString(c);m.specularColor=new B.Color3(.12,.12,.12);return m}
 const grass=mat('grass','#76995d'),wood=mat('wood','#79513c'),leaf=mat('leaf','#355f3b'),stone=mat('stone','#b1a994');let g=B.MeshBuilder.CreateGround('ground',{width:32,height:32},s);g.material=grass;for(let i=0;i<18;i++){let a=i*2.399,r=10+i%4;let x=Math.cos(a)*r,z=Math.sin(a)*r;let t=B.MeshBuilder.CreateCylinder('trunk',{height:2.6,diameter:.32,tessellation:8},s);t.position.set(x,1.3,z);t.material=wood;let f=B.MeshBuilder.CreateSphere('crown',{diameter:2.6,segments:8},s);f.position.set(x,3,z);f.scaling.y=1.2;f.material=leaf}for(let i=0;i<9;i++){let p=B.MeshBuilder.CreateCylinder('path',{height:.035,diameter:1.4,tessellation:8},s);p.position.set(0,.018,i*1.5-6);p.material=stone}
 const player=new B.TransformNode('player',s),npc=new B.TransformNode('npc',s);npc.position.set(2.1,0,2.4);let actors=[player,npc],visuals=[],keys={},joy={x:0,y:0},running=false;
@@ -8,7 +36,7 @@ visuals=actors.map(placeholder);
 </script><script src="motion.js"></script><script src="characters.js"></script><script>
 addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);let pad=document.getElementById('pad'),knob=document.getElementById('knob');function move(e){let r=pad.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,d=Math.max(1,Math.hypot(x,y)/45);joy.x=x/d/45;joy.y=y/d/45;knob.style.transform='translate('+joy.x*45+'px,'+joy.y*45+'px)'}pad.onpointerdown=e=>{pad.setPointerCapture(e.pointerId);move(e)};pad.onpointermove=e=>{if(pad.hasPointerCapture(e.pointerId))move(e)};pad.onpointerup=pad.onpointercancel=()=>{joy.x=joy.y=0;knob.style.transform=''};let run=document.getElementById('run');run.onpointerdown=e=>{run.setPointerCapture(e.pointerId);running=true};run.onpointerup=run.onpointercancel=()=>running=false;
 let time=0, greetHeld=false;
-engine.runRenderLoop(()=>{let dt=Math.min(.05,engine.getDeltaTime()/1000);time+=dt;let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);
+engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;trackRenderTime(frameSeconds);let dt=Math.min(.05,frameSeconds);time+=dt;let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);
 const pressed=Boolean(gp?.buttons[2]?.pressed);
 if(pressed && !greetHeld) greet();
 greetHeld=pressed; greeting=Math.max(0,greeting-dt);
@@ -19,5 +47,5 @@ if(gp){
  cam.beta=B.Scalar.Clamp(cam.beta+axis(gp.axes[3])*1.8*dt,.35,1.54);
  cam.radius=B.Scalar.Clamp(cam.radius+((gp.buttons[6]?.value||0)-(gp.buttons[7]?.value||0))*4*dt,3,9);
 }
-let x=joy.x+(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+(gp?.axes[0]||0),y=joy.y+(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+(gp?.axes[1]||0);let forward=cam.target.subtract(cam.position);forward.y=0;forward.normalize();let right=B.Vector3.Cross(B.Vector3.Up(),forward);walk(player,visuals[0],right.x*x-forward.x*y,right.z*x-forward.z*y,running||keys.shift||gp?.buttons[0]?.pressed?3.2:1.55,dt);let tx=5*Math.cos(time*.17),tz=5*Math.sin(time*.17);walk(npc,visuals[1],tx-npc.position.x,tz-npc.position.z,1.1,dt);cam.target.copyFrom(B.Vector3.Lerp(cam.target,player.position.add(new B.Vector3(0,1,0)),.12));s.render()});addEventListener('resize',()=>engine.resize());
+let x=joy.x+(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+(gp?.axes[0]||0),y=joy.y+(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+(gp?.axes[1]||0);let forward=cam.target.subtract(cam.position);forward.y=0;forward.normalize();let right=B.Vector3.Cross(B.Vector3.Up(),forward);walk(player,visuals[0],right.x*x-forward.x*y,right.z*x-forward.z*y,running||keys.shift||gp?.buttons[0]?.pressed?3.2:1.55,dt);let tx=5*Math.cos(time*.17),tz=5*Math.sin(time*.17);walk(npc,visuals[1],tx-npc.position.x,tz-npc.position.z,1.1,dt);cam.target.copyFrom(B.Vector3.Lerp(cam.target,player.position.add(new B.Vector3(0,1,0)),.12));s.render()});addEventListener('resize',resizeGame);
 </script></body></html>
