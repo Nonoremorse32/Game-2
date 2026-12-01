@@ -15,7 +15,21 @@ async function repairHarley(url) {
     return new Type(bin.buffer,(b.byteOffset||0)+(a.byteOffset||0),a.count*n);
   };
   const pos=view(attr.POSITION,Float32Array,3), normals=view(attr.NORMAL,Float32Array,3), uv=view(attr.TEXCOORD_0,Float32Array,2);
-  const indices=view(primitive.indices,gltf.accessors[primitive.indices].componentType===5125?Uint32Array:Uint16Array,1);
+  let indices=view(primitive.indices,gltf.accessors[primitive.indices].componentType===5125?Uint32Array:Uint16Array,1);
+  // Asset-specific seam repair derived from the original GLB topology.
+  if(pos.length!==98238 || indices.length!==125052) throw Error('Unexpected Harley asset topology');
+  const seamPatch={"remove":[3400,3402,4653,5251,35483,35484,36249,36250,38600,38603,39270,39271,39281,41228,41229,41248,41249,41250,41251,41258,41259,41266,41267,41268,41269,41274,41275,41276,41277,41290,41291,41292,41293,41294,41295,41306,41307,41308,41309,41312,41313,41314,41315,41316,41317,41318,41319,41352,41353,41356,41357,41358,41359,41388,41389,41398,41399,41400,41401,41412,41413,41422,41423,41426,41427,41428,41429,41454,41455,41462,41463,41464,41465,41466,41467,41472,41473,41474,41475,41476,41477,41478,41479,41480,41481,41482,41483,41484,41485,41487,41492,41493],"weld":[[27,29,1003,1011,1567,1589,3503,6937,6943],[137,717,998,6711,6934],[463,872,988,1026,3451,6958,13141],[3396,25167,25233,25821,25864,26223],[1664,7870,8023,12192,25906],[122,123,1682,3376,18476,25822,25863,26209],[83,85,86,1663,7923,7924,7929,8018,8021,8024,12190,12194,12197,25907],[3378,24970,25163,25226,26215],[24931,25145,25231,26218],[7948,12217,24473,25154,25235],[3302,3303,3355,3357,12335,12336,25153,25157,25243]],"add":[[7953,3304,3302],[7953,3302,3301],[26210,3378,3377],[26210,3377,122],[124,94,3218],[3440,492,510],[498,994,510]]};
+  const jointData=view(attr.JOINTS_0,Uint8Array,4), weights=view(attr.WEIGHTS_0,Float32Array,4);
+  for(const group of seamPatch.weld){
+    const p0=[0,0,0]; for(const id of group)for(let k=0;k<3;k++)p0[k]+=pos[id*3+k]/group.length;
+    const j0=jointData.slice(group[0]*4,group[0]*4+4), w0=weights.slice(group[0]*4,group[0]*4+4);
+    for(const id of group){pos.set(p0,id*3);jointData.set(j0,id*4);weights.set(w0,id*4);}
+  }
+  const removed=new Set(seamPatch.remove);
+  let write=0;
+  for(let i=0;i<indices.length;i+=3){if(removed.has(i/3))continue;indices[write++]=indices[i];indices[write++]=indices[i+1];indices[write++]=indices[i+2];}
+  for(const tri of seamPatch.add)for(const id of tri)indices[write++]=id;
+  indices=indices.subarray(0,write);gltf.accessors[primitive.indices].count=write;
   const count=pos.length/3, map=new Uint32Array(count), keys=new Map(), points=[], originalNormals=[];
   // Weld only for processing: leave UVs, skin indices, weights and original index topology intact.
   for(let i=0;i<count;i++){
@@ -35,17 +49,17 @@ async function repairHarley(url) {
   }
   const smoothstep=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
   // Taubin pass: alternating positive/negative Laplacian, capped displacement.
-  for(let pass=0;pass<20;pass++){
+  for(let pass=0;pass<4;pass++){
     const direction=pass%2===0?.54:-.56;
     for(let i=0;i<size;i++){
       const k=i*3,y=rest[k+1],x=rest[k],z=rest[k+2],neighbors=adj[i];
       const facial=y>.60&&y<.86&&Math.abs(x+.02)<.105&&z>.015;
-      const amount=facial?.23:y>.48?.45:1;
+      const amount=facial?0:y>.48?.08:.32;
       let ax=0,ay=0,az=0,w=0;
       for(const j of neighbors){const l=j*3;const d=Math.hypot(rest[l]-x,rest[l+1]-y,rest[l+2]-z);const weight=1/Math.max(.004,d);ax+=p[l]*weight;ay+=p[l+1]*weight;az+=p[l+2]*weight;w+=weight;}
       if(!w){q[k]=p[k];q[k+1]=p[k+1];q[k+2]=p[k+2];continue;}
       const dx=p[k]+direction*amount*(ax/w-p[k])-x,dy=p[k+1]+direction*amount*(ay/w-p[k+1])-y,dz=p[k+2]+direction*amount*(az/w-p[k+2])-z;
-      const maxMove=facial?.003:y>.48?.009:.016, limit=Math.min(1,maxMove/Math.max(1e-9,Math.hypot(dx,dy,dz)));
+      const maxMove=facial?0:y>.48?.001:.0025, limit=Math.min(1,maxMove/Math.max(1e-9,Math.hypot(dx,dy,dz)));
       q[k]=x+dx*limit;q[k+1]=y+dy*limit;q[k+2]=z+dz*limit;
     }
     [p,q]=[q,p];
@@ -56,7 +70,7 @@ async function repairHarley(url) {
   const canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;
   const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(bitmap,0,0);bitmap.close();
   const w=canvas.width,h=canvas.height, pixels=ctx.getImageData(0,0,w,h), rgba=pixels.data;
-  const mask=new Float32Array(w*h), used=new Uint8Array(w*h);
+  const mask=new Float32Array(w*h), seamMask=new Float32Array(w*h), used=new Uint8Array(w*h);
   function skinMask(x,y,z){
     if(y<.43)return 1;
     if(y>.625)return 0;
@@ -77,6 +91,8 @@ async function repairHarley(url) {
         if(Math.min(A,B,C)<-1e-5)continue;
         const X=A*pos[a*3]+B*pos[b*3]+C*pos[c*3],Y=A*pos[a*3+1]+B*pos[b*3+1]+C*pos[c*3+1],Z=A*pos[a*3+2]+B*pos[b*3+2]+C*pos[c*3+2], k=y*w+x;
         const m=skinMask(X,Y,Z);
+        const seam=(1-smoothstep(.018,.055,Math.abs(Y-.409)))*smoothstep(.125,.158,Math.abs(X))*(1-smoothstep(-.018,.025,Z));
+        seamMask[k]=Math.max(seamMask[k],seam);
         mask[k]=used[k]?Math.min(mask[k],m):m;used[k]=1;
       }
     }
@@ -98,7 +114,7 @@ async function repairHarley(url) {
     const desat=1-smoothstep(14,34,R-B);
     const dark=1-smoothstep(80,155,R);
     const pale=smoothstep(185,235,G)*smoothstep(5,32,G-B);
-    const strength=m*Math.max(blue,red*.9,desat*.85,dark*.85,pale*.65);
+    const strength=Math.max(m*Math.max(blue,red*.9,desat*.85,dark*.85,pale*.65),seamMask[i]*.86);
     // Neutral warm skin palette sampled from the original clean surface.
     const lum=Math.max(-12,Math.min(12,(R*.30+G*.59+B*.11-157)*.11));
     const target=[205+lum,156+lum,136+lum];
@@ -124,7 +140,8 @@ async function repairHarley(url) {
   const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
   for(let i=0;i<count;i++){
     const k=i*3,j=map[i]*3;
-    for(let c=0;c<3;c++){pos[k+c]=p[j+c];normals[k+c]=N[j+c];min[c]=Math.min(min[c],pos[k+c]);max[c]=Math.max(max[c],pos[k+c]);}
+    const seam=pos[k+1]>.36&&pos[k+1]<.46&&Math.abs(pos[k])>.125&&pos[k+2]<.025;
+    for(let c=0;c<3;c++){pos[k+c]=p[j+c];if(seam)normals[k+c]=N[j+c];min[c]=Math.min(min[c],pos[k+c]);max[c]=Math.max(max[c],pos[k+c]);}
   }
   gltf.accessors[attr.POSITION].min=min;gltf.accessors[attr.POSITION].max=max;
   const align=n=>(n+3)&~3, offset=align(bin.length);
@@ -210,7 +227,7 @@ async function loadCharacters(url, custom = false) {
     activeCharacters = {dispose() { instances.forEach(i => i.dispose()); owned.dispose(); }};
     container = null;
     for (const actor of instances) actor.pose('idle');
-    statusLine.textContent = custom ? 'Imported character' : 'Harley · repair 6 · drag to orbit';
+    statusLine.textContent = custom ? 'Imported character' : 'Harley · seam repair 7 · drag to orbit';
   } catch (error) {
     instances.forEach(i => i.dispose());
     if (token === requestId) statusLine.textContent = 'Character could not load · ' + error.message;
@@ -225,4 +242,4 @@ document.getElementById('file').onchange = event => {
   if (file) loadCharacters(URL.createObjectURL(file), true);
   event.target.value = '';
 };
-loadCharacters('assets/character.glb?v=6');
+loadCharacters('assets/character.glb?v=7');
