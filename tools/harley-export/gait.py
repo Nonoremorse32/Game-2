@@ -34,7 +34,6 @@ def walk_replacement():
             link1,link2=bind[shin],bind[foot]
             hip=pelvis+pelvis_r.apply(bind[thigh])
             rest_ankle=bind['Pelvis']+bind[thigh]+link1+link2
-            tibia_y=-.882+(.003 if side=='L' else 0)
             contact=.61
             half=.307
             if phase<contact:
@@ -52,7 +51,6 @@ def walk_replacement():
             foot_r=Rotation.from_euler('xyz',[pitch,sign*.025,0])
             shoe=(base_pos[:,0]*sign>0)&(base_pos[:,1]<-.901)
             sole=base_pos[shoe]-rest_ankle
-            rest_floor=np.min(sole[:,1])
             ankle_height=-.992-np.min(foot_r.apply(sole)[:,1])
             target=np.array([sign*.135-.012,ankle_height+lift,z+.015])
             direction=normalize(target-hip)

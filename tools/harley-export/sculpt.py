@@ -1,5 +1,4 @@
 from model_data import *
-from scipy.spatial import cKDTree
 from scipy.sparse import coo_matrix
 from scipy.spatial.transform import Rotation as Rotation
 from PIL import Image, ImageDraw, ImageFilter
@@ -8,7 +7,6 @@ from collections import defaultdict
 from scipy.sparse.csgraph import connected_components
 import os
 base_pos=view(attrs['POSITION']).copy()
-base_norm=view(attrs['NORMAL']).copy()
 base_uv=view(attrs['TEXCOORD_0']).copy()
 base_j=view(attrs['JOINTS_0']).copy()
 base_w=view(attrs['WEIGHTS_0']).copy()
@@ -54,7 +52,35 @@ arm_edge=interp(y,(.13,.218),(.23,.172),(.32,.159),(.39,.151),(.41,.152))
 axial=abs(x-.004)
 web=gate(y,.15,.405,.087)*gauss(axial-arm_edge,.041)*ease((.031-z)/.105)
 v[:,0]+=np.sign(x-.004)*.022*web*np.tanh((axial-arm_edge)/.011)
+# Fit the fused hair fragments into the continuous scalp, neck and shoulder
+# surfaces. UV seams are still welded here, so they move together.
+x,y,z=v.T.copy()
+width=interp(y,(.448,.25),(.490,.242),(.526,.221),(.544,.177),(.575,.115),
+             (.606,.089),(.638,.095),(.68,.107),(.73,.119),(.80,.125),
+             (.86,.119),(.90,.091),(.938,.033),(.958,.017))
+depth=interp(y,(.448,.141),(.490,.132),(.530,.125),(.551,.109),(.577,.086),
+             (.610,.079),(.649,.087),(.70,.103),(.75,.118),(.82,.122),
+             (.87,.106),(.91,.086),(.946,.034),(.958,.020))
+center=interp(y,(.45,.0),(.52,-.004),(.56,-.011),(.62,-.013),(.69,-.013),(.76,-.020),(.83,-.020),(.94,-.021))
+radius=np.sqrt(((x+.01)/width)**2+((z-center)/depth)**2)
+true_face=gate(y,.618,.940,.078)*ease((z-.005)/.072)
+active=ease((y-.453)/.026)*(1-true_face)
+contract=1-active*(1-(1+.04*np.tanh((radius-1)*2))/np.maximum(1,radius))*(radius>1)
+v[:,0]=(x+.01)*contract-.01
+v[:,2]=center+(z-center)*contract
+rear_scrap=gate(y,.464,.616,.046)*ease((-z-.118)/.034)*ease((.217-abs(x))/.054)
+v[:,2]+=.037*rear_scrap
+front_scrap=gate(y,.492,.637,.054)*ease((abs(x+.01)-.094)/.067)*ease((z+.029)/.063)
+v[:,0]=(v[:,0]+.01)*(1-.22*front_scrap)-.01
+v[:,2]-=.025*front_scrap
+v[:,1]-=.038*ease((y-.882)/.072)*ease((abs(x+.007)-.070)/.12)
+to_smooth=np.maximum(rear_scrap,active*(.22+.76*ease((radius-.92)/.44))*ease((y-.47)/.10))
+for _ in range(6):
+    for step in (.53,-.32):
+        v+=step*to_smooth[:,None]*(adj@v/degree-v)
+conformed=np.maximum(np.maximum(rear_scrap,front_scrap),active*ease((radius-.91)/.31))
 pos=v[remap].copy()
+
 crown=gate(pos[:,1],.873,1.03,.045)*ease((abs(pos[:,0]+.009)-.061)/.058)*ease((.065-pos[:,2])/.10)
 pos[:,1]-=.037*crown
 points=pos.tolist(); uvs=base_uv.tolist()
@@ -87,21 +113,6 @@ for k,(a,b,c) in enumerate(pos):
     old[jid('Forearm.'+side)]+=blend*arm_mix*elbow
     assign(k,old.items())
 
-# Clip the fused rear hair and both old ponytail lobes. An interpolated cut
-# retains the real face, front pieces and shoulder surface on either side.
-def field(p):
-    x,y,z=p.T
-    activity=ease((y-.450)/.027)
-    rear_plane=interp(y,(.450,-.170),(.478,-.125),(.52,-.123),(.55,-.107),(.60,-.071),(.645,-.077),(.70,-.096),(.75,-.116),(.80,-.138),(.87,-.135),(.92,-.13))
-    rear_plane+=.021*np.square(np.clip(abs(x)/.22,0,1))*(1-ease((y-.53)/.06))
-    sides=interp(y,(.48,.34),(.525,.238),(.565,.171),(.60,.103),(.64,.110),(.70,.108),(.75,.116),(.84,.115),(.90,.10),(.97,.108))
-    # Leaving the face-side locks intact requires a little extra room toward the front.
-    neck_narrow=.039*gate(y,.534,.678,.043)*ease((.052-z)/.068)
-    sides-=neck_narrow*np.where(x<0,1,.69)
-    shoulder_clearance=interp(y,(.52,.080),(.60,.023),(.69,.006),(.78,.000))
-    side_field=sides-abs(x+.009)+.040*ease((z-shoulder_clearance+.025)/.11)
-    return np.minimum(z-rear_plane,side_field)+(1-activity)*.055
-
 # Capture matching perimeter color from the original texture.
 image=g['images'][0]; lookup=g['bufferViews'][image['bufferView']]
 offset=lookup.get('byteOffset',0)
@@ -111,54 +122,7 @@ def sample(uv):
     i,j=(np.asarray(uv)%1*[tex.shape[1]-1,tex.shape[0]-1]).astype(int)
     return lin(tex[j,i])
 
-f=field(pos)
-colors=np.array([sample(k) for k in base_uv])
-color_mark=np.maximum(colors[:,2]-colors[:,0],colors[:,0]-2.7*colors[:,1])
-marked=.073*ease((color_mark-.065)/.21)*gate(pos[:,1],.515,.83,.043)*ease((abs(pos[:,0]+.01)-.071)/.06)
-f-=marked[keep][remap]
-faces=[]
-cut_points={}
-def cut(a,b):
-    key=tuple(sorted((a,b)))
-    if key in cut_points:return cut_points[key]
-    t=f[a]/(f[a]-f[b])
-    idx=len(points)
-    points.append(((1-t)*pos[a]+t*pos[b]).tolist())
-    uvs.append(((1-t)*base_uv[a]+t*base_uv[b]).tolist())
-    joint.append([]);weight.append([])
-    mixed=defaultdict(float)
-    for wgt,source in [(1-t,a),(t,b)]:
-        for n,w in zip(joint[source],weight[source]):mixed[n]+=w*wgt
-    assign(idx,mixed.items())
-    cut_points[key]=idx
-    return idx
-
-cut_edges=[]
-for face in base_faces:
-    poly=[]; edge=[]
-    for a,b in zip(face,np.roll(face,-1)):
-        if f[a]>=0:poly.append(a)
-        if (f[a]>=0)!=(f[b]>=0):
-            idx=cut(a,b);poly.append(idx);edge.append(idx)
-    if len(edge)==2:
-        indices=[poly.index(k) for k in edge]
-        if (indices[0]+1)%len(poly)!=indices[1]:edge.reverse()
-        cut_edges.append(tuple(edge))
-    for k in range(1,len(poly)-1):faces.append((poly[0],poly[k],poly[k+1]))
-
-# Drop detached debris left from the generative mesh within the clipped volume.
-_,welded=np.unique(np.round(points,5),axis=0,return_inverse=True)
-farray=np.asarray(faces)
-es=np.concatenate([farray[:,[0,1]],farray[:,[1,2]],farray[:,[2,0]]])
-a,b=welded[es].T
-graph=coo_matrix((np.ones(len(a)),(a,b)),shape=(welded.max()+1,welded.max()+1))
-_,labels=connected_components(graph,directed=False)
-island=labels[welded[farray[:,0]]]
-population=np.bincount(island)
-valid=np.flatnonzero(population>=225)
-faces=farray[np.isin(island,valid)].tolist()
-in_body=set(np.asarray(faces).ravel().tolist())
-cut_edges=[(a,b) for a,b in cut_edges if a in in_body and b in in_body]
+faces=base_faces
 
 # Correct all remaining scalp weights. Front strands and the forehead belong
 # to the head. The repaired neck transitions smoothly to the upper back.
@@ -207,35 +171,8 @@ def make_primitive(pos,face,joint,weight,layer,material,computed_normals):
     attrs[key]=add_array(np.asarray(data,dtype='<f4')[used], 'VEC2' if key=='TEXCOORD_0' else 'VEC3',5126)
     return dict(attributes=attrs,indices=add_array(face.ravel().astype('<u2'),'SCALAR',5123),material=material)
 
-# Find the cut boundary geometrically so texture islands do not break the loop.
-distinct={}
-coords=[]
-boundary=defaultdict(set)
-ref={}
-for a,b in cut_edges:
-    ids=[]
-    for k in (a,b):
-        key=tuple(np.round(points[k],5))
-        if key not in distinct:
-            distinct[key]=len(coords);coords.append(np.array(points[k]));ref[distinct[key]]=k
-        ids.append(distinct[key])
-    i,j=ids
-    if i!=j:boundary[i].add(j);boundary[j].add(i)
-loops=[]
-unused={tuple(sorted((i,j))) for i,neighbours in boundary.items() for j in neighbours}
-while unused:
-    start,cur=unused.pop();loop=[start,cur]
-    while cur!=start:
-        nexts=[j for j in boundary[cur] if tuple(sorted((cur,j))) in unused]
-        if not nexts:break
-        nex=nexts[0]
-        unused.remove(tuple(sorted((cur,nex))));loop.append(nex);cur=nex
-    if len(loop)>4 and loop[-1]==start:loops.append(loop[:-1])
-print('cut lengths',sorted(map(len,loops),reverse=True),'points',len(distinct),flush=True)
-
-from scipy.spatial import Delaunay
 from scipy.interpolate import CubicSpline
-from matplotlib.path import Path as Polygon
+
 cap_points=[];cap_faces=[];cap_color=[];cap_w=[];cap_joint=[]
 def append_colored(pos,col,weights):
     idx=len(cap_points)
@@ -248,86 +185,35 @@ def append_colored(pos,col,weights):
     cap_w.append([w/total for _,w in existing_pairs])
     return idx
 
-def closure_color(x,y,z):
-    skin=np.array([.52,.288,.198])
-    blonde=np.array([.62,.477,.270])
-    scalp=ease((y-.58)/.10)
-    streak=.91+.08*np.sin(230*x+29*(y-.58)**2)+.035*np.sin(519*x+90*y)
-    return (1-scalp)*skin+scalp*blonde*streak
-
-def patch(loop):
-    q=np.array([coords[k] for k in loop])
-    mid=q.mean(0)
-    _,s,vt=np.linalg.svd(q-mid,full_matrices=False)
-    if len(loop)>180:
-        axes=np.array([[1,0,0],[0,1,0]]); reverse=True
-    else:
-        axes=vt[:2];reverse=np.cross(*axes)[2] > 0
-    uv=(q-mid)@axes.T
-    poly=Polygon(np.vstack([uv,uv[:1]]))
-    lo=uv.min(0);hi=uv.max(0)
-    step=.009 if len(loop)>180 else .004
-    uu,vv=np.meshgrid(np.arange(lo[0]+step/2,hi[0],step),np.arange(lo[1]+step/2,hi[1],step))
-    grid=np.column_stack([uu.ravel(),vv.ravel()])
-    perimeter=cKDTree(uv)
-    grid=grid[poly.contains_points(grid)&(perimeter.query(grid)[0]>.004)]
-    flat=np.vstack([uv,grid])
-    tri=Delaunay(flat).simplices
-    tri=tri[poly.contains_points(flat[tri].mean(axis=1))]
-    if reverse:tri=tri[:,::-1]
-    i0=len(cap_points)
-    per_col=np.array([sample(uvs[ref[k]]) for k in loop])
-    for i,point in enumerate(q):
-        qc=closure_color(*point)
-        c=per_col[i]
-        # Paint contamination from the removed pigtails should not ring the new neck.
-        keep=1.0 if max(c)-min(c) < .42 else .80
-        append_colored(point,keep*c+(1-keep)*qc,scalp_weights(point[1]))
-    for coord in grid:
-        dist,index=perimeter.query(coord,k=min(12,len(uv)))
-        inv=1/np.maximum(.001,dist)**2; inv/=inv.sum()
-        surface=mid+coord@axes
-        if len(loop)>180:
-            x,y,_=surface
-            reference_z=np.dot(inv,q[index,2])
-            back_z=interp(y,(.46,-.123),(.52,-.125),(.55,-.110),(.60,-.076),(.655,-.097),(.71,-.132),(.78,-.158),(.84,-.168),(.90,-.125),(.95,-.07))
-            width=interp(y,(.50,.22),(.57,.14),(.61,.073),(.67,.097),(.73,.116),(.80,.122),(.89,.119),(.95,.08))
-            shaped=back_z+min(.074,(x+.009)**2/width**2*.050)
-            t=ease(dist[0]/.048)
-            surface[2]=(1-t)*reference_z+t*shaped
-        else:
-            surface+=np.dot(inv,(q[index]-mid)@vt[2])*vt[2]
-        csum=np.mean(per_col[index],axis=0)
-        keep=.61*(1-ease(dist[0]/.022))
-        append_colored(surface,keep*csum+(1-keep)*closure_color(*surface),scalp_weights(surface[1]))
-    cap_faces.extend((tri+i0).tolist())
-
-for loop in loops:
-    if len(loop)>5:
-        try:patch(loop)
-        except (ValueError,RuntimeError) as exc: print('skipped cap',len(loop),exc)
-
-# Remove the residual dye from the retained skin surface with a feathered
-# localized mask. Keep the rest of the original texture atlas unchanged.
+# Blend out the old dye and burnt-in shadows where the former hair was
+# compressed; the face and unmodified body keep their original atlas pixels.
 image_mask=Image.new('L',(tex.shape[1],tex.shape[0]))
+hair_mask=Image.new('L',(tex.shape[1],tex.shape[0]))
 paint=ImageDraw.Draw(image_mask)
-pa=np.asarray(points)
-ua=np.asarray(uvs)
-face_array=np.asarray(faces)
-centroid=pa[face_array].mean(axis=1)
-cx,cy,cz=centroid.T
-candidate=gate(cy,.49,.702,.042)*ease((abs(cx+.005)-.047)/.050)*ease((.071-cz)/.050)
-for k in np.flatnonzero(candidate>.02):
-    uv=ua[face_array[k]]
-    color=sample(uv.mean(axis=0))
-    dye=max(color[2]-color[0],color[0]-2.0*color[1], .045)
-    opacity=candidate[k]*ease((dye-.015)/.118)
-    if opacity>.022:
-        xy=uv*[tex.shape[1]-1,tex.shape[0]-1]
-        if np.ptp(xy,axis=0).max()<45:paint.polygon([tuple(i) for i in xy],fill=int(255*opacity))
-mask=np.asarray(image_mask.filter(ImageFilter.GaussianBlur(1.35)))[...,None]/255
-skin_tint=np.array([.783,.601,.514])
-recolored=np.uint8(np.clip((tex*(1-mask)+mask*skin_tint)*255,0,255))
+hair_paint=ImageDraw.Draw(hair_mask)
+for tri in base_faces:
+    u=base_uv[tri]
+    if np.ptp(u,axis=0).max()>.18:continue
+    x,y,z=base_pos[tri].mean(0)
+    amount=conformed[remap[tri]].mean()
+    protected=ease((z-.024)/.070)
+    dye=gate(y,.465,.972,.079)*ease((abs(x+.005)-.051)/.070)*(1-protected)
+    rear=ease((.033-z)/.081)*gate(y,.470,.950,.042)
+    if max(dye,amount,rear)<.019:continue
+    xy=[tuple(i) for i in (u*[tex.shape[1]-1,tex.shape[0]-1])]
+    scalp=ease((y-.653+.014*ease((-z-.018)/.118))/.055)
+    skin_strength=gate(y,.459,.725,.055)*(1-scalp)*max(amount,dye,rear*.99)
+    scalp_strength=scalp*max(amount,dye*.92,rear*.93)
+    if skin_strength>.015:paint.polygon(xy,fill=int(254*skin_strength))
+    if scalp_strength>.015:hair_paint.polygon(xy,fill=int(246*scalp_strength))
+mask=np.asarray(image_mask.filter(ImageFilter.GaussianBlur(2.65)))[...,None]/255
+hmask=np.asarray(hair_mask.filter(ImageFilter.GaussianBlur(2.15)))[...,None]/255
+skin_tint=np.array([.747,.566,.479])
+warm_blonde=np.array([.756,.672,.526])
+# Retain fine variation so the resurfaced atlas does not read as a solid fill.
+small=tex-np.asarray(Image.fromarray(np.uint8(tex*255)).filter(ImageFilter.GaussianBlur(4.5)))/255
+recolored=(tex*(1-mask)+mask*(skin_tint+small*.30))
+recolored=np.uint8(np.clip((recolored*(1-hmask)+hmask*(warm_blonde+small*.24))*255,0,255))
 encoded=BytesIO()
 Image.fromarray(recolored).save(encoded,format='JPEG',quality=94,subsampling=0,optimize=True)
 image_bytes=encoded.getvalue()
@@ -337,40 +223,6 @@ image['mimeType']='image/jpeg'
 g['bufferViews'].append({'buffer':0,'byteOffset':len(raw),'byteLength':len(image_bytes)})
 raw.extend(image_bytes)
 g['materials'][0]['pbrMetallicRoughness']['roughnessFactor']=.81
-
-def surface(rings, material):
-    segments=72
-    heights=np.array([r[0] for r in rings])
-    profile=CubicSpline(heights,np.array(rings)[:,1:],axis=0,bc_type='natural')
-    first=len(cap_points)
-    rows=50
-    for y in np.linspace(heights[0],heights[-1],rows):
-        rx,center,depth,cx=profile(y)
-        for j in range(segments):
-            angle=2*np.pi*j/segments
-            x=cx+max(.0009,rx)*np.sin(angle)
-            z=center+max(.0009,depth)*np.cos(angle)
-            color=material(x,y,z,angle)
-            append_colored([x,y,z],color,scalp_weights(y))
-    for i in range(rows-1):
-        for j in range(segments):
-            a=first+i*segments+j;b=first+i*segments+(j+1)%segments
-            cap_faces.extend([(a,b,a+segments),(b,b+segments,a+segments)])
-    # Close the two tiny terminal rings.
-    cap_faces.extend((first,first+j+1,first+j) for j in range(1,segments-1))
-    last=first+(rows-1)*segments
-    cap_faces.extend((last,last+j,last+j+1) for j in range(1,segments-1))
-
-def neck_color(x,y,z,angle):
-    reference=np.array([.535,.292,.198])
-    return reference*(1+.065*np.cos(angle-.35)+.020*np.sin(angle*4+y*16))
-
-surface([
-    (.520,.091,-.016,.059,-.009),(.547,.103,-.021,.067,-.012),
-    (.573,.088,-.023,.074,-.013),(.606,.081,-.021,.079,-.014),
-    (.641,.084,-.022,.074,-.014),(.661,.089,-.030,.067,-.014),
-    (.686,.074,-.025,.060,-.013),(.699,.047,-.021,.042,-.012)
-],neck_color)
 
 # The two pigtails are independent pieces with their own roots, curved tapered
 # locks, and a head-to-tail weight gradient. Layers of locks continue the
@@ -383,8 +235,8 @@ def pony(side,sign):
                    [sign*.212-.009,.861+offset,-.123],
                    [sign*.219-.009,.771+offset,-.139],
                    [sign*.216-.009,.692+offset,-.160],
-                   [sign*.220-.009,.625+offset,-.197],
-                   [sign*(.244 if side=='L' else .264)-.009,.593+offset,-.228]])
+                   [sign*.228-.009,.632+offset,-.197],
+                   [sign*(.246 if side=='L' else .271)-.009,.599+offset,-.228]])
     t=np.linspace(0,1,len(ctrl))
     curve=CubicSpline(t,ctrl,axis=0)
     pigment=np.array([.018,.25,.42]) if side=='L' else np.array([.52,.028,.067])
@@ -392,6 +244,7 @@ def pony(side,sign):
     r0=.022 if side=='L' else .021
     def section(t):
         point=curve(t)
+        if t<.15:point[0]-=sign*.020*(1-ease(t/.15))
         tangent=normalize(curve(t,1))
         u=normalize(np.cross(tangent,[0,0,1]))
         v=np.cross(tangent,u)
@@ -441,7 +294,7 @@ def pony(side,sign):
     for i in range(7):
         for j in range(24):
             a=tau*j/24;b=tau*i/7
-            rad=.027+.0036*np.cos(b)
+            rad=.030+.0036*np.cos(b)
             append_colored(point+(np.cos(a)*u+.83*np.sin(a)*v)*rad+tangent*.004*np.sin(b),
                            pigment*.65,[(jid('Head'),1.)])
     for i in range(7):
