@@ -90,6 +90,31 @@ def review(url, output, release):
         page.screenshot(path=output / "hug.png", scale="css")
         page.wait_for_function("hugSession && hugSession.elapsed >= 5.15")
         page.wait_for_function("!hugSession")
+        # Test the real mobile control and both orientation-dependent contact paths.
+        for kind in ("front", "back"):
+            page.evaluate("""kind => {
+              player.position.set(0,0,0);
+              player.rotation.y=0;
+              npc.position.set(0,0,.67);
+              npc.rotation.y=kind==='front'?Math.PI:0;
+              cam.alpha=.22; cam.beta=1.36; cam.radius=3.1;
+            }""",kind)
+            page.locator("#playtap").tap()
+            page.wait_for_function("playReady && playReady.elapsed>=.65")
+            page.wait_for_function("relativeTap() !== null")
+            assert page.evaluate("relativeTap().kind") == kind
+            page.screenshot(path=output / f"tap-{kind}-before.png", scale="css")
+            page.locator("#playtap").tap()
+            page.wait_for_function("tapSession && tapSession.elapsed>=.21")
+            page.screenshot(path=output / f"tap-{kind}-windup.png", scale="css")
+            page.wait_for_function("tapSession && tapSession.elapsed>=.43")
+            page.screenshot(path=output / f"tap-{kind}-contact.png", scale="css")
+            page.wait_for_function("lastTap !== null && !tapSession")
+            result=page.evaluate("lastTap")
+            print(f"Tap {kind}: {result}", flush=True)
+            assert result["kind"] == kind and result["hit"], result
+            assert result["contactError"] < .12 and result["peak"] > .003, result
+            page.screenshot(path=output / f"tap-{kind}-recovered.png", scale="css")
         page.evaluate("""() => {
           engine.stopRenderLoop();
           player.position.set(0, 0, 0);

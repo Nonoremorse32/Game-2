@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>Game 2 • Character Lab</title><style>*{box-sizing:border-box}body{margin:0;background:#15231d;color:white;font:15px system-ui;touch-action:none}canvas{width:100vw;height:100dvh;display:block;touch-action:none}#release{display:block;font:11px system-ui;margin-top:4px;color:#c4dacc}#release:empty{display:none}#hud{position:absolute;top:12px;left:12px;background:#14251ddb;padding:12px;border-radius:12px;max-width:90vw}#pad{position:absolute;bottom:24px;left:24px;width:132px;height:132px;border:2px solid #ffffff66;border-radius:50%;background:#0004;touch-action:none}#knob{position:absolute;left:43px;top:43px;width:44px;height:44px;border-radius:50%;background:#fff9;pointer-events:none}button,label{display:inline-block;background:#395d49;color:white;border:0;border-radius:7px;padding:9px;margin-top:6px}#run{position:absolute;right:24px;bottom:42px;padding:22px}#greet{position:absolute;right:24px;bottom:122px;padding:12px}#jump,#dance,#drag,#hug{position:absolute;right:24px;bottom:172px;padding:12px}#dance{bottom:222px}#drag{bottom:272px}#hug{bottom:322px}#drag:disabled,#hug:disabled{display:none}#greet:disabled{opacity:.48}input{display:none}</style><script src="https://cdn.babylonjs.com/babylon.js"></script><script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script></head><body><canvas id="view"></canvas><div id="hud"><b>GAME 2 · Character Lab</b><div id="status">Loading character…</div><small id="release"></small><label>Import character GLB<input type="file" id="file" accept=".glb"></label></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="jump">Jump</button><button id="dance">Dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><script>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>Game 2 • Character Lab</title><style>*{box-sizing:border-box}body{margin:0;background:#15231d;color:white;font:15px system-ui;touch-action:none}canvas{width:100vw;height:100dvh;display:block;touch-action:none}#release{display:block;font:11px system-ui;margin-top:4px;color:#c4dacc}#release:empty{display:none}#hud{position:absolute;top:12px;left:12px;background:#14251ddb;padding:12px;border-radius:12px;max-width:90vw}#pad{position:absolute;bottom:24px;left:24px;width:132px;height:132px;border:2px solid #ffffff66;border-radius:50%;background:#0004;touch-action:none}#knob{position:absolute;left:43px;top:43px;width:44px;height:44px;border-radius:50%;background:#fff9;pointer-events:none}button,label{display:inline-block;background:#395d49;color:white;border:0;border-radius:7px;padding:9px;margin-top:6px}#run{position:absolute;right:24px;bottom:42px;padding:22px}#greet{position:absolute;right:24px;bottom:122px;padding:12px}#jump,#dance,#drag,#hug{position:absolute;right:24px;bottom:172px;padding:12px}#dance{bottom:222px}#drag{bottom:272px}#hug{bottom:322px}#playtap{position:absolute;right:24px;bottom:372px;padding:12px}#playtap:disabled{opacity:.45}#drag:disabled,#hug:disabled{display:none}#greet:disabled{opacity:.48}input{display:none}</style><script src="https://cdn.babylonjs.com/babylon.js"></script><script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script></head><body><canvas id="view"></canvas><div id="hud"><b>GAME 2 · Character Lab</b><div id="status">Loading character…</div><small id="release"></small><label>Import character GLB<input type="file" id="file" accept=".glb"></label></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="jump">Jump</button><button id="dance">Dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="playtap" disabled>Invite play</button><script>
 const B=BABYLON, canvas=document.getElementById('view'),engine=new B.Engine(canvas,true,{adaptToDeviceRatio:false});let densityLimit = 1.75;
 let sampleSeconds = 0, sampleFrames = 0, fastWindows = 0;
 function resizeGame() {
@@ -35,7 +35,7 @@ function placeholder(root){let parts=[];const skin=mat('skin','#dba98a'),cloth=m
 visuals=actors.map(placeholder);
 </script><script src="motion.js"></script><script src="characters.js"></script><script>
 addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);let pad=document.getElementById('pad'),knob=document.getElementById('knob');function move(e){let r=pad.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,d=Math.max(1,Math.hypot(x,y)/45);joy.x=x/d/45;joy.y=y/d/45;knob.style.transform='translate('+joy.x*45+'px,'+joy.y*45+'px)'}pad.onpointerdown=e=>{pad.setPointerCapture(e.pointerId);move(e)};pad.onpointermove=e=>{if(pad.hasPointerCapture(e.pointerId))move(e)};pad.onpointerup=pad.onpointercancel=()=>{joy.x=joy.y=0;knob.style.transform=''};let run=document.getElementById('run');run.onpointerdown=e=>{run.setPointerCapture(e.pointerId);running=true};run.onpointerup=run.onpointercancel=()=>running=false;
-let time=0, greetHeld=false, jumpHeld=false, danceHeld=false, dragHeld=false, hugHeld=false;
+let time=0, greetHeld=false, jumpHeld=false, danceHeld=false, dragHeld=false, hugHeld=false, tapHeld=false;
 engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;trackRenderTime(frameSeconds);let dt=Math.min(.05,frameSeconds);time+=dt;let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);
 const pressed=Boolean(gp?.buttons[2]?.pressed);
 if(pressed && !greetHeld) greet();
@@ -49,14 +49,18 @@ dragHeld=dragPressed;
 const hugPressed=Boolean(gp?.buttons[5]?.pressed);
 if(hugPressed && !hugHeld) hug();
 hugHeld=hugPressed;
+const tapPressed=Boolean(gp?.buttons[9]?.pressed);
+if(tapPressed&&!tapHeld)tapAction();
+tapHeld=tapPressed;
+stepTap(dt);
 stepHug(dt);
 hugButton.disabled=!canHug();
 
-dragButton.disabled=!!hugSession || (!dragging && !canDrag());
+dragButton.disabled=!!tapSession || !!playReady || !!hugSession || (!dragging && !canDrag());
 dragButton.textContent=dragging ? 'Let go' : 'Drag';
 jumpHeld=jumpPressed; danceHeld=dancePressed;
 greeting=Math.max(0,greeting-dt);
-greetButton.disabled=!!hugSession || dragging || greeting>0 || B.Vector3.DistanceSquared(player.position,npc.position)>=12.25;
+greetButton.disabled=!!tapSession || !!playReady || !!hugSession || dragging || greeting>0 || B.Vector3.DistanceSquared(player.position,npc.position)>=12.25;
 if(gp){
  const axis=value=>Math.abs(value||0)>.15?value:0;
  cam.alpha-=axis(gp.axes[2])*2.5*dt;

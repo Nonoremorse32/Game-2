@@ -25,7 +25,7 @@ function secondaryMotion(instance, actor, prefix) {
   const previous = actor.position.clone();
   const lastVelocity = B.Vector3.Zero();
   let phase = 0;
-  return (state, dt, cadence) => {
+  const update = (state, dt, cadence) => {
     if (dt <= 0) return;
     const travel = actor.position.subtract(previous);
     previous.copyFrom(actor.position);
@@ -83,6 +83,14 @@ function secondaryMotion(instance, actor, prefix) {
         side * (flex + (stride ? .055 * Math.sin(phase + side) : 0)));
     }
   };
+  // A contact transfers velocity into the existing damped springs, not mesh scale.
+  update.kick = (name, side, impulse) => {
+    const spring = springs.find(x => x.name === name && x.node.name.endsWith('.' + side));
+    if (!spring) return false;
+    spring.velocity.addInPlace(impulse);
+    return true;
+  };
+  return update;
 }
 
 function instantiateActor(container, actor, prefix) {
@@ -101,13 +109,16 @@ function instantiateActor(container, actor, prefix) {
   addCharacterMotions(clips, instance, prefix);
   const playing = new Map();
   const animateSecondary = secondaryMotion(instance, actor, prefix);
+  const joints = new Map((instance.skeletons[0]?.bones || []).map(b => [b.name.replace(prefix, ''), b.getTransformNode()]));
   return {
+    joint(name) { return joints.get(name); },
+    kick(name, side, impulse) { return animateSecondary.kick?.(name, side, impulse) || false; },
     pose(state, dt = .05, cadence = 1) {
       animateSecondary(state, dt, cadence);
       const next = clips.get(state) || clips.get('idle') || instance.animationGroups[0];
       if (!next) return;
       if (!playing.has(next)) {
-        next.start(state !== 'greet' && state !== 'hug');
+        next.start(state !== 'greet' && state !== 'hug' && !state.startsWith('tap-'));
         next.setWeightForAllAnimatables(0);
         playing.set(next, 0);
       }
