@@ -84,7 +84,7 @@ def review(url, output, release):
         page.locator("#hug").tap()
         page.wait_for_function("""hugSession && hugSession.elapsed >= .85 &&
           s.animationGroups.filter(g => g.name.endsWith('hug') && g.isPlaying).length === 2""")
-        assert page.evaluate("B.Vector3.Distance(player.position, npc.position) < .55")
+        assert page.evaluate("B.Vector3.Distance(player.position, npc.position) < .35")
         assert page.evaluate("""s.skeletons[0].bones.find(
           b => b.name.endsWith('ChestSoft.L')).getTransformNode().scaling.z < .92""")
         page.screenshot(path=output / "hug.png", scale="css")

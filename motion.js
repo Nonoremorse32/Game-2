@@ -61,16 +61,21 @@ function addCharacterMotions(clips, instance, prefix) {
     'Shin.L': [[0,0,0,0],[16,0,0,0],[24,.22,0,0],[32,0,0,0]]
   });
   // Close and release are eased by the animation weights. The middle pose holds for the full hug.
-  const embrace = (open, closed) => [[0,...open],[12,...closed],[162,...closed],[174,...open]];
+  const embrace = (open, closed) => [
+    [0,...open],[7,...open],[18,...closed],[168,...closed],[180,...open]
+  ];
   addGesture(clips, instance, prefix, 'hug', {
-    Spine: embrace([0,0,0],[.06,0,0]),
-    Head: embrace([0,0,0],[-.04,.14,.085]),
-    'UpperArm.R': embrace([0,0,0],[-1.15,-.17,-.51]),
-    'UpperArm.L': embrace([0,0,0],[-1.20,.17,.51]),
-    'Forearm.R': embrace([0,0,0],[-.06,0,.76]),
-    'Forearm.L': embrace([0,0,0],[-.06,0,-.76]),
-    'Hand.R': embrace([0,0,0],[.07,0,.18]),
-    'Hand.L': embrace([0,0,0],[.07,0,-.18])
+    Spine: embrace([0,0,0],[.15,.025,-.025]),
+    'Thigh.R': embrace([0,0,0],[.045,0,.055]),
+    'Thigh.L': embrace([0,0,0],[-.04,0,-.055]),
+    Neck: embrace([0,0,0],[-.19,-.22,.20]),
+    Head: embrace([0,0,0],[-.08,-.14,.085]),
+    'UpperArm.R': embrace([0,0,0],[-1.48,-.27,-.76]),
+    'UpperArm.L': embrace([0,0,0],[-1.13,.23,.67]),
+    'Forearm.R': embrace([0,0,0],[.10,0,.94]),
+    'Forearm.L': embrace([0,0,0],[.22,0,-.95]),
+    'Hand.R': embrace([0,0,0],[.21,.04,.29]),
+    'Hand.L': embrace([0,0,0],[.17,-.06,-.24])
   });
   addGesture(clips, instance, prefix, 'greet', {
     Spine: [[0,0,0,0],[12,.045,0,0],[30,0,0,0],[44,0,0,0]],
@@ -96,7 +101,10 @@ function hug() {
   const delta = npc.position.subtract(player.position);
   const angle = Math.atan2(delta.x, delta.z);
   const middle = player.position.add(npc.position).scale(.5);
-  const offset = new B.Vector3(Math.sin(angle) * .255, 0, Math.cos(angle) * .255);
+  const forward = new B.Vector3(Math.sin(angle), 0, Math.cos(angle));
+  const across = new B.Vector3(forward.z, 0, -forward.x);
+  // Shift the feet slightly sideways so the shoulders can meet without lining up both faces.
+  const offset = forward.scale(.156).addInPlace(across.scale(.057));
   hugSession = {elapsed: 0, playerStart: player.position.clone(), npcStart: npc.position.clone(),
     playerEnd: middle.subtract(offset), npcEnd: middle.add(offset), angle};
   greeting = 0;
@@ -112,7 +120,7 @@ function stepHug(dt) {
   npc.position.copyFrom(B.Vector3.Lerp(move.npcStart, move.npcEnd, blend));
   face(player, Math.sin(move.angle), Math.cos(move.angle), dt);
   face(npc, -Math.sin(move.angle), -Math.cos(move.angle), dt);
-  if (move.elapsed >= 5.8) hugSession = null;
+  if (move.elapsed >= 6.04) hugSession = null;
 }
 hugButton.onclick = hug;
 
@@ -127,6 +135,10 @@ function contactAtChest(actor, side) {
   };
   const other = actor === player ? npc : player;
   let contact = pressureFrom(other.position, .35);
+  if (hugSession) {
+    const hold = B.Scalar.Clamp((hugSession.elapsed - .19) / .48, 0, 1);
+    contact = .79 * hold;
+  }
   for (const tree of obstacles) contact = Math.max(contact, pressureFrom(tree, .25, false));
   // The lab boundary is the same square used by movement collision.
   const wall = Math.max(Math.abs(x), Math.abs(z));
