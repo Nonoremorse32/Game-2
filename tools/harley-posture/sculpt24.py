@@ -89,7 +89,8 @@ def sculpt(model):
     # keep the seam flexible across the chest and upper arm.
     inner=1-smoothstep((a-.174)/.042)
     points[:,0]+=np.sign(x+.012)*pit*(.016*arm*inner-.012*(1-arm))
-    points[:,1]+=.010*pit*inner
+    hollow=np.exp(-((a-.157)/.044)**2-((y-.389)/.063)**2)*band(z,-.127,.082,.054)
+    points[:,1]+=.010*pit*inner+.041*hollow
     points[:,2]-=.010*pit*smoothstep((z+.065)/.095)
 
     # Three light polish details: brow ridge, kneecap transition, Achilles line.
@@ -100,7 +101,7 @@ def sculpt(model):
     achilles=band(y,-.946,-.745,.066)*(1-smoothstep((z+.014)/.076))
     points[:,2]+=.0034*achilles
     area=np.maximum.reduce([cheekbone*.8,lower_cheek,chin,jaw*.75,lumbar,glute,lower_glute,
-                            pit,lower_rib*.6,brow*.7,kneecap*.64,achilles*.56])
+                            pit,hollow,lower_rib*.6,brow*.7,kneecap*.64,achilles*.56])
     points=fair(points,edges,area*.69,18)
     positions=points[groups]
     n=dense_normals(positions,faces)
