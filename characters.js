@@ -237,6 +237,15 @@ function secondaryMotion(instance, actor, prefix) {
       node.rotationQuaternion=B.Quaternion.Slerp(node.rotationQuaternion||B.Quaternion.Identity(),fingerRest.get(name),weight).normalize();
     }
   };
+  update.closeHand = (side,weight) => {
+    const sign=side==='L'?1:-1;
+    for(const [name,node] of fingers) if(name.endsWith('.'+side)) {
+      const segment=Number(name.match(/[123]/)?.[0]||1);
+      const flex=name.startsWith('Thumb') ? [.35,.62,.48][segment-1] : [.94,1.18,.83][segment-1];
+      const target=B.Quaternion.FromEulerAngles(0,0,sign*flex);
+      node.rotationQuaternion=B.Quaternion.Slerp(node.rotationQuaternion||B.Quaternion.Identity(),target,weight).normalize();
+    }
+  };
   return update;
 }
 
@@ -303,6 +312,7 @@ function instantiateActor(container, actor, prefix, custom) {
     walkSpeed: custom ? 1.17 : 0.83,
     joint(name) { return joints.get(name); },
     openHand(side,weight) { animateSecondary.openHand?.(side,weight); },
+    closeHand(side,weight) { animateSecondary.closeHand?.(side,weight); },
     impactState(name,side) {return animateSecondary.impactState?.(name,side) || null;},
     kick(name, side, impulse) { return animateSecondary.kick?.(name, side, impulse) || false; },
     pose(state, dt = .05, cadence = 1) {
@@ -310,7 +320,7 @@ function instantiateActor(container, actor, prefix, custom) {
       const next = clips.get(state) || clips.get('idle') || instance.animationGroups[0];
       if (!next) return;
       if (!playing.has(next)) {
-        next.start(state !== 'greet' && state !== 'hug' && !state.startsWith('tap-'));
+        next.start(state !== 'greet' && state !== 'hug' && state !== 'pickup' && !state.startsWith('tap-'));
         next.setWeightForAllAnimatables(0);
         playing.set(next, 0);
       }
