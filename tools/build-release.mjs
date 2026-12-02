@@ -40,6 +40,7 @@ await rm('dist', { recursive: true, force: true });
 await mkdir('dist/assets', { recursive: true });
 await Promise.all([
   writeFile('dist/index.html', html),
+  readFile('asset-studio.html').then(bytes => writeFile('dist/asset-studio.html', bytes)),
   writeFile('dist/' + characterPath, characters),
   writeFile('dist/' + motionPath, motion),
   writeFile('dist/' + modelPath, model),
