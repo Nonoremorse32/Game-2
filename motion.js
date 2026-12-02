@@ -1,13 +1,52 @@
-// Retarget the original Bad Influence mocap clip to the Game 2 skeleton.
-const bellyArchivePromise=(async()=>{const bytes=Uint8Array.from(atob(originalBelly590Packed),c=>c.charCodeAt(0));return await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json()})().catch(e=>{console.error('Belly dance archive',e);return null});
-function bellyJoint(name){const n=name.toLowerCase().replace(/^mixamorig\\d*:?/,'').replace(/[^a-z0-9]/g,'');const side=n.includes('left')?'L':n.includes('right')?'R':'';if(/finger|thumb|index|middle|ring|pinky|toe/.test(n))return null;if(side){if(/shoulder|clavicle/.test(n))return 'Shoulder.'+side;if(/forearm|lowerarm/.test(n))return 'Forearm.'+side;if(/upperarm|leftarm|rightarm/.test(n))return 'UpperArm.'+side;if(/hand|wrist/.test(n))return 'Hand.'+side;if(/upleg|upperleg|thigh/.test(n))return 'Thigh.'+side;if(/leg|shin|calf/.test(n))return 'Shin.'+side;if(/foot/.test(n))return 'Foot.'+side}if(/hips|pelvis/.test(n))return 'Pelvis';if(/spine2|spine3|chest/.test(n))return 'Chest';if(/spine1/.test(n))return 'Spine1';if(/spine/.test(n))return 'Spine';if(/neck/.test(n))return 'Neck';if(/head/.test(n))return 'Head';return null}
-function addOriginalBelly(clips,instance,prefix){
- const nodes=new Map((instance.skeletons[0]?.bones||[]).map(b=>[b.name.replace(prefix,''),b.getTransformNode()]));
- const rests=new Map([...nodes].filter(([k,n])=>n).map(([k,n])=>[k,(n.rotationQuaternion||B.Quaternion.FromEulerAngles(n.rotation.x,n.rotation.y,n.rotation.z)).clone()]));
- return bellyArchivePromise.then(data=>{if(!data||!instance.rootNodes.length||instance.rootNodes[0].isDisposed())return;const sourceRests=new Map(data.bones.map(([name,parent,pos,q])=>[name,B.Quaternion.FromArray(q).normalize()]));
- const group=new B.AnimationGroup(prefix+'dance',s);const used=new Set();for(const [track,ticks,encoded] of data.tracks){if(!track.endsWith('.quaternion'))continue;const name=track.slice(0,-11),joint=bellyJoint(name),node=nodes.get(joint),rest=rests.get(joint),sourceRest=sourceRests.get(name);if(!node||!rest||!sourceRest||used.has(joint))continue;used.add(joint);const keys=[];for(let i=0;i<ticks.length;i++){let q=B.Quaternion.FromArray(encoded.slice(i*4,i*4+4).map(v=>v/32767)).normalize();let delta=sourceRest.conjugate().multiply(q).normalize();if(delta.w<0)delta=new B.Quaternion(-delta.x,-delta.y,-delta.z,-delta.w);const cap=/Pelvis|Spine|Chest/.test(joint)?.42:/Forearm/.test(joint)?1.10:/UpperArm/.test(joint)?1.50:/Hand|Shoulder/.test(joint)?.52:1.0;const angle=2*Math.acos(B.Scalar.Clamp(delta.w,-1,1));if(angle>cap)delta=B.Quaternion.Slerp(B.Quaternion.Identity(),delta,cap/angle);keys.push({frame:ticks[i]/10000*30,value:rest.multiply(delta).normalize()})}if(keys.length<2)continue;const anim=new B.Animation(prefix+'belly-'+joint,'rotationQuaternion',30,B.Animation.ANIMATIONTYPE_QUATERNION,B.Animation.ANIMATIONLOOPMODE_CYCLE);anim.setKeys(keys);group.addTargetedAnimation(anim,node)}
- if(group.targetedAnimations.length<7){group.dispose();throw Error('Insufficient belly dance joint mapping: '+used.size)}group.normalize(0,data.duration*30);clips.set('dance',group);instance.animationGroups.push(group);if(prefix==='player-')document.getElementById('dance').disabled=false;
- }).catch(e=>console.error('Belly dance retarget',e))
+// A single, seamless 8-second belly dance authored in the fitted rig's local space.
+// Keep the pelvis, feet and shoulders within comfortable angles; no mocap concatenation.
+function addSmoothBelly(clips,instance,prefix){
+  const nodes=new Map((instance.skeletons[0]?.bones||[]).map(b=>[b.name.replace(prefix,''),b.getTransformNode()]));
+  const idle=clips.get('idle')?.targetedAnimations||[];
+  const neutral=new Map(idle.filter(t=>t.animation.targetProperty==='rotationQuaternion').map(t=>[t.target,t.animation.getKeys()[0]?.value]));
+  const group=new B.AnimationGroup(prefix+'dance',s);
+  const duration=240;
+  const pose=(joint,t)=>{
+    const p=2*Math.PI*t, swing=Math.sin(2*p), lift=Math.sin(4*p), circle=Math.cos(2*p);
+    const side=joint.endsWith('.R')?1:-1;
+    const wave=.5+.5*Math.sin(p+side*Math.PI/2);
+    if(joint==='Pelvis')return [.022*circle,.075*swing,.065*lift];
+    if(joint==='Spine')return [.025*Math.sin(p),-.055*swing,-.045*lift];
+    if(joint==='Spine1')return [.018*circle,.035*Math.sin(2*p+.5),-.025*lift];
+    if(joint==='Chest')return [.020*Math.cos(p),.045*Math.sin(2*p+.8),.025*swing];
+    if(joint==='Neck')return [0,-.025*swing,-.025*swing];
+    if(joint==='Head')return [.018*Math.sin(p),.045*Math.sin(p),.035*Math.sin(p+.5)];
+    if(joint.startsWith('Thigh.'))return [-.035-.025*side*lift,-.025*swing,-.035*lift];
+    if(joint.startsWith('Shin.'))return [.055+.018*side*lift,0,0];
+    if(joint.startsWith('Foot.'))return [-.022,0,0];
+    if(joint.startsWith('UpperArm.'))return [-.20-.28*wave,0,-side*(.31+.20*wave)];
+    if(joint.startsWith('Forearm.'))return [-.32-.24*wave,0,side*(.11+.10*Math.sin(p+side*.7))];
+    if(joint.startsWith('Hand.'))return [.055*Math.sin(2*p+side),.035*side*Math.cos(p),.065*side*Math.sin(p)];
+    return [0,0,0];
+  };
+  for(const [joint,node] of nodes){
+    if(!node||!/^(Pelvis|Spine|Spine1|Chest|Neck|Head|(?:Thigh|Shin|Foot|Toe|Shoulder|UpperArm|Forearm|Hand)\.[RL])$/.test(joint))continue;
+    const rest=(neutral.get(node)||node.rotationQuaternion||B.Quaternion.FromEulerAngles(node.rotation.x,node.rotation.y,node.rotation.z)).clone().normalize();
+    const keys=[];
+    for(let frame=0;frame<=duration;frame+=2){
+      const angles=pose(joint,frame/duration);
+      const q=rest.multiply(B.Quaternion.FromEulerAngles(...angles)).normalize();
+      keys.push({frame,value:q});
+    }
+    keys[keys.length-1].value=keys[0].value.clone();
+    const anim=new B.Animation(prefix+'dance-'+joint,'rotationQuaternion',30,B.Animation.ANIMATIONTYPE_QUATERNION,B.Animation.ANIMATIONLOOPMODE_CYCLE);
+    anim.setKeys(keys);group.addTargetedAnimation(anim,node);
+  }
+  for(const track of idle){
+    if(track.animation.targetProperty!=='position'||!track.target.name.endsWith('Pelvis'))continue;
+    const rest=track.animation.getKeys()[0]?.value;
+    if(!rest)continue;
+    const a=track.animation.clone();a.framePerSecond=30;
+    a.setKeys([{frame:0,value:rest.clone()},{frame:duration,value:rest.clone()}]);
+    group.addTargetedAnimation(a,track.target);
+  }
+  group.normalize(0,duration);clips.set('dance',group);instance.animationGroups.push(group);
+  if(prefix==='player-')document.getElementById('dance').disabled=false;
 }
 // Supplement the imported locomotion clips on the fitted character's own joints.
 function addGesture(clips, instance, prefix, name, rotations) {
@@ -32,7 +71,7 @@ function addGesture(clips, instance, prefix, name, rotations) {
 }
 
 function addCharacterMotions(clips, instance, prefix) {
-  addOriginalBelly(clips,instance,prefix);
+  addSmoothBelly(clips,instance,prefix);
   const pick = (x,y=0,z=0) => [[0,0,0,0],[8,x*.25,y*.25,z*.25],[17,x*.83,y*.83,z*.83],[23,x,y,z],[27,x,y,z],[34,x*.72,y*.72,z*.72],[44,x*.12,y*.12,z*.12],[48,0,0,0]];
   addGesture(clips, instance, prefix, 'pickup', {
     Spine: pick(.90,0,-.06), Pelvis: pick(.22),
@@ -120,10 +159,10 @@ function addCharacterMotions(clips, instance, prefix) {
     Spine: embrace([0,0,0],[.024,.010,-.018]),
     Neck: embrace([0,0,0],[-.025,-.11,.065]),
     Head: embrace([0,0,0],[-.017,-.06,.025]),
-    'UpperArm.R': embrace([0,0,0],[-.82,-.15,-.38]),
-    'UpperArm.L': embrace([0,0,0],[-.74,.15,.37]),
-    'Forearm.R': embrace([0,0,0],[-.16,0,.48]),
-    'Forearm.L': embrace([0,0,0],[-.18,0,-.48])
+    'UpperArm.R': embrace([0,0,0],[-.20,-.04,-.16]),
+    'UpperArm.L': embrace([0,0,0],[-.20,.04,.16]),
+    'Forearm.R': embrace([0,0,0],[-.35,0,.10]),
+    'Forearm.L': embrace([0,0,0],[-.35,0,-.10])
   });
   addGesture(clips, instance, prefix, 'greet', {
     Spine: [[0,0,0,0],[12,.045,0,0],[30,0,0,0],[44,0,0,0]],
@@ -257,12 +296,12 @@ function aimJoint(node,child,target,weight=1) {
   node.rotationQuaternion=B.Quaternion.Slerp(q,delta.multiply(q),weight).normalize();
   node.computeWorldMatrix(true);
 }
-function aimArm(upper,elbow,hand,target,weight,root=player,sideSign=1,poleDown=.65) {
+function aimArm(upper,elbow,hand,target,weight,root=player,sideSign=1,poleDown=.65,maxReach=.99) {
   const origin=jointPoint(upper), e=jointPoint(elbow), h=jointPoint(hand);
   const l1=B.Vector3.Distance(origin,e), l2=B.Vector3.Distance(e,h);
   let line=target.subtract(origin);
   if(l1<.01||l2<.01||line.lengthSquared()<1e-8)return;
-  const distance=B.Scalar.Clamp(line.length(),Math.abs(l1-l2)+.001,l1+l2-.004);
+  const distance=B.Scalar.Clamp(line.length(),Math.abs(l1-l2)+.001,Math.min(l1+l2-.004,(l1+l2)*maxReach));
   const axis=line.normalize();
   // Keep the elbow on the outside/downward side of the arm, avoiding an elbow flip.
   const pole=new B.Vector3(Math.cos(root.rotation.y)*.75*sideSign,-poleDown,-Math.sin(root.rotation.y)*.75*sideSign);
@@ -347,7 +386,7 @@ function hug() {
   const forward = new B.Vector3(Math.sin(angle), 0, Math.cos(angle));
   const across = new B.Vector3(forward.z, 0, -forward.x);
   // Shift the feet slightly sideways so the shoulders can meet without lining up both faces.
-  const offset = forward.scale(.170).addInPlace(across.scale(.029));
+  const offset = forward.scale(.190).addInPlace(across.scale(.022));
   hugSession = {elapsed: 0, playerStart: player.position.clone(), npcStart: npc.position.clone(),
     playerEnd: middle.subtract(offset), npcEnd: middle.add(offset), angle,forward, handErrors:[]};
   greeting = 0;
@@ -378,17 +417,22 @@ function poseHug(){
     for(const side of ['R','L']){
       const sign=side==='R'?1:-1, opposite=side==='R'?'L':'R';
       const u=a.joint('UpperArm.'+side),e=a.joint('Forearm.'+side),w=a.joint('Hand.'+side),f=a.joint('Middle1.'+side);
-      const shoulder=b.joint('UpperArm.'+opposite);
-      if(!u||!e||!w||!f||!shoulder)continue;
-      const palmDirection=otherRight.scale(sign).add(new B.Vector3(0,-.24,0)).normalize();
-      const target=jointPoint(shoulder).subtract(otherForward.scale(.081)).add(otherRight.scale(sign*.056));
-      target.y-=side==='R'?.070:.212;
-      target.y+=.007*Math.sin(t*2.7+i);
-      const palmLength=B.Vector3.Distance(jointPoint(w),jointPoint(f))*.55;
+      // Target the near OUTER upper hip instead of reaching behind the shoulder.
+      // The outer surface is accessible with a low elbow and relaxed wrist.
+      const pelvis=b.joint('Pelvis'), hip=b.joint('Thigh.'+opposite);
+      if(!u||!e||!w||!f||!pelvis||!hip)continue;
+      const hipPoint=jointPoint(hip),pelvisPoint=jointPoint(pelvis);
+      const outward=otherRight.scale(-sign);
+      const target=B.Vector3.Lerp(hipPoint,pelvisPoint,.26)
+        .add(outward.scale(.052)).subtract(otherForward.scale(.035));
+      target.y+=.045+(side==='R'?.015:0)+.004*Math.sin(t*2.2+i);
+      const palmDirection=otherForward.scale(-.53).subtract(outward.scale(.24)).add(new B.Vector3(0,-.48,0)).normalize();
+      const palmLength=B.Vector3.Distance(jointPoint(w),jointPoint(f))*.52;
       const wrist=target.subtract(palmDirection.scale(palmLength));
-      aimArm(u,e,w,wrist,weight,root,sign,.91);
-      aimJoint(w,f,jointPoint(w).add(palmDirection),weight);
-      a.openHand?.(side,weight*.8);
+      // Preserve flexion: the wrist never demands more than 93% of arm length.
+      aimArm(u,e,w,wrist,weight,root,sign,.25,.93);
+      aimJoint(w,f,jointPoint(w).add(palmDirection),weight*.72);
+      a.openHand?.(side,weight*.88);
       errors.push(B.Vector3.Distance(B.Vector3.Lerp(jointPoint(w),jointPoint(f),.55),target));
     }
   }
