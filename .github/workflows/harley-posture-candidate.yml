@@ -1,0 +1,31 @@
+name: Export the posture and weight repair
+on:
+  push:
+    branches: [harley-posture-candidate]
+    paths: ['tools/harley-posture/**', '.github/workflows/harley-posture-candidate.yml']
+permissions:
+  contents: write
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build candidate
+        run: |
+          python -m pip install numpy==2.3.5 scipy==1.17.0 Pillow==13.0.0
+          git show f99eb88d47a15f2bf9df79adcbccb7e46271171e:assets/character.glb > /tmp/harley-posture-base.glb
+          python tools/harley-posture/sculpt24.py /tmp/harley-posture-base.glb assets/character.glb
+          node tools/build-release.mjs
+      - name: Preserve candidate asset
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/character.glb
+          git commit -m 'Export the corrected posture and weights'
+          git push origin HEAD:harley-posture-candidate
