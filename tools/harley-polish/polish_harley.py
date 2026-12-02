@@ -9,6 +9,7 @@ from scipy.interpolate import CubicSpline, PchipInterpolator
 from scipy.spatial.transform import Rotation
 
 from mesh import Model, dense_normals, fair, norm, smoothstep, weld
+from neck_surface import rebuild_neck
 
 
 def profile(y, anchors):
@@ -41,7 +42,9 @@ def leg_shape(points, sign):
     # Blend the correction through the hip rather than moving the whole pelvis.
     influence=smoothstep((.105-y)/.259)
     influence*=1-(1-smoothstep(abs(x+.011)/.056))*smoothstep((y+.224)/.15)
-    return np.column_stack([x+(tx-sx)*influence,y,z+(tz-sz)*influence])
+    taper=1-sign*.041*window(y,-.503,-.044,.151)*smoothstep(abs(x+.011)/.062)
+    return np.column_stack([x+(tx-sx)*influence+(x-sx)*(taper-1),y,
+                            z+(tz-sz)*influence+(z-sz)*(taper-1)])
 
 
 def foot_direction(pos, sign):
@@ -257,6 +260,7 @@ def sculpt_tails(model):
                 if not core:
                     location+=(u*np.cos(direction)+v*.77*np.sin(direction))*radius*(.77+.23*smoothstep((t-.15)/.53))
                     location+=u*radius*.14*np.sin(10.0*t+style)*smoothstep((t-.40)/.38)
+                    location+=smoothstep((t-.63)/.26)*(.013*np.sin(style*2.1)*u+.008*np.cos(style*3)*v)
                     taper=smoothstep((ft+.009)/.14)*smoothstep((1.011-ft)/.24)
                 else:
                     taper=1.
@@ -398,7 +402,9 @@ def polish(model,reference):
     skin['NORMAL']=norm((1-blend[:,None])*skin['NORMAL']+blend[:,None]*new)
     shade_back(model,skin)
     retarget_walk(model,p)
-    return [(0,skin),(3,sculpt_tails(model))]
+    collar=rebuild_neck(skin,model)
+    model.primitives.append({'attributes':{},'material':1})
+    return [(0,skin),(3,sculpt_tails(model)),(4,collar)]
 
 
 if __name__=='__main__':
