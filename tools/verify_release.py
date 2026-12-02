@@ -7,13 +7,17 @@ from pathlib import Path
 import subprocess
 import time
 from urllib.parse import urljoin
-from urllib.request import Request, urlopen
 
 
 def read(url):
-    request = Request(url, headers={"Cache-Control": "no-cache"})
-    with urlopen(request, timeout=12) as response:
-        return response.read()
+    response = subprocess.run(
+        ["curl", "--fail", "--silent", "--show-error", "--location",
+         "--max-time", "12", "--header", "Cache-Control: no-cache", url],
+        capture_output=True,
+    )
+    if response.returncode:
+        raise OSError(f"{url}: {response.stderr.decode(errors='replace').strip()}")
+    return response.stdout
 
 
 def verify(base_url, public, expected):
