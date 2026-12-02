@@ -1,0 +1,31 @@
+name: Export the neck sculpt
+on:
+  push:
+    branches: [harley-neck-sculpt-candidate]
+    paths: ['tools/harley-neck-sculpt/**', '.github/workflows/harley-neck-sculpt-candidate.yml']
+permissions:
+  contents: write
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build candidate
+        run: |
+          python -m pip install numpy==2.3.5 scipy==1.17.0 Pillow==13.0.0
+          git show 6b48b26221d11f5220d830edca57322a2e8a0a02:assets/character.glb > /tmp/harley-neck-sculpt-base.glb
+          python tools/harley-neck-sculpt/neck15.py /tmp/harley-neck-sculpt-base.glb assets/character.glb
+          node tools/build-release.mjs
+      - name: Preserve candidate asset
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/character.glb
+          git commit -m 'Export the refined neck sculpt'
+          git push origin HEAD:harley-neck-sculpt-candidate
