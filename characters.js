@@ -201,6 +201,23 @@ function instantiateActor(container, actor, prefix) {
       track.animation = copy;
     }
   }
+  // Stabilize foot yaw and roll in locomotion using the idle orientation.
+  for (const mode of ['walk','run']) {
+    const clip=clips.get(mode);
+    for(const track of clip?.targetedAnimations || []) {
+      if(!/Foot|Toe/i.test(track.target.name||'') || track.animation.targetProperty!=='rotationQuaternion') continue;
+      const neutral=idleTracks.get(track.target);
+      if(!neutral) continue;
+      const inverse=neutral.conjugate();
+      const copy=track.animation.clone();
+      copy.setKeys(track.animation.getKeys().map(key=>{
+        const e=inverse.multiply(key.value).toEulerAngles();
+        return {...key,value:neutral.multiply(B.Quaternion.FromEulerAngles(
+          B.Scalar.Clamp(e.x,-.30,.30),e.y*.12,e.z*.10)).normalize()};
+      }));
+      track.animation=copy;
+    }
+  }
   const playing = new Map();
   const animateSecondary = secondaryMotion(instance, actor, prefix);
   const joints = new Map((instance.skeletons[0]?.bones || []).map(b => [b.name.replace(prefix, ''), b.getTransformNode()]));
