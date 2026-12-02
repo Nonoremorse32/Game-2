@@ -1,0 +1,29 @@
+name: Game 2 review
+on:
+  push:
+    branches:
+      - dave-preview
+      - 'dave-preview/**'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install headless browser
+        run: |
+          python -m pip install playwright==1.58.2
+          python -m playwright install --with-deps chromium
+      - name: Run Game 2 and capture character views
+        run: python tools/review_game.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: game2-review-${{ github.sha }}
+          path: review/
+          retention-days: 3
+          if-no-files-found: ignore
