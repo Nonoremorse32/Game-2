@@ -1,80 +1,67 @@
-name: Export shoulder texture candidate
+name: Verify deployed shoulder preview
 on:
   push:
     branches: [shoulder-asset-export]
 permissions:
-  contents: write
+  contents: read
 jobs:
-  export:
+  preview:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ce0003408d169d9cdc9af2822020af2600f81a2a
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install --quiet numpy scipy pillow numba
       - run: |
-          cat > /tmp/shoulder_fix.py <<'PY'
-          import sys,json,struct,io,hashlib
-          import numpy as np
-          from PIL import Image,ImageDraw
-          from scipy.ndimage import distance_transform_edt
-          from numba import njit
-          @njit
-          def atlas(p,f,uv,h,w):
-           xyz=np.zeros((h,w,3),np.float32);used=np.zeros((h,w),np.uint8)
-           for a,b,c in f:
-            x0,y0=uv[a]*w-.5;x1,y1=uv[b]*w-.5;x2,y2=uv[c]*w-.5;det=(y1-y2)*(x0-x2)+(x2-x1)*(y0-y2)
-            if abs(det)<1e-8:continue
-            for y in range(max(0,int(np.floor(min(y0,y1,y2)))),min(h,int(np.ceil(max(y0,y1,y2)))+1)):
-             for x in range(max(0,int(np.floor(min(x0,x1,x2)))),min(w,int(np.ceil(max(x0,x1,x2)))+1)):
-              A=((y1-y2)*(x-x2)+(x2-x1)*(y-y2))/det;B=((y2-y0)*(x-x2)+(x0-x2)*(y-y2))/det;C=1-A-B
-              if min(A,B,C)<-1e-5:continue
-              xyz[y,x]=A*p[a]+B*p[b]+C*p[c];used[y,x]=1
-           return xyz,used
-          @njit
-          def depth_map(p,f):
-           h,w=800,480;depth=np.full((h,w),-1e6,np.float32)
-           for a,b,c in f:
-            x0,y0,z0=p[a,0]*380+240,400-p[a,1]*380,p[a,2];x1,y1,z1=p[b,0]*380+240,400-p[b,1]*380,p[b,2];x2,y2,z2=p[c,0]*380+240,400-p[c,1]*380,p[c,2];det=(y1-y2)*(x0-x2)+(x2-x1)*(y0-y2)
-            if abs(det)<1e-8:continue
-            for y in range(max(0,int(np.floor(min(y0,y1,y2)))),min(h,int(np.ceil(max(y0,y1,y2)))+1)):
-             for x in range(max(0,int(np.floor(min(x0,x1,x2)))),min(w,int(np.ceil(max(x0,x1,x2)))+1)):
-              A=((y1-y2)*(x-x2)+(x2-x1)*(y-y2))/det;B=((y2-y0)*(x-x2)+(x0-x2)*(y-y2))/det;C=1-A-B
-              if min(A,B,C)<-1e-5:continue
-              depth[y,x]=max(depth[y,x],A*z0+B*z1+C*z2)
-           return depth
-          def smooth(a,b,x):
-           t=np.clip((x-a)/(b-a),0,1);return t*t*(3-2*t)
-          raw=open(sys.argv[1],'rb').read()
-          assert hashlib.sha256(raw).hexdigest()=='dbf7ef6a4f4bd7ce7d7b7d6ba116c22011ba6c3c0ac18ef102e2dede8aea96d1'
-          jl=struct.unpack_from('<I',raw,12)[0];g=json.loads(raw[20:20+jl]);buf=raw[28+jl:];pr=g['meshes'][0]['primitives'][0]
-          def get(i):
-           a=g['accessors'][i];v=g['bufferViews'][a['bufferView']];k={'SCALAR':1,'VEC2':2,'VEC3':3,'VEC4':4}[a['type']];return np.frombuffer(buf,dtype={5126:'<f4',5123:'<u2',5121:'u1',5125:'<u4'}[a['componentType']],count=a['count']*k,offset=v.get('byteOffset',0)+a.get('byteOffset',0)).reshape(-1,k)
-          p,uv=[get(pr['attributes'][k]) for k in ('POSITION','TEXCOORD_0')];f=get(pr['indices']).reshape(-1,3)
-          im=g['images'][0];bv=g['bufferViews'][im['bufferView']];tex=np.asarray(Image.open(io.BytesIO(buf[bv['byteOffset']:bv['byteOffset']+bv['byteLength']])).convert('RGB'));h,wi=tex.shape[:2]
-          xyz,occupied=atlas(p,f,uv,h,wi);X,Y,Z=xyz.transpose(2,0,1);used=occupied.astype(bool);R,G,B=tex.astype(float).transpose(2,0,1)
-          poly=Image.new('L',(480,800));ImageDraw.Draw(poly).polygon([(260,169),(277,167),(283,164),(290,155),(298,155),(306,160),(313,167),(318,179),(321,192),(324,205),(325,219),(305,218),(295,202),(278,191),(263,186),(257,176)],fill=255)
-          poly=np.asarray(poly)>0;inside=distance_transform_edt(poly);outside=distance_transform_edt(~poly);coverage=smooth(-1.2,2.0,inside-outside)
-          ix=np.clip(np.rint(X*380+240).astype(int),0,479);iy=np.clip(np.rint(400-Y*380).astype(int),0,799);depth=depth_map(p,f)
-          visibility=1-smooth(.003,.015,depth[iy,ix]-Z);region=coverage[iy,ix]*visibility*used
-          cool=np.maximum(smooth(-48,-20,G-R),smooth(-63,-28,B-R));strength=region*cool
-          lum=np.clip((.299*R+.587*G+.114*B-155)*.70,-37,25);target=np.stack([211+lum,164+lum,143+lum],axis=-1)
-          fixed=np.round(tex*(1-strength[...,None])+target*strength[...,None]).astype(np.uint8)
-          dist,near=distance_transform_edt(~used,return_indices=True);pad=(~used)&(dist<=3)&(strength[near[0],near[1]]>.03);fixed[pad]=fixed[near[0][pad],near[1][pad]]
-          print('changed texels',int(np.any(fixed!=tex,axis=2).sum()),'occupied',int((strength>.03).sum()),flush=True)
-          output=io.BytesIO();Image.fromarray(fixed).save(output,format='PNG');encoded=output.getvalue();offset=(len(buf)+3)&~3;newbin=buf.ljust(offset,b'\0')+encoded;newbin=newbin.ljust((len(newbin)+3)&~3,b'\0');im['bufferView']=len(g['bufferViews']);im['mimeType']='image/png';g['bufferViews'].append({'buffer':0,'byteOffset':offset,'byteLength':len(encoded)});g['buffers'][0]['byteLength']=len(newbin);js=json.dumps(g,separators=(',',':')).encode();js=js.ljust((len(js)+3)&~3,b' ');out=struct.pack('<4sII',b'glTF',2,28+len(js)+len(newbin))+struct.pack('<II',len(js),0x4E4F534A)+js+struct.pack('<II',len(newbin),0x004e4942)+newbin;open(sys.argv[2],'wb').write(out)
-          assert newbin[:len(buf)]==buf
-          print('candidate SHA256',hashlib.sha256(out).hexdigest(),flush=True)
+          python - <<'PY'
+          import hashlib, urllib.request, pathlib
+          url='https://dave-preview-game-2.snowy-mouse-86e5.workers.dev/'
+          expected=hashlib.sha256(pathlib.Path('assets/character.glb').read_bytes()).hexdigest()
+          with urllib.request.urlopen(url,timeout=30) as response:
+              print('Preview HTML:',response.status,response.url,flush=True)
+          with urllib.request.urlopen(url+'assets/character.glb?v=5',timeout=30) as response:
+              data=response.read()
+              actual=hashlib.sha256(data).hexdigest()
+              print('Preview GLB:',response.status,response.url,actual,flush=True)
+              assert actual==expected,(actual,expected)
           PY
-          python /tmp/shoulder_fix.py assets/character.glb /tmp/candidate.glb
-          cp /tmp/candidate.glb assets/character.glb
-        env:
-          PYTHONUNBUFFERED: "1"
       - run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add assets/character.glb
-          git commit -m "Export targeted shoulder texture correction"
-          git push
+          pip install playwright==1.65.3
+          python -m playwright install --with-deps webkit
+      - name: WebKit mobile preview verification
+        run: |
+          mkdir -p review
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright,expect
+          from pathlib import Path
+          import hashlib
+          from urllib.parse import urlsplit
+          url='https://dave-preview-game-2.snowy-mouse-86e5.workers.dev/'
+          expected=hashlib.sha256(Path('assets/character.glb').read_bytes()).hexdigest()
+          with sync_playwright() as p:
+              browser=p.webkit.launch()
+              page=browser.new_page(**p.devices['iPhone 13'])
+              errors=[]
+              page.on('pageerror',lambda e: errors.append(str(e)))
+              with page.expect_response(lambda r:urlsplit(r.url).path.endswith('/assets/character.glb'),timeout=45000) as requested:
+                  page.goto(url,wait_until='domcontentloaded')
+              response=requested.value
+              digest=hashlib.sha256(response.body()).hexdigest()
+              print('WebKit requested:',response.url,'SHA256',digest,flush=True)
+              assert response.ok and digest==expected
+              expect(page.locator('#status')).to_contain_text('Character ready',timeout=45000)
+              page.screenshot(path='review/mobile-webkit.png',scale='css')
+              print('WebKit status:',page.locator('#status').inner_text(),flush=True)
+              print('Page errors:',errors,flush=True)
+              assert not errors
+              browser.close()
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-webkit-preview
+          path: review/
+          if-no-files-found: ignore
