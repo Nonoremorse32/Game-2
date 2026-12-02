@@ -21,12 +21,32 @@ function addGesture(clips, instance, prefix, name, rotations) {
 }
 
 function addCharacterMotions(clips, instance, prefix) {
-  const pick = (x,y=0,z=0) => [[0,0,0,0],[8,x*.55,y*.55,z*.55],[16,x,y,z],[20,x*.8,y*.8,z*.8],[31,0,0,0]];
+  const pick = (x,y=0,z=0) => [[0,0,0,0],[12,x*.65,y*.65,z*.65],[24,x,y,z],[31,x,y,z],[48,0,0,0]];
   addGesture(clips, instance, prefix, 'pickup', {
-    Spine: pick(.78,0,-.08), Pelvis: pick(.15),
-    'Thigh.R': pick(-.36), 'Thigh.L': pick(-.36),
-    'Shin.R': pick(.58), 'Shin.L': pick(.58),
-    'UpperArm.R': pick(-.40,0,-.12), 'Forearm.R': pick(-.15)
+    Spine: pick(1.18,0,-.08), Pelvis: pick(.32),
+    'Thigh.R': pick(-.85), 'Thigh.L': pick(-.85),
+    'Shin.R': pick(1.25), 'Shin.L': pick(1.25),
+    'Foot.R': pick(-.30), 'Foot.L': pick(-.30),
+    'UpperArm.R': pick(-.60,0,-.12), 'Forearm.R': pick(-.12)
+  });
+  const steady=(x=0,y=0,z=0)=>[[0,x,y,z],[30,x,y,z]];
+  addGesture(clips,instance,prefix,'water-aim',{
+    Spine:steady(.06,-.04,0),'UpperArm.R':steady(-.95,0,-.20),
+    'Forearm.R':steady(-.33,0,0),'Hand.R':steady(),'UpperArm.L':steady(-.12,0,.12)
+  });
+  const gig=(x,y,z)=>[[0,0,0,0],[5,x,y,z],[10,x*.4,-y,z*.4],[17,0,0,0]];
+  addGesture(clips,instance,prefix,'water-giggle',{
+    Spine:gig(.14,.10,.055),Head:gig(-.12,-.10,-.08),
+    'UpperArm.L':gig(-.48,0,.22),'Forearm.L':gig(-.65,0,0)
+  });
+  const laugh=(x,y=0,z=0,amp=.03)=>[[0,x,y,z],[6,x+amp,y,z],[12,x-amp,y,z],[18,x+amp,y,z],[24,x,y,z]];
+  addGesture(clips,instance,prefix,'water-laugh',{
+    Pelvis:laugh(-.12),Spine:laugh(.21,0,0,.10),Head:laugh(-.15,0,0,.09),
+    'Thigh.R':laugh(-1.37,.12,-.10,.025),'Thigh.L':laugh(-1.37,-.12,.10,.025),
+    'Shin.R':laugh(.75,0,0,.045),'Shin.L':laugh(.75,0,0,.045),
+    'Foot.R':laugh(-.24),'Foot.L':laugh(-.24),
+    'UpperArm.R':laugh(-.60,0,-.23,.09),'UpperArm.L':laugh(-.60,0,.23,.09),
+    'Forearm.R':laugh(-.85,0,.12,.1),'Forearm.L':laugh(-.85,0,-.12,.1)
   });
   for (const [name, sign] of [['turnleft', -1], ['turnright', 1]]) {
     const tracks = {};
@@ -175,6 +195,7 @@ function canTap() {
   return !!activeCharacters && npc.practicePartner === true && !tapSession && !hugSession && !dragging && !jumpTime && !!relativeTap();
 }
 function tapAction() {
+  if(typeof waterBusy==='function'&&waterBusy())return;
   if (!canTap()) return;
   unlockInteractionAudio();
   const relative=relativeTap();
@@ -317,6 +338,7 @@ function canHug() {
     B.Vector3.DistanceSquared(player.position, npc.position) <= 1.05 ** 2;
 }
 function hug() {
+  if(typeof waterBusy==='function'&&waterBusy())return;
   if (!canHug()) return;
   const delta = npc.position.subtract(player.position);
   const angle = Math.atan2(delta.x, delta.z);
@@ -398,6 +420,7 @@ function canDrag() {
   return B.Vector3.DistanceSquared(player.position, npc.position) < 3.24;
 }
 function toggleDrag() {
+  if(typeof waterBusy==='function'&&waterBusy())return;
   if (!tapSession && !hugSession && (dragging || canDrag())) {
     dragging = !dragging;
     greeting = 0;
@@ -405,10 +428,12 @@ function toggleDrag() {
 }
 dragButton.onclick = toggleDrag;
 function jump() {
+  if(typeof waterBusy==='function'&&waterBusy())return;
   if (!tapSession && !hugSession && !jumpTime) { jumpTime = .001; }
   dancing = false;
 }
 function toggleDance() {
+  if(typeof waterBusy==='function'&&waterBusy())return;
   if (!tapSession && !hugSession && !jumpTime) { dancing = !dancing; }
 }
 document.getElementById('jump').onclick = jump;
@@ -421,6 +446,7 @@ addEventListener('keydown', event => {
   if (event.code === 'KeyH') hug();
 });
 function greet() {
+  if(typeof waterBusy==='function'&&waterBusy())return;
   if (!tapSession && !hugSession && !dragging && !greeting && B.Vector3.DistanceSquared(player.position, npc.position) < 12.25) greeting = 2.25;
 }
 greetButton.onclick = greet;
@@ -460,9 +486,9 @@ function walk(root, visual, dx, dz, speed, dt) {
   const desired = speed * Math.min(1, root === player ? distance : Number(distance > .10));
   root.gaitSpeed ??= 0;
   root.gaitSpeed += (desired - root.gaitSpeed) * (1 - Math.exp(-dt * 11));
-  if (root === player && typeof propPick !== 'undefined' && propPick > 0) {
-    if (!propHeld && prop) face(root, prop.root.position.x-root.position.x, prop.root.position.z-root.position.z, dt);
-    state = 'pickup';
+  const waterState=typeof waterMotion==='function'?waterMotion(root,dt):null;
+  if (waterState) {
+    state=waterState;
   } else if (tapSession) {
     state = root===player?'tap-'+tapSession.kind:'tap-react-'+tapSession.kind;
   } else if (hugSession) {
