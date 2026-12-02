@@ -9,12 +9,16 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const digestName = (name, extension, bytes) =>
   `${name}.${digest(bytes).slice(0, 20)}.${extension}`;
 const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-const [model, motion, characterSource, htmlSource] = await Promise.all([
+const [model, motion, characterSource, htmlSource, buildSource] = await Promise.all([
   readFile('assets/character.glb'),
   readFile('motion.js'),
   readFile('characters.js', 'utf8'),
   readFile('index.html', 'utf8'),
+  readFile('BUILD_VERSION', 'utf8'),
 ]);
+
+const version = buildSource.trim();
+if (!/^\.\d{2,}$/.test(version)) throw new Error('Invalid BUILD_VERSION');
 
 function replaceMarker(source, marker, replacement) {
   if (source.split(marker).length !== 2) throw new Error(`Expected one build marker: ${marker}`);
@@ -29,9 +33,9 @@ const motionPath = digestName('motion', 'js', motion);
 let html = replaceMarker(htmlSource, 'src="characters.js"', `src="${characterPath}"`);
 html = replaceMarker(html, 'src="motion.js"', `src="${motionPath}"`);
 html = replaceMarker(html, '<small id="release"></small>',
-  `<small id="release">Build ${commit.slice(0, 7)} · Model ${digest(model).slice(0, 8)}</small>`);
+  `<small id="release">Build ${version} · Commit ${commit.slice(0, 7)} · Model ${digest(model).slice(0, 8)}</small>`);
 
-const release = { commit, modelPath, modelSha256: digest(model) };
+const release = { version, commit, modelPath, modelSha256: digest(model) };
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist/assets', { recursive: true });
 await Promise.all([

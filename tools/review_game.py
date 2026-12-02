@@ -42,6 +42,7 @@ def review(url, output, release):
 
         expect(page.locator("#status")).to_contain_text("Character ready", timeout=45_000)
         expect(page.locator("#view")).to_be_visible()
+        expect(page.locator("#release")).to_contain_text("Build " + release["version"])
         expect(page.locator("#release")).to_contain_text(release["commit"][:7])
         page.evaluate("""() => {
           player.rotation.y = cam.alpha - Math.PI / 2;
@@ -101,6 +102,14 @@ def review(url, output, release):
             }""",kind)
             page.locator("#playtap").tap()
             page.wait_for_function("playReady && playReady.elapsed>=.65")
+            # The autonomous partner may turn between initial positioning and the invitation.
+            # Set the orientation once more after the partner has accepted and stopped roaming.
+            page.evaluate("""kind => {
+              player.position.set(0,0,0);
+              player.rotation.y=0;
+              npc.position.set(0,0,.67);
+              npc.rotation.y=kind===\x27front\x27?Math.PI:0;
+            }""", kind)
             page.wait_for_function("relativeTap() !== null")
             assert page.evaluate("relativeTap().kind") == kind
             page.screenshot(path=output / f"tap-{kind}-before.png", scale="css")
