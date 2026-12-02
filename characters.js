@@ -77,4 +77,4 @@ document.getElementById('file').onchange = event => {
   if (file) loadCharacters(URL.createObjectURL(file), true);
   event.target.value = '';
 };
-loadCharacters('assets/character.glb?v=5');
+loadCharacters('assets/character.glb');

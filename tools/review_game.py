@@ -2,6 +2,8 @@ import argparse
 import functools
 import hashlib
 import http.server
+import json
+import subprocess
 import os
 from pathlib import Path
 import threading
@@ -10,9 +12,9 @@ from urllib.parse import urlsplit
 from playwright.sync_api import expect, sync_playwright
 
 
-def review(url, output, expected_model):
-    model_path = "/assets/character.glb"
-    expected_digest = hashlib.sha256(expected_model.read_bytes()).hexdigest()
+def review(url, output, release):
+    model_path = "/" + release["modelPath"]
+    expected_digest = release["modelSha256"]
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(args=["--enable-unsafe-swiftshader"])
         page = browser.new_page(
@@ -40,6 +42,7 @@ def review(url, output, expected_model):
 
         expect(page.locator("#status")).to_contain_text("Character ready", timeout=45_000)
         expect(page.locator("#view")).to_be_visible()
+        expect(page.locator("#release")).to_contain_text(release["commit"][:7])
         page.evaluate("""() => {
           player.rotation.y = cam.alpha - Math.PI / 2;
           npc.position.set(0, 0, 1.9);
@@ -108,15 +111,17 @@ if __name__ == "__main__":
     root = Path(__file__).resolve().parents[1]
     output = root / "review"
     output.mkdir(exist_ok=True)
-    expected_model = root / "assets" / "character.glb"
+    subprocess.run(["node", "tools/build-release.mjs"], cwd=root, check=True)
+    public = root / "dist"
+    release = json.loads((public / "release.json").read_text())
     if args.url:
-        review(args.url, output, expected_model)
+        review(args.url, output, release)
     else:
-        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=root)
+        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=public)
         with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
-                review(f"http://127.0.0.1:{server.server_port}/", output, expected_model)
+                review(f"http://127.0.0.1:{server.server_port}/", output, release)
             finally:
                 server.shutdown()
     if summary := os.getenv("GITHUB_STEP_SUMMARY"):

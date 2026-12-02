@@ -1,0 +1,45 @@
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+
+process.chdir(fileURLToPath(new URL('..', import.meta.url)));
+
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+const digestName = (name, extension, bytes) =>
+  `${name}.${digest(bytes).slice(0, 20)}.${extension}`;
+const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+const [model, motion, characterSource, htmlSource] = await Promise.all([
+  readFile('assets/character.glb'),
+  readFile('motion.js'),
+  readFile('characters.js', 'utf8'),
+  readFile('index.html', 'utf8'),
+]);
+
+function replaceMarker(source, marker, replacement) {
+  if (source.split(marker).length !== 2) throw new Error(`Expected one build marker: ${marker}`);
+  return source.replace(marker, () => replacement);
+}
+
+const modelPath = 'assets/' + digestName('character', 'glb', model);
+const characters = replaceMarker(characterSource,
+  "loadCharacters('assets/character.glb');", `loadCharacters('${modelPath}');`);
+const characterPath = digestName('characters', 'js', characters);
+const motionPath = digestName('motion', 'js', motion);
+let html = replaceMarker(htmlSource, 'src="characters.js"', `src="${characterPath}"`);
+html = replaceMarker(html, 'src="motion.js"', `src="${motionPath}"`);
+html = replaceMarker(html, '<small id="release"></small>',
+  `<small id="release">Build ${commit.slice(0, 7)} · Model ${digest(model).slice(0, 8)}</small>`);
+
+const release = { commit, modelPath, modelSha256: digest(model) };
+await rm('dist', { recursive: true, force: true });
+await mkdir('dist/assets', { recursive: true });
+await Promise.all([
+  writeFile('dist/index.html', html),
+  writeFile('dist/' + characterPath, characters),
+  writeFile('dist/' + motionPath, motion),
+  writeFile('dist/' + modelPath, model),
+  writeFile('dist/release.json', JSON.stringify(release, null, 2) + '\n'),
+  writeFile('dist/_headers', '/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n'),
+]);
+console.log(JSON.stringify(release));

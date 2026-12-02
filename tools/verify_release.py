@@ -1,0 +1,54 @@
+"""Verify the deployed HTML and model bytes for a Game 2 checkout."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import time
+from urllib.parse import urljoin
+from urllib.request import Request, urlopen
+
+
+def read(url):
+    request = Request(url, headers={"Cache-Control": "no-cache"})
+    with urlopen(request, timeout=12) as response:
+        return response.read()
+
+
+def verify(base_url, public, expected):
+    deployed = json.loads(read(urljoin(base_url, "release.json")))
+    if deployed != expected:
+        raise ValueError(f"Preview reports build {deployed.get('commit')}, expected {expected['commit']}")
+    if read(base_url) != (public / "index.html").read_bytes():
+        raise ValueError("Preview HTML differs from this build")
+    actual = hashlib.sha256(read(urljoin(base_url, expected["modelPath"]))).hexdigest()
+    if actual != expected["modelSha256"]:
+        raise ValueError(f"Preview model SHA-256 is {actual}, expected {expected['modelSha256']}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("url")
+    parser.add_argument("--attempts", type=int, default=1)
+    args = parser.parse_args()
+    if args.attempts < 1:
+        parser.error("--attempts must be at least 1")
+
+    root = Path(__file__).resolve().parents[1]
+    subprocess.run(["node", "tools/build-release.mjs"], cwd=root, check=True)
+    public = root / "dist"
+    expected = json.loads((public / "release.json").read_text())
+    base_url = args.url.rstrip("/") + "/"
+
+    for attempt in range(args.attempts):
+        try:
+            verify(base_url, public, expected)
+        except (OSError, ValueError) as error:
+            if attempt + 1 == args.attempts:
+                raise SystemExit(str(error)) from error
+            print(f"Waiting for deployment: {error}", flush=True)
+            time.sleep(10)
+        else:
+            print(f"Verified HTTP release {expected['commit']} at {base_url}")
+            break

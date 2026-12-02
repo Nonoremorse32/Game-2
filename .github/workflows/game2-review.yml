@@ -4,6 +4,9 @@ on:
     branches:
       - dave-preview
       - 'dave-preview/**'
+concurrency:
+  group: game2-review-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -27,3 +30,13 @@ jobs:
           path: review/
           retention-days: 3
           if-no-files-found: ignore
+  deployed-preview:
+    if: github.ref == 'refs/heads/dave-preview'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the public preview serves this commit and model
+        run: python tools/verify_release.py https://dave-preview-game-2.snowy-mouse-86e5.workers.dev/ --attempts 20
