@@ -509,7 +509,19 @@ async function loadIvyPartner(buffer,persist=true){
 }
 async function restoreIvy(){
   if(partnerRestoreStarted)return;partnerRestoreStarted=true;
-  try{const data=await savedPartner('get');if(data&&partnerImportToken===0)await loadIvyPartner(data,false);}catch(e){console.warn('Ivy restore',e);}
+  let data=null;
+  try{data=await savedPartner('get');}catch(e){console.warn('Ivy restore',e);}
+  if(partnerImportToken!==0)return;
+  if(!data){
+    try{
+      const response=await fetch('assets/ivy.glb');
+      if(response.ok){
+        const candidate=await response.arrayBuffer();
+        if(candidate.byteLength>=20&&new DataView(candidate).getUint32(0,true)===0x46546c67)data=candidate;
+      }
+    }catch(e){console.warn('Bundled Ivy unavailable',e);}
+  }
+  if(data&&partnerImportToken===0)await loadIvyPartner(data,false);
 }
 document.getElementById('ivy-file').onchange=async event=>{
   const file=event.target.files[0];event.target.value='';if(!file)return;
