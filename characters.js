@@ -311,26 +311,6 @@ function instantiateActor(container, actor, prefix, custom) {
       track.animation = copy;
     }
   }
-  if (!custom) {
-    // Use the imported cycle's opposing arm phases. Strengthen the sagittal
-    // motion directly, including joints that have no track in the idle clip.
-    for (const track of clips.get('walk')?.targetedAnimations || []) {
-      const {animation, target} = track;
-      const name = target.name;
-      if (animation.targetProperty !== 'rotationQuaternion' || !/UpperArm|Forearm|Shin/.test(name)) continue;
-      const arm = name.includes('UpperArm'), elbow = name.includes('Forearm');
-      const copy = animation.clone();
-      copy.setKeys(animation.getKeys().map(key => {
-        const angles=key.value.toEulerAngles();
-        const pitch=arm ? angles.x*1.37
-          : elbow ? (angles.x+.25)*1.45-.36
-          : B.Scalar.Clamp(angles.x*1.15,-.075,1.14);
-        return {...key,value:B.Quaternion.FromEulerAngles(pitch,
-          angles.y*(arm || elbow ? .82 : 1),angles.z)};
-      }));
-      track.animation = copy;
-    }
-  }
   // Stabilize foot yaw and roll in locomotion using the idle orientation.
   for (const mode of custom ? ['walk','run'] : []) {
     const clip=clips.get(mode);
@@ -362,7 +342,7 @@ function instantiateActor(container, actor, prefix, custom) {
   const animateSecondary = secondaryMotion(instance, actor, prefix);
   const joints = new Map((instance.skeletons[0]?.bones || []).map(b => [b.name.replace(prefix, ''), b.getTransformNode()]));
   return {
-    walkSpeed: custom ? 1.17 : 0.83,
+    walkSpeed: custom ? 1.17 : 0.66,
     joint(name) { return joints.get(name); },
     openHand(side,weight) { animateSecondary.openHand?.(side,weight); },
     closeHand(side,weight) { animateSecondary.closeHand?.(side,weight); },

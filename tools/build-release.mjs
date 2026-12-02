@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { finishHarley25 } from './harley-finish25.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +10,7 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const digestName = (name, extension, bytes) =>
   `${name}.${digest(bytes).slice(0, 20)}.${extension}`;
 const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-const [model, motion, characterSource, htmlSource, buildSource] = await Promise.all([
+const [sourceModel, motion, characterSource, htmlSource, buildSource] = await Promise.all([
   readFile('assets/character.glb'),
   readFile('motion.js'),
   readFile('characters.js', 'utf8'),
@@ -17,6 +18,7 @@ const [model, motion, characterSource, htmlSource, buildSource] = await Promise.
   readFile('BUILD_VERSION', 'utf8'),
 ]);
 
+const model = finishHarley25(sourceModel);
 const version = buildSource.trim();
 if (!/^\.\d{2,}$/.test(version)) throw new Error('Invalid BUILD_VERSION');
 
