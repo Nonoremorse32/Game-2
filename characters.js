@@ -6,10 +6,35 @@ function secondaryMotion(instance, actor, prefix) {
   const joints = new Map((instance.skeletons[0]?.bones || []).map(bone => [
     bone.name.replace(prefix, ''), bone.getTransformNode()
   ]));
+  // Hair follows the head, with a fixed root and independent angular inertia.
+  const head = joints.get('Head');
+  const hair = ['R','L'].map(side => {
+    const node = joints.get('Hair.' + side);
+    if (!head || !node) return null;
+    head.computeWorldMatrix(true);
+    node.computeWorldMatrix(true);
+    const anchor = node.getWorldMatrix().multiply(head.getWorldMatrix().clone().invert());
+    const scale = new B.Vector3(), rotation = new B.Quaternion(), position = new B.Vector3();
+    anchor.decompose(scale, rotation, position);
+    return {node, position, rotation, scale, angle: B.Vector3.Zero(), speed: B.Vector3.Zero()};
+  }).filter(Boolean);
+  let hairDrive = B.Vector3.Zero(), lastYaw = actor.rotation.y;
+  const hairObserver = s.onAfterAnimationsObservable.add(() => {
+    if (!head) return;
+    head.computeWorldMatrix(true);
+    for (const h of hair) {
+      const tilt = B.Quaternion.FromEulerAngles(h.angle.x, h.angle.y, h.angle.z);
+      const world = B.Matrix.Compose(h.scale, h.rotation.multiply(tilt), h.position).multiply(head.getWorldMatrix());
+      const local = h.node.parent ? world.multiply(h.node.parent.computeWorldMatrix(true).clone().invert()) : world;
+      const q = new B.Quaternion();
+      local.decompose(h.node.scaling, q, h.node.position);
+      h.node.rotationQuaternion = q;
+      h.node.computeWorldMatrix(true);
+    }
+  });
   const settings = [
     ['ChestSoft', 126, 13, .054, 1.15],
-    ['HipSoft', 156, 15, .045, .92],
-    ['Hair', 91, 12, .047, .68]
+    ['HipSoft', 156, 15, .045, .92]
   ];
   const springs = settings.flatMap(([name, stiffness, damping, limit, gain]) =>
     ['R', 'L'].map((side, i) => {
@@ -19,7 +44,7 @@ function secondaryMotion(instance, actor, prefix) {
         phase: i * Math.PI, displacement: B.Vector3.Zero(), velocity: B.Vector3.Zero(),
         impactOffset: B.Vector3.Zero(), impactVelocity: B.Vector3.Zero()};
     }).filter(Boolean));
-  if (!springs.length) return () => {};
+  if (!springs.length && !hair.length) { s.onAfterAnimationsObservable.remove(hairObserver); return () => {}; }
 
   const fingers = [...joints].filter(([name, node]) =>
     node && /^(Index|Middle|Ring|Little|Thumb)[123]\.[RL]$/.test(name));
@@ -51,6 +76,18 @@ function secondaryMotion(instance, actor, prefix) {
     const vertical = B.Scalar.Clamp(acceleration.y, -45, 45);
     const stride = {run: 2.35, walk: 1.25, dance: 2.15, drag: .43, turnleft: .7, turnright: .7}[state] || 0;
     phase += dt * 2 * Math.PI * stride * cadence;
+    const yawDelta = Math.atan2(Math.sin(actor.rotation.y-lastYaw), Math.cos(actor.rotation.y-lastYaw));
+    lastYaw = actor.rotation.y;
+    hairDrive.set(B.Scalar.Clamp(-forward*.013 + vertical*.003,-.22,.22),
+      B.Scalar.Clamp(-yawDelta/Math.max(dt,.001)*.045,-.24,.24),
+      B.Scalar.Clamp(lateral*.012,-.22,.22));
+    for (const h of hair) {
+      const n = Math.max(1,Math.ceil(dt*120)), stepHair=dt/n;
+      for(let i=0;i<n;i++) for(const axis of ['x','y','z']){
+        h.speed[axis]+=(48*(hairDrive[axis]-h.angle[axis])-10*h.speed[axis])*stepHair;
+        h.angle[axis]=B.Scalar.Clamp(h.angle[axis]+h.speed[axis]*stepHair,-.28,.28);
+      }
+    }
     const substeps = Math.ceil(dt * 120);
     const step = dt / substeps;
     for (const spring of springs) {
@@ -102,6 +139,7 @@ function secondaryMotion(instance, actor, prefix) {
         side * (flex + (stride ? .055 * Math.sin(phase + side) : 0)));
     }
   };
+  update.dispose = () => s.onAfterAnimationsObservable.remove(hairObserver);
   // A contact transfers velocity into the existing damped springs, not mesh scale.
   update.kick = (name, side, impulse) => {
     const spring = springs.find(x => x.name === name && x.node.name.endsWith('.' + side));
@@ -150,9 +188,11 @@ function instantiateActor(container, actor, prefix) {
       const neutral = idleTracks.get(track.target);
       if (anim.targetProperty !== 'rotationQuaternion' || !neutral) continue;
       let amount = 1;
-      if (/Pelvis|Spine|Chest|Neck|Head/i.test(name)) amount = mode === 'walk' ? .28 : .58;
-      else if (/Thigh|Shin|Foot|Toe/i.test(name)) amount = mode === 'walk' ? .68 : .86;
-      else if (/UpperArm|Forearm|Hand|Shoulder/i.test(name)) amount = mode === 'walk' ? .42 : .66;
+      if (/Pelvis|Spine|Chest|Neck|Head/i.test(name)) amount = mode === 'walk' ? .18 : .45;
+      else if (/Thigh/i.test(name)) amount = mode === 'walk' ? .60 : .82;
+      else if (/Shin/i.test(name)) amount = mode === 'walk' ? .45 : .68;
+      else if (/Foot|Toe/i.test(name)) amount = mode === 'walk' ? .18 : .30;
+      else if (/UpperArm|Forearm|Hand|Shoulder/i.test(name)) amount = mode === 'walk' ? .30 : .52;
       if (amount === 1) continue;
       const copy = anim.clone();
       copy.setKeys(anim.getKeys().map(key => ({...key,
@@ -188,6 +228,7 @@ function instantiateActor(container, actor, prefix) {
       }
     },
     dispose() {
+      animateSecondary.dispose?.();
       instance.dispose();
       mount.dispose();
     }
