@@ -24,6 +24,10 @@ def verify(base_url, public, expected):
     deployed = json.loads(read(urljoin(base_url, "release.json")))
     if deployed != expected:
         raise ValueError(f"Preview reports build {deployed.get('commit')}, expected {expected['commit']}")
+    if expected.get("ivyPath"):
+        ivy_digest = hashlib.sha256(read(urljoin(base_url, expected["ivyPath"]))).hexdigest()
+        if ivy_digest != expected["ivySha256"]:
+            raise ValueError(f"Preview Ivy SHA-256 is {ivy_digest}, expected {expected['ivySha256']}")
     if read(base_url) != (public / "index.html").read_bytes():
         raise ValueError("Preview HTML differs from this build")
     actual = hashlib.sha256(read(urljoin(base_url, expected["modelPath"]))).hexdigest()

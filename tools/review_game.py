@@ -40,7 +40,8 @@ def review(url, output, release):
         print(proof)
         (output / "loaded-model.txt").write_text(proof)
 
-        expect(page.locator("#status")).to_contain_text("Character ready", timeout=45_000)
+        expected_status = "Harley + Ivy ready" if release.get("ivyPath") else "Character ready"
+        expect(page.locator("#status")).to_contain_text(expected_status, timeout=45_000)
         expect(page.locator("#view")).to_be_visible()
         expect(page.locator("#release")).to_contain_text("Build " + release["version"])
         expect(page.locator("#release")).to_contain_text(release["commit"][:7])
