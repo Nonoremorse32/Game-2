@@ -1,0 +1,63 @@
+name: Blender capability check
+on:
+  push:
+    branches: [blender-capability-check]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install --quiet bpy==4.3.0
+      - name: Test Blender import, edit, export and render
+        run: |
+          python - <<'PY'
+          import bpy, os, base64
+          from mathutils import Vector
+          bpy.ops.wm.read_factory_settings(use_empty=True)
+          bpy.ops.import_scene.gltf(filepath=os.path.abspath('assets/character.glb'))
+          meshes=[o for o in bpy.context.scene.objects if o.type=='MESH']
+          rigs=[o for o in bpy.context.scene.objects if o.type=='ARMATURE']
+          print('BLENDER_VERSION',bpy.app.version_string,flush=True)
+          print('IMPORT',[(o.name,len(o.data.vertices),len(o.data.polygons)) for o in meshes], 'RIGS',len(rigs),'ACTIONS',len(bpy.data.actions),flush=True)
+          assert meshes and rigs
+          mesh=meshes[0]
+          bpy.context.view_layer.objects.active=mesh
+          mesh.select_set(True)
+          bpy.ops.object.shade_smooth()
+          bpy.ops.export_scene.gltf(filepath='/tmp/blender-test.glb',export_format='GLB')
+          print('EXPORT_BYTES',os.path.getsize('/tmp/blender-test.glb'),flush=True)
+          coords=[o.matrix_world @ Vector(v) for o in meshes for v in o.bound_box]
+          lo=Vector(tuple(min(v[i] for v in coords) for i in range(3)))
+          hi=Vector(tuple(max(v[i] for v in coords) for i in range(3)))
+          height=hi.z-lo.z
+          target=Vector(((lo.x+hi.x)/2,(lo.y+hi.y)/2,hi.z-height*.12))
+          bpy.ops.object.camera_add(location=target+Vector((0,-height*1.7,0)))
+          cam=bpy.context.object
+          cam.rotation_euler=(target-cam.location).to_track_quat('-Z','Y').to_euler()
+          cam.data.type='ORTHO'
+          cam.data.ortho_scale=height*.30
+          sc=bpy.context.scene
+          sc.camera=cam
+          sc.render.engine='CYCLES'
+          sc.cycles.samples=8
+          sc.cycles.device='CPU'
+          sc.world=bpy.data.worlds.new('Studio')
+          sc.world.use_nodes=True
+          sc.world.node_tree.nodes['Background'].inputs[0].default_value=(.35,.35,.35,1)
+          for offset in [(-1,-2,2),(1,-1,1)]:
+              bpy.ops.object.light_add(type='AREA',location=target+Vector(offset)*height)
+              l=bpy.context.object;l.data.energy=250;l.data.shape='DISK';l.data.size=height*2
+              l.rotation_euler=(target-l.location).to_track_quat('-Z','Y').to_euler()
+          sc.render.resolution_x=256;sc.render.resolution_y=256;sc.render.resolution_percentage=100
+          sc.render.image_settings.file_format='JPEG';sc.render.image_settings.quality=75
+          sc.render.filepath='/tmp/blender-preview.jpg'
+          bpy.ops.render.render(write_still=True)
+          print('RENDER_BYTES',os.path.getsize(sc.render.filepath),flush=True)
+          print('PREVIEW_BASE64:'+base64.b64encode(open(sc.render.filepath,'rb').read()).decode(),flush=True)
+          PY
