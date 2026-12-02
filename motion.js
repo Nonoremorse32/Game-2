@@ -7,20 +7,20 @@ function addSmoothBelly(clips,instance,prefix){
   const group=new B.AnimationGroup(prefix+'dance',s);
   const duration=240;
   const pose=(joint,t)=>{
-    const p=2*Math.PI*t, swing=Math.sin(2*p), lift=Math.sin(4*p), circle=Math.cos(2*p);
+    const p=2*Math.PI*t, swing=Math.sin(2*p), lift=Math.sin(4*p), circle=Math.cos(2*p), shimmy=Math.sin(12*p)*(.35+.65*Math.pow(Math.sin(p),2));
     const side=joint.endsWith('.R')?1:-1;
     const wave=.5+.5*Math.sin(p+side*Math.PI/2);
-    if(joint==='Pelvis')return [.022*circle,.075*swing,.065*lift];
-    if(joint==='Spine')return [.025*Math.sin(p),-.055*swing,-.045*lift];
-    if(joint==='Spine1')return [.018*circle,.035*Math.sin(2*p+.5),-.025*lift];
-    if(joint==='Chest')return [.020*Math.cos(p),.045*Math.sin(2*p+.8),.025*swing];
+    if(joint==='Pelvis')return [.085*circle,.22*swing,.17*lift+.035*shimmy];
+    if(joint==='Spine')return [.065*Math.sin(p),-.13*swing,-.095*lift];
+    if(joint==='Spine1')return [.045*circle,.085*Math.sin(2*p+.5),-.052*lift];
+    if(joint==='Chest')return [.055*Math.cos(p),.10*Math.sin(2*p+.8),.065*swing];
     if(joint==='Neck')return [0,-.025*swing,-.025*swing];
     if(joint==='Head')return [.018*Math.sin(p),.045*Math.sin(p),.035*Math.sin(p+.5)];
-    if(joint.startsWith('Thigh.'))return [-.035-.025*side*lift,-.025*swing,-.035*lift];
-    if(joint.startsWith('Shin.'))return [.055+.018*side*lift,0,0];
+    if(joint.startsWith('Thigh.'))return [-.075-.065*side*lift,-.035*swing,-.055*lift];
+    if(joint.startsWith('Shin.'))return [.12+.045*side*lift,0,0];
     if(joint.startsWith('Foot.'))return [-.022,0,0];
-    if(joint.startsWith('UpperArm.'))return [-.20-.28*wave,0,-side*(.31+.20*wave)];
-    if(joint.startsWith('Forearm.'))return [-.32-.24*wave,0,side*(.11+.10*Math.sin(p+side*.7))];
+    if(joint.startsWith('UpperArm.'))return [-.30-.48*wave,0,-side*(.40+.28*wave)];
+    if(joint.startsWith('Forearm.'))return [-.40-.36*wave,0,side*(.16+.15*Math.sin(p+side*.7))];
     if(joint.startsWith('Hand.'))return [.055*Math.sin(2*p+side),.035*side*Math.cos(p),.065*side*Math.sin(p)];
     return [0,0,0];
   };
@@ -179,6 +179,7 @@ let jumpTime = 0, dancing = false, dragging = false;
 const dragButton = document.getElementById('drag');
 const hugButton = document.getElementById('hug');
 let hugSession = null;
+let dancePoseTime=0,dancePoseActive=false,dancePoseWeight=0;
 const tapButton = document.getElementById('playtap');
 // Synthesized sound effects: no downloaded samples or speech service needed.
 let interactionAudio=null;
@@ -315,6 +316,7 @@ function aimArm(upper,elbow,hand,target,weight,root=player,sideSign=1,poleDown=.
 }
 s.onAfterAnimationsObservable.add(()=>{
   if(hugSession){poseHug();return;}
+  if(dancePoseActive){poseDanceArms();return;}
   const move=tapSession;
   if(!move)return;
   const actor=visuals[0].character, partner=visuals[1].character;
@@ -377,7 +379,9 @@ function canHug() {
   return !tapSession && !hugSession && !dragging && !jumpTime &&
     B.Vector3.DistanceSquared(player.position, npc.position) <= 1.05 ** 2;
 }
+function canKiss(){return !!hugSession && !hugSession.kissed && hugSession.elapsed>=1.05 && hugSession.elapsed<4.9;}
 function hug() {
+  if(hugSession){if(canKiss()){hugSession.kissed=true;hugSession.kissTime=0.001;}return;}
   if(typeof waterBusy==='function'&&waterBusy())return;
   if (!canHug()) return;
   const delta = npc.position.subtract(player.position);
@@ -388,18 +392,25 @@ function hug() {
   // Shift the feet slightly sideways so the shoulders can meet without lining up both faces.
   const offset = forward.scale(.190).addInPlace(across.scale(.022));
   hugSession = {elapsed: 0, playerStart: player.position.clone(), npcStart: npc.position.clone(),
-    playerEnd: middle.subtract(offset), npcEnd: middle.add(offset), angle,forward, handErrors:[]};
+    playerEnd: middle.subtract(offset), npcEnd: middle.add(offset), angle,forward, handErrors:[],kissed:false,kissTime:0,kissBlend:0};
   greeting = 0;
   dancing = false;
 }
 function stepHug(dt) {
   const move = hugSession;
   if (!move) return;
-  move.elapsed += dt;
+  if(move.kissTime>0){
+    move.kissTime+=dt;
+    move.kissBlend=easeTap(move.kissTime/.65)*(1-easeTap((move.kissTime-3.05)/.72));
+    if(move.kissTime>=3.8){move.kissTime=0;move.kissBlend=0;}
+  }else move.elapsed += dt;
   const blend=easeTap((move.elapsed-.10)/.70);
   const release=easeTap((move.elapsed-5.58)/.92);
   player.position.copyFrom(B.Vector3.Lerp(move.playerStart, move.playerEnd, blend)).subtractInPlace(move.forward.scale(.105*release));
   npc.position.copyFrom(B.Vector3.Lerp(move.npcStart, move.npcEnd, blend)).addInPlace(move.forward.scale(.105*release));
+  // A modest lean-in rather than pushing the torsos through one another.
+  player.position.addInPlace(move.forward.scale(.028*move.kissBlend));
+  npc.position.subtractInPlace(move.forward.scale(.028*move.kissBlend));
   face(player, Math.sin(move.angle), Math.cos(move.angle), dt);
   face(npc, -Math.sin(move.angle), -Math.cos(move.angle), dt);
   if (move.elapsed >= 6.65) hugSession = null;
@@ -422,21 +433,58 @@ function poseHug(){
       const pelvis=b.joint('Pelvis'), hip=b.joint('Thigh.'+opposite);
       if(!u||!e||!w||!f||!pelvis||!hip)continue;
       const hipPoint=jointPoint(hip),pelvisPoint=jointPoint(pelvis);
-      const outward=otherRight.scale(-sign);
-      const target=B.Vector3.Lerp(hipPoint,pelvisPoint,.26)
-        .add(outward.scale(.052)).subtract(otherForward.scale(.035));
-      target.y+=.045+(side==='R'?.015:0)+.004*Math.sin(t*2.2+i);
-      const palmDirection=otherForward.scale(-.53).subtract(outward.scale(.24)).add(new B.Vector3(0,-.48,0)).normalize();
+      const otherHip=b.joint('Thigh.'+side);
+      const hipCenter=otherHip?B.Vector3.Lerp(hipPoint,jointPoint(otherHip),.5):pelvisPoint;
+      const lateralSign=Math.sign(B.Vector3.Dot(hipPoint.subtract(hipCenter),otherRight))||-sign;
+      const outward=otherRight.scale(lateralSign);
+      // Pad the outside of the hip by the full soft-tissue thickness plus palm clearance.
+      const target=hipPoint.add(outward.scale(.135)).add(otherForward.scale(.025));
+      target.y+=.065+(side==='R'?.015:0)+.004*Math.sin(t*2.2+i);
+      // Fingers follow the surface downward; no inward-pointing wrist.
+      const palmDirection=otherForward.scale(-.23).add(new B.Vector3(0,-.96,0)).normalize();
       const palmLength=B.Vector3.Distance(jointPoint(w),jointPoint(f))*.52;
       const wrist=target.subtract(palmDirection.scale(palmLength));
       // Preserve flexion: the wrist never demands more than 93% of arm length.
-      aimArm(u,e,w,wrist,weight,root,sign,.25,.93);
-      aimJoint(w,f,jointPoint(w).add(palmDirection),weight*.72);
+      aimArm(u,e,w,wrist.add(outward.scale(.022)),weight,root,sign,.30,.96);
+      aimJoint(w,f,jointPoint(w).add(palmDirection),weight);
       a.openHand?.(side,weight*.88);
       errors.push(B.Vector3.Distance(B.Vector3.Lerp(jointPoint(w),jointPoint(f),.55),target));
     }
+    if(h.kissBlend>0){
+      const neck=a.joint('Neck'),head=a.joint('Head');
+      if(neck&&head){
+        const forward=new B.Vector3(Math.sin(root.rotation.y),0,Math.cos(root.rotation.y));
+        const right=new B.Vector3(Math.cos(root.rotation.y),0,-Math.sin(root.rotation.y));
+        const hp=jointPoint(head), np=jointPoint(neck), length=B.Vector3.Distance(hp,np);
+        // Opposing world-space head tilts keep noses offset as both lean in.
+        const goal=hp.add(forward.scale(length*.25)).add(right.scale(length*.13));
+        aimJoint(neck,head,goal,h.kissBlend*.85);
+        const q=head.rotationQuaternion||B.Quaternion.FromEulerAngles(head.rotation.x,head.rotation.y,head.rotation.z);
+        head.rotationQuaternion=q.multiply(B.Quaternion.FromEulerAngles(-.09*h.kissBlend,.035*h.kissBlend,.16*h.kissBlend)).normalize();
+      }
+    }
   }
   h.handErrors=errors;
+}
+function poseDanceArms(){
+  const a=visuals[0].character;
+  if(!a)return;
+  const forward=new B.Vector3(Math.sin(player.rotation.y),0,Math.cos(player.rotation.y));
+  const right=new B.Vector3(Math.cos(player.rotation.y),0,-Math.sin(player.rotation.y));
+  const phase=dancePoseTime*Math.PI/4;
+  for(const side of ['R','L']){
+    const sign=side==='R'?1:-1, u=a.joint('UpperArm.'+side),e=a.joint('Forearm.'+side),w=a.joint('Hand.'+side),f=a.joint('Middle1.'+side);
+    if(!u||!e||!w||!f)continue;
+    const shoulder=jointPoint(u),length=B.Vector3.Distance(shoulder,jointPoint(e))+B.Vector3.Distance(jointPoint(e),jointPoint(w));
+    const wave=.5+.5*Math.sin(phase+sign*Math.PI/2), ripple=Math.sin(phase*2+sign*.6);
+    // Sweep each hand in its own outside half-space from waist to above shoulder.
+    const target=shoulder.add(right.scale(sign*length*(.53+.23*wave)))
+      .add(forward.scale(length*(.18+.16*ripple))).add(new B.Vector3(0,length*(-.52+1.02*wave),0));
+    aimArm(u,e,w,target,dancePoseWeight,player,sign,.42,.94);
+    const tangent=right.scale(sign*.40).add(new B.Vector3(0,.38+.45*wave,0)).add(forward.scale(.15)).normalize();
+    aimJoint(w,f,jointPoint(w).add(tangent),dancePoseWeight*.72);
+    a.openHand?.(side,dancePoseWeight*.8);
+  }
 }
 hugButton.onclick = hug;
 
@@ -585,6 +633,11 @@ function walk(root, visual, dx, dz, speed, dt) {
     }
   }
   if (root === player && distance > .10) dancing = false;
+  if(root===player){
+    dancePoseActive=state==='dance';
+    if(dancePoseActive){dancePoseTime=(dancePoseTime+dt)%8;dancePoseWeight=Math.min(1,dancePoseWeight+dt*3);}
+    else {dancePoseTime=0;dancePoseWeight=0;}
+  }
   visual.character?.pose(state, dt, cadence);
   for (let i=0; i<visual.limbs.length; i++) {
     const swinging = state === 'walk' || state === 'run';
