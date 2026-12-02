@@ -18,7 +18,7 @@ jobs:
       - run: |
           python - <<'PY'
           import hashlib, urllib.request, pathlib
-          url='https://dave-preview-game-2.snowy-mouse-86e5.workers.dev/'
+          url='https://266f2f1f-game-2.snowy-mouse-86e5.workers.dev/'
           expected=hashlib.sha256(pathlib.Path('assets/character.glb').read_bytes()).hexdigest()
           with urllib.request.urlopen(url,timeout=30) as response:
               print('Preview HTML:',response.status,response.url,flush=True)
@@ -39,7 +39,7 @@ jobs:
           from pathlib import Path
           import hashlib
           from urllib.parse import urlsplit
-          url='https://dave-preview-game-2.snowy-mouse-86e5.workers.dev/'
+          url='https://266f2f1f-game-2.snowy-mouse-86e5.workers.dev/'
           expected=hashlib.sha256(Path('assets/character.glb').read_bytes()).hexdigest()
           with sync_playwright() as p:
               browser=p.webkit.launch()
