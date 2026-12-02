@@ -1,13 +1,18 @@
+import argparse
 import functools
+import hashlib
 import http.server
 import os
 from pathlib import Path
 import threading
+from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
 
-def review(url, output):
+def review(url, output, expected_model):
+    model_path = "/assets/character.glb"
+    expected_digest = hashlib.sha256(expected_model.read_bytes()).hexdigest()
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(args=["--enable-unsafe-swiftshader"])
         page = browser.new_page(
@@ -18,7 +23,21 @@ def review(url, output):
         )
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto(url, wait_until="domcontentloaded")
+        with page.expect_response(
+            lambda response: urlsplit(response.url).path.endswith(model_path),
+            timeout=45_000,
+        ) as requested_model:
+            page.goto(url, wait_until="domcontentloaded")
+        loaded_model = requested_model.value
+        if not loaded_model.ok:
+            raise RuntimeError(f"Game requested {loaded_model.url}, which returned HTTP {loaded_model.status}")
+        actual_digest = hashlib.sha256(loaded_model.body()).hexdigest()
+        if actual_digest != expected_digest:
+            raise RuntimeError(f"{loaded_model.url} served {actual_digest}; this commit expects {expected_digest}")
+        proof = f"Game loaded {loaded_model.url}\nSHA-256 {actual_digest}\n"
+        print(proof)
+        (output / "loaded-model.txt").write_text(proof)
+
         expect(page.locator("#status")).to_contain_text("Character ready", timeout=45_000)
         expect(page.locator("#view")).to_be_visible()
         page.evaluate("""() => {
@@ -62,23 +81,45 @@ def review(url, output):
               s.render();
             }""", [name, angle, distance, height])
             page.screenshot(path=output / f"{name}.png", scale="css")
+        for name, scene_frame in [("walk-first-step", 8), ("walk-opposite-step", 42)]:
+            page.evaluate("""frame => {
+              cam.target.set(player.position.x, 1, player.position.z);
+              cam.alpha = player.rotation.y + 0.90;
+              cam.radius = 2.65;
+              player.computeWorldMatrix(true);
+              const walk = s.animationGroups.find(group => group.name === 'player-Walk');
+              const idle = s.animationGroups.find(group => group.name === 'player-Idle');
+              idle.stop();
+              walk.start(true);
+              walk.goToFrame(frame);
+              walk.pause();
+              s.render();
+            }""", scene_frame)
+            page.screenshot(path=output / f"{name}.png", scale="css")
         browser.close()
         if errors:
             raise RuntimeError("\n".join(errors))
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Review the Game 2 build and verify the default character bytes.")
+    parser.add_argument("--url", help="Test an existing Cloudflare preview instead of serving this checkout.")
+    args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     output = root / "review"
     output.mkdir(exist_ok=True)
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=root)
-    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        try:
-            review(f"http://127.0.0.1:{server.server_port}/", output)
-        finally:
-            server.shutdown()
+    expected_model = root / "assets" / "character.glb"
+    if args.url:
+        review(args.url, output, expected_model)
+    else:
+        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=root)
+        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                review(f"http://127.0.0.1:{server.server_port}/", output, expected_model)
+            finally:
+                server.shutdown()
     if summary := os.getenv("GITHUB_STEP_SUMMARY"):
         with open(summary, "a") as file:
-            file.write("Game loaded, both rigs rendered, and greet, walk, run, and idle passed. "
-                       "Inspect the six attached views before accepting any visual changes.\n")
+            file.write("The default game loaded the exact GLB in this commit. Both rigs rendered and greet, walk, run, and idle passed. "
+                       "Inspect the attached views before accepting any visual changes.\n")

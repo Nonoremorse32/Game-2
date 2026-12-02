@@ -8,6 +8,13 @@ Give Dave the latest commit or relevant files, one requested result, and any scr
 
 ## What the review covers
 
-The [Actions tab](https://github.com/Nonoremorse32/Game-2/actions) shows whether Game 2 loaded at phone dimensions and exercised greet, walk, run, and idle. An archive on the run contains player face, three-quarter, both sides, and back views, plus an NPC view. A passing check proves those functions ran. It takes a visual comparison with the baseline to judge whether paint or geometry looks better, and Safari on an actual phone to judge device performance.
+The [Actions tab](https://github.com/Nonoremorse32/Game-2/actions) shows whether Game 2 loaded at phone dimensions and exercised greet, walk, run, and idle. An archive on the run contains player face, three-quarter, both sides, and back views, plus an NPC view and two paused walk poses. The run also checks the SHA-256 of the GLB actually fetched by the default game against the file in the candidate commit. A passing check proves those functions ran. It takes a visual comparison with the baseline to judge whether paint or geometry looks better, and Safari on an actual phone to judge device performance.
 
 Cloudflare can provide an in-browser preview of the same game branch if Preview Builds are enabled. Use the preview URL from that build or its pull request. Production remains tied to `main`.
+
+
+## Character changes that actually show up
+
+Game 2 boots from `index.html`, which loads `characters.js`. The default character call there loads `assets/character.glb` for both actors. A Blender export in a temp folder, a GitHub Actions archive, or a file imported by hand does not replace that asset. Export the candidate to `assets/character.glb` in the preview commit. Review the same camera angles from the baseline and candidate, including both paused walk poses. Keep the strongest verified change in the preview branch until Matt approves publishing.
+
+With a Cloudflare preview URL, run `python tools/review_game.py --url <preview-url>` from the candidate checkout to verify what that deployment serves. The automated branch check serves GitHub's checked-out commit, so its result alone does not verify a Cloudflare URL.
