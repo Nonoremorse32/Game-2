@@ -1,0 +1,31 @@
+name: Export Harley neckline and motion
+on:
+  push:
+    branches: [harley-motion-candidate]
+    paths: ['tools/harley-motion/**', '.github/workflows/harley-motion-candidate.yml']
+permissions:
+  contents: write
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build candidate
+        run: |
+          python -m pip install numpy==2.3.5 scipy==1.17.0 Pillow==13.0.0 matplotlib==3.10.8 triangle==20250106
+          git show 9f655218897f973e17a8d7bb2a0a50250efe2b83:assets/character.glb > /tmp/harley-motion-base.glb
+          python tools/harley-motion/refine.py /tmp/harley-motion-base.glb assets/character.glb
+          node tools/build-release.mjs
+      - name: Preserve candidate asset
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/character.glb
+          git commit -m 'Export the clean neck and articulated movement'
+          git push origin HEAD:harley-motion-candidate

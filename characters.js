@@ -16,20 +16,30 @@ function secondaryMotion(instance, actor, prefix) {
     const anchor = node.getWorldMatrix().multiply(head.getWorldMatrix().clone().invert());
     const scale = new B.Vector3(), rotation = new B.Quaternion(), position = new B.Vector3();
     anchor.decompose(scale, rotation, position);
-    return {node, position, rotation, scale, phase: side === 'R' ? 0 : Math.PI, angle: B.Vector3.Zero(), speed: B.Vector3.Zero()};
+    const sign = side === 'R' ? -1 : 1;
+    const chain = ['HairMid.', 'HairTip.'].map(name => joints.get(name + side)).filter(Boolean);
+    return {node, position, rotation, scale, sign, phase: sign < 0 ? 0 : Math.PI,
+      segments: [node, ...chain].map(part => ({part, angle: B.Vector3.Zero(), speed: B.Vector3.Zero(),
+        rest: (part.rotationQuaternion || B.Quaternion.Identity()).clone()}))};
   }).filter(Boolean);
-  let hairDrive = B.Vector3.Zero(), lastYaw = actor.rotation.y, hairTime = 0;
+  const hairDrive = B.Vector3.Zero();
+  let lastYaw = actor.rotation.y, hairTime = 0;
   const hairObserver = s.onAfterAnimationsObservable.add(() => {
     if (!head) return;
     head.computeWorldMatrix(true);
     for (const h of hair) {
-      const tilt = B.Quaternion.FromEulerAngles(h.angle.x, h.angle.y, h.angle.z);
+      const a = h.segments[0].angle;
+      const tilt = B.Quaternion.FromEulerAngles(a.x, a.y, a.z);
       const world = B.Matrix.Compose(h.scale, h.rotation.multiply(tilt), h.position).multiply(head.getWorldMatrix());
       const local = h.node.parent ? world.multiply(h.node.parent.computeWorldMatrix(true).clone().invert()) : world;
       const q = new B.Quaternion();
       local.decompose(h.node.scaling, q, h.node.position);
       h.node.rotationQuaternion = q;
       h.node.computeWorldMatrix(true);
+      for (const {part, angle, rest} of h.segments.slice(1)) {
+        part.rotationQuaternion = rest.multiply(B.Quaternion.FromEulerAngles(angle.x, angle.y, angle.z));
+        part.computeWorldMatrix(true);
+      }
     }
   });
   const settings = [
@@ -58,6 +68,10 @@ function secondaryMotion(instance, actor, prefix) {
     previous.copyFrom(actor.position);
     if (travel.lengthSquared() > .49) {
       lastVelocity.setAll(0);
+      lastYaw = actor.rotation.y;
+      for (const {segments} of hair) {
+        for (const {angle, speed} of segments) { angle.setAll(0); speed.setAll(0); }
+      }
       for (const spring of springs) {
         spring.displacement.setAll(0);
         spring.velocity.setAll(0);
@@ -79,17 +93,32 @@ function secondaryMotion(instance, actor, prefix) {
     hairTime += dt;
     const yawDelta = Math.atan2(Math.sin(actor.rotation.y-lastYaw), Math.cos(actor.rotation.y-lastYaw));
     lastYaw = actor.rotation.y;
-    hairDrive.set(B.Scalar.Clamp(-forward*.013 + vertical*.003,-.22,.22),
-      B.Scalar.Clamp(-yawDelta/Math.max(dt,.001)*.045,-.24,.24),
-      B.Scalar.Clamp(lateral*.012,-.22,.22));
+    hairDrive.set(B.Scalar.Clamp(-forward*.018 + vertical*.004,-.26,.26),
+      B.Scalar.Clamp(-yawDelta/Math.max(dt,.001)*.051,-.31,.31),
+      B.Scalar.Clamp(lateral*.016,-.26,.26));
+    const hairSteps = Math.max(1, Math.ceil(dt*120));
+    const hairStep = dt/hairSteps;
     for (const h of hair) {
-      const n = Math.max(1,Math.ceil(dt*120)), stepHair=dt/n;
-      const gaitSway = Math.min(.035, stride * .019) * Math.sin(phase + h.phase);
-      const drift = .008 * Math.sin(2.05 * hairTime + h.phase);
-      const target = hairDrive.add(new B.Vector3(gaitSway + drift, 0, gaitSway * .55 + drift * .45));
-      for(let i=0;i<n;i++) for(const axis of ['x','y','z']){
-        h.speed[axis]+=(48*(target[axis]-h.angle[axis])-10*h.speed[axis])*stepHair;
-        h.angle[axis]=B.Scalar.Clamp(h.angle[axis]+h.speed[axis]*stepHair,-.28,.28);
+      const gait = Math.min(.122, stride*.073)*Math.sin(phase+h.phase);
+      const drift = .011*Math.sin(2.05*hairTime+h.phase);
+      const base = hairDrive.add(new B.Vector3(gait+drift, 0, gait*.61+drift*.45));
+      for (let i=0; i<hairSteps; i++) {
+        h.segments.forEach(({angle, speed}, j) => {
+          const parent = j ? h.segments[j-1] : null;
+          const bend = [1, .72, .57][j];
+          const stiffness = [45, 35, 26][j];
+          const damping = [9, 6.7, 5.5][j];
+          for (const axis of ['x','y','z']) {
+            const follow = parent ? -.104*parent.speed[axis] : 0;
+            const wave = j && axis === 'z' ? .04*j*Math.sin(phase+h.phase-.58*j) : 0;
+            let target = bend*base[axis] + follow + wave;
+            // Limit swing toward the head and collar without pinning the ends.
+            if (axis==='z' && target*h.sign < 0) target *= .53;
+            const limit = j ? .23 : .29;
+            speed[axis] += (stiffness*(target-angle[axis])-damping*speed[axis])*hairStep;
+            angle[axis] = B.Scalar.Clamp(angle[axis]+speed[axis]*hairStep,-limit,limit);
+          }
+        });
       }
     }
     const substeps = Math.ceil(dt * 120);
@@ -184,7 +213,7 @@ function instantiateActor(container, actor, prefix, custom) {
   const idleTracks = new Map((clips.get('idle')?.targetedAnimations || [])
     .filter(t => t.animation.targetProperty === 'rotationQuaternion')
     .map(t => [t.target, t.animation.getKeys()[0]?.value]));
-  for (const mode of custom ? ['walk','run'] : ['run']) {
+  for (const mode of custom ? ['walk','run'] : []) {
     const clip = clips.get(mode);
     if (!clip) continue;
     for (const track of clip.targetedAnimations) {
@@ -206,7 +235,7 @@ function instantiateActor(container, actor, prefix, custom) {
     }
   }
   // Stabilize foot yaw and roll in locomotion using the idle orientation.
-  for (const mode of custom ? ['walk','run'] : ['run']) {
+  for (const mode of custom ? ['walk','run'] : []) {
     const clip=clips.get(mode);
     for(const track of clip?.targetedAnimations || []) {
       if(!/Foot|Toe/i.test(track.target.name||'') || track.animation.targetProperty!=='rotationQuaternion') continue;
