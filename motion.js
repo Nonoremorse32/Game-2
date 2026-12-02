@@ -1,3 +1,14 @@
+// Retarget the original Bad Influence mocap clip to the Game 2 skeleton.
+const bellyArchivePromise=(async()=>{const bytes=Uint8Array.from(atob(originalBelly590Packed),c=>c.charCodeAt(0));return await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json()})().catch(e=>{console.error('Belly dance archive',e);return null});
+function bellyJoint(name){const n=name.toLowerCase().replace(/^mixamorig\\d*:?/,'').replace(/[^a-z0-9]/g,'');const side=n.includes('left')?'L':n.includes('right')?'R':'';if(/finger|thumb|index|middle|ring|pinky|toe/.test(n))return null;if(side){if(/shoulder|clavicle/.test(n))return 'Shoulder.'+side;if(/forearm|lowerarm/.test(n))return 'Forearm.'+side;if(/upperarm|leftarm|rightarm/.test(n))return 'UpperArm.'+side;if(/hand|wrist/.test(n))return 'Hand.'+side;if(/upleg|upperleg|thigh/.test(n))return 'Thigh.'+side;if(/leg|shin|calf/.test(n))return 'Shin.'+side;if(/foot/.test(n))return 'Foot.'+side}if(/hips|pelvis/.test(n))return 'Pelvis';if(/spine2|spine3|chest/.test(n))return 'Chest';if(/spine1/.test(n))return 'Spine1';if(/spine/.test(n))return 'Spine';if(/neck/.test(n))return 'Neck';if(/head/.test(n))return 'Head';return null}
+function addOriginalBelly(clips,instance,prefix){
+ const nodes=new Map((instance.skeletons[0]?.bones||[]).map(b=>[b.name.replace(prefix,''),b.getTransformNode()]));
+ const rests=new Map([...nodes].filter(([k,n])=>n).map(([k,n])=>[k,(n.rotationQuaternion||B.Quaternion.FromEulerAngles(n.rotation.x,n.rotation.y,n.rotation.z)).clone()]));
+ return bellyArchivePromise.then(data=>{if(!data||!instance.rootNodes.length||instance.rootNodes[0].isDisposed())return;const sourceRests=new Map(data.bones.map(([name,parent,pos,q])=>[name,B.Quaternion.FromArray(q).normalize()]));
+ const group=new B.AnimationGroup(prefix+'dance',s);const used=new Set();for(const [track,ticks,encoded] of data.tracks){if(!track.endsWith('.quaternion'))continue;const name=track.slice(0,-11),joint=bellyJoint(name),node=nodes.get(joint),rest=rests.get(joint),sourceRest=sourceRests.get(name);if(!node||!rest||!sourceRest||used.has(joint))continue;used.add(joint);const keys=[];for(let i=0;i<ticks.length;i++){let q=B.Quaternion.FromArray(encoded.slice(i*4,i*4+4).map(v=>v/32767)).normalize();let delta=sourceRest.conjugate().multiply(q).normalize();if(delta.w<0)delta.scaleInPlace(-1);const cap=/Pelvis|Spine|Chest/.test(joint)?.42:/Forearm/.test(joint)?1.10:/UpperArm/.test(joint)?1.50:/Hand|Shoulder/.test(joint)?.52:1.0;const angle=2*Math.acos(B.Scalar.Clamp(delta.w,-1,1));if(angle>cap)delta=B.Quaternion.Slerp(B.Quaternion.Identity(),delta,cap/angle);keys.push({frame:ticks[i]/10000*30,value:rest.multiply(delta).normalize()})}if(keys.length<2)continue;const anim=new B.Animation(prefix+'belly-'+joint,'rotationQuaternion',30,B.Animation.ANIMATIONTYPE_QUATERNION,B.Animation.ANIMATIONLOOPMODE_CYCLE);anim.setKeys(keys);group.addTargetedAnimation(anim,node)}
+ if(group.targetedAnimations.length<7){group.dispose();throw Error('Insufficient belly dance joint mapping: '+used.size)}group.normalize(0,data.duration*30);clips.set('dance',group);instance.animationGroups.push(group);document.getElementById('dance').disabled=false;
+ }).catch(e=>console.error('Belly dance retarget',e))
+}
 // Supplement the imported locomotion clips on the fitted character's own joints.
 function addGesture(clips, instance, prefix, name, rotations) {
   const nodes = new Map();
@@ -21,6 +32,7 @@ function addGesture(clips, instance, prefix, name, rotations) {
 }
 
 function addCharacterMotions(clips, instance, prefix) {
+  addOriginalBelly(clips,instance,prefix);
   const pick = (x,y=0,z=0) => [[0,0,0,0],[8,x*.25,y*.25,z*.25],[17,x*.83,y*.83,z*.83],[23,x,y,z],[27,x,y,z],[34,x*.72,y*.72,z*.72],[44,x*.12,y*.12,z*.12],[48,0,0,0]];
   addGesture(clips, instance, prefix, 'pickup', {
     Spine: pick(.90,0,-.06), Pelvis: pick(.22),
@@ -78,14 +90,6 @@ function addCharacterMotions(clips, instance, prefix) {
     'Thigh.R': [[0,-.12,0,0],[12,-.03,0,0],[24,-.12,0,0]],
     'Forearm.R': [[0,-.37,0,0],[12,-.41,0,0],[24,-.37,0,0]],
     'Forearm.L': [[0,-.34,0,0],[12,-.40,0,0],[24,-.34,0,0]]
-  });
-  addGesture(clips, instance, prefix, 'dance', {
-    Pelvis: [[0,0,0,0],[8,0,.16,.12],[16,0,0,0],[24,0,-.16,-.12],[32,0,0,0]],
-    Spine: [[0,0,0,0],[8,.13,-.20,-.10],[16,0,0,0],[24,.13,.20,.10],[32,0,0,0]],
-    'UpperArm.R': [[0,0,0,-.28],[8,-.43,0,-.68],[24,.19,0,-.34],[32,0,0,-.28]],
-    'UpperArm.L': [[0,0,0,.28],[8,.19,0,.34],[24,-.43,0,.68],[32,0,0,.28]],
-    'Shin.R': [[0,0,0,0],[8,.22,0,0],[16,0,0,0],[32,0,0,0]],
-    'Shin.L': [[0,0,0,0],[16,0,0,0],[24,.22,0,0],[32,0,0,0]]
   });
   // These are base poses; hand contact is resolved by two-link IK after animation evaluation.
   for (const kind of ['front', 'back']) {
