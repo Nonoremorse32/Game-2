@@ -1,7 +1,7 @@
 name: Water fight review
 on:
   push:
-    branches: [water-fight-18]
+    branches: [water-fight-18, water-polish-19, dave-preview]
   workflow_dispatch:
 permissions:
   contents: read
