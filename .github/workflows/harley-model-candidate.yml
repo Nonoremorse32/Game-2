@@ -1,0 +1,29 @@
+name: Export Harley model candidate
+on:
+  push:
+    branches: [harley-model-candidate]
+    paths: ['tools/harley-export/**', '.github/workflows/harley-model-candidate.yml']
+permissions:
+  contents: write
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Rebuild and check character
+        run: |
+          python -m pip install numpy==2.3.5 scipy==1.17.0 Pillow==13.0.0 matplotlib==3.10.8
+          python tools/harley-export/gait.py
+          node tools/build-release.mjs
+          sha256sum assets/character.glb
+      - name: Commit the exported playable model to the isolated branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/character.glb
+          git commit -m 'Export the revised Harley character and walk cycle'
+          git push origin HEAD:harley-model-candidate

@@ -495,7 +495,8 @@ function walk(root, visual, dx, dz, speed, dt) {
       const moved = moveOnGround(root, Math.sin(root.rotation.y)*step, Math.cos(root.rotation.y)*step);
       if (moved > dt*.035) {
         state = speed > 2 ? 'run' : 'walk';
-        cadence = B.Scalar.Clamp(moved / Math.max(.0001,dt) / (state === 'run' ? 2.45 : 1.17), .4, 1.65);
+        const clipSpeed = state === 'run' ? 2.45 : (visual.character?.walkSpeed ?? 1.17);
+        cadence = B.Scalar.Clamp(moved / Math.max(.0001,dt) / clipSpeed, .35, 2.0);
       }
     }
   }
