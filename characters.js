@@ -391,8 +391,139 @@ function instantiateActor(container, actor, prefix, custom) {
   };
 }
 
+
+/* A fitted partner retains its own geometry, bone centers and skin weights.
+   Copy the current Harley locomotion clips by joint NAME rather than joint index. */
+let harleyRigURL=null, partnerImportToken=0, partnerRestoreStarted=false;
+function readRigGLB(buffer){
+  const bytes=new Uint8Array(buffer),d=new DataView(buffer);
+  if(d.getUint32(0,true)!==0x46546c67||d.getUint32(4,true)!==2||d.getUint32(8,true)!==bytes.length)throw Error('Invalid GLB 2.0 file');
+  let json=null,bin=null;
+  for(let at=12;at+8<=bytes.length;){
+    const length=d.getUint32(at,true),type=d.getUint32(at+4,true);at+=8;
+    if(at+length>bytes.length)throw Error('Truncated GLB chunk');
+    if(type===0x4e4f534a)json=JSON.parse(new TextDecoder().decode(bytes.subarray(at,at+length)));
+    if(type===0x004e4942)bin=bytes.subarray(at,at+length);
+    at+=length;
+  }
+  if(!json||!bin)throw Error('GLB has no mesh buffer');
+  return {json,bin};
+}
+function encodeRigGLB(json,bin){
+  const raw=new TextEncoder().encode(JSON.stringify(json)),jlen=(raw.length+3)&~3,blen=(bin.length+3)&~3;
+  const bytes=new Uint8Array(28+jlen+blen),d=new DataView(bytes.buffer);
+  d.setUint32(0,0x46546c67,true);d.setUint32(4,2,true);d.setUint32(8,bytes.length,true);
+  d.setUint32(12,jlen,true);d.setUint32(16,0x4e4f534a,true);
+  bytes.fill(32,20,20+jlen);bytes.set(raw,20);
+  d.setUint32(20+jlen,blen,true);d.setUint32(24+jlen,0x004e4942,true);bytes.set(bin,28+jlen);
+  return bytes;
+}
+function attachHarleyClips(ivyBuffer,harleyBuffer){
+  const target=readRigGLB(ivyBuffer), source=readRigGLB(harleyBuffer);
+  const j=target.json,r=source.json;
+  if(j.extras?.game2Rig!=='harley-compatible'||!j.skins?.[0]||!j.meshes?.length)throw Error('Select the fitted Poison_Ivy_Harley_Rig.glb file');
+  const nodeIndex=new Map(j.nodes.map((n,i)=>[n.name,i]));
+  const missing=r.skins[0].joints.map(i=>r.nodes[i].name).filter(n=>!nodeIndex.has(n));
+  if(missing.length)throw Error('Rig joints missing: '+missing.join(', '));
+  const chunks=[{at:0,bytes:target.bin}];let end=target.bin.length;
+  const viewMap=new Map(),accessorMap=new Map();
+  function cloneView(i){
+    if(viewMap.has(i))return viewMap.get(i);
+    const src=r.bufferViews[i];if(src.buffer!==0)throw Error('External animation buffer unsupported');
+    const offset=src.byteOffset||0,bytes=source.bin.slice(offset,offset+src.byteLength);
+    end=(end+3)&~3;const at=end;end+=bytes.length;chunks.push({at,bytes});
+    const result=j.bufferViews.length;j.bufferViews.push({...src,buffer:0,byteOffset:at});viewMap.set(i,result);return result;
+  }
+  function cloneAccessor(i){
+    if(accessorMap.has(i))return accessorMap.get(i);
+    const a=r.accessors[i];if(a.sparse)throw Error('Sparse animation accessor unsupported');
+    const result=j.accessors.length;j.accessors.push({...a,bufferView:cloneView(a.bufferView)});accessorMap.set(i,result);return result;
+  }
+  const moves=[];
+  j.animations=(r.animations||[]).filter(a=>['idle','walk','run'].includes(a.name.toLowerCase())).map(a=>{
+    const samplers=a.samplers.map(k=>({...k,input:cloneAccessor(k.input),output:cloneAccessor(k.output)}));
+    const channels=a.channels.map(ch=>{
+      const node=r.nodes[ch.target.node],dest=nodeIndex.get(node.name);
+      if(dest===undefined)throw Error('Animation joint missing: '+node.name);
+      if(ch.target.path==='translation'){
+        const from=node.translation||[0,0,0],to=j.nodes[dest].translation||[0,0,0];
+        moves.push({access:samplers[ch.sampler].output,delta:to.map((x,k)=>x-from[k]),interpolation:samplers[ch.sampler].interpolation});
+      }
+      return {...ch,target:{...ch.target,node:dest}};
+    });
+    return {...a,samplers,channels};
+  });
+  if(j.animations.length!==3)throw Error('Expected Harley idle, walk and run clips');
+  const bin=new Uint8Array(end);for(const c of chunks)bin.set(c.bytes,c.at);
+  const dv=new DataView(bin.buffer),done=new Set();
+  for(const m of moves){
+    if(done.has(m.access))continue;done.add(m.access);
+    const a=j.accessors[m.access],v=j.bufferViews[a.bufferView];
+    if(a.componentType!==5126||a.type!=='VEC3')throw Error('Unexpected animation translation type');
+    const start=(v.byteOffset||0)+(a.byteOffset||0),stride=v.byteStride||12;
+    for(let i=0;i<a.count;i++){
+      if(m.interpolation==='CUBICSPLINE'&&i%3!==1)continue;
+      for(let k=0;k<3;k++){const p=start+i*stride+k*4;dv.setFloat32(p,dv.getFloat32(p,true)+m.delta[k],true);}
+    }
+    delete a.min;delete a.max;
+  }
+  j.buffers[0].byteLength=bin.length;
+  return encodeRigGLB(j,bin);
+}
+function partnerDB(){
+  return new Promise((resolve,reject)=>{
+    const q=indexedDB.open('game2-fitted-partner',1);
+    q.onupgradeneeded=()=>q.result.createObjectStore('rigs');
+    q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);
+  });
+}
+async function savedPartner(mode,data){
+  const db=await partnerDB();
+  try{return await new Promise((resolve,reject)=>{
+    const tx=db.transaction('rigs',mode==='get'?'readonly':'readwrite'),store=tx.objectStore('rigs');
+    const q=mode==='get'?store.get('ivy'):mode==='delete'?store.delete('ivy'):store.put(data,'ivy');
+    tx.oncomplete=()=>resolve(q.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
+  });}finally{db.close();}
+}
+async function loadIvyPartner(buffer,persist=true){
+  if(!activeCharacters?.replacePartner||!harleyRigURL){statusLine.textContent='Wait for Harley to finish loading, then import Ivy';return;}
+  const token=++partnerImportToken, owner=activeCharacters;
+  let container=null,character=null,objectURL=null;
+  try{
+    statusLine.textContent='Fitting Ivy · loading shared animations…';
+    const response=await fetch(harleyRigURL);if(!response.ok)throw Error('Harley animation source unavailable');
+    const fitted=attachHarleyClips(buffer,await response.arrayBuffer());
+    if(token!==partnerImportToken||owner!==activeCharacters)return;
+    objectURL=URL.createObjectURL(new Blob([fitted],{type:'model/gltf-binary'}));
+    container=await B.SceneLoader.LoadAssetContainerAsync('',objectURL,s,null,'.glb');
+    if(token!==partnerImportToken||owner!==activeCharacters)return;
+    if(!container.skeletons.length||container.animationGroups.length<3)throw Error('Fitted rig or animation clips failed to load');
+    character=instantiateActor(container,actors[1],'npc-',false);
+    if(!character.joint('Hand.R')||!character.joint('Head')||!character.joint('HairTip.L'))throw Error('Fitted joints did not bind');
+    owner.replacePartner(character,container);
+    character=null;container=null;
+    statusLine.textContent='Harley + Ivy ready · shared mechanics';
+    if(persist)try{await savedPartner('put',buffer);}catch(e){console.warn('Ivy save failed',e);statusLine.textContent+=' · not saved on device';}
+  }catch(e){console.error('Ivy import',e);if(token===partnerImportToken)statusLine.textContent='Ivy import failed · '+e.message;}
+  finally{character?.dispose();container?.dispose();if(objectURL)URL.revokeObjectURL(objectURL);}
+}
+async function restoreIvy(){
+  if(partnerRestoreStarted)return;partnerRestoreStarted=true;
+  try{const data=await savedPartner('get');if(data&&partnerImportToken===0)await loadIvyPartner(data,false);}catch(e){console.warn('Ivy restore',e);}
+}
+document.getElementById('ivy-file').onchange=async event=>{
+  const file=event.target.files[0];event.target.value='';if(!file)return;
+  try{await loadIvyPartner(await file.arrayBuffer());}catch(e){statusLine.textContent='Ivy file error · '+e.message;}
+};
+document.getElementById('ivy-reset').onclick=async()=>{
+  ++partnerImportToken;try{await savedPartner('delete');}catch(e){console.warn(e);}
+  if(harleyRigURL)loadCharacters(harleyRigURL);
+};
+
 async function loadCharacters(url, custom = false) {
   const token = ++requestId;
+  ++partnerImportToken;
+  if(!custom)harleyRigURL=url;
   let container;
   const instances = [];
   try {
@@ -410,10 +541,20 @@ async function loadCharacters(url, custom = false) {
     }
     visuals = instances.map(character => ({parts: [], limbs: [], character}));
     const owned = container;
-    activeCharacters = {dispose() { instances.forEach(i => i.dispose()); owned.dispose(); }};
+    let partnerContainer=null;
+    activeCharacters = {
+      replacePartner(character,asset){
+        const old=instances[1],oldAsset=partnerContainer;
+        instances[1]=character;partnerContainer=asset;
+        visuals[1]={parts:[],limbs:[],character};character.pose('idle');
+        old?.dispose();oldAsset?.dispose();
+      },
+      dispose(){instances.forEach(i=>i.dispose());partnerContainer?.dispose();owned.dispose();}
+    };
     container = null;
     for (const actor of instances) actor.pose('idle');
     statusLine.textContent = custom ? 'Imported character' : 'Character ready · drag to orbit';
+    if(!custom&&!partnerRestoreStarted){partnerImportToken=0;void restoreIvy();}
   } catch (error) {
     instances.forEach(i => i.dispose());
     if (token === requestId) statusLine.textContent = 'Character could not load · ' + error.message;
