@@ -14,7 +14,8 @@ function secondaryMotion(instance, actor, prefix) {
   const springs = settings.flatMap(([name, stiffness, damping, limit, gain]) =>
     ['R', 'L'].map((side, i) => {
       const node = joints.get(name + '.' + side);
-      return node && {node, rest: node.position.clone(), stiffness, damping, limit, gain,
+      return node && {node, name, side: i === 0 ? -1 : 1, compression: 0,
+        rest: node.position.clone(), restScale: node.scaling.clone(), stiffness, damping, limit, gain,
         phase: i * Math.PI, displacement: B.Vector3.Zero(), velocity: B.Vector3.Zero()};
     }).filter(Boolean));
   if (!springs.length) return () => {};
@@ -66,6 +67,14 @@ function secondaryMotion(instance, actor, prefix) {
         displacement.z = B.Scalar.Clamp(displacement.z, -limit, limit);
       }
       spring.node.position.copyFrom(spring.rest).addInPlace(displacement);
+      if (spring.name === 'ChestSoft') {
+        const target = contactAtChest(actor, spring.side);
+        spring.compression += (target - spring.compression) * (1 - Math.exp(-dt * (target > spring.compression ? 17 : 8)));
+        spring.node.scaling.set(spring.restScale.x * (1 + .08 * spring.compression),
+          spring.restScale.y * (1 + .045 * spring.compression),
+          spring.restScale.z * (1 - .28 * spring.compression));
+        spring.node.position.z -= .024 * spring.compression;
+      }
     }
     for (const [name, node] of fingers) {
       const side = name.endsWith('.L') ? 1 : -1;
@@ -98,11 +107,11 @@ function instantiateActor(container, actor, prefix) {
       const next = clips.get(state) || clips.get('idle') || instance.animationGroups[0];
       if (!next) return;
       if (!playing.has(next)) {
-        next.start(state !== 'greet');
+        next.start(state !== 'greet' && state !== 'hug');
         next.setWeightForAllAnimatables(0);
         playing.set(next, 0);
       }
-      next.speedRatio = cadence;
+      next.speedRatio += (cadence - next.speedRatio) * (1 - Math.exp(-dt * 10));
       for (const [clip, oldWeight] of playing) {
         const weight = clip === next ? Math.min(1, oldWeight + dt*7) : Math.max(0, oldWeight - dt*7);
         clip.setWeightForAllAnimatables(weight);

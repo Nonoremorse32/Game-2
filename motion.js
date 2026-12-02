@@ -60,6 +60,18 @@ function addCharacterMotions(clips, instance, prefix) {
     'Shin.R': [[0,0,0,0],[8,.22,0,0],[16,0,0,0],[32,0,0,0]],
     'Shin.L': [[0,0,0,0],[16,0,0,0],[24,.22,0,0],[32,0,0,0]]
   });
+  // Close and release are eased by the animation weights. The middle pose holds for the full hug.
+  const embrace = (open, closed) => [[0,...open],[12,...closed],[162,...closed],[174,...open]];
+  addGesture(clips, instance, prefix, 'hug', {
+    Spine: embrace([0,0,0],[.06,0,0]),
+    Head: embrace([0,0,0],[-.04,.14,.085]),
+    'UpperArm.R': embrace([0,0,0],[-1.15,-.17,-.51]),
+    'UpperArm.L': embrace([0,0,0],[-1.20,.17,.51]),
+    'Forearm.R': embrace([0,0,0],[-.06,0,.76]),
+    'Forearm.L': embrace([0,0,0],[-.06,0,-.76]),
+    'Hand.R': embrace([0,0,0],[.07,0,.18]),
+    'Hand.L': embrace([0,0,0],[.07,0,-.18])
+  });
   addGesture(clips, instance, prefix, 'greet', {
     Spine: [[0,0,0,0],[12,.045,0,0],[30,0,0,0],[44,0,0,0]],
     Neck: [[0,0,0,0],[11,.065,0,0],[25,-.025,0,0],[36,0,0,0]],
@@ -73,22 +85,70 @@ const greetButton = document.getElementById('greet');
 let greeting = 0;
 let jumpTime = 0, dancing = false, dragging = false;
 const dragButton = document.getElementById('drag');
+const hugButton = document.getElementById('hug');
+let hugSession = null;
+function canHug() {
+  return !hugSession && !dragging && !jumpTime &&
+    B.Vector3.DistanceSquared(player.position, npc.position) <= 1.05 ** 2;
+}
+function hug() {
+  if (!canHug()) return;
+  const delta = npc.position.subtract(player.position);
+  const angle = Math.atan2(delta.x, delta.z);
+  const middle = player.position.add(npc.position).scale(.5);
+  const offset = new B.Vector3(Math.sin(angle) * .255, 0, Math.cos(angle) * .255);
+  hugSession = {elapsed: 0, playerStart: player.position.clone(), npcStart: npc.position.clone(),
+    playerEnd: middle.subtract(offset), npcEnd: middle.add(offset), angle};
+  greeting = 0;
+  dancing = false;
+}
+function stepHug(dt) {
+  const move = hugSession;
+  if (!move) return;
+  move.elapsed += dt;
+  const t = Math.min(1, move.elapsed / .38);
+  const blend = t * t * (3 - 2*t);
+  player.position.copyFrom(B.Vector3.Lerp(move.playerStart, move.playerEnd, blend));
+  npc.position.copyFrom(B.Vector3.Lerp(move.npcStart, move.npcEnd, blend));
+  face(player, Math.sin(move.angle), Math.cos(move.angle), dt);
+  face(npc, -Math.sin(move.angle), -Math.cos(move.angle), dt);
+  if (move.elapsed >= 5.8) hugSession = null;
+}
+hugButton.onclick = hug;
+
+function contactAtChest(actor, side) {
+  const forwardX = Math.sin(actor.rotation.y), forwardZ = Math.cos(actor.rotation.y);
+  const x = actor.position.x + forwardX * .285 + forwardZ * side * .085;
+  const z = actor.position.z + forwardZ * .285 - forwardX * side * .085;
+  const pressureFrom = (centre, radius, checkHeight = true) => {
+    const dx = centre.x - actor.position.x, dz = centre.z - actor.position.z;
+    if (dx * forwardX + dz * forwardZ <= 0 || (checkHeight && Math.abs(centre.y - actor.position.y) > .35)) return 0;
+    return B.Scalar.Clamp((radius - Math.hypot(x-centre.x, z-centre.z)) / .115, 0, 1);
+  };
+  const other = actor === player ? npc : player;
+  let contact = pressureFrom(other.position, .35);
+  for (const tree of obstacles) contact = Math.max(contact, pressureFrom(tree, .25, false));
+  // The lab boundary is the same square used by movement collision.
+  const wall = Math.max(Math.abs(x), Math.abs(z));
+  return Math.max(contact, B.Scalar.Clamp((wall - 13.98) / .115, 0, 1));
+}
+
 function canDrag() {
   return B.Vector3.DistanceSquared(player.position, npc.position) < 3.24;
 }
 function toggleDrag() {
-  if (dragging || canDrag()) {
+  if (!hugSession && (dragging || canDrag())) {
     dragging = !dragging;
     greeting = 0;
   }
 }
 dragButton.onclick = toggleDrag;
 function jump() {
-  if (!jumpTime) jumpTime = .001;
+  if (!hugSession && !jumpTime) jumpTime = .001;
   dancing = false;
 }
 function toggleDance() {
-  if (!jumpTime) dancing = !dancing;
+  if (!hugSession && !jumpTime) dancing = !dancing;
 }
 document.getElementById('jump').onclick = jump;
 document.getElementById('dance').onclick = toggleDance;
@@ -97,9 +157,10 @@ addEventListener('keydown', event => {
   if (event.code === 'Space') { event.preventDefault(); jump(); }
   if (event.code === 'KeyB') toggleDance();
   if (event.code === 'KeyF') toggleDrag();
+  if (event.code === 'KeyH') hug();
 });
 function greet() {
-  if (!dragging && !greeting && B.Vector3.DistanceSquared(player.position, npc.position) < 12.25) greeting = 2.25;
+  if (!hugSession && !dragging && !greeting && B.Vector3.DistanceSquared(player.position, npc.position) < 12.25) greeting = 2.25;
 }
 greetButton.onclick = greet;
 addEventListener('keydown', event => { if (event.code === 'KeyE' && !event.repeat) greet(); });
@@ -135,7 +196,12 @@ function moveOnGround(root, dx, dz) {
 function walk(root, visual, dx, dz, speed, dt) {
   const distance = Math.hypot(dx, dz);
   let state = 'idle', cadence = 1;
-  if (root === npc && dragging) {
+  const desired = speed * Math.min(1, root === player ? distance : Number(distance > .10));
+  root.gaitSpeed ??= 0;
+  root.gaitSpeed += (desired - root.gaitSpeed) * (1 - Math.exp(-dt * 11));
+  if (hugSession) {
+    state = 'hug';
+  } else if (root === npc && dragging) {
     const x = player.position.x - Math.sin(player.rotation.y) * .93;
     const z = player.position.z - Math.cos(player.rotation.y) * .93;
     const pullX = x - root.position.x;
@@ -164,11 +230,10 @@ function walk(root, visual, dx, dz, speed, dt) {
     state = Math.abs(delta) > .4 ? (delta > 0 ? 'turnright' : 'turnleft') : 'greet';
   } else if (distance > .10) {
     const delta = face(root, dx, dz, dt);
-    if (Math.abs(delta) > .65) {
+    if (Math.abs(delta) > 1.15) {
       state = delta > 0 ? 'turnright' : 'turnleft';
     } else {
-      const intensity = root === player ? Math.min(1, distance) : 1;
-      const step = speed * intensity * dt;
+      const step = root.gaitSpeed * dt * Math.max(.25, Math.cos(delta));
       const moved = moveOnGround(root, Math.sin(root.rotation.y)*step, Math.cos(root.rotation.y)*step);
       if (moved > dt*.035) {
         state = speed > 2 ? 'run' : 'walk';

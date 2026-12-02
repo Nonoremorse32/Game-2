@@ -74,6 +74,23 @@ def review(url, output, release):
         page.wait_for_function("!dragging")
         page.wait_for_function("s.animationGroups.some(g => g.name === 'player-Idle' && g.isPlaying)")
         page.evaluate("""() => {
+          player.position.set(0, 0, 0);
+          player.rotation.y = 0;
+          npc.position.set(0, 0, .78);
+          npc.rotation.y = Math.PI;
+          cam.alpha = .18;
+          cam.beta = 1.42;
+        }""")
+        page.locator("#hug").tap()
+        page.wait_for_function("""hugSession && hugSession.elapsed >= .85 &&
+          s.animationGroups.filter(g => g.name.endsWith('hug') && g.isPlaying).length === 2""")
+        assert page.evaluate("B.Vector3.Distance(player.position, npc.position) < .55")
+        assert page.evaluate("""s.skeletons[0].bones.find(
+          b => b.name.endsWith('ChestSoft.L')).getTransformNode().scaling.z < .92""")
+        page.screenshot(path=output / "hug.png", scale="css")
+        page.wait_for_function("hugSession && hugSession.elapsed >= 5.15")
+        page.wait_for_function("!hugSession")
+        page.evaluate("""() => {
           engine.stopRenderLoop();
           player.position.set(0, 0, 0);
           player.rotation.y = 0;
@@ -142,5 +159,5 @@ if __name__ == "__main__":
                 server.shutdown()
     if summary := os.getenv("GITHUB_STEP_SUMMARY"):
         with open(summary, "a") as file:
-            file.write("The default game loaded the exact GLB in this commit. Both rigs rendered and idle, greet, walk, run, jump, dance, and drag passed. "
+            file.write("The default game loaded the exact GLB in this commit. Both rigs rendered and idle, greet, walk, run, jump, dance, drag, and hug passed. "
                        "Inspect the attached views before accepting any visual changes.\n")
