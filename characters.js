@@ -2,6 +2,80 @@ let activeCharacters;
 let requestId = 0;
 const statusLine = document.getElementById('status');
 
+function secondaryMotion(instance, actor, prefix) {
+  const joints = new Map((instance.skeletons[0]?.bones || []).map(bone => [
+    bone.name.replace(prefix, ''), bone.getTransformNode()
+  ]));
+  const settings = [
+    ['ChestSoft', 126, 13, .054, 1.15],
+    ['HipSoft', 156, 15, .045, .92],
+    ['Hair', 91, 12, .047, .68]
+  ];
+  const springs = settings.flatMap(([name, stiffness, damping, limit, gain]) =>
+    ['R', 'L'].map((side, i) => {
+      const node = joints.get(name + '.' + side);
+      return node && {node, rest: node.position.clone(), stiffness, damping, limit, gain,
+        phase: i * Math.PI, displacement: B.Vector3.Zero(), velocity: B.Vector3.Zero()};
+    }).filter(Boolean));
+  if (!springs.length) return () => {};
+
+  const fingers = [...joints].filter(([name, node]) =>
+    node && /^(Index|Middle|Ring|Little|Thumb)[123]\.[RL]$/.test(name));
+  const previous = actor.position.clone();
+  const lastVelocity = B.Vector3.Zero();
+  let phase = 0;
+  return (state, dt, cadence) => {
+    if (dt <= 0) return;
+    const travel = actor.position.subtract(previous);
+    previous.copyFrom(actor.position);
+    if (travel.lengthSquared() > .49) {
+      lastVelocity.setAll(0);
+      for (const spring of springs) {
+        spring.displacement.setAll(0);
+        spring.velocity.setAll(0);
+        spring.node.position.copyFrom(spring.rest);
+      }
+      return;
+    }
+    const velocity = travel.scale(1 / dt);
+    const acceleration = velocity.subtract(lastVelocity).scale(1 / dt);
+    lastVelocity.copyFrom(velocity);
+    const cos = Math.cos(actor.rotation.y);
+    const sin = Math.sin(actor.rotation.y);
+    const lateral = B.Scalar.Clamp(acceleration.x * cos - acceleration.z * sin, -25, 25);
+    const forward = B.Scalar.Clamp(acceleration.x * sin + acceleration.z * cos, -25, 25);
+    const vertical = B.Scalar.Clamp(acceleration.y, -45, 45);
+    const stride = {run: 2.35, walk: 1.25, dance: 2.15, drag: .43, turnleft: .7, turnright: .7}[state] || 0;
+    phase += dt * 2 * Math.PI * stride * cadence;
+    const substeps = Math.ceil(dt * 120);
+    const step = dt / substeps;
+    for (const spring of springs) {
+      const gait = stride * Math.sin(phase + spring.phase);
+      const impact = stride * Math.sin(2 * phase);
+      const force = [-lateral * .13 + gait * .55,
+        -vertical * .20 + impact * 3.15 + gait * .75,
+        -forward * .15 + gait * .64];
+      const {displacement, velocity, stiffness, damping, limit, gain} = spring;
+      for (let i = 0; i < substeps; i++) {
+        velocity.x += (force[0] * gain - stiffness * displacement.x - damping * velocity.x) * step;
+        velocity.y += (force[1] * gain - stiffness * displacement.y - damping * velocity.y) * step;
+        velocity.z += (force[2] * gain - stiffness * displacement.z - damping * velocity.z) * step;
+        displacement.addInPlaceFromFloats(velocity.x * step, velocity.y * step, velocity.z * step);
+        displacement.x = B.Scalar.Clamp(displacement.x, -limit, limit);
+        displacement.y = B.Scalar.Clamp(displacement.y, -limit, limit);
+        displacement.z = B.Scalar.Clamp(displacement.z, -limit, limit);
+      }
+      spring.node.position.copyFrom(spring.rest).addInPlace(displacement);
+    }
+    for (const [name, node] of fingers) {
+      const side = name.endsWith('.L') ? 1 : -1;
+      const flex = name.startsWith('Thumb') ? .085 : .13;
+      node.rotationQuaternion = B.Quaternion.FromEulerAngles(0, 0,
+        side * (flex + (stride ? .055 * Math.sin(phase + side) : 0)));
+    }
+  };
+}
+
 function instantiateActor(container, actor, prefix) {
   const instance = container.instantiateModelsToScene(name => prefix + name, false, {doNotInstantiate: true});
   const mount = new B.TransformNode(prefix + 'mount', s);
@@ -17,8 +91,10 @@ function instantiateActor(container, actor, prefix) {
   for (const clip of clips.values()) clip.stop();
   addCharacterMotions(clips, instance, prefix);
   const playing = new Map();
+  const animateSecondary = secondaryMotion(instance, actor, prefix);
   return {
     pose(state, dt = .05, cadence = 1) {
+      animateSecondary(state, dt, cadence);
       const next = clips.get(state) || clips.get('idle') || instance.animationGroups[0];
       if (!next) return;
       if (!playing.has(next)) {

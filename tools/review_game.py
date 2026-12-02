@@ -57,6 +57,22 @@ def review(url, output, release):
         page.keyboard.up("Shift")
         page.keyboard.up("w")
         page.wait_for_function("s.animationGroups.some(g => g.name === 'player-Idle' && g.isPlaying)")
+        assert page.evaluate(r"""() => s.skeletons.length === 2 && s.skeletons.every(skeleton =>
+          skeleton.bones.filter(bone => /(?:Index|Middle|Ring|Little|Thumb)[123]\.[RL]$/.test(bone.name)).length === 30 &&
+          skeleton.bones.filter(bone => /(?:Hair|ChestSoft|HipSoft)\.[RL]$/.test(bone.name)).length === 6)
+        """)
+        page.locator("#jump").tap()
+        page.wait_for_function("player.position.y > .12 && s.animationGroups.some(g => g.name === 'player-jump' && g.isPlaying)")
+        page.wait_for_function("jumpTime === 0")
+        page.locator("#dance").tap()
+        page.wait_for_function("s.animationGroups.some(g => g.name === 'player-dance' && g.isPlaying)")
+        page.locator("#dance").tap()
+        page.evaluate("npc.position.copyFrom(player.position); npc.position.z += 1.2")
+        page.locator("#drag").tap()
+        page.wait_for_function("dragging && s.animationGroups.some(g => g.name === 'npc-drag' && g.isPlaying)")
+        page.locator("#drag").tap()
+        page.wait_for_function("!dragging")
+        page.wait_for_function("s.animationGroups.some(g => g.name === 'player-Idle' && g.isPlaying)")
         page.evaluate("""() => {
           engine.stopRenderLoop();
           player.position.set(0, 0, 0);
@@ -126,5 +142,5 @@ if __name__ == "__main__":
                 server.shutdown()
     if summary := os.getenv("GITHUB_STEP_SUMMARY"):
         with open(summary, "a") as file:
-            file.write("The default game loaded the exact GLB in this commit. Both rigs rendered and greet, walk, run, and idle passed. "
+            file.write("The default game loaded the exact GLB in this commit. Both rigs rendered and idle, greet, walk, run, jump, dance, and drag passed. "
                        "Inspect the attached views before accepting any visual changes.\n")

@@ -36,6 +36,30 @@ function addCharacterMotions(clips, instance, prefix) {
     tracks.Spine = [[0, 0, sign * .11, 0], [24, 0, sign * .11, 0]];
     addGesture(clips, instance, prefix, name, tracks);
   }
+  addGesture(clips, instance, prefix, 'jump', {
+    Spine: [[0,0,0,0],[7,.15,0,0],[15,-.07,0,0],[24,.10,0,0],[30,0,0,0]],
+    'Thigh.L': [[0,0,0,0],[7,-.27,0,0],[15,-.45,0,0],[24,-.16,0,0],[30,0,0,0]],
+    'Thigh.R': [[0,0,0,0],[7,-.27,0,0],[15,-.34,0,0],[24,-.16,0,0],[30,0,0,0]],
+    'Shin.L': [[0,0,0,0],[10,.42,0,0],[19,.48,0,0],[30,0,0,0]],
+    'Shin.R': [[0,0,0,0],[10,.37,0,0],[19,.39,0,0],[30,0,0,0]],
+    'UpperArm.R': [[0,0,0,0],[12,-.45,0,-.23],[30,0,0,0]],
+    'UpperArm.L': [[0,0,0,0],[12,-.45,0,.23],[30,0,0,0]]
+  });
+  addGesture(clips, instance, prefix, 'drag', {
+    Spine: [[0,.19,0,-.07],[12,.17,.09,.08],[24,.19,0,-.07]],
+    'Thigh.L': [[0,.28,0,0],[12,.34,0,0],[24,.28,0,0]],
+    'Thigh.R': [[0,-.12,0,0],[12,-.03,0,0],[24,-.12,0,0]],
+    'Forearm.R': [[0,-.37,0,0],[12,-.41,0,0],[24,-.37,0,0]],
+    'Forearm.L': [[0,-.34,0,0],[12,-.40,0,0],[24,-.34,0,0]]
+  });
+  addGesture(clips, instance, prefix, 'dance', {
+    Pelvis: [[0,0,0,0],[8,0,.16,.12],[16,0,0,0],[24,0,-.16,-.12],[32,0,0,0]],
+    Spine: [[0,0,0,0],[8,.13,-.20,-.10],[16,0,0,0],[24,.13,.20,.10],[32,0,0,0]],
+    'UpperArm.R': [[0,0,0,-.28],[8,-.43,0,-.68],[24,.19,0,-.34],[32,0,0,-.28]],
+    'UpperArm.L': [[0,0,0,.28],[8,.19,0,.34],[24,-.43,0,.68],[32,0,0,.28]],
+    'Shin.R': [[0,0,0,0],[8,.22,0,0],[16,0,0,0],[32,0,0,0]],
+    'Shin.L': [[0,0,0,0],[16,0,0,0],[24,.22,0,0],[32,0,0,0]]
+  });
   addGesture(clips, instance, prefix, 'greet', {
     Spine: [[0,0,0,0],[12,.045,0,0],[30,0,0,0],[44,0,0,0]],
     Neck: [[0,0,0,0],[11,.065,0,0],[25,-.025,0,0],[36,0,0,0]],
@@ -47,8 +71,35 @@ const obstacles = s.meshes.filter(mesh => mesh.name === 'trunk').map(mesh => mes
 const stones = s.meshes.filter(mesh => mesh.name === 'path').map(mesh => mesh.position);
 const greetButton = document.getElementById('greet');
 let greeting = 0;
+let jumpTime = 0, dancing = false, dragging = false;
+const dragButton = document.getElementById('drag');
+function canDrag() {
+  return B.Vector3.DistanceSquared(player.position, npc.position) < 3.24;
+}
+function toggleDrag() {
+  if (dragging || canDrag()) {
+    dragging = !dragging;
+    greeting = 0;
+  }
+}
+dragButton.onclick = toggleDrag;
+function jump() {
+  if (!jumpTime) jumpTime = .001;
+  dancing = false;
+}
+function toggleDance() {
+  if (!jumpTime) dancing = !dancing;
+}
+document.getElementById('jump').onclick = jump;
+document.getElementById('dance').onclick = toggleDance;
+addEventListener('keydown', event => {
+  if (event.repeat) return;
+  if (event.code === 'Space') { event.preventDefault(); jump(); }
+  if (event.code === 'KeyB') toggleDance();
+  if (event.code === 'KeyF') toggleDrag();
+});
 function greet() {
-  if (!greeting && B.Vector3.DistanceSquared(player.position, npc.position) < 12.25) greeting = 2.25;
+  if (!dragging && !greeting && B.Vector3.DistanceSquared(player.position, npc.position) < 12.25) greeting = 2.25;
 }
 greetButton.onclick = greet;
 addEventListener('keydown', event => { if (event.code === 'KeyE' && !event.repeat) greet(); });
@@ -84,7 +135,30 @@ function moveOnGround(root, dx, dz) {
 function walk(root, visual, dx, dz, speed, dt) {
   const distance = Math.hypot(dx, dz);
   let state = 'idle', cadence = 1;
-  if (greeting > 0) {
+  if (root === npc && dragging) {
+    const x = player.position.x - Math.sin(player.rotation.y) * .93;
+    const z = player.position.z - Math.cos(player.rotation.y) * .93;
+    const pullX = x - root.position.x;
+    const pullZ = z - root.position.z;
+    const pull = Math.min(1, 5 * dt);
+    moveOnGround(root, pullX * pull, pullZ * pull);
+    face(root, player.position.x - root.position.x, player.position.z - root.position.z, dt);
+    state = 'drag';
+  } else if (root === player && jumpTime) {
+    const duration = .78;
+    jumpTime += dt;
+    moveOnGround(root, dx * dt * speed, dz * dt * speed);
+    if (distance > .10) face(root, dx, dz, dt);
+    if (jumpTime < duration) {
+      const fraction = jumpTime / duration;
+      root.position.y += 2.4 * fraction * (1 - fraction);
+      state = 'jump';
+    } else {
+      jumpTime = 0;
+    }
+  } else if (root === player && dancing && distance <= .10 && greeting <= 0) {
+    state = 'dance';
+  } else if (greeting > 0) {
     const other = root === player ? npc : player;
     const delta = face(root, other.position.x-root.position.x, other.position.z-root.position.z, dt);
     state = Math.abs(delta) > .4 ? (delta > 0 ? 'turnright' : 'turnleft') : 'greet';
@@ -102,6 +176,7 @@ function walk(root, visual, dx, dz, speed, dt) {
       }
     }
   }
+  if (root === player && distance > .10) dancing = false;
   visual.character?.pose(state, dt, cadence);
   for (let i=0; i<visual.limbs.length; i++) {
     const swinging = state === 'walk' || state === 'run';
