@@ -16,9 +16,9 @@ function secondaryMotion(instance, actor, prefix) {
     const anchor = node.getWorldMatrix().multiply(head.getWorldMatrix().clone().invert());
     const scale = new B.Vector3(), rotation = new B.Quaternion(), position = new B.Vector3();
     anchor.decompose(scale, rotation, position);
-    return {node, position, rotation, scale, angle: B.Vector3.Zero(), speed: B.Vector3.Zero()};
+    return {node, position, rotation, scale, phase: side === 'R' ? 0 : Math.PI, angle: B.Vector3.Zero(), speed: B.Vector3.Zero()};
   }).filter(Boolean);
-  let hairDrive = B.Vector3.Zero(), lastYaw = actor.rotation.y;
+  let hairDrive = B.Vector3.Zero(), lastYaw = actor.rotation.y, hairTime = 0;
   const hairObserver = s.onAfterAnimationsObservable.add(() => {
     if (!head) return;
     head.computeWorldMatrix(true);
@@ -76,6 +76,7 @@ function secondaryMotion(instance, actor, prefix) {
     const vertical = B.Scalar.Clamp(acceleration.y, -45, 45);
     const stride = {run: 2.35, walk: 1.25, dance: 2.15, drag: .43, turnleft: .7, turnright: .7}[state] || 0;
     phase += dt * 2 * Math.PI * stride * cadence;
+    hairTime += dt;
     const yawDelta = Math.atan2(Math.sin(actor.rotation.y-lastYaw), Math.cos(actor.rotation.y-lastYaw));
     lastYaw = actor.rotation.y;
     hairDrive.set(B.Scalar.Clamp(-forward*.013 + vertical*.003,-.22,.22),
@@ -83,8 +84,11 @@ function secondaryMotion(instance, actor, prefix) {
       B.Scalar.Clamp(lateral*.012,-.22,.22));
     for (const h of hair) {
       const n = Math.max(1,Math.ceil(dt*120)), stepHair=dt/n;
+      const gaitSway = Math.min(.035, stride * .019) * Math.sin(phase + h.phase);
+      const drift = .008 * Math.sin(2.05 * hairTime + h.phase);
+      const target = hairDrive.add(new B.Vector3(gaitSway + drift, 0, gaitSway * .55 + drift * .45));
       for(let i=0;i<n;i++) for(const axis of ['x','y','z']){
-        h.speed[axis]+=(48*(hairDrive[axis]-h.angle[axis])-10*h.speed[axis])*stepHair;
+        h.speed[axis]+=(48*(target[axis]-h.angle[axis])-10*h.speed[axis])*stepHair;
         h.angle[axis]=B.Scalar.Clamp(h.angle[axis]+h.speed[axis]*stepHair,-.28,.28);
       }
     }
@@ -162,7 +166,7 @@ function secondaryMotion(instance, actor, prefix) {
   return update;
 }
 
-function instantiateActor(container, actor, prefix) {
+function instantiateActor(container, actor, prefix, custom) {
   const instance = container.instantiateModelsToScene(name => prefix + name, false, {doNotInstantiate: true});
   const mount = new B.TransformNode(prefix + 'mount', s);
   for (const node of instance.rootNodes) node.parent = mount;
@@ -180,7 +184,7 @@ function instantiateActor(container, actor, prefix) {
   const idleTracks = new Map((clips.get('idle')?.targetedAnimations || [])
     .filter(t => t.animation.targetProperty === 'rotationQuaternion')
     .map(t => [t.target, t.animation.getKeys()[0]?.value]));
-  for (const mode of ['walk','run']) {
+  for (const mode of custom ? ['walk','run'] : ['run']) {
     const clip = clips.get(mode);
     if (!clip) continue;
     for (const track of clip.targetedAnimations) {
@@ -202,7 +206,7 @@ function instantiateActor(container, actor, prefix) {
     }
   }
   // Stabilize foot yaw and roll in locomotion using the idle orientation.
-  for (const mode of ['walk','run']) {
+  for (const mode of custom ? ['walk','run'] : ['run']) {
     const clip=clips.get(mode);
     for(const track of clip?.targetedAnimations || []) {
       if(!/Foot|Toe/i.test(track.target.name||'') || track.animation.targetProperty!=='rotationQuaternion') continue;
@@ -222,6 +226,7 @@ function instantiateActor(container, actor, prefix) {
   const animateSecondary = secondaryMotion(instance, actor, prefix);
   const joints = new Map((instance.skeletons[0]?.bones || []).map(b => [b.name.replace(prefix, ''), b.getTransformNode()]));
   return {
+    walkSpeed: custom ? 1.17 : 0.83,
     joint(name) { return joints.get(name); },
     openHand(side,weight) { animateSecondary.openHand?.(side,weight); },
     impactState(name,side) {return animateSecondary.impactState?.(name,side) || null;},
@@ -262,7 +267,7 @@ async function loadCharacters(url, custom = false) {
     if (token !== requestId) return;
     if (!container.meshes.some(m => m.getTotalVertices())) throw new Error('Empty model');
     for (let i = 0; i < actors.length; i++) {
-      instances.push(instantiateActor(container, actors[i], i ? 'npc-' : 'player-'));
+      instances.push(instantiateActor(container, actors[i], i ? 'npc-' : 'player-', custom));
     }
     activeCharacters?.dispose();
     for (const v of visuals) {
