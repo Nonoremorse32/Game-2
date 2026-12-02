@@ -1,0 +1,46 @@
+name: Deploy Game 2 preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: game-2-preview
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate deployment credentials
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Configure Cloudflare deployment credentials in repository Actions secrets."
+            exit 1
+          fi
+      - name: Stage only game files and validate JavaScript
+        run: |
+          mkdir -p preview-dist
+          cp index.html motion.js characters.js preview-dist/
+          cp -R assets preview-dist/assets
+          node --check motion.js
+          node --check characters.js
+          node -e 'const fs=require("fs");const vm=require("vm");const html=fs.readFileSync("index.html","utf8");for(const match of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)){if(match[1].trim())new vm.Script(match[1]);}'
+          printf '{"commit":"%s"}\n' "$GITHUB_SHA" > preview-dist/build.json
+      - name: Deploy existing preview Worker
+        run: npx --yes wrangler@4 deploy --name dave-preview-game-2 --compatibility-date 2026-12-01 --assets ./preview-dist
+      - name: Verify published revision
+        run: |
+          url="https://dave-preview-game-2.snowy-mouse-86e5.workers.dev/build.json?revision=$GITHUB_SHA"
+          for i in 1 2 3 4 5; do
+            if curl -fsS "$url" | grep -F "$GITHUB_SHA"; then exit 0; fi
+            sleep 5
+          done
+          exit 1
