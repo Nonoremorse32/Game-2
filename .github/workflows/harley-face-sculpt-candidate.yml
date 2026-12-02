@@ -1,0 +1,31 @@
+name: Export the Harley head sculpt
+on:
+  push:
+    branches: [harley-face-sculpt-candidate]
+    paths: ['tools/harley-face-sculpt/**', '.github/workflows/harley-face-sculpt-candidate.yml']
+permissions:
+  contents: write
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build candidate
+        run: |
+          python -m pip install numpy==2.3.5 scipy==1.17.0 Pillow==13.0.0
+          git show a9708382030a72de08583df64162d99a8be553e2:assets/character.glb > /tmp/harley-face-sculpt-base.glb
+          python tools/harley-face-sculpt/face21.py /tmp/harley-face-sculpt-base.glb assets/character.glb
+          node tools/build-release.mjs
+      - name: Preserve candidate asset
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/character.glb
+          git commit -m 'Export the refined face and neck mesh'
+          git push origin HEAD:harley-face-sculpt-candidate
