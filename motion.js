@@ -111,7 +111,9 @@ const dragButton = document.getElementById('drag');
 const hugButton = document.getElementById('hug');
 let hugSession = null;
 const tapButton = document.getElementById('playtap');
-let playReady = null, tapSession = null, lastTap = null;
+let tapSession = null, lastTap = null;
+// This lab partner opts into playful practice interactions; other NPCs must opt in separately.
+npc.practicePartner = true;
 const easeTap = t => { t = B.Scalar.Clamp(t,0,1); return t*t*(3-2*t); };
 function relativeTap() {
   const delta = player.position.subtract(npc.position);
@@ -124,19 +126,13 @@ function relativeTap() {
   if (Math.abs(facing) < .70) return null;
   return {kind:facing > 0 ? 'front' : 'back', range, outward};
 }
-function canInviteTap() {
-  return !!activeCharacters && !tapSession && !hugSession && !dragging && !jumpTime &&
-    B.Vector3.DistanceSquared(player.position,npc.position) < 1.7**2;
+function canTap() {
+  return !!activeCharacters && npc.practicePartner === true && !tapSession && !hugSession && !dragging && !jumpTime && !!relativeTap();
 }
 function tapAction() {
-  if (tapSession || !canInviteTap()) return;
-  if (!playReady) {
-    // The lab partner explicitly joins the practice interaction and holds their pose.
-    playReady = {elapsed:0, remaining:18};
-    greeting=0; dancing=false; return;
-  }
+  if (!canTap()) return;
   const relative=relativeTap();
-  if (!relative || playReady.elapsed < .65) return;
+  if (!relative) return;
   const {kind,range,outward}=relative;
   const character=visuals[1].character;
   const spring=kind==='front'?'ChestSoft':'HipSoft';
@@ -144,23 +140,18 @@ function tapAction() {
   if (!a || !character?.joint(spring+'.R') || !character?.joint(spring+'.L')) return;
   const p=jointPoint(a);
   const side=['R','L'].sort((a,b)=>B.Vector3.DistanceSquared(p,jointPoint(character.joint(spring+'.'+a)))-B.Vector3.DistanceSquared(p,jointPoint(character.joint(spring+'.'+b))))[0];
-  const end=npc.position.add(outward.scale(B.Scalar.Clamp(range,.55,.62)));
+  const end=npc.position.add(outward.scale(B.Scalar.Clamp(range,kind==='back'?.37:.50,kind==='back'?.42:.58)));
   end.y=player.position.y;
   tapSession={kind,spring,side,elapsed:0,hit:false,contactError:null,start:player.position.clone(),end,
     outward:new B.Vector3(Math.sin(npc.rotation.y),0,Math.cos(npc.rotation.y)).scale(kind==='front'?1:-1),
-    springStart:character.joint(spring+'.'+side).position.clone(),peak:0};
-  playReady=null; lastTap=null; greeting=0; dancing=false;
+    springStart:character.joint(spring+'.'+side).position.clone(),peak:0,reachAdjusted:false};
+  lastTap=null; greeting=0; dancing=false;
 }
 tapButton.onclick=tapAction;
 addEventListener('keydown',e=>{
   if(e.code==='KeyT'&&!e.repeat) tapAction();
-  if(e.code==='Escape') playReady=null;
 });
 function stepTap(dt) {
-  if (playReady) {
-    playReady.elapsed+=dt; playReady.remaining-=dt;
-    if (playReady.remaining<=0 || B.Vector3.DistanceSquared(player.position,npc.position)>2.3**2) playReady=null;
-  }
   if (tapSession) {
     const move=tapSession;
     move.elapsed+=dt;
@@ -172,8 +163,8 @@ function stepTap(dt) {
       tapSession=null;
     }
   }
-  tapButton.disabled=!!tapSession || !canInviteTap() || (!!playReady && (!relativeTap() || playReady.elapsed<.65));
-  tapButton.textContent=tapSession?'Playing…':playReady?(relativeTap()?.kind==='front'?'Front tap':relativeTap()?.kind==='back'?'Back tap':'Partner ready'):'Invite play';
+  tapButton.disabled=!canTap();
+  tapButton.textContent='Slap';
 }
 function jointPoint(node) {
   node.computeWorldMatrix(true);
@@ -228,27 +219,46 @@ s.onAfterAnimationsObservable.add(()=>{
   const out=move.outward, across=new B.Vector3(Math.cos(player.rotation.y),0,-Math.sin(player.rotation.y));
   const surface=jointPoint(soft).add(out.scale(move.kind==='front'?.075:.065));
   const palmDir=across.scale(-1);
-  const wrist=surface.add(out.scale(.026)).subtract(palmDir.scale(.052));
+  const palmLength=B.Vector3.Distance(jointPoint(hand),jointPoint(finger))*.55;
+  const wrist=surface.add(out.scale(.012)).subtract(palmDir.scale(palmLength));
+  // Adjust the approach using the actual shoulder-to-wrist reach, not a bigger hit radius.
+  if(t>=.08 && t<.24 && !move.reachAdjusted) {
+    const root=jointPoint(upper), elbowPoint=jointPoint(elbow), handPoint=jointPoint(hand);
+    const reach=B.Vector3.Distance(root,elbowPoint)+B.Vector3.Distance(elbowPoint,handPoint)-.018;
+    const delta=wrist.subtract(root);
+    const horizontal=new B.Vector3(delta.x,0,delta.z);
+    const available=Math.sqrt(Math.max(.018,reach*reach-delta.y*delta.y));
+    const excess=Math.min(.19,Math.max(0,horizontal.length()-available));
+    if(excess>.001 && horizontal.lengthSquared()>1e-6) {
+      const proposed=move.end.add(horizontal.normalize().scale(excess));
+      const offset=proposed.subtract(npc.position);offset.y=0;
+      if(offset.length()<.32) {offset.normalize().scaleInPlace(.32);proposed.x=npc.position.x+offset.x;proposed.z=npc.position.z+offset.z;}
+      move.end.copyFrom(proposed);
+    }
+    move.reachAdjusted=true;
+  }
   const wind=wrist.add(out.scale(.22)).add(across.scale(.18)).add(new B.Vector3(0,.09,0));
   const follow=wrist.add(palmDir.scale(.16)).add(out.scale(.14)).add(new B.Vector3(0,-.035,0));
   let goal,weight=1;
   if(t<.24){goal=B.Vector3.Lerp(base,wind,easeTap(t/.24));}
   else if(t<.42){goal=B.Vector3.Lerp(wind,wrist,Math.pow((t-.24)/.18,1.55));}
-  else if(t<.65){goal=B.Vector3.Lerp(wrist,follow,easeTap((t-.42)/.23));}
-  else{goal=follow;weight=1-easeTap((t-.65)/.48);}
+  else if(t<.49){goal=wrist;}
+  else if(t<.70){goal=B.Vector3.Lerp(wrist,follow,easeTap((t-.49)/.21));}
+  else{goal=follow;weight=1-easeTap((t-.70)/.43);}
   aimArm(upper,elbow,hand,goal,weight);
   aimJoint(hand,finger,jointPoint(hand).add(palmDir),weight);
+  actor.openHand?.('R',weight);
   const palm=B.Vector3.Lerp(jointPoint(hand),jointPoint(finger),.55);
   const error=B.Vector3.Distance(palm,surface);
   if(t>=.37&&t<=.53){
     move.contactError=Math.min(move.contactError??Infinity,error);
     if(!move.hit && t>=.40 && error<.12){
-      move.hit=partner.kick(move.spring,move.side,new B.Vector3(.045,.055,move.kind==='front'?-.24:.24));
+      move.hit=partner.kick(move.spring,move.side,new B.Vector3(.15,.22,move.kind==='front'?-.82:.82));
     }
   }
 });
 function canHug() {
-  return !tapSession && !playReady && !hugSession && !dragging && !jumpTime &&
+  return !tapSession && !hugSession && !dragging && !jumpTime &&
     B.Vector3.DistanceSquared(player.position, npc.position) <= 1.05 ** 2;
 }
 function hug() {
@@ -304,18 +314,18 @@ function canDrag() {
   return B.Vector3.DistanceSquared(player.position, npc.position) < 3.24;
 }
 function toggleDrag() {
-  if (!tapSession && !playReady && !hugSession && (dragging || canDrag())) {
+  if (!tapSession && !hugSession && (dragging || canDrag())) {
     dragging = !dragging;
     greeting = 0;
   }
 }
 dragButton.onclick = toggleDrag;
 function jump() {
-  if (!tapSession && !hugSession && !jumpTime) { playReady=null; jumpTime = .001; }
+  if (!tapSession && !hugSession && !jumpTime) { jumpTime = .001; }
   dancing = false;
 }
 function toggleDance() {
-  if (!tapSession && !hugSession && !jumpTime) { playReady=null; dancing = !dancing; }
+  if (!tapSession && !hugSession && !jumpTime) { dancing = !dancing; }
 }
 document.getElementById('jump').onclick = jump;
 document.getElementById('dance').onclick = toggleDance;
@@ -327,7 +337,7 @@ addEventListener('keydown', event => {
   if (event.code === 'KeyH') hug();
 });
 function greet() {
-  if (!tapSession && !playReady && !hugSession && !dragging && !greeting && B.Vector3.DistanceSquared(player.position, npc.position) < 12.25) greeting = 2.25;
+  if (!tapSession && !hugSession && !dragging && !greeting && B.Vector3.DistanceSquared(player.position, npc.position) < 12.25) greeting = 2.25;
 }
 greetButton.onclick = greet;
 addEventListener('keydown', event => { if (event.code === 'KeyE' && !event.repeat) greet(); });
@@ -368,8 +378,6 @@ function walk(root, visual, dx, dz, speed, dt) {
   root.gaitSpeed += (desired - root.gaitSpeed) * (1 - Math.exp(-dt * 11));
   if (tapSession) {
     state = root===player?'tap-'+tapSession.kind:'tap-react-'+tapSession.kind;
-  } else if (playReady && root===npc) {
-    state = playReady.elapsed<.75?'greet':'idle';
   } else if (hugSession) {
     state = 'hug';
   } else if (root === npc && dragging) {
@@ -393,6 +401,8 @@ function walk(root, visual, dx, dz, speed, dt) {
     } else {
       jumpTime = 0;
     }
+  } else if (root===npc && npc.practicePartner && B.Vector3.DistanceSquared(player.position,npc.position)<1.12**2 && greeting<=0) {
+    state='idle';
   } else if (root === player && dancing && distance <= .10 && greeting <= 0) {
     state = 'dance';
   } else if (greeting > 0) {

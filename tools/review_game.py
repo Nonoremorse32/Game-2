@@ -100,16 +100,6 @@ def review(url, output, release):
               npc.rotation.y=kind==='front'?Math.PI:0;
               cam.alpha=.22; cam.beta=1.36; cam.radius=3.1;
             }""",kind)
-            page.locator("#playtap").tap()
-            page.wait_for_function("playReady && playReady.elapsed>=.65")
-            # The autonomous partner may turn between initial positioning and the invitation.
-            # Set the orientation once more after the partner has accepted and stopped roaming.
-            page.evaluate("""kind => {
-              player.position.set(0,0,0);
-              player.rotation.y=0;
-              npc.position.set(0,0,.67);
-              npc.rotation.y=kind===\x27front\x27?Math.PI:0;
-            }""", kind)
             page.wait_for_function("relativeTap() !== null")
             assert page.evaluate("relativeTap().kind") == kind
             page.screenshot(path=output / f"tap-{kind}-before.png", scale="css")
@@ -122,7 +112,7 @@ def review(url, output, release):
             result=page.evaluate("lastTap")
             print(f"Tap {kind}: {result}", flush=True)
             assert result["kind"] == kind and result["hit"], result
-            assert result["contactError"] < .12 and result["peak"] > .003, result
+            assert result["contactError"] < .12 and result["peak"] > .018, result
             page.screenshot(path=output / f"tap-{kind}-recovered.png", scale="css")
         page.evaluate("""() => {
           engine.stopRenderLoop();

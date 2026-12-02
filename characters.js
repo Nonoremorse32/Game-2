@@ -22,6 +22,7 @@ function secondaryMotion(instance, actor, prefix) {
 
   const fingers = [...joints].filter(([name, node]) =>
     node && /^(Index|Middle|Ring|Little|Thumb)[123]\.[RL]$/.test(name));
+  const fingerRest = new Map(fingers.map(([name,node])=>[name,(node.rotationQuaternion||B.Quaternion.FromEulerAngles(node.rotation.x,node.rotation.y,node.rotation.z)).clone()]));
   const previous = actor.position.clone();
   const lastVelocity = B.Vector3.Zero();
   let phase = 0;
@@ -88,7 +89,14 @@ function secondaryMotion(instance, actor, prefix) {
     const spring = springs.find(x => x.name === name && x.node.name.endsWith('.' + side));
     if (!spring) return false;
     spring.velocity.addInPlace(impulse);
+    const neighbour = springs.find(x=>x.name===name && x!==spring);
+    if(neighbour) neighbour.velocity.addInPlace(impulse.scale(.28));
     return true;
+  };
+  update.openHand = (side,weight) => {
+    for(const [name,node] of fingers) if(name.endsWith('.'+side)) {
+      node.rotationQuaternion=B.Quaternion.Slerp(node.rotationQuaternion||B.Quaternion.Identity(),fingerRest.get(name),weight).normalize();
+    }
   };
   return update;
 }
@@ -112,6 +120,7 @@ function instantiateActor(container, actor, prefix) {
   const joints = new Map((instance.skeletons[0]?.bones || []).map(b => [b.name.replace(prefix, ''), b.getTransformNode()]));
   return {
     joint(name) { return joints.get(name); },
+    openHand(side,weight) { animateSecondary.openHand?.(side,weight); },
     kick(name, side, impulse) { return animateSecondary.kick?.(name, side, impulse) || false; },
     pose(state, dt = .05, cadence = 1) {
       animateSecondary(state, dt, cadence);
