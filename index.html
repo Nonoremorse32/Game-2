@@ -162,7 +162,8 @@ if(tapPressed&&!tapHeld)tapAction();
 tapHeld=tapPressed;
 stepTap(dt);
 stepHug(dt);
-hugButton.disabled=!canHug();
+hugButton.textContent=hugSession?(hugSession.kissTime>0?'Kissing…':hugSession.kissed?'Hugging…':'Kiss'):'Hug';
+hugButton.disabled=hugSession?!canKiss():!canHug();
 
 dragButton.disabled=!!tapSession || !!hugSession || (!dragging && !canDrag());
 dragButton.textContent=dragging ? 'Let go' : 'Drag';
