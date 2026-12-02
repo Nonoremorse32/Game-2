@@ -71,13 +71,13 @@ function secondaryMotion(instance, actor, prefix) {
       }
       // Keep the transient contact oscillator separate from locomotion. Use an
       // underdamped, fixed-substep integration; no whole-body scaling or mesh edits.
-      const k=spring.name==='HipSoft'?112:92, damping=3.6;
+      const k=spring.name==='HipSoft'?112:92, impactDamping=3.6;
       const limitImpact=.105;
       const d=spring.impactOffset, v=spring.impactVelocity;
       for(let i=0;i<substeps;i++){
-        v.x+=(-k*d.x-damping*v.x)*step;
-        v.y+=(-k*d.y-damping*v.y)*step;
-        v.z+=(-k*d.z-damping*v.z)*step;
+        v.x+=(-k*d.x-impactDamping*v.x)*step;
+        v.y+=(-k*d.y-impactDamping*v.y)*step;
+        v.z+=(-k*d.z-impactDamping*v.z)*step;
         d.addInPlaceFromFloats(v.x*step,v.y*step,v.z*step);
         for(const axis of ['x','y','z']) if(Math.abs(d[axis])>limitImpact){
           d[axis]=Math.sign(d[axis])*limitImpact;
