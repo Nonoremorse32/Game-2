@@ -37,7 +37,7 @@ visuals=actors.map(placeholder);
 addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);let pad=document.getElementById('pad'),knob=document.getElementById('knob');function move(e){let r=pad.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,d=Math.max(1,Math.hypot(x,y)/45);joy.x=x/d/45;joy.y=y/d/45;knob.style.transform='translate('+joy.x*45+'px,'+joy.y*45+'px)'}pad.onpointerdown=e=>{pad.setPointerCapture(e.pointerId);move(e)};pad.onpointermove=e=>{if(pad.hasPointerCapture(e.pointerId))move(e)};pad.onpointerup=pad.onpointercancel=()=>{joy.x=joy.y=0;knob.style.transform=''};let run=document.getElementById('run');run.onpointerdown=e=>{run.setPointerCapture(e.pointerId);running=true};run.onpointerup=run.onpointercancel=()=>running=false;
 
 const propButton=document.createElement('button');propButton.textContent='Pick up';propButton.disabled=true;propButton.style.cssText='position:absolute;right:24px;bottom:422px;padding:12px';document.body.append(propButton);
-const propInput=document.createElement('input');propInput.type='file';propInput.accept='.glb';const propLabel=document.createElement('label');propLabel.textContent='Import water gun';propLabel.append(propInput);document.getElementById('hud').append(propLabel);
+const propInput=document.createElement('input');propInput.type='file';propInput.accept='.glb';const propLabel=document.createElement('label');propLabel.textContent='Replace water gun (optional)';propLabel.append(propInput);document.getElementById('hud').append(propLabel);
 const propStatus=document.createElement('div');propStatus.style.fontSize='11px';document.getElementById('hud').append(propStatus);
 let prop=null,propPick=0,propHeld=false,propTrigger=false,propLoad=0,propFire=0,propCooldown=0;const waterDrops=[];
 const waterMat=mat('toy-water','#77dcff');waterMat.alpha=.8;waterMat.emissiveColor=new B.Color3(.08,.25,.32);
@@ -59,8 +59,40 @@ function stepProp(dt,gp){const pressed=!!gp?.buttons[12]?.pressed;if(pressed&&!p
 if(propPick){propPick+=dt;if(propPick>=.55)propHeld=true;if(propPick>=1.05)propPick=0}
 propButton.textContent=propHeld?'Squirt':'Pick up';propButton.disabled=!prop||!!propPick||(!propHeld&&!nearProp());
 }
-function drawProp(dt){if(propHeld&&prop){const hand=visuals[0].character?.joint('Hand.R');if(hand){hand.computeWorldMatrix(true);const origin=hand.getAbsolutePosition();prop.root.rotation.y=player.rotation.y+Math.PI/2;const q=B.Quaternion.FromEulerAngles(0,prop.root.rotation.y,0);const grip=B.Vector3.TransformCoordinates(new B.Vector3(.37,-.35,0).scale(prop.scale),B.Matrix.Compose(B.Vector3.One(),q,B.Vector3.Zero()));prop.root.position.copyFrom(origin.subtract(grip));prop.root.computeWorldMatrix(true);if(propFire>0){propFire-=dt;for(let i=0;i<3&&waterDrops.length<72;i++){const p=B.MeshBuilder.CreateSphere('waterDrop',{diameter:.014,segments:4},s);p.material=waterMat;p.isPickable=false;p.position.copyFrom(B.Vector3.TransformCoordinates(new B.Vector3(-.99,.32,0),prop.root.getWorldMatrix()));const a=player.rotation.y+(Math.random()-.5)*.09;waterDrops.push({p,v:new B.Vector3(Math.sin(a)*5,.2+Math.random()*.12,Math.cos(a)*5),life:.65})}}}}
+function drawProp(dt){if(propHeld&&prop){const hand=visuals[0].character?.joint('Hand.R');if(hand){hand.computeWorldMatrix(true);const origin=hand.getAbsolutePosition();prop.root.rotation.x=0;prop.root.rotation.y=player.rotation.y+Math.PI/2;const q=B.Quaternion.FromEulerAngles(0,prop.root.rotation.y,0);const grip=B.Vector3.TransformCoordinates(new B.Vector3(.37,-.35,0).scale(prop.scale),B.Matrix.Compose(B.Vector3.One(),q,B.Vector3.Zero()));prop.root.position.copyFrom(origin.subtract(grip));prop.root.computeWorldMatrix(true);if(propFire>0){propFire-=dt;for(let i=0;i<3&&waterDrops.length<72;i++){const p=B.MeshBuilder.CreateSphere('waterDrop',{diameter:.014,segments:4},s);p.material=waterMat;p.isPickable=false;p.position.copyFrom(B.Vector3.TransformCoordinates(new B.Vector3(-.99,.32,0),prop.root.getWorldMatrix()));const a=player.rotation.y+(Math.random()-.5)*.09;waterDrops.push({p,v:new B.Vector3(Math.sin(a)*5,.2+Math.random()*.12,Math.cos(a)*5),life:.65})}}}}
 for(let i=waterDrops.length-1;i>=0;i--){const d=waterDrops[i];d.life-=dt;d.v.y-=dt*5;d.p.position.addInPlace(d.v.scale(dt));if(d.life<=0||d.p.position.y<0){d.p.dispose();waterDrops.splice(i,1)}}}
+
+function spawnBuiltInWaterGun(){
+  // Reconstructed from thickness samples of the uploaded Hunyuan mesh.
+  const rows=[".................................................................","..........................................9ddca..................",".........................................4ceeeedc................","..........................................ceeeeeedb..............","..........................................beeeeeeeda.............","..........................................adeeeeeeda.............","..........................................bddeeeeeda.............","..........................................cdddeeeec8.............",".........................................8cdddeeeeb..............",".........................................adddeeeeda..............",".........................................bdddeeeec6..............","........................................8cdddddeda...............","........................................bcddddddb6...............","................................343...59cddddddc9................",".............................4999999999bcdddddda.................","............................59999999999bddddddb7.................","............................99.....6559bdddddc9..................","...........................788.....6667cdddccb7..................","..........................788......6559cccccca7..................",".........................89999.....659bccccccb96.................","........9878.8.67.7...6eeeeeeeeeeeeeeeeeeeeeeeeeeeed.............","......6deeeebecddcdcbbchhhhhhhhhhhhhhhhhhhhhhhhhhhhg.............",".....79effffdfdffdedddgfhhhhggggggggghhhhhhhhhhhhggg.............",".....8aeffeededeededddhhhhhggggggggggghhggghhhhhhhgg.............",".....47deddddddddddccchhhhhhhhhhhhhhhhjklmmmmllllkkj.............",".......abbbbbbbbbbaacghggggghgggggghkmopqqqqpppooonbbhfcccc9.....","....eeeeeeeeeefffffghkkggggggggggghloqrtttttssrrqpjjjnlkkkkigc...","....hhfiiiiiiiiiiilotttnkggggggggglorsuvvvvvsppoooooorpoooonlid..","....kkklooonlkkkklruvvvurkfffffffkoqsuvwxwwsrrrrrrrrrtsrrrrqomib.","..66kkooooooolllknuvwwwvumiiiiiiimpsuvwxxxxttttttttttvutttssqolg.",".7bbkolooloololllsvwwwwwvrkkkkkkknqtuwxyyywuuuuuuuuuuwvuuuutsqni.",".acclolooloololllsvwwwwwvskjjjjjjnqtvwxyyyvuuuuuuuuuuuuwvuuuutsqn",".acclolooloololllrvwwwwwvrkkkkkkkmqsuvwxxxuuuuuuuuuuuwvuuuutsqni.",".7bbklooonoomolkknuvwwwvumgggggggkortuwwxxuttttttttttwuttttsrpmh.","..55kklooooookkkklruvvvurjdddddddimprtuvvvtssssssssssutssssrqnke.","....ijjjjjjjjjjjjilotttnkd.......dimprstttrqqpppppppqsrqqqqpnlh7.","...dffffffggggffffffkkjec........9cilnpqqqpmmmmmmmmmmqonnnnlkha..","....ccccccccccccccccccb8........899afikmmmmiiiiiiiiiimkiiiige7...",".....677777.....8899999999999999998999dfgggd888888888fc9998......","......666..........889999999999999986............................","................................................................."];
+  const p=[],colors=[],idx=[],grid=new Map(),edges=new Map();
+  const palette=['#a5e5df','#ffad63','#edc8d5'].map(x=>B.Color3.FromHexString(x));
+  const W=65,H=41;
+  for(let j=0;j<H;j++)for(let i=0;i<W;i++){
+    if(rows[j][i]==='.')continue;
+    const x=-1+1.96*i/(W-1),y=-.615+1.19*j/(H-1),z=parseInt(rows[j][i],36)*.28/35;
+    const c=palette[x>.50&&y>.10?0:((x<-.88&&y>.20&&y<.42)||(x<-.77&&y<.14)||(x>.05&&x<.17&&y<-.025&&y>-.22))?1:2];
+    grid.set(j*W+i,p.length/3);
+    p.push(x,y,z,x,y,-z);colors.push(c.r,c.g,c.b,1,c.r,c.g,c.b,1);
+  }
+  function tri(a,b,c){if([a,b,c].some(v=>v===undefined))return;idx.push(a,b,c,a+1,c+1,b+1);for(const [u,v] of [[a,b],[b,c],[c,a]]){const k=Math.min(u,v)+':'+Math.max(u,v);if(edges.has(k))edges.delete(k);else edges.set(k,[u,v])}}
+  for(let j=0;j<H-1;j++)for(let i=0;i<W-1;i++){
+    const a=grid.get(j*W+i),b=grid.get(j*W+i+1),c=grid.get((j+1)*W+i+1),d=grid.get((j+1)*W+i);
+    if(a!==undefined&&c!==undefined){tri(a,c,b);tri(a,d,c)}else{tri(a,d,b);tri(b,d,c)}
+  }
+  for(const [u,v] of edges.values())idx.push(v,u,u+1,v,u+1,v+1);
+  const normals=[];B.VertexData.ComputeNormals(p,idx,normals);
+  const root=new B.TransformNode('builtInWaterGun',s),mesh=new B.Mesh('waterGunSampledMesh',s);
+  const data=new B.VertexData();data.positions=p;data.indices=idx;data.normals=normals;data.colors=colors;data.applyToMesh(mesh);
+  mesh.parent=root;mesh.useVertexColors=true;
+  const tint=new B.StandardMaterial('builtInWaterGunPastel',s);tint.diffuseColor=B.Color3.White();tint.specularColor=new B.Color3(.18,.18,.18);tint.backFaceCulling=false;mesh.material=tint;
+  const scale=.38/1.958434;root.scaling.setAll(scale);root.rotation.set(Math.PI/2,Math.PI/2,0);
+  root.position.copyFrom(player.position.add(new B.Vector3(.35,.065,.85)));
+  prop={root,tint,scale,container:{dispose(){}}};propHeld=false;propPick=0;
+  propStatus.textContent='Water gun on the ground · walk up and pick it up';
+}
+spawnBuiltInWaterGun();
+
 propRestore();
 
 let time=0, greetHeld=false, jumpHeld=false, danceHeld=false, dragHeld=false, hugHeld=false, tapHeld=false;
