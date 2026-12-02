@@ -67,6 +67,15 @@ function secondaryMotion(instance, actor, prefix) {
   const fingers = [...joints].filter(([name, node]) =>
     node && /^(Index|Middle|Ring|Little|Thumb)[123]\.[RL]$/.test(name));
   const fingerRest = new Map(fingers.map(([name,node])=>[name,(node.rotationQuaternion||B.Quaternion.FromEulerAngles(node.rotation.x,node.rotation.y,node.rotation.z)).clone()]));
+  const relaxedCurl = {
+    Index: [.11,.19,.09], Middle: [.14,.24,.12], Ring: [.18,.28,.15],
+    Little: [.22,.32,.18], Thumb: [.20,.15,.10]
+  };
+  const relaxedFingers = fingers.map(([name, node]) => {
+    const [, digit, segment, side] = /^(\w+)([123])\.([RL])$/.exec(name);
+    return {node, sign: side === 'L' ? 1 : -1, rest: fingerRest.get(name),
+      curl: relaxedCurl[digit][Number(segment)-1]};
+  });
   const previous = actor.position.clone();
   const lastVelocity = B.Vector3.Zero();
   let phase = 0;
@@ -210,11 +219,9 @@ function secondaryMotion(instance, actor, prefix) {
         spring.node.position.z -= .024 * spring.compression;
       }
     }
-    for (const [name, node] of fingers) {
-      const side = name.endsWith('.L') ? 1 : -1;
-      const flex = name.startsWith('Thumb') ? .085 : .13;
-      node.rotationQuaternion = B.Quaternion.FromEulerAngles(0, 0,
-        side * (flex + (stride ? .055 * Math.sin(phase + side) : 0)));
+    for (const {node, sign, rest, curl} of relaxedFingers) {
+      const swing = stride ? .036 * Math.sin(phase + sign) : 0;
+      node.rotationQuaternion = rest.multiply(B.Quaternion.FromEulerAngles(0, 0, sign*(curl+swing)));
     }
   };
   update.dispose = () => s.onAfterAnimationsObservable.remove(hairObserver);
@@ -305,6 +312,16 @@ function instantiateActor(container, actor, prefix, custom) {
       track.animation=copy;
     }
   }
+  const face = mount.getChildMeshes().find(mesh => mesh.material?.name === 'Harley eye animation');
+  const faceMaterial = face?.material.clone(prefix + 'face');
+  const faceTexture = faceMaterial?.albedoTexture?.clone();
+  if (faceTexture) {
+    // Keep the UV transform active in the face shader for both atlas frames.
+    faceTexture.uScale = .999;
+    faceMaterial.albedoTexture = faceTexture;
+    face.material = faceMaterial;
+  }
+  let blinkIn = prefix === 'player-' ? 2.8 : 3.7, closedFor = 0;
   const playing = new Map();
   const animateSecondary = secondaryMotion(instance, actor, prefix);
   const joints = new Map((instance.skeletons[0]?.bones || []).map(b => [b.name.replace(prefix, ''), b.getTransformNode()]));
@@ -317,6 +334,19 @@ function instantiateActor(container, actor, prefix, custom) {
     kick(name, side, impulse) { return animateSecondary.kick?.(name, side, impulse) || false; },
     pose(state, dt = .05, cadence = 1) {
       animateSecondary(state, dt, cadence);
+      if (faceTexture) {
+        if (closedFor > 0) {
+          closedFor -= dt;
+          if (closedFor <= 0) faceTexture.vOffset = 0;
+        } else {
+          blinkIn -= dt;
+          if (blinkIn <= 0) {
+            closedFor = .11;
+            blinkIn = 2.7 + Math.random()*2.2;
+            faceTexture.vOffset = .5;
+          }
+        }
+      }
       const next = clips.get(state) || clips.get('idle') || instance.animationGroups[0];
       if (!next) return;
       if (!playing.has(next)) {
@@ -335,6 +365,8 @@ function instantiateActor(container, actor, prefix, custom) {
     },
     dispose() {
       animateSecondary.dispose?.();
+      faceMaterial?.dispose(false,false);
+      faceTexture?.dispose();
       instance.dispose();
       mount.dispose();
     }
