@@ -1,0 +1,23 @@
+name: Hair weight repair 07
+on:
+  push:
+    branches: [mesh-repair-07]
+    paths: ['.github/workflows/hair-weight-repair.yml','tools/repair_hair_weights.py']
+permissions:
+  contents: write
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Repair confirmed hair weights
+        run: |
+          set -o pipefail
+          python tools/repair_hair_weights.py | tee hair-repair-report.txt
+      - name: Save candidate only on isolated branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/character.glb hair-repair-report.txt
+          git commit -m "Save candidate hair weight repair"
+          git push origin HEAD:mesh-repair-07
