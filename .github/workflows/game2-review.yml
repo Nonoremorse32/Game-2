@@ -33,10 +33,31 @@ jobs:
   deployed-preview:
     if: github.ref == 'refs/heads/dave-preview'
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Trigger Cloudflare preview build
+        env:
+          DEPLOY_HOOK: ${{ secrets.CLOUDFLARE_DEPLOY_HOOK }}
+        run: |
+          python - <<'PY'
+          import json, os, re, urllib.request, urllib.error
+          hook = os.environ.get("DEPLOY_HOOK", "")
+          if not re.fullmatch(r"https://api\.cloudflare\.com/client/v4/workers/builds/deploy_hooks/[0-9a-fA-F-]{36}", hook):
+              raise SystemExit("Missing or invalid Cloudflare Workers deploy hook secret")
+          try:
+              with urllib.request.urlopen(urllib.request.Request(hook, method="POST"), timeout=30) as response:
+                  result = json.load(response)
+                  if not result.get("success"):
+                      raise SystemExit("Cloudflare did not accept the trigger")
+                  build = result.get("result") or {}
+                  print("Cloudflare accepted trigger; build:", build.get("build_uuid"), "status:", build.get("status"))
+          except urllib.error.HTTPError as error:
+              raise SystemExit(f"Cloudflare hook returned HTTP {error.code}") from None
+          except urllib.error.URLError:
+              raise SystemExit("Cloudflare hook connection failed") from None
+          PY
       - name: Verify the public preview serves this commit and model
-        run: python tools/verify_release.py https://dave-preview-game-2.snowy-mouse-86e5.workers.dev/ --attempts 20
+        run: python tools/verify_release.py https://dave-preview-game-2.snowy-mouse-86e5.workers.dev/ --attempts 28
