@@ -2,7 +2,7 @@ let activeCharacters;
 let requestId = 0;
 const statusLine = document.getElementById('status');
 
-function secondaryMotion(instance, actor, prefix) {
+function secondaryMotion(instance, actor, prefix, longHair) {
   const joints = new Map((instance.skeletons[0]?.bones || []).map(bone => [
     bone.name.replace(prefix, ''), bone.getTransformNode()
   ]));
@@ -18,7 +18,7 @@ function secondaryMotion(instance, actor, prefix) {
     anchor.decompose(scale, rotation, position);
     const sign = side === 'R' ? -1 : 1;
     const chain = ['HairMid.', 'HairTip.'].map(name => joints.get(name + side)).filter(Boolean);
-    return {node, position, rotation, scale, sign, phase: sign < 0 ? 0 : Math.PI,
+    return {node, position, rotation, scale, sign, phase: longHair ? sign * .12 : (sign < 0 ? 0 : Math.PI),
       segments: [node, ...chain].map(part => ({part, angle: B.Vector3.Zero(), speed: B.Vector3.Zero(),
         rest: (part.rotationQuaternion || B.Quaternion.Identity()).clone()}))};
   }).filter(Boolean);
@@ -156,12 +156,14 @@ function secondaryMotion(instance, actor, prefix) {
           const pitchTarget = hairDrive.x + hairGait*(.23*swing+.051*footfall);
           const yawTarget = hairDrive.y + hairGait*.085*Math.sin(phase-.60);
           const rollTarget = hairDrive.z + h.sign*(lift + hairGait*(.085+.105*swing+.065*footfall));
+          // Long loose hair shares momentum across the back. Limit travel toward the shoulders.
+          const pitchRange = longHair ? .58 * pitch : pitch;
           const minRoll = h.sign > 0 ? -inward : -outward;
           const maxRoll = h.sign > 0 ? outward : inward;
           const motion = [
-            ['x', pitchTarget*gain, -pitch, pitch],
+            ['x', pitchTarget*gain, -pitchRange, longHair ? pitchRange*.45 : pitch],
             ['y', yawTarget*gain, -twist, twist],
-            ['z', clamp(rollTarget*gain, minRoll, maxRoll), minRoll, maxRoll]
+            ['z', clamp(rollTarget*gain*(longHair ? .48 : 1), minRoll, maxRoll), minRoll, maxRoll]
           ];
 
           // Limit inward swing at the head. The softer tip joints keep
@@ -259,7 +261,7 @@ function secondaryMotion(instance, actor, prefix) {
   return update;
 }
 
-function instantiateActor(container, actor, prefix, custom) {
+function instantiateActor(container, actor, prefix, custom, longHair = false) {
   const instance = container.instantiateModelsToScene(name => prefix + name, false, {doNotInstantiate: true});
   const mount = new B.TransformNode(prefix + 'mount', s);
   for (const node of instance.rootNodes) node.parent = mount;
@@ -290,7 +292,7 @@ function instantiateActor(container, actor, prefix, custom) {
     rest.setKeys([{frame:0,value:neutral.clone()},{frame:198,value:neutral.clone()}]);
     hugClip.addTargetedAnimation(rest,track.target);
   }
-  for (const mode of custom ? ['walk','run'] : []) {
+  for (const mode of custom ? ['walk','run'] : (longHair ? ['run'] : [])) {
     const clip = clips.get(mode);
     if (!clip) continue;
     for (const track of clip.targetedAnimations) {
@@ -312,7 +314,7 @@ function instantiateActor(container, actor, prefix, custom) {
     }
   }
   // Stabilize foot yaw and roll in locomotion using the idle orientation.
-  for (const mode of custom ? ['walk','run'] : []) {
+  for (const mode of custom ? ['walk','run'] : (longHair ? ['run'] : [])) {
     const clip=clips.get(mode);
     for(const track of clip?.targetedAnimations || []) {
       if(!/Foot|Toe/i.test(track.target.name||'') || track.animation.targetProperty!=='rotationQuaternion') continue;
@@ -339,7 +341,7 @@ function instantiateActor(container, actor, prefix, custom) {
   }
   let blinkIn = prefix === 'player-' ? 2.8 : 3.7, closedFor = 0, secondBlink = false;
   const playing = new Map();
-  const animateSecondary = secondaryMotion(instance, actor, prefix);
+  const animateSecondary = secondaryMotion(instance, actor, prefix, longHair);
   const joints = new Map((instance.skeletons[0]?.bones || []).map(b => [b.name.replace(prefix, ''), b.getTransformNode()]));
   return {
     walkSpeed: custom ? 1.17 : 0.66,
@@ -498,7 +500,7 @@ async function loadIvyPartner(buffer,persist=true){
     container=await B.SceneLoader.LoadAssetContainerAsync('',objectURL,s,null,'.glb');
     if(token!==partnerImportToken||owner!==activeCharacters)return;
     if(!container.skeletons.length||container.animationGroups.length<3)throw Error('Fitted rig or animation clips failed to load');
-    character=instantiateActor(container,actors[1],'npc-',false);
+    character=instantiateActor(container,actors[1],'npc-',false,true);
     if(!character.joint('Hand.R')||!character.joint('Head')||!character.joint('HairTip.L'))throw Error('Fitted joints did not bind');
     owner.replacePartner(character,container);
     character=null;container=null;
