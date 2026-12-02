@@ -78,16 +78,18 @@ function addCharacterMotions(clips, instance, prefix) {
       'Thigh.L': [[0,0,0,0],[12,0,0,0],[18,-.055,0,0],[30,0,0,0],[40,0,0,0]]
     });
   }
-  // Close and release are eased by the animation weights. The middle pose holds for the full hug.
-  const embrace = (open, closed) => [
-    [0,...open],[7,...open],[18,...closed],[168,...closed],[180,...open]
-  ];
+  // The two-person embrace approaches, wraps, breathes, and releases.
+  const embrace = (open, closed) => {
+    const sway=closed.map((x,i)=>x+(i===0?.012:i===1?.016:-.008));
+    return [[0,...open],[8,...open],[20,...closed],[47,...closed],[75,...sway],
+      [103,...closed],[132,...sway],[151,...closed],[171,...closed],[198,...open]];
+  };
   addGesture(clips, instance, prefix, 'hug', {
-    Spine: embrace([0,0,0],[.15,.025,-.025]),
+    Spine: embrace([0,0,0],[.065,.025,-.035]),
     'Thigh.R': embrace([0,0,0],[.045,0,.055]),
     'Thigh.L': embrace([0,0,0],[-.04,0,-.055]),
-    Neck: embrace([0,0,0],[-.19,-.22,.20]),
-    Head: embrace([0,0,0],[-.08,-.14,.085]),
+    Neck: embrace([0,0,0],[-.065,-.20,.17]),
+    Head: embrace([0,0,0],[-.035,-.08,.06]),
     'UpperArm.R': embrace([0,0,0],[-1.48,-.27,-.76]),
     'UpperArm.L': embrace([0,0,0],[-1.13,.23,.67]),
     'Forearm.R': embrace([0,0,0],[.10,0,.94]),
@@ -111,6 +113,42 @@ const dragButton = document.getElementById('drag');
 const hugButton = document.getElementById('hug');
 let hugSession = null;
 const tapButton = document.getElementById('playtap');
+// Synthesized sound effects: no downloaded samples or speech service needed.
+let interactionAudio=null;
+const soundProof={contact:0,surprise:0};
+function unlockInteractionAudio(){
+  try{
+    const Audio=window.AudioContext||window.webkitAudioContext;
+    if(!Audio)return;
+    if(!interactionAudio)interactionAudio=new Audio();
+    if(interactionAudio.state!=='running')interactionAudio.resume().catch(()=>{});
+  }catch{}
+}
+function contactSound(){
+  const ctx=interactionAudio;
+  if(!ctx||ctx.state!=='running')return false;
+  const t=ctx.currentTime;
+  const n=Math.ceil(ctx.sampleRate*.105), buffer=ctx.createBuffer(1,n,ctx.sampleRate);
+  const data=buffer.getChannelData(0);
+  for(let i=0;i<n;i++){const x=i/n;data[i]=(Math.random()*2-1)*Math.min(1,x*20)*Math.exp(-x*7);}
+  const src=ctx.createBufferSource();src.buffer=buffer;
+  const filter=ctx.createBiquadFilter();filter.type='bandpass';filter.frequency.value=850;filter.Q.value=.62;
+  const volume=ctx.createGain();volume.gain.value=.34;src.connect(filter).connect(volume).connect(ctx.destination);src.start(t);
+  const thud=ctx.createOscillator(), thudGain=ctx.createGain();
+  thud.type='sine';thud.frequency.setValueAtTime(170,t);thud.frequency.exponentialRampToValueAtTime(74,t+.085);
+  thudGain.gain.setValueAtTime(.001,t);thudGain.gain.linearRampToValueAtTime(.12,t+.009);thudGain.gain.exponentialRampToValueAtTime(.001,t+.11);
+  thud.connect(thudGain).connect(ctx.destination);thud.start(t);thud.stop(t+.12);
+  soundProof.contact++;
+  const start=t+.14, chirp=ctx.createOscillator(), envelope=ctx.createGain();
+  chirp.type='triangle';chirp.frequency.setValueAtTime(570,start);
+  chirp.frequency.exponentialRampToValueAtTime(830,start+.075);
+  chirp.frequency.exponentialRampToValueAtTime(645,start+.19);
+  envelope.gain.setValueAtTime(.001,start);envelope.gain.linearRampToValueAtTime(.068,start+.026);
+  envelope.gain.exponentialRampToValueAtTime(.001,start+.24);
+  chirp.connect(envelope).connect(ctx.destination);chirp.start(start);chirp.stop(start+.26);
+  soundProof.surprise++;
+  return true;
+}
 let tapSession = null, lastTap = null;
 // This lab partner opts into playful practice interactions; other NPCs must opt in separately.
 npc.practicePartner = true;
@@ -131,6 +169,7 @@ function canTap() {
 }
 function tapAction() {
   if (!canTap()) return;
+  unlockInteractionAudio();
   const relative=relativeTap();
   if (!relative) return;
   const {kind,range,outward}=relative;
@@ -144,7 +183,7 @@ function tapAction() {
   end.y=player.position.y;
   tapSession={kind,spring,side,elapsed:0,hit:false,contactError:null,start:player.position.clone(),end,
     outward:new B.Vector3(Math.sin(npc.rotation.y),0,Math.cos(npc.rotation.y)).scale(kind==='front'?1:-1),
-    springStart:character.joint(spring+'.'+side).position.clone(),peak:0,reachAdjusted:false};
+    springStart:character.joint(spring+'.'+side).position.clone(),peak:0,impactPeak:0,positive:0,negative:0,reversals:0,lastSign:0,sound:false,reachAdjusted:false};
   lastTap=null; greeting=0; dancing=false;
 }
 tapButton.onclick=tapAction;
@@ -158,8 +197,8 @@ function stepTap(dt) {
     const blend=easeTap(move.elapsed/.24);
     player.position.copyFrom(B.Vector3.Lerp(move.start,move.end,blend));
     face(player,npc.position.x-player.position.x,npc.position.z-player.position.z,dt);
-    if(move.elapsed>=1.26) {
-      lastTap={kind:move.kind,hit:move.hit,contactError:move.contactError,peak:move.peak,side:move.side};
+    if(move.elapsed>=1.46) {
+      lastTap={kind:move.kind,hit:move.hit,contactError:move.contactError,peak:move.peak,impactPeak:move.impactPeak,positive:move.positive,negative:move.negative,reversals:move.reversals,sound:move.sound,side:move.side};
       tapSession=null;
     }
   }
@@ -189,7 +228,7 @@ function aimJoint(node,child,target,weight=1) {
   node.rotationQuaternion=B.Quaternion.Slerp(q,delta.multiply(q),weight).normalize();
   node.computeWorldMatrix(true);
 }
-function aimArm(upper,elbow,hand,target,weight) {
+function aimArm(upper,elbow,hand,target,weight,root=player,sideSign=1) {
   const origin=jointPoint(upper), e=jointPoint(elbow), h=jointPoint(hand);
   const l1=B.Vector3.Distance(origin,e), l2=B.Vector3.Distance(e,h);
   let line=target.subtract(origin);
@@ -197,7 +236,7 @@ function aimArm(upper,elbow,hand,target,weight) {
   const distance=B.Scalar.Clamp(line.length(),Math.abs(l1-l2)+.001,l1+l2-.004);
   const axis=line.normalize();
   // Keep the elbow on the outside/downward side of the arm, avoiding an elbow flip.
-  const pole=new B.Vector3(Math.cos(player.rotation.y)*.75,-.65,-Math.sin(player.rotation.y)*.75);
+  const pole=new B.Vector3(Math.cos(root.rotation.y)*.75*sideSign,-.65,-Math.sin(root.rotation.y)*.75*sideSign);
   let bend=pole.subtract(axis.scale(B.Vector3.Dot(pole,axis)));
   if(bend.lengthSquared()<1e-6)bend=B.Vector3.Cross(axis,B.Axis.Z);
   bend.normalize();
@@ -207,6 +246,7 @@ function aimArm(upper,elbow,hand,target,weight) {
   aimJoint(elbow,hand,origin.add(axis.scale(distance)),weight);
 }
 s.onAfterAnimationsObservable.add(()=>{
+  if(hugSession){poseHug();return;}
   const move=tapSession;
   if(!move)return;
   const actor=visuals[0].character, partner=visuals[1].character;
@@ -216,6 +256,13 @@ s.onAfterAnimationsObservable.add(()=>{
   if(!upper||!elbow||!hand||!finger||!soft)return;
   const t=move.elapsed, base=jointPoint(hand);
   move.peak=Math.max(move.peak,B.Vector3.Distance(soft.position,move.springStart));
+  const impact=partner.impactState(move.spring,move.side);
+  if(move.hit&&impact){
+    move.impactPeak=Math.max(move.impactPeak,impact.length);
+    move.positive=Math.max(move.positive,impact.z); move.negative=Math.min(move.negative,impact.z);
+    const sign=Math.abs(impact.z)>.003?Math.sign(impact.z):0;
+    if(sign){if(move.lastSign&&move.lastSign!==sign)move.reversals++;move.lastSign=sign;}
+  }
   const out=move.outward, across=new B.Vector3(Math.cos(player.rotation.y),0,-Math.sin(player.rotation.y));
   const surface=jointPoint(soft).add(out.scale(move.kind==='front'?.075:.065));
   const palmDir=across.scale(-1);
@@ -253,7 +300,8 @@ s.onAfterAnimationsObservable.add(()=>{
   if(t>=.37&&t<=.53){
     move.contactError=Math.min(move.contactError??Infinity,error);
     if(!move.hit && t>=.40 && error<.12){
-      move.hit=partner.kick(move.spring,move.side,new B.Vector3(.15,.22,move.kind==='front'?-.82:.82));
+      move.hit=partner.kick(move.spring,move.side,new B.Vector3(.17,.32,move.kind==='front'?-1.08:1.08));
+      if(move.hit)move.sound=contactSound();
     }
   }
 });
@@ -269,9 +317,9 @@ function hug() {
   const forward = new B.Vector3(Math.sin(angle), 0, Math.cos(angle));
   const across = new B.Vector3(forward.z, 0, -forward.x);
   // Shift the feet slightly sideways so the shoulders can meet without lining up both faces.
-  const offset = forward.scale(.156).addInPlace(across.scale(.057));
+  const offset = forward.scale(.205).addInPlace(across.scale(.052));
   hugSession = {elapsed: 0, playerStart: player.position.clone(), npcStart: npc.position.clone(),
-    playerEnd: middle.subtract(offset), npcEnd: middle.add(offset), angle};
+    playerEnd: middle.subtract(offset), npcEnd: middle.add(offset), angle,forward, handErrors:[]};
   greeting = 0;
   dancing = false;
 }
@@ -279,13 +327,42 @@ function stepHug(dt) {
   const move = hugSession;
   if (!move) return;
   move.elapsed += dt;
-  const t = Math.min(1, move.elapsed / .38);
-  const blend = t * t * (3 - 2*t);
-  player.position.copyFrom(B.Vector3.Lerp(move.playerStart, move.playerEnd, blend));
-  npc.position.copyFrom(B.Vector3.Lerp(move.npcStart, move.npcEnd, blend));
+  const blend=easeTap((move.elapsed-.10)/.70);
+  const release=easeTap((move.elapsed-5.58)/.92);
+  player.position.copyFrom(B.Vector3.Lerp(move.playerStart, move.playerEnd, blend)).subtractInPlace(move.forward.scale(.105*release));
+  npc.position.copyFrom(B.Vector3.Lerp(move.npcStart, move.npcEnd, blend)).addInPlace(move.forward.scale(.105*release));
   face(player, Math.sin(move.angle), Math.cos(move.angle), dt);
   face(npc, -Math.sin(move.angle), -Math.cos(move.angle), dt);
-  if (move.elapsed >= 6.04) hugSession = null;
+  if (move.elapsed >= 6.65) hugSession = null;
+}
+function poseHug(){
+  const h=hugSession, t=h.elapsed;
+  const weight=easeTap((t-.31)/.66)*(1-easeTap((t-5.36)/.86));
+  if(weight<.001)return;
+  const errors=[];
+  for(let i=0;i<2;i++){
+    const root=actors[i], otherRoot=actors[1-i], a=visuals[i].character, b=visuals[1-i].character;
+    if(!a||!b)continue;
+    const otherForward=new B.Vector3(Math.sin(otherRoot.rotation.y),0,Math.cos(otherRoot.rotation.y));
+    const otherRight=new B.Vector3(Math.cos(otherRoot.rotation.y),0,-Math.sin(otherRoot.rotation.y));
+    for(const side of ['R','L']){
+      const sign=side==='R'?1:-1, opposite=side==='R'?'L':'R';
+      const u=a.joint('UpperArm.'+side),e=a.joint('Forearm.'+side),w=a.joint('Hand.'+side),f=a.joint('Middle1.'+side);
+      const shoulder=b.joint('UpperArm.'+opposite);
+      if(!u||!e||!w||!f||!shoulder)continue;
+      const palmDirection=otherRight.scale(sign).add(new B.Vector3(0,-.24,0)).normalize();
+      const target=jointPoint(shoulder).subtract(otherForward.scale(.115)).add(otherRight.scale(sign*.045));
+      target.y-=side==='R'?.105:.205;
+      target.y+=.007*Math.sin(t*2.7+i);
+      const palmLength=B.Vector3.Distance(jointPoint(w),jointPoint(f))*.55;
+      const wrist=target.subtract(palmDirection.scale(palmLength));
+      aimArm(u,e,w,wrist,weight,root,sign);
+      aimJoint(w,f,jointPoint(w).add(palmDirection),weight);
+      a.openHand?.(side,weight*.8);
+      errors.push(B.Vector3.Distance(B.Vector3.Lerp(jointPoint(w),jointPoint(f),.55),target));
+    }
+  }
+  h.handErrors=errors;
 }
 hugButton.onclick = hug;
 
@@ -301,8 +378,8 @@ function contactAtChest(actor, side) {
   const other = actor === player ? npc : player;
   let contact = pressureFrom(other.position, .35);
   if (hugSession) {
-    const hold = B.Scalar.Clamp((hugSession.elapsed - .19) / .48, 0, 1);
-    contact = .79 * hold;
+    const hold = easeTap((hugSession.elapsed-.35)/.64)*(1-easeTap((hugSession.elapsed-5.36)/.80));
+    contact = Math.max(contact,.79 * hold);
   }
   for (const tree of obstacles) contact = Math.max(contact, pressureFrom(tree, .25, false));
   // The lab boundary is the same square used by movement collision.
@@ -379,7 +456,7 @@ function walk(root, visual, dx, dz, speed, dt) {
   if (tapSession) {
     state = root===player?'tap-'+tapSession.kind:'tap-react-'+tapSession.kind;
   } else if (hugSession) {
-    state = 'hug';
+    state = hugSession.elapsed<.33?'walk':'hug';
   } else if (root === npc && dragging) {
     const x = player.position.x - Math.sin(player.rotation.y) * .93;
     const z = player.position.z - Math.cos(player.rotation.y) * .93;

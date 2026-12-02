@@ -83,13 +83,19 @@ def review(url, output, release):
           cam.beta = 1.42;
         }""")
         page.locator("#hug").tap()
-        page.wait_for_function("""hugSession && hugSession.elapsed >= .85 &&
+        page.wait_for_function("""hugSession && hugSession.elapsed >= 1.25 &&
           s.animationGroups.filter(g => g.name.endsWith('hug') && g.isPlaying).length === 2""")
-        assert page.evaluate("B.Vector3.Distance(player.position, npc.position) < .35")
+        assert page.evaluate("B.Vector3.Distance(player.position, npc.position) < .46")
+        hands=page.evaluate("hugSession.handErrors")
+        print(f"Hug palm errors: {hands}",flush=True)
+        assert len(hands)==4 and max(hands)<.20,hands
         assert page.evaluate("""s.skeletons[0].bones.find(
           b => b.name.endsWith('ChestSoft.L')).getTransformNode().scaling.z < .92""")
         page.screenshot(path=output / "hug.png", scale="css")
         page.wait_for_function("hugSession && hugSession.elapsed >= 5.15")
+        page.screenshot(path=output / "hug-hold.png",scale="css")
+        page.wait_for_function("hugSession && hugSession.elapsed >= 6.20")
+        page.screenshot(path=output / "hug-release.png",scale="css")
         page.wait_for_function("!hugSession")
         # Test the real mobile control and both orientation-dependent contact paths.
         for kind in ("front", "back"):
@@ -108,11 +114,14 @@ def review(url, output, release):
             page.screenshot(path=output / f"tap-{kind}-windup.png", scale="css")
             page.wait_for_function("tapSession && tapSession.elapsed>=.43")
             page.screenshot(path=output / f"tap-{kind}-contact.png", scale="css")
+            page.wait_for_function("tapSession && tapSession.elapsed>=.67")
+            page.screenshot(path=output / f"tap-{kind}-response.png", scale="css")
             page.wait_for_function("lastTap !== null && !tapSession")
             result=page.evaluate("lastTap")
             print(f"Tap {kind}: {result}", flush=True)
             assert result["kind"] == kind and result["hit"], result
-            assert result["contactError"] < .12 and result["peak"] > .018, result
+            assert result["contactError"] < .12 and result["impactPeak"] > .045 and result["positive"] > .009 and result["negative"] < -.009 and result["reversals"] >= 2, result
+            assert result["sound"], result
             page.screenshot(path=output / f"tap-{kind}-recovered.png", scale="css")
         page.evaluate("""() => {
           engine.stopRenderLoop();

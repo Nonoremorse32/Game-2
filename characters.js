@@ -16,7 +16,8 @@ function secondaryMotion(instance, actor, prefix) {
       const node = joints.get(name + '.' + side);
       return node && {node, name, side: i === 0 ? -1 : 1, compression: 0,
         rest: node.position.clone(), restScale: node.scaling.clone(), stiffness, damping, limit, gain,
-        phase: i * Math.PI, displacement: B.Vector3.Zero(), velocity: B.Vector3.Zero()};
+        phase: i * Math.PI, displacement: B.Vector3.Zero(), velocity: B.Vector3.Zero(),
+        impactOffset: B.Vector3.Zero(), impactVelocity: B.Vector3.Zero()};
     }).filter(Boolean));
   if (!springs.length) return () => {};
 
@@ -35,6 +36,7 @@ function secondaryMotion(instance, actor, prefix) {
       for (const spring of springs) {
         spring.displacement.setAll(0);
         spring.velocity.setAll(0);
+        spring.impactOffset.setAll(0); spring.impactVelocity.setAll(0);
         spring.node.position.copyFrom(spring.rest);
       }
       return;
@@ -67,7 +69,23 @@ function secondaryMotion(instance, actor, prefix) {
         displacement.y = B.Scalar.Clamp(displacement.y, -limit, limit);
         displacement.z = B.Scalar.Clamp(displacement.z, -limit, limit);
       }
-      spring.node.position.copyFrom(spring.rest).addInPlace(displacement);
+      // Keep the transient contact oscillator separate from locomotion. Use an
+      // underdamped, fixed-substep integration; no whole-body scaling or mesh edits.
+      const k=spring.name==='HipSoft'?112:92, damping=3.6;
+      const limitImpact=.105;
+      const d=spring.impactOffset, v=spring.impactVelocity;
+      for(let i=0;i<substeps;i++){
+        v.x+=(-k*d.x-damping*v.x)*step;
+        v.y+=(-k*d.y-damping*v.y)*step;
+        v.z+=(-k*d.z-damping*v.z)*step;
+        d.addInPlaceFromFloats(v.x*step,v.y*step,v.z*step);
+        for(const axis of ['x','y','z']) if(Math.abs(d[axis])>limitImpact){
+          d[axis]=Math.sign(d[axis])*limitImpact;
+          if(Math.sign(v[axis])===Math.sign(d[axis]))v[axis]*=-.32;
+        }
+      }
+      if(d.lengthSquared()<1e-7 && v.lengthSquared()<1e-5){d.setAll(0);v.setAll(0);}
+      spring.node.position.copyFrom(spring.rest).addInPlace(displacement).addInPlace(d);
       if (spring.name === 'ChestSoft') {
         const target = contactAtChest(actor, spring.side);
         spring.compression += (target - spring.compression) * (1 - Math.exp(-dt * (target > spring.compression ? 17 : 8)));
@@ -88,10 +106,15 @@ function secondaryMotion(instance, actor, prefix) {
   update.kick = (name, side, impulse) => {
     const spring = springs.find(x => x.name === name && x.node.name.endsWith('.' + side));
     if (!spring) return false;
-    spring.velocity.addInPlace(impulse);
+    spring.impactVelocity.addInPlace(impulse);
     const neighbour = springs.find(x=>x.name===name && x!==spring);
-    if(neighbour) neighbour.velocity.addInPlace(impulse.scale(.28));
+    if(neighbour) neighbour.impactVelocity.addInPlace(impulse.scale(.27));
     return true;
+  };
+  update.impactState = (name,side) => {
+    const spring=springs.find(x=>x.name===name&&x.node.name.endsWith('.'+side));
+    return spring?{x:spring.impactOffset.x,y:spring.impactOffset.y,z:spring.impactOffset.z,
+      length:spring.impactOffset.length(),speed:spring.impactVelocity.length()}:null;
   };
   update.openHand = (side,weight) => {
     for(const [name,node] of fingers) if(name.endsWith('.'+side)) {
@@ -121,6 +144,7 @@ function instantiateActor(container, actor, prefix) {
   return {
     joint(name) { return joints.get(name); },
     openHand(side,weight) { animateSecondary.openHand?.(side,weight); },
+    impactState(name,side) {return animateSecondary.impactState?.(name,side) || null;},
     kick(name, side, impulse) { return animateSecondary.kick?.(name, side, impulse) || false; },
     pose(state, dt = .05, cadence = 1) {
       animateSecondary(state, dt, cadence);
@@ -133,7 +157,8 @@ function instantiateActor(container, actor, prefix) {
       }
       next.speedRatio += (cadence - next.speedRatio) * (1 - Math.exp(-dt * 10));
       for (const [clip, oldWeight] of playing) {
-        const weight = clip === next ? Math.min(1, oldWeight + dt*7) : Math.max(0, oldWeight - dt*7);
+        const rate = state==='hug' || clip.name.endsWith('hug') ? 3.7 : 7;
+        const weight = clip === next ? Math.min(1, oldWeight + dt*rate) : Math.max(0, oldWeight - dt*rate);
         clip.setWeightForAllAnimatables(weight);
         if (weight > 0) playing.set(clip, weight);
         else { clip.stop(); playing.delete(clip); }
