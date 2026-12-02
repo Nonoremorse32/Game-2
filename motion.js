@@ -116,17 +116,14 @@ function addCharacterMotions(clips, instance, prefix) {
       [103,...closed],[132,...sway],[151,...closed],[171,...closed],[198,...open]];
   };
   addGesture(clips, instance, prefix, 'hug', {
-    Spine: embrace([0,0,0],[.065,.025,-.035]),
-    'Thigh.R': embrace([0,0,0],[.045,0,.055]),
-    'Thigh.L': embrace([0,0,0],[-.04,0,-.055]),
-    Neck: embrace([0,0,0],[-.065,-.20,.17]),
-    Head: embrace([0,0,0],[-.035,-.08,.06]),
-    'UpperArm.R': embrace([0,0,0],[-1.48,-.27,-.76]),
-    'UpperArm.L': embrace([0,0,0],[-1.13,.23,.67]),
-    'Forearm.R': embrace([0,0,0],[.10,0,.94]),
-    'Forearm.L': embrace([0,0,0],[.22,0,-.95]),
-    'Hand.R': embrace([0,0,0],[.21,.04,.29]),
-    'Hand.L': embrace([0,0,0],[.17,-.06,-.24])
+    Pelvis: embrace([0,0,0],[0,.018,0]),
+    Spine: embrace([0,0,0],[.024,.010,-.018]),
+    Neck: embrace([0,0,0],[-.025,-.11,.065]),
+    Head: embrace([0,0,0],[-.017,-.06,.025]),
+    'UpperArm.R': embrace([0,0,0],[-.82,-.15,-.38]),
+    'UpperArm.L': embrace([0,0,0],[-.74,.15,.37]),
+    'Forearm.R': embrace([0,0,0],[-.16,0,.48]),
+    'Forearm.L': embrace([0,0,0],[-.18,0,-.48])
   });
   addGesture(clips, instance, prefix, 'greet', {
     Spine: [[0,0,0,0],[12,.045,0,0],[30,0,0,0],[44,0,0,0]],
@@ -260,7 +257,7 @@ function aimJoint(node,child,target,weight=1) {
   node.rotationQuaternion=B.Quaternion.Slerp(q,delta.multiply(q),weight).normalize();
   node.computeWorldMatrix(true);
 }
-function aimArm(upper,elbow,hand,target,weight,root=player,sideSign=1) {
+function aimArm(upper,elbow,hand,target,weight,root=player,sideSign=1,poleDown=.65) {
   const origin=jointPoint(upper), e=jointPoint(elbow), h=jointPoint(hand);
   const l1=B.Vector3.Distance(origin,e), l2=B.Vector3.Distance(e,h);
   let line=target.subtract(origin);
@@ -268,7 +265,7 @@ function aimArm(upper,elbow,hand,target,weight,root=player,sideSign=1) {
   const distance=B.Scalar.Clamp(line.length(),Math.abs(l1-l2)+.001,l1+l2-.004);
   const axis=line.normalize();
   // Keep the elbow on the outside/downward side of the arm, avoiding an elbow flip.
-  const pole=new B.Vector3(Math.cos(root.rotation.y)*.75*sideSign,-.65,-Math.sin(root.rotation.y)*.75*sideSign);
+  const pole=new B.Vector3(Math.cos(root.rotation.y)*.75*sideSign,-poleDown,-Math.sin(root.rotation.y)*.75*sideSign);
   let bend=pole.subtract(axis.scale(B.Vector3.Dot(pole,axis)));
   if(bend.lengthSquared()<1e-6)bend=B.Vector3.Cross(axis,B.Axis.Z);
   bend.normalize();
@@ -350,7 +347,7 @@ function hug() {
   const forward = new B.Vector3(Math.sin(angle), 0, Math.cos(angle));
   const across = new B.Vector3(forward.z, 0, -forward.x);
   // Shift the feet slightly sideways so the shoulders can meet without lining up both faces.
-  const offset = forward.scale(.205).addInPlace(across.scale(.052));
+  const offset = forward.scale(.170).addInPlace(across.scale(.029));
   hugSession = {elapsed: 0, playerStart: player.position.clone(), npcStart: npc.position.clone(),
     playerEnd: middle.subtract(offset), npcEnd: middle.add(offset), angle,forward, handErrors:[]};
   greeting = 0;
@@ -384,12 +381,12 @@ function poseHug(){
       const shoulder=b.joint('UpperArm.'+opposite);
       if(!u||!e||!w||!f||!shoulder)continue;
       const palmDirection=otherRight.scale(sign).add(new B.Vector3(0,-.24,0)).normalize();
-      const target=jointPoint(shoulder).subtract(otherForward.scale(.115)).add(otherRight.scale(sign*.045));
-      target.y-=side==='R'?.105:.205;
+      const target=jointPoint(shoulder).subtract(otherForward.scale(.081)).add(otherRight.scale(sign*.056));
+      target.y-=side==='R'?.070:.212;
       target.y+=.007*Math.sin(t*2.7+i);
       const palmLength=B.Vector3.Distance(jointPoint(w),jointPoint(f))*.55;
       const wrist=target.subtract(palmDirection.scale(palmLength));
-      aimArm(u,e,w,wrist,weight,root,sign);
+      aimArm(u,e,w,wrist,weight,root,sign,.91);
       aimJoint(w,f,jointPoint(w).add(palmDirection),weight);
       a.openHand?.(side,weight*.8);
       errors.push(B.Vector3.Distance(B.Vector3.Lerp(jointPoint(w),jointPoint(f),.55),target));
@@ -399,25 +396,28 @@ function poseHug(){
 }
 hugButton.onclick = hug;
 
-function contactAtChest(actor, side) {
-  const forwardX = Math.sin(actor.rotation.y), forwardZ = Math.cos(actor.rotation.y);
-  const x = actor.position.x + forwardX * .285 + forwardZ * side * .085;
-  const z = actor.position.z + forwardZ * .285 - forwardX * side * .085;
-  const pressureFrom = (centre, radius, checkHeight = true) => {
-    const dx = centre.x - actor.position.x, dz = centre.z - actor.position.z;
-    if (dx * forwardX + dz * forwardZ <= 0 || (checkHeight && Math.abs(centre.y - actor.position.y) > .35)) return 0;
-    return B.Scalar.Clamp((radius - Math.hypot(x-centre.x, z-centre.z)) / .115, 0, 1);
-  };
-  const other = actor === player ? npc : player;
-  let contact = pressureFrom(other.position, .35);
-  if (hugSession) {
-    const hold = easeTap((hugSession.elapsed-.35)/.64)*(1-easeTap((hugSession.elapsed-5.36)/.80));
-    contact = Math.max(contact,.79 * hold);
+function contactAtChest(actor, center) {
+  const forward = new B.Vector3(Math.sin(actor.rotation.y), 0, Math.cos(actor.rotation.y));
+  const other = actor === player ? visuals[1].character : visuals[0].character;
+  const radius = .085;
+  let penetration = 0;
+
+  // The soft surface starts compressing only when the two uncompressed
+  // collision envelopes touch. Animation time never forces a squeeze.
+  for (const target of other?.chestCenters() || []) {
+    const delta = target.subtract(center);
+    if (B.Vector3.Dot(delta, forward) > 0) {
+      penetration = Math.max(penetration, 2*radius-Math.hypot(delta.x,delta.y*1.25,delta.z));
+    }
   }
-  for (const tree of obstacles) contact = Math.max(contact, pressureFrom(tree, .25, false));
-  // The lab boundary is the same square used by movement collision.
-  const wall = Math.max(Math.abs(x), Math.abs(z));
-  return Math.max(contact, B.Scalar.Clamp((wall - 13.98) / .115, 0, 1));
+  for (const tree of obstacles) {
+    const delta = tree.subtract(center);
+    if (center.y < 2.6 && B.Vector3.Dot(delta, forward) > 0) {
+      penetration = Math.max(penetration, radius+.16-Math.hypot(delta.x,delta.z));
+    }
+  }
+  penetration = Math.max(penetration, Math.max(Math.abs(center.x),Math.abs(center.z))+radius-14);
+  return B.Scalar.Clamp(penetration/.051,0,1);
 }
 
 function canDrag() {

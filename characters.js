@@ -64,6 +64,8 @@ function secondaryMotion(instance, actor, prefix) {
     }).filter(Boolean));
   if (!springs.length && !hair.length) { s.onAfterAnimationsObservable.remove(hairObserver); return () => {}; }
 
+  const chestCenter = spring => B.Vector3.TransformCoordinates(spring.rest,
+    spring.node.parent?.computeWorldMatrix(true) || B.Matrix.Identity());
   const fingers = [...joints].filter(([name, node]) =>
     node && /^(Index|Middle|Ring|Little|Thumb)[123]\.[RL]$/.test(name));
   const fingerRest = new Map(fingers.map(([name,node])=>[name,(node.rotationQuaternion||B.Quaternion.FromEulerAngles(node.rotation.x,node.rotation.y,node.rotation.z)).clone()]));
@@ -73,7 +75,7 @@ function secondaryMotion(instance, actor, prefix) {
   };
   const relaxedFingers = fingers.map(([name, node]) => {
     const [, digit, segment, side] = /^(\w+)([123])\.([RL])$/.exec(name);
-    return {node, sign: side === 'L' ? 1 : -1, rest: fingerRest.get(name),
+    return {node, sign: side === 'L' ? -1 : 1, rest: fingerRest.get(name),
       curl: relaxedCurl[digit][Number(segment)-1]};
   });
   const previous = actor.position.clone();
@@ -211,7 +213,7 @@ function secondaryMotion(instance, actor, prefix) {
       if(d.lengthSquared()<1e-7 && v.lengthSquared()<1e-5){d.setAll(0);v.setAll(0);}
       spring.node.position.copyFrom(spring.rest).addInPlace(displacement).addInPlace(d);
       if (spring.name === 'ChestSoft') {
-        const target = contactAtChest(actor, spring.side);
+        const target = contactAtChest(actor, chestCenter(spring));
         spring.compression += (target - spring.compression) * (1 - Math.exp(-dt * (target > spring.compression ? 17 : 8)));
         spring.node.scaling.set(spring.restScale.x * (1 + .08 * spring.compression),
           spring.restScale.y * (1 + .045 * spring.compression),
@@ -234,6 +236,7 @@ function secondaryMotion(instance, actor, prefix) {
     if(neighbour) neighbour.impactVelocity.addInPlace(impulse.scale(.27));
     return true;
   };
+  update.chestCenters = () => springs.filter(s => s.name === 'ChestSoft').map(chestCenter);
   update.impactState = (name,side) => {
     const spring=springs.find(x=>x.name===name&&x.node.name.endsWith('.'+side));
     return spring?{x:spring.impactOffset.x,y:spring.impactOffset.y,z:spring.impactOffset.z,
@@ -245,10 +248,10 @@ function secondaryMotion(instance, actor, prefix) {
     }
   };
   update.closeHand = (side,weight) => {
-    const sign=side==='L'?1:-1;
+    const sign=side==='L'?-1:1;
     for(const [name,node] of fingers) if(name.endsWith('.'+side)) {
       const segment=Number(name.match(/[123]/)?.[0]||1);
-      const flex=name.startsWith('Thumb') ? [.35,.62,.48][segment-1] : [.94,1.18,.83][segment-1];
+      const flex=name.startsWith('Thumb') ? [.27,.50,.32][segment-1] : [.83,1.04,.68][segment-1];
       const target=B.Quaternion.FromEulerAngles(0,0,sign*flex);
       node.rotationQuaternion=B.Quaternion.Slerp(node.rotationQuaternion||B.Quaternion.Identity(),target,weight).normalize();
     }
@@ -274,6 +277,19 @@ function instantiateActor(container, actor, prefix, custom) {
   const idleTracks = new Map((clips.get('idle')?.targetedAnimations || [])
     .filter(t => t.animation.targetProperty === 'rotationQuaternion')
     .map(t => [t.target, t.animation.getKeys()[0]?.value]));
+  const hugClip = clips.get('hug');
+  for (const track of clips.get('idle')?.targetedAnimations || []) {
+    const name = track.target.name;
+    const leg = /(?:Thigh|Shin|Foot|Toe)\.[RL]$/.test(name);
+    const pelvisHeight = name.endsWith('Pelvis') && track.animation.targetProperty === 'position';
+    if (!hugClip || (!leg && !pelvisHeight)) continue;
+    const neutral = track.animation.getKeys()[0]?.value;
+    if (!neutral) continue;
+    const rest = track.animation.clone();
+    rest.framePerSecond = 30;
+    rest.setKeys([{frame:0,value:neutral.clone()},{frame:198,value:neutral.clone()}]);
+    hugClip.addTargetedAnimation(rest,track.target);
+  }
   for (const mode of custom ? ['walk','run'] : []) {
     const clip = clips.get(mode);
     if (!clip) continue;
@@ -290,8 +306,28 @@ function instantiateActor(container, actor, prefix, custom) {
       if (amount === 1) continue;
       const copy = anim.clone();
       copy.setKeys(anim.getKeys().map(key => ({...key,
-        value: B.Quaternion.Slerp(neutral, key.value, amount).normalize()
+        value: B.Quaternion.Slerp(neutral,key.value,amount).normalize()
       })));
+      track.animation = copy;
+    }
+  }
+  if (!custom) {
+    // Use the imported cycle's opposing arm phases. Strengthen the sagittal
+    // motion directly, including joints that have no track in the idle clip.
+    for (const track of clips.get('walk')?.targetedAnimations || []) {
+      const {animation, target} = track;
+      const name = target.name;
+      if (animation.targetProperty !== 'rotationQuaternion' || !/UpperArm|Forearm|Shin/.test(name)) continue;
+      const arm = name.includes('UpperArm'), elbow = name.includes('Forearm');
+      const copy = animation.clone();
+      copy.setKeys(animation.getKeys().map(key => {
+        const angles=key.value.toEulerAngles();
+        const pitch=arm ? angles.x*1.37
+          : elbow ? (angles.x+.25)*1.45-.36
+          : B.Scalar.Clamp(angles.x*1.15,-.075,1.14);
+        return {...key,value:B.Quaternion.FromEulerAngles(pitch,
+          angles.y*(arm || elbow ? .82 : 1),angles.z)};
+      }));
       track.animation = copy;
     }
   }
@@ -321,7 +357,7 @@ function instantiateActor(container, actor, prefix, custom) {
     faceMaterial.albedoTexture = faceTexture;
     face.material = faceMaterial;
   }
-  let blinkIn = prefix === 'player-' ? 2.8 : 3.7, closedFor = 0;
+  let blinkIn = prefix === 'player-' ? 2.8 : 3.7, closedFor = 0, secondBlink = false;
   const playing = new Map();
   const animateSecondary = secondaryMotion(instance, actor, prefix);
   const joints = new Map((instance.skeletons[0]?.bones || []).map(b => [b.name.replace(prefix, ''), b.getTransformNode()]));
@@ -330,6 +366,7 @@ function instantiateActor(container, actor, prefix, custom) {
     joint(name) { return joints.get(name); },
     openHand(side,weight) { animateSecondary.openHand?.(side,weight); },
     closeHand(side,weight) { animateSecondary.closeHand?.(side,weight); },
+    chestCenters() { return animateSecondary.chestCenters?.() || []; },
     impactState(name,side) {return animateSecondary.impactState?.(name,side) || null;},
     kick(name, side, impulse) { return animateSecondary.kick?.(name, side, impulse) || false; },
     pose(state, dt = .05, cadence = 1) {
@@ -342,7 +379,8 @@ function instantiateActor(container, actor, prefix, custom) {
           blinkIn -= dt;
           if (blinkIn <= 0) {
             closedFor = .11;
-            blinkIn = 2.7 + Math.random()*2.2;
+            secondBlink = !secondBlink && Math.random() < .16;
+            blinkIn = secondBlink ? .14 : 2.7 + Math.random()*2.2;
             faceTexture.vOffset = .5;
           }
         }

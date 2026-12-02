@@ -53,6 +53,16 @@ def review(url, output, release):
         page.wait_for_function("greeting === 0")
         page.keyboard.down("w")
         page.wait_for_function("s.animationGroups.some(g => g.name === 'player-Walk' && g.isPlaying)")
+        assert page.evaluate("""() => {
+          const walk = s.animationGroups.find(g => g.name === 'player-Walk');
+          const pitch = name => walk.targetedAnimations.find(t => t.target.name.endsWith(name))
+            .animation.getKeys().map(k => k.value.toEulerAngles().x);
+          const range = values => Math.max(...values)-Math.min(...values);
+          const right = pitch('UpperArm.R'), left = pitch('UpperArm.L');
+          return range(right)>.61 && range(left)>.61
+            && right.reduce((sum,value,i) => sum+value*left[i],0)<0
+            && ['Forearm.R','Forearm.L'].every(joint => range(pitch(joint))>.32);
+        }""")
         page.keyboard.down("Shift")
         page.wait_for_function("s.animationGroups.some(g => g.name === 'player-Run' && g.isPlaying)")
         page.keyboard.up("Shift")
@@ -82,6 +92,7 @@ def review(url, output, release):
           cam.alpha = .18;
           cam.beta = 1.42;
         }""")
+        assert page.evaluate("visuals[0].character.chestCenters().every(center=>contactAtChest(player,center)===0)")
         page.locator("#hug").tap()
         page.wait_for_function("""hugSession && hugSession.elapsed >= 1.25 &&
           s.animationGroups.filter(g => g.name.endsWith('hug') && g.isPlaying).length === 2""")
@@ -89,8 +100,11 @@ def review(url, output, release):
         hands=page.evaluate("hugSession.handErrors")
         print(f"Hug palm errors: {hands}",flush=True)
         assert len(hands)==4 and max(hands)<.20,hands
-        assert page.evaluate("""s.skeletons[0].bones.find(
-          b => b.name.endsWith('ChestSoft.L')).getTransformNode().scaling.z < .92""")
+        assert page.evaluate("""() => [0,1].every(i => {
+          const character = visuals[i].character;
+          return character.chestCenters().some(center => contactAtChest(actors[i],center)>.10)
+            && ['ChestSoft.R','ChestSoft.L'].some(name => character.joint(name).scaling.z<.94);
+        })""")
         page.screenshot(path=output / "hug.png", scale="css")
         page.wait_for_function("hugSession && hugSession.elapsed >= 5.15")
         page.screenshot(path=output / "hug-hold.png",scale="css")
