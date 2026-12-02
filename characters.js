@@ -18,7 +18,7 @@ function secondaryMotion(instance, actor, prefix) {
     anchor.decompose(scale, rotation, position);
     return {node, position, rotation, scale, phase: side === 'R' ? 0 : Math.PI, angle: B.Vector3.Zero(), speed: B.Vector3.Zero()};
   }).filter(Boolean);
-  let hairDrive = B.Vector3.Zero(), lastYaw = actor.rotation.y;
+  let hairDrive = B.Vector3.Zero(), lastYaw = actor.rotation.y, hairTime = 0;
   const hairObserver = s.onAfterAnimationsObservable.add(() => {
     if (!head) return;
     head.computeWorldMatrix(true);
@@ -76,6 +76,7 @@ function secondaryMotion(instance, actor, prefix) {
     const vertical = B.Scalar.Clamp(acceleration.y, -45, 45);
     const stride = {run: 2.35, walk: 1.25, dance: 2.15, drag: .43, turnleft: .7, turnright: .7}[state] || 0;
     phase += dt * 2 * Math.PI * stride * cadence;
+    hairTime += dt;
     const yawDelta = Math.atan2(Math.sin(actor.rotation.y-lastYaw), Math.cos(actor.rotation.y-lastYaw));
     lastYaw = actor.rotation.y;
     hairDrive.set(B.Scalar.Clamp(-forward*.013 + vertical*.003,-.22,.22),
@@ -84,7 +85,8 @@ function secondaryMotion(instance, actor, prefix) {
     for (const h of hair) {
       const n = Math.max(1,Math.ceil(dt*120)), stepHair=dt/n;
       const gaitSway = Math.min(.035, stride * .019) * Math.sin(phase + h.phase);
-      const target = hairDrive.add(new B.Vector3(gaitSway, 0, gaitSway * .55));
+      const drift = .008 * Math.sin(2.05 * hairTime + h.phase);
+      const target = hairDrive.add(new B.Vector3(gaitSway + drift, 0, gaitSway * .55 + drift * .45));
       for(let i=0;i<n;i++) for(const axis of ['x','y','z']){
         h.speed[axis]+=(48*(target[axis]-h.angle[axis])-10*h.speed[axis])*stepHair;
         h.angle[axis]=B.Scalar.Clamp(h.angle[axis]+h.speed[axis]*stepHair,-.28,.28);

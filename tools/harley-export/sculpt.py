@@ -86,9 +86,8 @@ pos[:,1]-=.037*crown
 points=pos.tolist(); uvs=base_uv.tolist()
 joint=base_j.tolist(); weight=base_w.tolist()
 
-# Estimate the interior side of each arm individually, using that arm's moving
-# cross sections. Restore shoulder-to-elbow influence on the upper arm and
-# prohibit cross-arm weights on the trunk.
+# Use the existing anatomical arm labels to narrow the underarm transition
+# without adding arm influence to the torso or waist.
 def assign(index,pairs):
     pairs=sorted(((n,max(0,w)) for n,w in pairs if w>1e-7),key=lambda a:-a[1])[:4]
     total=sum(w for _,w in pairs)
@@ -97,20 +96,21 @@ def assign(index,pairs):
     weight[index]=[w/total for _,w in pairs]
 
 for k,(a,b,c) in enumerate(pos):
-    if b<.12 or b>.58: continue
+    if not .315<b<.472:continue
     side='R' if a<.003 else 'L'
-    lateral=abs(a-.003)
-    on_right=side=='R'
-    edge=interp(b,(.12,.215),(.22,.175),(.33,.166 if on_right else .154),(.40,.155 if on_right else .149),(.53,.144))
-    arm_mix=float(ease((lateral-edge+.014)/.031))
-    blend=float(gate(b,.12,.573,.095))
-    if blend<1e-4: continue
+    upper=jid('UpperArm.'+side)
+    fore=jid('Forearm.'+side)
     old=defaultdict(float)
-    for n,w in zip(joint[k],weight[k]):old[n]+=w*(1-blend)
-    elbow=(1-ease((b-.175)/.13))*.80
-    old[jid('Spine')]+=blend*(1-arm_mix)
-    old[jid('UpperArm.'+side)]+=blend*arm_mix*(1-elbow)
-    old[jid('Forearm.'+side)]+=blend*arm_mix*elbow
+    for n,w in zip(joint[k],weight[k]):old[n]+=w
+    arm=old[upper]+old[fore]
+    mix=.39*float(gate(b,.315,.472,.056)*ease((.018-c)/.092))
+    # Keep the interior of the arm with its original skeleton chain. Only the
+    # already-shared edge of the armpit gets a more recessed body transition.
+    if arm<.14 or arm>.91 or mix<1e-6:continue
+    lost=arm*(1-arm)*mix
+    old[upper]-=lost*old[upper]/arm
+    old[fore]-=lost*old[fore]/arm
+    old[jid('Spine')]+=lost
     assign(k,old.items())
 
 # Capture matching perimeter color from the original texture.
