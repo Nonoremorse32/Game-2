@@ -4,7 +4,7 @@ on:
     branches: [mesh-repair-07]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   inspect:
     runs-on: ubuntu-latest
@@ -16,3 +16,10 @@ jobs:
         with:
           name: mesh-report
           path: mesh-report.txt
+      - name: Save report to isolated branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add mesh-report.txt
+          git diff --cached --quiet || git commit -m "Save mesh diagnostic report [skip ci]"
+          git push origin HEAD:mesh-repair-07
