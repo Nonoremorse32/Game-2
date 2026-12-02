@@ -138,6 +138,29 @@ function instantiateActor(container, actor, prefix) {
   const clips = new Map(instance.animationGroups.map(group => [group.name.slice(prefix.length).toLowerCase(), group]));
   for (const clip of clips.values()) clip.stop();
   addCharacterMotions(clips, instance, prefix);
+  // Blend exaggerated locomotion rotations toward the rig's neutral pose.
+  const idleTracks = new Map((clips.get('idle')?.targetedAnimations || [])
+    .filter(t => t.animation.targetProperty === 'rotationQuaternion')
+    .map(t => [t.target, t.animation.getKeys()[0]?.value]));
+  for (const mode of ['walk','run']) {
+    const clip = clips.get(mode);
+    if (!clip) continue;
+    for (const track of clip.targetedAnimations) {
+      const anim = track.animation, name = track.target.name || '';
+      const neutral = idleTracks.get(track.target);
+      if (anim.targetProperty !== 'rotationQuaternion' || !neutral) continue;
+      let amount = 1;
+      if (/Pelvis|Spine|Chest|Neck|Head/i.test(name)) amount = mode === 'walk' ? .28 : .58;
+      else if (/Thigh|Shin|Foot|Toe/i.test(name)) amount = mode === 'walk' ? .68 : .86;
+      else if (/UpperArm|Forearm|Hand|Shoulder/i.test(name)) amount = mode === 'walk' ? .42 : .66;
+      if (amount === 1) continue;
+      const copy = anim.clone();
+      copy.setKeys(anim.getKeys().map(key => ({...key,
+        value: B.Quaternion.Slerp(neutral, key.value, amount).normalize()
+      })));
+      track.animation = copy;
+    }
+  }
   const playing = new Map();
   const animateSecondary = secondaryMotion(instance, actor, prefix);
   const joints = new Map((instance.skeletons[0]?.bones || []).map(b => [b.name.replace(prefix, ''), b.getTransformNode()]));
