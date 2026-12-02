@@ -23,7 +23,15 @@ function secondaryMotion(instance, actor, prefix) {
         rest: (part.rotationQuaternion || B.Quaternion.Identity()).clone()}))};
   }).filter(Boolean);
   const hairDrive = B.Vector3.Zero();
-  let lastYaw = actor.rotation.y, hairTime = 0;
+  const headVelocity = B.Vector3.Zero();
+  const previousHeadOffset = B.Vector3.Zero();
+  let lastYaw = actor.rotation.y, hairPhase = 0, hairGait = 0, hairFrequency = 1.15;
+  let headSampled = false;
+  const tailTuning = [
+    {stiffness: 118, damping: 9.8, gain: .93, pitch: .36, twist: .28, outward: .38, inward: .10},
+    {stiffness: 92, damping: 8.2, gain: .79, pitch: .45, twist: .32, outward: .37, inward: .11},
+    {stiffness: 66, damping: 6.8, gain: .61, pitch: .50, twist: .34, outward: .36, inward: .12}
+  ];
   const hairObserver = s.onAfterAnimationsObservable.add(() => {
     if (!head) return;
     head.computeWorldMatrix(true);
@@ -69,6 +77,10 @@ function secondaryMotion(instance, actor, prefix) {
     if (travel.lengthSquared() > .49) {
       lastVelocity.setAll(0);
       lastYaw = actor.rotation.y;
+      hairDrive.setAll(0);
+      headVelocity.setAll(0);
+      headSampled = false;
+      hairGait = 0;
       for (const {segments} of hair) {
         for (const {angle, speed} of segments) { angle.setAll(0); speed.setAll(0); }
       }
@@ -90,33 +102,66 @@ function secondaryMotion(instance, actor, prefix) {
     const vertical = B.Scalar.Clamp(acceleration.y, -45, 45);
     const stride = {run: 2.35, walk: 1.25, dance: 2.15, drag: .43, turnleft: .7, turnright: .7}[state] || 0;
     phase += dt * 2 * Math.PI * stride * cadence;
-    hairTime += dt;
-    const yawDelta = Math.atan2(Math.sin(actor.rotation.y-lastYaw), Math.cos(actor.rotation.y-lastYaw));
-    lastYaw = actor.rotation.y;
-    hairDrive.set(B.Scalar.Clamp(-forward*.018 + vertical*.004,-.26,.26),
-      B.Scalar.Clamp(-yawDelta/Math.max(dt,.001)*.051,-.31,.31),
-      B.Scalar.Clamp(lateral*.016,-.26,.26));
-    const hairSteps = Math.max(1, Math.ceil(dt*120));
-    const hairStep = dt/hairSteps;
-    for (const h of hair) {
-      const gait = Math.min(.122, stride*.073)*Math.sin(phase+h.phase);
-      const drift = .011*Math.sin(2.05*hairTime+h.phase);
-      const base = hairDrive.add(new B.Vector3(gait+drift, 0, gait*.61+drift*.45));
-      for (let i=0; i<hairSteps; i++) {
+    if (hair.length) {
+      const yaw = actor.rotation.y;
+      const yawDelta = Math.atan2(Math.sin(yaw-lastYaw), Math.cos(yaw-lastYaw));
+      lastYaw = yaw;
+
+      // Head motion adds a small impulse for nods, dances, and landings.
+      // Subtract actor travel since the locomotion acceleration already drives the tails.
+      head.computeWorldMatrix(true);
+      const headOffset = head.getAbsolutePosition().subtract(actor.position);
+      if (headSampled) {
+        const change = headOffset.subtract(previousHeadOffset).scaleInPlace(1/dt);
+        headVelocity.copyFrom(B.Vector3.Lerp(headVelocity, change, 1-Math.exp(-dt*14)));
+      }
+      previousHeadOffset.copyFrom(headOffset);
+      headSampled = true;
+      const headForward = headVelocity.x*sin + headVelocity.z*cos;
+      const headLateral = headVelocity.x*cos - headVelocity.z*sin;
+
+      const gaitTarget = {walk: 1, run: 1.36, dance: .86, drag: .45}[state] || 0;
+      const pace = {walk: 1, run: 1.40, dance: 1.32, drag: .65}[state] || hairFrequency;
+      hairGait += (gaitTarget-hairGait)*(1-Math.exp(-dt*(gaitTarget ? 10 : 6)));
+      hairFrequency += (pace*(gaitTarget ? cadence : 1)-hairFrequency)*(1-Math.exp(-dt*7));
+      hairPhase = (hairPhase + dt*2*Math.PI*hairFrequency) % (2*Math.PI);
+
+      const clamp = B.Scalar.Clamp;
+      const drive = new B.Vector3(
+        clamp(-forward*.030 + vertical*.011 - headForward*.18, -.41, .41),
+        clamp(-yawDelta/dt*.073, -.44, .44),
+        clamp(lateral*.027 + headLateral*.22, -.35, .35)
+      );
+      hairDrive.copyFrom(B.Vector3.Lerp(hairDrive, drive, 1-Math.exp(-dt*19)));
+      const steps = Math.ceil(dt*120);
+      const step = dt/steps;
+      const lift = clamp(-vertical*.011 - headVelocity.y*.065, -.14, .19);
+      for (const h of hair) {
         h.segments.forEach(({angle, speed}, j) => {
-          const parent = j ? h.segments[j-1] : null;
-          const bend = [1, .72, .57][j];
-          const stiffness = [45, 35, 26][j];
-          const damping = [9, 6.7, 5.5][j];
-          for (const axis of ['x','y','z']) {
-            const follow = parent ? -.104*parent.speed[axis] : 0;
-            const wave = j && axis === 'z' ? .04*j*Math.sin(phase+h.phase-.58*j) : 0;
-            let target = bend*base[axis] + follow + wave;
-            // Limit swing toward the head and collar without pinning the ends.
-            if (axis==='z' && target*h.sign < 0) target *= .53;
-            const limit = j ? .23 : .29;
-            speed[axis] += (stiffness*(target-angle[axis])-damping*speed[axis])*hairStep;
-            angle[axis] = B.Scalar.Clamp(angle[axis]+speed[axis]*hairStep,-limit,limit);
+          const {stiffness, damping, gain, pitch, twist, outward, inward} = tailTuning[j];
+          const phase = hairPhase + h.phase - .59*j;
+          const swing = Math.sin(phase);
+          const footfall = Math.cos(2*phase-.34);
+          const pitchTarget = hairDrive.x + hairGait*(.23*swing+.051*footfall);
+          const yawTarget = hairDrive.y + hairGait*.085*Math.sin(phase-.60);
+          const rollTarget = hairDrive.z + h.sign*(lift + hairGait*(.085+.105*swing+.065*footfall));
+          const minRoll = h.sign > 0 ? -inward : -outward;
+          const maxRoll = h.sign > 0 ? outward : inward;
+          const motion = [
+            ['x', pitchTarget*gain, -pitch, pitch],
+            ['y', yawTarget*gain, -twist, twist],
+            ['z', clamp(rollTarget*gain, minRoll, maxRoll), minRoll, maxRoll]
+          ];
+
+          // Limit inward swing at the head. The softer tip joints keep
+          // bending and settle after the ties have already slowed down.
+          for (const [axis, target, min, max] of motion) {
+            for (let i=0; i<steps; i++) {
+              speed[axis] += (stiffness*(target-angle[axis])-damping*speed[axis])*step;
+              const next = angle[axis]+speed[axis]*step;
+              angle[axis] = clamp(next, min, max);
+              if (next !== angle[axis]) speed[axis] *= -.18;
+            }
           }
         });
       }
