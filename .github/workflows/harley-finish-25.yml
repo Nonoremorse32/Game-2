@@ -1,0 +1,44 @@
+name: Finish Harley 25
+on:
+  push:
+    branches: [harley-finish-25]
+    paths:
+      - '.github/workflows/harley-finish-25.yml'
+      - 'tools/harley-finish/**'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sculpt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m pip install numpy scipy pillow
+      - name: Build and validate revised model
+        run: |
+          python tools/harley-finish/sculpt25.py assets/character.glb /tmp/character25.glb | tee sculpt25-report.txt
+          python - <<'PY'
+          import json,struct,pathlib
+          p=pathlib.Path('/tmp/character25.glb').read_bytes()
+          assert p[:4]==b'glTF' and struct.unpack_from('<I',p,8)[0]==len(p)
+          j=json.loads(p[20:20+struct.unpack_from('<I',p,12)[0]])
+          assert len(j['skins'][0]['joints'])>=50 and len(j['meshes'][0]['primitives'])==8
+          assert {a['name'] for a in j['animations']} >= {'Idle','Walk','Run'}
+          print('GLB structure validated')
+          PY
+          cp /tmp/character25.glb assets/character.glb
+          printf '.25\n' > BUILD_VERSION
+          node tools/build-release.mjs
+        shell: bash
+      - name: Commit candidate
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/character.glb BUILD_VERSION sculpt25-report.txt
+          git commit -m 'Build .25: shorten arms, fair surface and rebuild walk'
+          git push origin HEAD:harley-finish-25
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harley25-report
+          path: sculpt25-report.txt
