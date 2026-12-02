@@ -1,0 +1,14 @@
+{
+  "edited_welded_vertices": 3436,
+  "maximum_surface_fairing_m": 0.010000000000000016,
+  "upper_arm_length_factor": 0.93,
+  "forearm_length_factor": 0.94,
+  "walk": {
+    "R": {
+      "maximum_ankle_target_error_m": 0.0294
+    },
+    "L": {
+      "maximum_ankle_target_error_m": 0.0091
+    }
+  }
+}
