@@ -29,6 +29,8 @@ jobs:
           PY
           cp /tmp/character25.glb assets/character.glb
           printf '.25\n' > BUILD_VERSION
+          node --check characters.js
+          node --check motion.js
           node tools/build-release.mjs
         shell: bash
       - name: Commit candidate
