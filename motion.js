@@ -21,6 +21,13 @@ function addGesture(clips, instance, prefix, name, rotations) {
 }
 
 function addCharacterMotions(clips, instance, prefix) {
+  const pick = (x,y=0,z=0) => [[0,0,0,0],[8,x*.55,y*.55,z*.55],[16,x,y,z],[20,x*.8,y*.8,z*.8],[31,0,0,0]];
+  addGesture(clips, instance, prefix, 'pickup', {
+    Spine: pick(.78,0,-.08), Pelvis: pick(.15),
+    'Thigh.R': pick(-.36), 'Thigh.L': pick(-.36),
+    'Shin.R': pick(.58), 'Shin.L': pick(.58),
+    'UpperArm.R': pick(-.40,0,-.12), 'Forearm.R': pick(-.15)
+  });
   for (const [name, sign] of [['turnleft', -1], ['turnright', 1]]) {
     const tracks = {};
     for (const [side, phase] of [['R', 0], ['L', Math.PI]]) {
@@ -453,7 +460,10 @@ function walk(root, visual, dx, dz, speed, dt) {
   const desired = speed * Math.min(1, root === player ? distance : Number(distance > .10));
   root.gaitSpeed ??= 0;
   root.gaitSpeed += (desired - root.gaitSpeed) * (1 - Math.exp(-dt * 11));
-  if (tapSession) {
+  if (root === player && typeof propPick !== 'undefined' && propPick > 0) {
+    if (!propHeld && prop) face(root, prop.root.position.x-root.position.x, prop.root.position.z-root.position.z, dt);
+    state = 'pickup';
+  } else if (tapSession) {
     state = root===player?'tap-'+tapSession.kind:'tap-react-'+tapSession.kind;
   } else if (hugSession) {
     state = hugSession.elapsed<.33?'walk':'hug';

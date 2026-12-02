@@ -35,8 +35,37 @@ function placeholder(root){let parts=[];const skin=mat('skin','#dba98a'),cloth=m
 visuals=actors.map(placeholder);
 </script><script src="motion.js"></script><script src="characters.js"></script><script>
 addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);let pad=document.getElementById('pad'),knob=document.getElementById('knob');function move(e){let r=pad.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,d=Math.max(1,Math.hypot(x,y)/45);joy.x=x/d/45;joy.y=y/d/45;knob.style.transform='translate('+joy.x*45+'px,'+joy.y*45+'px)'}pad.onpointerdown=e=>{pad.setPointerCapture(e.pointerId);move(e)};pad.onpointermove=e=>{if(pad.hasPointerCapture(e.pointerId))move(e)};pad.onpointerup=pad.onpointercancel=()=>{joy.x=joy.y=0;knob.style.transform=''};let run=document.getElementById('run');run.onpointerdown=e=>{run.setPointerCapture(e.pointerId);running=true};run.onpointerup=run.onpointercancel=()=>running=false;
+
+const propButton=document.createElement('button');propButton.textContent='Pick up';propButton.disabled=true;propButton.style.cssText='position:absolute;right:24px;bottom:422px;padding:12px';document.body.append(propButton);
+const propInput=document.createElement('input');propInput.type='file';propInput.accept='.glb';const propLabel=document.createElement('label');propLabel.textContent='Import water gun';propLabel.append(propInput);document.getElementById('hud').append(propLabel);
+const propStatus=document.createElement('div');propStatus.style.fontSize='11px';document.getElementById('hud').append(propStatus);
+let prop=null,propPick=0,propHeld=false,propTrigger=false,propLoad=0,propFire=0,propCooldown=0;const waterDrops=[];
+const waterMat=mat('toy-water','#77dcff');waterMat.alpha=.8;waterMat.emissiveColor=new B.Color3(.08,.25,.32);
+function propDB(){return new Promise((resolve,reject)=>{const q=indexedDB.open('game2-local-props',1);q.onupgradeneeded=()=>q.result.createObjectStore('models');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)})}
+async function propStore(file){const db=await propDB();return new Promise((resolve,reject)=>{const tx=db.transaction('models','readwrite');tx.objectStore('models').put(file,'water-gun');tx.oncomplete=()=>{db.close();resolve()};tx.onerror=()=>{db.close();reject(tx.error)}})}
+async function propRestore(){try{const db=await propDB();const q=db.transaction('models').objectStore('models').get('water-gun');q.onsuccess=()=>{db.close();if(q.result)importWaterGun(q.result,false)};q.onerror=()=>db.close()}catch{}}
+async function importWaterGun(file,save=true){const token=++propLoad;const url=URL.createObjectURL(file);let c,root;try{propStatus.textContent='Loading water gun…';c=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');if(token!==propLoad){c.dispose();return}const meshes=c.meshes.filter(m=>m.getTotalVertices()>0);if(!meshes.length)throw Error('Empty GLB');root=new B.TransformNode('waterGun',s);c.addAllToScene();for(const n of c.rootNodes){n.parent=root;if(n.name==='__root__'){n.rotationQuaternion=B.Quaternion.Identity();n.scaling.set(1,1,-1)}}
+const scale=.32/1.958434;const tint=new B.StandardMaterial('pastel-water-gun',s);tint.diffuseColor=B.Color3.White();tint.specularColor=new B.Color3(.22,.22,.22);
+const palette=['#a5e5df','#ffad63','#edc8d5'].map(x=>B.Color3.FromHexString(x));
+for(const m of meshes){const pos=m.getVerticesData(B.VertexBuffer.PositionKind);if(!pos)continue;const colors=[];for(let i=0;i<pos.length;i+=3){const x=pos[i],y=pos[i+1];const k=palette[x>.50&&y>.10?0:((x<-.88&&y>.20&&y<.42)||(x<-.77&&y<.14)||(x>.05&&x<.17&&y<-.025&&y>-.22))?1:2];colors.push(k.r,k.g,k.b,1)}m.setVerticesData(B.VertexBuffer.ColorKind,colors);m.material=tint;m.useVertexColors=true;if(!m.isVerticesDataPresent(B.VertexBuffer.NormalKind)){const normals=[];B.VertexData.ComputeNormals(pos,m.getIndices(),normals);m.setVerticesData(B.VertexBuffer.NormalKind,normals)}}
+root.scaling.setAll(scale);root.rotation.y=Math.PI/2;root.position.copyFrom(player.position.add(new B.Vector3(Math.sin(player.rotation.y)*.78,.105,Math.cos(player.rotation.y)*.78)));
+if(prop){prop.container.dispose();prop.root.dispose();prop.tint.dispose()}prop={root,container:c,tint,scale};propHeld=false;propPick=0;propStatus.textContent='Water gun ready · walk up and pick it up';if(save)try{await propStore(file)}catch{propStatus.textContent+=' · could not save locally'}
+}catch(e){c?.dispose();root?.dispose();propStatus.textContent='Water gun error: '+e.message}finally{URL.revokeObjectURL(url)}}
+propInput.onchange=()=>{const f=propInput.files[0];if(f)importWaterGun(f);propInput.value=''};
+function nearProp(){return prop&&Math.hypot(player.position.x-prop.root.position.x,player.position.z-prop.root.position.z)<1.05}
+function useProp(){if(!prop||propPick||tapSession||hugSession||dragging||jumpTime)return;if(propHeld){if(propCooldown<=0){propFire=.22;propCooldown=.32}}else if(nearProp()&&visuals[0].character?.joint('Hand.R')){dancing=false;greeting=0;propPick=.001}}
+propButton.onclick=useProp;addEventListener('keydown',e=>{if(e.code==='KeyQ'&&!e.repeat)useProp()});
+function stepProp(dt,gp){const pressed=!!gp?.buttons[12]?.pressed;if(pressed&&!propTrigger)useProp();propTrigger=pressed;propCooldown=Math.max(0,propCooldown-dt);
+if(propPick){propPick+=dt;if(propPick>=.55)propHeld=true;if(propPick>=1.05)propPick=0}
+propButton.textContent=propHeld?'Squirt':'Pick up';propButton.disabled=!prop||!!propPick||(!propHeld&&!nearProp());
+}
+function drawProp(dt){if(propHeld&&prop){const hand=visuals[0].character?.joint('Hand.R');if(hand){hand.computeWorldMatrix(true);const origin=hand.getAbsolutePosition();prop.root.rotation.y=player.rotation.y+Math.PI/2;const q=B.Quaternion.FromEulerAngles(0,prop.root.rotation.y,0);const grip=B.Vector3.TransformCoordinates(new B.Vector3(.37,-.35,0).scale(prop.scale),B.Matrix.Compose(B.Vector3.One(),q,B.Vector3.Zero()));prop.root.position.copyFrom(origin.subtract(grip));prop.root.computeWorldMatrix(true);if(propFire>0){propFire-=dt;for(let i=0;i<3&&waterDrops.length<72;i++){const p=B.MeshBuilder.CreateSphere('waterDrop',{diameter:.014,segments:4},s);p.material=waterMat;p.isPickable=false;p.position.copyFrom(B.Vector3.TransformCoordinates(new B.Vector3(-.99,.32,0),prop.root.getWorldMatrix()));const a=player.rotation.y+(Math.random()-.5)*.09;waterDrops.push({p,v:new B.Vector3(Math.sin(a)*5,.2+Math.random()*.12,Math.cos(a)*5),life:.65})}}}}
+for(let i=waterDrops.length-1;i>=0;i--){const d=waterDrops[i];d.life-=dt;d.v.y-=dt*5;d.p.position.addInPlace(d.v.scale(dt));if(d.life<=0||d.p.position.y<0){d.p.dispose();waterDrops.splice(i,1)}}}
+propRestore();
+
 let time=0, greetHeld=false, jumpHeld=false, danceHeld=false, dragHeld=false, hugHeld=false, tapHeld=false;
 engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;trackRenderTime(frameSeconds);let dt=Math.min(.05,frameSeconds);time+=dt;let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);
+stepProp(dt,gp);
 const pressed=Boolean(gp?.buttons[2]?.pressed);
 if(pressed && !greetHeld) greet();
 greetHeld=pressed;
@@ -67,5 +96,5 @@ if(gp){
  cam.beta=B.Scalar.Clamp(cam.beta+axis(gp.axes[3])*1.8*dt,.35,1.54);
  cam.radius=B.Scalar.Clamp(cam.radius+((gp.buttons[6]?.value||0)-(gp.buttons[7]?.value||0))*4*dt,3,9);
 }
-let x=joy.x+(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+(gp?.axes[0]||0),y=joy.y+(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+(gp?.axes[1]||0);let forward=cam.target.subtract(cam.position);forward.y=0;forward.normalize();let right=B.Vector3.Cross(B.Vector3.Up(),forward);walk(player,visuals[0],right.x*x-forward.x*y,right.z*x-forward.z*y,running||keys.shift||gp?.buttons[0]?.pressed?3.2:1.55,dt);let tx=5*Math.cos(time*.17),tz=5*Math.sin(time*.17);walk(npc,visuals[1],tx-npc.position.x,tz-npc.position.z,1.1,dt);cam.target.copyFrom(B.Vector3.Lerp(cam.target,player.position.add(new B.Vector3(0,1,0)),.12));s.render()});addEventListener('resize',resizeGame);
+let x=joy.x+(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+(gp?.axes[0]||0),y=joy.y+(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+(gp?.axes[1]||0);let forward=cam.target.subtract(cam.position);forward.y=0;forward.normalize();let right=B.Vector3.Cross(B.Vector3.Up(),forward);walk(player,visuals[0],right.x*x-forward.x*y,right.z*x-forward.z*y,running||keys.shift||gp?.buttons[0]?.pressed?3.2:1.55,dt);let tx=5*Math.cos(time*.17),tz=5*Math.sin(time*.17);walk(npc,visuals[1],tx-npc.position.x,tz-npc.position.z,1.1,dt);cam.target.copyFrom(B.Vector3.Lerp(cam.target,player.position.add(new B.Vector3(0,1,0)),.12));drawProp(dt);s.render()});addEventListener('resize',resizeGame);
 </script></body></html>
