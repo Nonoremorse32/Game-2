@@ -21,32 +21,32 @@ function addGesture(clips, instance, prefix, name, rotations) {
 }
 
 function addCharacterMotions(clips, instance, prefix) {
-  const pick = (x,y=0,z=0) => [[0,0,0,0],[12,x*.65,y*.65,z*.65],[24,x,y,z],[31,x,y,z],[48,0,0,0]];
+  const pick = (x,y=0,z=0) => [[0,0,0,0],[8,x*.25,y*.25,z*.25],[17,x*.83,y*.83,z*.83],[23,x,y,z],[27,x,y,z],[34,x*.72,y*.72,z*.72],[44,x*.12,y*.12,z*.12],[48,0,0,0]];
   addGesture(clips, instance, prefix, 'pickup', {
-    Spine: pick(1.18,0,-.08), Pelvis: pick(.32),
-    'Thigh.R': pick(-.85), 'Thigh.L': pick(-.85),
-    'Shin.R': pick(1.25), 'Shin.L': pick(1.25),
-    'Foot.R': pick(-.30), 'Foot.L': pick(-.30),
-    'UpperArm.R': pick(-.60,0,-.12), 'Forearm.R': pick(-.12)
+    Spine: pick(.90,0,-.06), Pelvis: pick(.22),
+    'Thigh.R': pick(-.65), 'Thigh.L': pick(-.65),
+    'Shin.R': pick(1.03), 'Shin.L': pick(1.03),
+    'Foot.R': pick(-.35), 'Foot.L': pick(-.35),
+    'UpperArm.R': pick(-.48,0,-.12), 'Forearm.R': pick(-.12)
   });
   const steady=(x=0,y=0,z=0)=>[[0,x,y,z],[30,x,y,z]];
   addGesture(clips,instance,prefix,'water-aim',{
-    Spine:steady(.06,-.04,0),'UpperArm.R':steady(-.95,0,-.20),
-    'Forearm.R':steady(-.33,0,0),'Hand.R':steady(),'UpperArm.L':steady(-.12,0,.12)
+    Spine:steady(.025,-.025,0),'UpperArm.R':steady(-.75,0,-.12),
+    'Forearm.R':steady(-.30,0,0),'Hand.R':steady(),'UpperArm.L':steady(-.10,0,.10)
   });
-  const gig=(x,y,z)=>[[0,0,0,0],[5,x,y,z],[10,x*.4,-y,z*.4],[17,0,0,0]];
+  const gig=(x,y,z)=>[[0,0,0,0],[5,x,y,z],[9,x*.72,y*.65,z*.6],[15,x*.25,-y*.3,z*.15],[21,0,0,0]];
   addGesture(clips,instance,prefix,'water-giggle',{
-    Spine:gig(.14,.10,.055),Head:gig(-.12,-.10,-.08),
-    'UpperArm.L':gig(-.48,0,.22),'Forearm.L':gig(-.65,0,0)
+    Spine:gig(.085,.035,.025),Head:gig(-.055,-.035,-.035),
+    'UpperArm.L':gig(-.28,0,.14),'Forearm.L':gig(-.36,0,0)
   });
-  const laugh=(x,y=0,z=0,amp=.03)=>[[0,x,y,z],[6,x+amp,y,z],[12,x-amp,y,z],[18,x+amp,y,z],[24,x,y,z]];
+  const laugh=(x,y=0,z=0,amp=.025)=>[[0,x,y,z],[5,x+amp*.5,y,z],[9,x+amp,y,z],[14,x-amp*.4,y,z],[19,x+amp*.7,y,z],[24,x,y,z],[30,x,y,z]];
   addGesture(clips,instance,prefix,'water-laugh',{
-    Pelvis:laugh(-.12),Spine:laugh(.21,0,0,.10),Head:laugh(-.15,0,0,.09),
-    'Thigh.R':laugh(-1.37,.12,-.10,.025),'Thigh.L':laugh(-1.37,-.12,.10,.025),
-    'Shin.R':laugh(.75,0,0,.045),'Shin.L':laugh(.75,0,0,.045),
-    'Foot.R':laugh(-.24),'Foot.L':laugh(-.24),
-    'UpperArm.R':laugh(-.60,0,-.23,.09),'UpperArm.L':laugh(-.60,0,.23,.09),
-    'Forearm.R':laugh(-.85,0,.12,.1),'Forearm.L':laugh(-.85,0,-.12,.1)
+    Pelvis:laugh(-.08),Spine:laugh(.18,0,0,.06),Head:laugh(-.12,0,0,.05),
+    'Thigh.R':laugh(-1.32,.10,-.08,.015),'Thigh.L':laugh(-1.32,-.10,.08,.015),
+    'Shin.R':laugh(.69,0,0,.025),'Shin.L':laugh(.69,0,0,.025),
+    'Foot.R':laugh(-.20),'Foot.L':laugh(-.20),
+    'UpperArm.R':laugh(-.45,0,-.16,.055),'UpperArm.L':laugh(-.45,0,.16,.055),
+    'Forearm.R':laugh(-.71,0,.10,.05),'Forearm.L':laugh(-.71,0,-.10,.05)
   });
   for (const [name, sign] of [['turnleft', -1], ['turnright', 1]]) {
     const tracks = {};
