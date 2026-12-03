@@ -441,9 +441,14 @@ function refinePartnerRig(buffer,kind){
   const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
   // The third character's source was measured: the lower legs fan outward.
   // Ivy instead needs a modest outward separation below the hip.
-  const direction=kind==='ivy'?1:-1, amount=kind==='ivy'?.048:.088;
+  const direction=kind==='ivy'?1:-1, amount=kind==='ivy'?.063:.088;
   const signR=Math.sign(r[0]-mid)||-1, signL=-signR;
-  function offset(y,side){return direction*side*amount*smooth((hip-y)/(.86*len));}
+  function offset(y,side){
+    const d=(hip-y)/len;
+    // Move the inner thigh apart earlier, without widening the hips or spreading the ankles excessively.
+    if(kind==='ivy')return side*amount*smooth(d/.39)*(1-.27*smooth((d-.55)/.45));
+    return direction*side*amount*smooth(d/.86);
+  }
   function sideOf(x){return x<mid?-1:1;}
   function access(i){const a=j.accessors[i],v=j.bufferViews[a.bufferView],n={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16}[a.type],sz={5121:1,5123:2,5125:4,5126:4}[a.componentType];if(!n||!sz||a.sparse)throw Error('Unsupported leg repair accessor');const base=(v.byteOffset||0)+(a.byteOffset||0),stride=v.byteStride||n*sz;
     function get(i,k=0){const p=base+i*stride+k*sz;return a.componentType===5126?dv.getFloat32(p,true):a.componentType===5125?dv.getUint32(p,true):a.componentType===5123?dv.getUint16(p,true):dv.getUint8(p);}
@@ -487,8 +492,11 @@ function refinePartnerRig(buffer,kind){
     const blend = smooth(distance / .048);
     const t = Math.min(1, distance / .048);
     const slope = 6 * t * (1 - t) / .048;
-    return {width: 1 - .09 * blend, shiftY: .17 * distance * blend,
-      widthSlope: .09 * slope, heightSlope: 1 - .17 * (blend + distance * slope)};
+    // The source hand is already anatomically small relative to body height.
+    // Preserve its palm and finger length rather than shrinking them by 17%.
+    const widthReduction=.035, lengthReduction=.04;
+    return {width:1-widthReduction*blend,shiftY:lengthReduction*distance*blend,
+      widthSlope:widthReduction*slope,heightSlope:1-lengthReduction*(blend+distance*slope)};
   }
   function handShift(x,y,z,wrist) {
     const {width,shiftY} = handFit(y,wrist[1]);
@@ -519,13 +527,13 @@ function refinePartnerRig(buffer,kind){
     const region=new Int8Array(P.a.count);
     for(let i=0;i<P.a.count;i++){
       const x=P.get(i,0),y=P.get(i,1),side=sideOf(x);
-      if(hasReplacementHands && y>-.24 && y<.06 && !edited.has(a.POSITION)){
-        const fit=hands.find(({center})=>Math.abs(y-center[1])<.067 && Math.abs(x-center[0])<.085);
+      if(hasReplacementHands && y>-.27 && y<.10 && !edited.has(a.POSITION)){
+        const fit=hands.find(({center})=>Math.abs(y-center[1])<.082 && Math.abs(x-center[0])<.085 && Math.abs(P.get(i,2)-center[2])<.09);
         let taper=1,taperSlope=0;
         if(fit && blendWrist(J,W,i,fit,y)){
           const seam=fit.center[1]+(kind==='ivy'?.035:.034);
           const rim=Math.abs(y-seam)/.025;
-          const reduction=kind==='ivy'?.08:.20;
+          const reduction=kind==='ivy'?.025:.05;
           taper=1-reduction*(1-smooth(rim));
           taperSlope=rim<1 ? reduction*6*rim*(1-rim)*Math.sign(y-seam)/.025 : 0;
         }
@@ -545,14 +553,14 @@ function refinePartnerRig(buffer,kind){
           continue;
         }
       }
-      if(y>=hip-.11*len)continue;
+      if(y>=hip-(kind==='ivy'?.035:.11)*len)continue;
       let legWeight=0,own=0,other=0;
       for(let k=0;k<4;k++){const name=names[J.get(i,k)]||'',w=W.get(i,k);if(!legNames.test(name))continue;legWeight+=w;const s=name.endsWith('.R')?signR:signL;if(s===side)own+=w;else other+=w;}
       if(legWeight<.45)continue;region[i]=side;
       if(!edited.has(a.POSITION)){
         P.set(i,0,x+offset(y,side));moved++;
         if(N){const dx=(offset(y+.001,side)-offset(y-.001,side))/.002,nx=N.get(i,0),ny=N.get(i,1)-dx*nx,nz=N.get(i,2),m=Math.hypot(nx,ny,nz)||1;N.set(i,0,nx/m);N.set(i,1,ny/m);N.set(i,2,nz/m);}
-        if(other>.0001&&y<hip-.22*len){
+        if(other>.0001&&y<hip-(kind==='ivy'?.15:.22)*len){
           const merged=new Map();for(let k=0;k<4;k++){let z=J.get(i,k),n=names[z]||'',w=W.get(i,k);if(legNames.test(n)&&((n.endsWith('.R')?signR:signL)!==side)){z=id.get(n.slice(0,-1)+(side===signR?'R':'L'))??z;}merged.set(z,(merged.get(z)||0)+w);}
           const top=[...merged].sort((a,b)=>b[1]-a[1]),total=top.reduce((s,x)=>s+x[1],0)||1;for(let k=0;k<4;k++){J.set(i,k,top[k]?.[0]||0);W.set(i,k,(top[k]?.[1]||0)/total);}reweighted++;
         }
@@ -564,13 +572,13 @@ function refinePartnerRig(buffer,kind){
     if(kind==='ivy'&&p.indices!==undefined&&!indexEdited.has(p.indices)){
       const I=access(p.indices);let out=0;
       for(let i=0;i<I.a.count;i+=3){const f=[I.get(i),I.get(i+1),I.get(i+2)];const signs=f.map(k=>region[k]);
-        if(signs.includes(-1)&&signs.includes(1)&&f.every(k=>P.get(k,1)<hip-.24*len)){bridges++;continue;}
+        if(signs.includes(-1)&&signs.includes(1)&&f.every(k=>P.get(k,1)<hip-.16*len)){bridges++;continue;}
         for(const k of f)I.set(out++,0,k);
       }
       I.a.count=out;delete I.a.min;delete I.a.max;indexEdited.add(p.indices);
     }
   }
-  console.info('Partner leg repair',{kind,moved,reweighted,bridges,hip,knee,foot,amount});
+  console.info('Partner limb repair v38',{kind,moved,reweighted,bridges,hip,knee,foot,amount});
   return encodeRigGLB(j,bin).buffer;
 }
 
@@ -699,7 +707,7 @@ async function loadIvyPartner(buffer,persist=true){
     if(!character.joint('Hand.R')||!character.joint('Head')||!character.joint('HairTip.L'))throw Error('Fitted joints did not bind');
     owner.replacePartner(character,container);
     character=null;container=null;
-    statusLine.textContent='Harley + Ivy ready · shared mechanics';
+    statusLine.textContent='Jade (player) + Ivy ready · shared mechanics';
     if(persist)try{await savedPartner('put',buffer);}catch(e){console.warn('Ivy save failed',e);statusLine.textContent+=' · not saved on device';}
   }catch(e){console.error('Ivy import',e);if(token===partnerImportToken)statusLine.textContent='Ivy import failed · '+e.message;}
   finally{character?.dispose();container?.dispose();if(objectURL)URL.revokeObjectURL(objectURL);}
@@ -779,7 +787,7 @@ async function loadCharacters(url, custom = false) {
     };
     container = null;
     for (const actor of instances) actor.pose('idle');
-    statusLine.textContent = custom ? 'Imported character' : 'Character ready · drag to orbit';
+    statusLine.textContent = custom ? 'Imported character' : 'Jade ready · drag to orbit';
     if(!custom){partnerRestoreStarted=false;partnerImportToken=0;void restoreIvy().then(restoreHarleyCandidate);}
   } catch (error) {
     instances.forEach(i => i.dispose());
@@ -1039,7 +1047,7 @@ async function loadHarleyCandidate(buffer,persist=true){
     candidate=instantiateActor(asset,thirdRoot,'third-',true,false,true);
     if(!candidate.joint('Hand.R')||!candidate.joint('Head')||!candidate.joint('HairTip.L'))throw Error('Candidate joints missing');
     owner.replaceThird(candidate,asset);candidate=null;asset=null;
-    statusLine.textContent='Harley + Ivy + Harley V2 ready';
+    statusLine.textContent='Jade (player) + Ivy + Harley ready';
     if(persist||fitted!==buffer)try{await savedPartner('put',fitted,'harley-v2');}catch(e){statusLine.textContent+=' · not saved on device';}
   }finally{candidate?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
 }
@@ -1049,7 +1057,7 @@ document.getElementById('harley-v2-file').onchange=async event=>{
 };
 document.getElementById('harley-v2-reset').onclick=async()=>{
   ++harleyCandidateToken;try{await savedPartner('put',false,'harley-v2');}catch(e){console.warn(e);}
-  activeCharacters?.removeThird?.();statusLine.textContent='Harley + Ivy ready · third character removed';
+  activeCharacters?.removeThird?.();statusLine.textContent='Jade (player) + Ivy ready · Harley removed';
 };
 async function restoreHarleyCandidate() {
   const token = harleyCandidateToken, owner = activeCharacters;
