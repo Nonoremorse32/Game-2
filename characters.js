@@ -261,6 +261,68 @@ function secondaryMotion(instance, actor, prefix, longHair) {
   return update;
 }
 
+
+// Retarget animation deltas around each fitted character's own bind pose.
+function preserveFittedProportions(clips, instance, prefix){
+  const joints=new Map((instance.skeletons[0]?.bones||[]).map(b=>[b.getTransformNode(),b.name.replace(prefix,'')]));
+  const idle=clips.get('idle');if(!idle)return;
+  const sourceNeutral=new Map();
+  for(const t of idle.targetedAnimations){
+    if(t.animation.targetProperty==='rotationQuaternion'){
+      const q=t.animation.getKeys()[0]?.value;
+      if(q)sourceNeutral.set(t.target,q.clone().normalize());
+    }
+  }
+  const bind=new Map();
+  for(const [node,name] of joints){
+    if(!node)continue;
+    const rotation=(node.rotationQuaternion||B.Quaternion.FromEulerAngles(node.rotation.x,node.rotation.y,node.rotation.z)).clone().normalize();
+    bind.set(node,{name,rotation,position:node.position.clone(),scale:node.scaling.clone()});
+  }
+  const clamp=B.Scalar.Clamp;
+  const stats={rotation:0,translation:0,scale:0};
+  for(const [mode,clip] of clips){
+    if(!['idle','walk','run'].includes(mode))continue;
+    for(const t of clip.targetedAnimations){
+      const b=bind.get(t.target);if(!b)continue;
+      const a=t.animation, property=a.targetProperty,keys=a.getKeys();
+      if(!keys.length)continue;
+      if(property==='rotationQuaternion'){
+        const ref=sourceNeutral.get(t.target);if(!ref)continue;
+        const inv=ref.conjugate();
+        const arm=/^(UpperArm|Forearm|Hand)\.[RL]$/.test(b.name);
+        const neutral=arm?B.Quaternion.Slerp(b.rotation,ref,.24).normalize():b.rotation;
+        const copy=a.clone();
+        copy.setKeys(keys.map(k=>{
+          const delta=inv.multiply(k.value).normalize();
+          let v=delta;
+          if(mode==='idle')v=B.Quaternion.Slerp(B.Quaternion.Identity(),delta,.45).normalize();
+          if(/^(Thigh|Shin|Foot|Toe)\.[RL]$/.test(b.name)){
+            const e=v.toEulerAngles();
+            v=B.Quaternion.FromEulerAngles(clamp(e.x,-1.15,1.15),clamp(e.y,-.17,.17),clamp(e.z,-.13,.13));
+          }
+          const {inTangent,outTangent,...key}=k;
+          return {...key,value:neutral.multiply(v).normalize()};
+        }));
+        t.animation=copy;stats.rotation++;
+      }else if(property==='position'||property==='scaling'){
+        const copy=a.clone(), pelvis=b.name==='Pelvis',first=keys[0].value;
+        copy.setKeys(keys.map(k=>{
+          let value=property==='scaling'?b.scale.clone():b.position.clone();
+          if(property==='position'&&pelvis&&mode!=='idle'){
+            const delta=k.value.subtract(first);
+            value.addInPlaceFromFloats(clamp(delta.x,-.018,.018),clamp(delta.y,-.045,.045),clamp(delta.z,-.018,.018));
+          }
+          const {inTangent,outTangent,...key}=k;
+          return {...key,value};
+        }));
+        t.animation=copy;stats[property==='position'?'translation':'scale']++;
+      }
+    }
+  }
+  console.info('Fitted pose retarget',prefix,stats);
+}
+
 function instantiateActor(container, actor, prefix, custom, longHair = false) {
   const instance = container.instantiateModelsToScene(name => prefix + name, false, {doNotInstantiate: true});
   const mount = new B.TransformNode(prefix + 'mount', s);
@@ -274,6 +336,8 @@ function instantiateActor(container, actor, prefix, custom, longHair = false) {
   mount.parent = actor;
   const clips = new Map(instance.animationGroups.map(group => [group.name.slice(prefix.length).toLowerCase(), group]));
   for (const clip of clips.values()) clip.stop();
+  const preserveSculpt=prefix==='third-'||(prefix==='npc-'&&longHair);
+  if(preserveSculpt)preserveFittedProportions(clips,instance,prefix);
   addCharacterMotions(clips, instance, prefix);
   // Blend exaggerated locomotion rotations toward the rig's neutral pose.
   const idleTracks = new Map((clips.get('idle')?.targetedAnimations || [])
@@ -292,7 +356,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false) {
     rest.setKeys([{frame:0,value:neutral.clone()},{frame:198,value:neutral.clone()}]);
     hugClip.addTargetedAnimation(rest,track.target);
   }
-  for (const mode of custom ? ['walk','run'] : (longHair ? ['run'] : [])) {
+  for (const mode of preserveSculpt ? ['walk','run'] : custom ? ['walk','run'] : (longHair ? ['run'] : [])) {
     const clip = clips.get(mode);
     if (!clip) continue;
     for (const track of clip.targetedAnimations) {
@@ -314,7 +378,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false) {
     }
   }
   // Stabilize foot yaw and roll in locomotion using the idle orientation.
-  for (const mode of custom ? ['walk','run'] : (longHair ? ['run'] : [])) {
+  for (const mode of preserveSculpt ? ['walk','run'] : custom ? ['walk','run'] : (longHair ? ['run'] : [])) {
     const clip=clips.get(mode);
     for(const track of clip?.targetedAnimations || []) {
       if(!/Foot|Toe/i.test(track.target.name||'') || track.animation.targetProperty!=='rotationQuaternion') continue;
