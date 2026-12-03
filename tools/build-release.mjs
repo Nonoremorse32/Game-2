@@ -48,6 +48,9 @@ await rm('dist', { recursive: true, force: true });
 await mkdir('dist/assets', { recursive: true });
 await Promise.all([
   writeFile('dist/index.html', html),
+  readFile('assets/tv-test-wpt-5.mp4').then(bytes=>writeFile('dist/assets/tv-test-wpt-5.mp4',bytes)),
+  readFile('assets/tv-test-wpt-1.mp4').then(bytes=>writeFile('dist/assets/tv-test-wpt-1.mp4',bytes)),
+  readFile('assets/tv-test-license.txt').then(bytes=>writeFile('dist/tv-test-license.txt',bytes)),
   readFile('belly-590.js').then(bytes=>writeFile('dist/belly-590.js',bytes)),
   readFile('asset-studio.html').then(bytes => writeFile('dist/asset-studio.html', bytes)),
   writeFile('dist/' + characterPath, characters),
