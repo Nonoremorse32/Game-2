@@ -263,16 +263,60 @@ async function catalog(query=''){
  catch(e){if(token===request)note('Audius catalog unavailable · '+e.message+' · retry Search');return false;}finally{if(token===request)loading=false;}
 }
 function loadArt(t){art=null;const token=++artToken;const url=t?.artwork?.['480x480']||t?.artwork?.['150x150'];if(!url||!/^https:/.test(url))return;const img=new Image();img.crossOrigin='anonymous';img.onload=()=>{if(token===artToken)art=img;};img.onerror=()=>{};img.src=url;}
-function draw(){if(!powered)return;const now=performance.now();if(now-lastDraw<100)return;lastDraw=now;
-g.fillStyle='#101a25';g.fillRect(0,0,512,436);g.fillStyle='#19334b';g.fillRect(0,0,512,52);g.fillStyle='#84d9e9';g.font='bold 25px Arial';g.fillText('GAME 2  /  AUDIUS',16,34);
-if(art){try{g.drawImage(art,18,76,184,184);}catch(_){art=null;}}
-if(!art){g.fillStyle='#214e63';g.fillRect(18,76,184,184);g.fillStyle='#9be4e8';g.font='104px Arial';g.fillText('♫',56,210);}
-function fit(t,max){t=String(t||'');while(g.measureText(t).width>max&&t.length>1)t=t.slice(0,-1);return t;}
-g.fillStyle='#ffffff';g.font='bold 23px Arial';g.fillText(fit(selected?.title||'Select a track',276),218,112);g.fillStyle='#a9c4d9';g.font='19px Arial';g.fillText(fit(artist(selected),276),218,145);
-const playing=!audio.paused&&audio.readyState>=2,t=audio.currentTime||0;
-for(let i=0;i<18;i++){const h=playing?9+46*Math.abs(Math.sin(t*4.2+i*.67)*Math.cos(t*1.8+i*.31)):4;g.fillStyle=i%3===0?'#8adbc8':'#4e96b8';g.fillRect(224+i*14,246-h,9,h);}
-g.fillStyle='#31485a';g.fillRect(18,293,476,8);g.fillStyle='#80dcca';g.fillRect(18,293,476*(Number.isFinite(audio.duration)&&audio.duration>0?Math.min(1,t/audio.duration):0),8);
-g.fillStyle='#e3f4f8';g.font='18px Arial';g.fillText((playing?'PLAYING':'RADIO')+'  '+Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0'),18,333);g.font='15px Arial';g.fillText(fit(statusText,470),18,365);g.fillStyle='#86b3c5';g.fillText('Streaming via Audius  ·  CH+ to skip',18,410);display.update();}
+// Display-only animation. The Audio element and streaming path remain unchanged.
+let visualTrack=null,visualArt=null,visualStart=0,artStart=0;
+function draw(){
+ if(!powered)return;
+ const now=performance.now();if(now-lastDraw<66)return;lastDraw=now;
+ if(selected!==visualTrack){visualTrack=selected;visualStart=now;visualArt=null;artStart=now;}
+ if(art!==visualArt){visualArt=art;artStart=now;}
+ const playing=!audio.paused&&audio.readyState>=2,t=audio.currentTime||0;
+ const phase=playing?t:0,fade=Math.min(1,Math.max(0,(now-visualStart)/650)),coverFade=Math.min(1,Math.max(0,(now-artStart)/500));
+ const hue=selected?Array.from(String(selected.id||selected.title)).reduce((a,ch)=>(a*31+ch.charCodeAt(0))%360,191):191;
+ const accent='hsl('+hue+',80%,72%)',accent2='hsl('+((hue+55)%360)+',82%,65%)';
+ g.globalAlpha=1;g.globalCompositeOperation='source-over';g.shadowBlur=0;g.textAlign='left';g.textBaseline='alphabetic';
+ g.fillStyle='#080d18';g.fillRect(0,0,512,436);
+ const bg=g.createLinearGradient(0,0,512,436);bg.addColorStop(0,'hsl('+hue+',42%,19%)');bg.addColorStop(.55,'#0a1223');bg.addColorStop(1,'hsl('+((hue+70)%360)+',40%,13%)');g.fillStyle=bg;g.fillRect(0,0,512,436);
+ if(art&&coverFade>0){g.save();g.globalAlpha=.12*coverFade;try{g.drawImage(art,-48,-72,610,610);}catch(_){}g.restore();}
+ const glow=g.createRadialGradient(124,169,6,124,169,230);glow.addColorStop(0,'hsla('+hue+',85%,65%,.24)');glow.addColorStop(1,'transparent');g.fillStyle=glow;g.fillRect(0,0,512,436);
+ // Slow-moving particles, no additional media or audio graph.
+ for(let i=0;i<24;i++){const x=(i*83.7+phase*(5+i%4))%512,y=(i*47.3-phase*(3+i%3)%436+436)%436;g.fillStyle='hsla('+((hue+i*7)%360)+',75%,75%,'+(.08+.055*(i%4))+')';g.beginPath();g.arc(x,y,1+(i%3)*.6,0,Math.PI*2);g.fill();}
+ g.fillStyle='rgba(5,11,21,.85)';g.fillRect(0,0,512,57);g.fillStyle=accent;g.fillRect(0,55,512,2);
+ g.font='bold 24px Arial';g.fillStyle='#f7fbff';g.fillText('GAME 2  /  MUSIC TV',19,36);
+ g.fillStyle=playing?'#77f6bd':'#e2b46e';g.beginPath();g.arc(418,29,4,0,Math.PI*2);g.fill();g.font='bold 13px Arial';g.fillText(playing?'LIVE':'IDLE',430,34);
+ g.save();g.globalAlpha=.35+.65*fade;g.translate((1-fade)*10,0);
+ const ax=20,ay=77,aw=220,ah=220;
+ g.save();g.shadowColor=accent;g.shadowBlur=playing?12+6*Math.sin(phase*2.2):5;g.fillStyle='#14283d';g.fillRect(ax,ay,aw,ah);g.restore();
+ g.save();g.beginPath();g.rect(ax,ay,aw,ah);g.clip();
+ g.fillStyle='#16283f';g.fillRect(ax,ay,aw,ah);
+ if(art&&coverFade>0){
+  const iw=art.naturalWidth||art.width,ih=art.naturalHeight||art.height,z=(playing?1.055+.025*Math.sin(phase*.85):1)*Math.max(aw/iw,ah/ih);
+  g.globalAlpha*=coverFade;try{g.drawImage(art,ax+(aw-iw*z)/2,ay+(ah-ih*z)/2,iw*z,ih*z);}catch(_){}
+ }else{
+  const disc=g.createRadialGradient(ax+110,ay+110,5,ax+110,ay+110,113);disc.addColorStop(0,accent);disc.addColorStop(.2,'#24364b');disc.addColorStop(.25,'#080d19');disc.addColorStop(1,'#36415b');g.fillStyle=disc;g.beginPath();g.arc(ax+110,ay+110,100,0,Math.PI*2);g.fill();
+  g.strokeStyle='rgba(255,255,255,.13)';for(let r=32;r<100;r+=8){g.beginPath();g.arc(ax+110,ay+110,r,0,Math.PI*2);g.stroke();}
+  g.fillStyle=accent;g.beginPath();g.arc(ax+110,ay+110,27,0,Math.PI*2);g.fill();g.strokeStyle='#f3f6ff';g.lineWidth=2;g.beginPath();g.arc(ax+110,ay+110,17,phase*1.8,phase*1.8+1.7);g.stroke();
+  g.fillStyle='#0a1424';g.beginPath();g.arc(ax+110,ay+110,4,0,Math.PI*2);g.fill();
+ }
+ g.restore();g.strokeStyle='rgba(255,255,255,.35)';g.lineWidth=1;g.strokeRect(ax+.5,ay+.5,aw-1,ah-1);
+ function fit(txt,max){let v=String(txt||'');if(g.measureText(v).width<=max)return v;while(v.length>1&&g.measureText(v+'…').width>max)v=v.slice(0,-1);return v+'…';}
+ function lines(txt,max,maxLines){const words=String(txt||'').split(/\s+/),out=[];let row='';for(let i=0;i<words.length;i++){let next=row?row+' '+words[i]:words[i];if(g.measureText(next).width<=max){row=next;continue;}if(row){out.push(row);row=words[i];}else{out.push(fit(words[i],max));row='';}if(out.length===maxLines-1){const rest=[row,...words.slice(i+1)].filter(Boolean).join(' ');out.push(fit(rest,max));return out;}}if(row)out.push(fit(row,max));return out.slice(0,maxLines);}
+ g.fillStyle=accent;g.font='bold 13px Arial';g.fillText('NOW PLAYING',258,94);
+ g.font='bold 24px Arial';g.fillStyle='#ffffff';const titleLines=lines(selected?.title||'Select a track',234,2);titleLines.forEach((v,i)=>g.fillText(v,258,126+i*28));
+ g.font='18px Arial';g.fillStyle='#c2cde1';g.fillText(fit(selected?artist(selected):'Audius radio',234),258,190);
+ // Decorative bars driven by playback time, not a Web Audio analyser.
+ const bars=g.createLinearGradient(0,208,0,292);bars.addColorStop(0,accent);bars.addColorStop(1,accent2);g.fillStyle=bars;
+ for(let i=0;i<20;i++){const h=playing?8+62*Math.abs(Math.sin(phase*4.1+i*.53)*Math.cos(phase*1.77+i*.29)):4;g.globalAlpha=(.7+.3*fade)*(i%4===0?.65:1);g.fillRect(258+i*11.6,290-h,7.5,h);}
+ g.restore();g.globalAlpha=1;
+ const duration=Number.isFinite(audio.duration)&&audio.duration>0?audio.duration:0,ratio=duration?Math.min(1,t/duration):0;
+ const clock=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0');
+ g.fillStyle='rgba(2,8,16,.70)';g.fillRect(0,315,512,121);
+ g.fillStyle='#39465b';g.fillRect(20,327,472,7);g.fillStyle=accent;g.fillRect(20,327,472*ratio,7);g.beginPath();g.arc(20+472*ratio,330.5,5.5,0,Math.PI*2);g.fill();
+ g.font='bold 17px Arial';g.fillStyle='#f3f7ff';g.fillText(clock(t),20,360);g.textAlign='right';g.fillText(duration?clock(duration):'--:--',492,360);g.textAlign='left';
+ g.font='15px Arial';g.fillStyle='#c3d0e4';g.fillText(fit(statusText,472),20,386);
+ g.fillStyle=accent;g.font='bold 13px Arial';g.fillText('AUDIUS',20,416);g.fillStyle='#8596ae';g.font='13px Arial';g.fillText('CH+ NEXT  /  WATCH TO BROWSE',111,416);
+ display.update();
+}
 function play(){if(!powered||!selected)return;const token=serial;const p=audio.play();if(p)p.catch(e=>{if(token===serial&&powered)note('Tap Play to start · '+e.name);});}
 function tune(i){if(!powered||!tracks.length)return;clearTimeout(loadTimer);serial++;index=(i+tracks.length)%tracks.length;selected=tracks[index];q('watch-song').value=String(index);loadArt(selected);q('watch-source').href=selected.permalink&&selected.permalink.startsWith('/')?'https://audius.co'+selected.permalink:'https://audius.co/';audio.pause();audio.src=API+'/tracks/'+encodeURIComponent(selected.id)+'/stream?app_name=Game2TV';setVolume();note('Loading '+selected.title+'…');buttons();const token=serial;loadTimer=setTimeout(()=>{if(powered&&serial===token&&audio.readyState<2)note('Stream stalled · choose another track.');},12000);play();}
 audio.addEventListener('playing',()=>{if(powered){clearTimeout(loadTimer);note('Playing · '+artist(selected)+' – '+selected.title);buttons();}});
