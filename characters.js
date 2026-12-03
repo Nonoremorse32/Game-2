@@ -799,6 +799,104 @@ function fitHarleyV2(rawBuffer, rigBuffer) {
   const json={asset:{version:'2.0',generator:'Game2 sculpt-first local candidate'},extras:{game2Rig:'harley-compatible',fitRevision:2},scene:rig.scene||0,scenes:rig.scenes,nodes,skins:[{joints,inverseBindMatrices,...(rig.skins[0].skeleton!==undefined?{skeleton:rig.skins[0].skeleton}:{})}],meshes:[{primitives:[{attributes:attrs,indices,material:0}]}],materials:[{name:'Harley V2 provisional paint',pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],metallicFactor:0,roughnessFactor:.72}}],buffers:[{byteLength:bin.length}],bufferViews:views,accessors:acc};
   return encodeRigGLB(json,bin).buffer;
 }
+
+// Paint only. The source mesh, skin weights, and bind transforms are left intact.
+function paintHarleyV2(buffer){
+  const {json:j,bin}=readRigGLB(buffer),p=j.meshes[0].primitives[0],attrs=p.attributes;
+  if(j.extras?.paintRevision===1)return buffer;
+  const pa=j.accessors[attrs.POSITION],pv=j.bufferViews[pa.bufferView],dv=new DataView(bin.buffer,bin.byteOffset,bin.byteLength);
+  if(pa.componentType!==5126||pa.count!==19834)throw Error('Harley V2 paint requires the matching sculpt');
+  const off=(pv.byteOffset||0)+(pa.byteOffset||0),stride=pv.byteStride||12;
+  const C=new Float32Array(pa.count*3),UV=new Float32Array(pa.count*2);
+  const clamp=x=>Math.max(0,Math.min(1,x)),sm=x=>{x=clamp(x);return x*x*(3-2*x);},mix=(a,b,t)=>a.map((x,k)=>x*(1-t)+b[k]*t);
+  const srgb=x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4;
+  const skin=[.96,.79,.73],cream=[.96,.87,.73],gold=[.78,.62,.45],red=[.76,.16,.25],redLight=[.99,.43,.49],blue=[.12,.44,.71],blueLight=[.40,.77,.95];
+  const X0=-.30,X1=.22,Y0=.45,Y1=.92;
+  let faceCount=0,hairCount=0;
+  for(let i=0;i<pa.count;i++){
+    const x=(dv.getFloat32(off+i*stride,true)-.02)/.94,y=(dv.getFloat32(off+i*stride+4,true)-.11)/.94,z=dv.getFloat32(off+i*stride+8,true)/.94;
+    const a=Math.abs(x+.045),side=x<-.045?-1:1;
+    let col=skin.slice();
+    // Hairline follows the sculpted center part and side locks, not the body rig mask.
+    const hairline=.847-.10*Math.pow(clamp(a/.205),2);
+    const sideLimit=y>.74?.145+.034*sm((.85-y)/.11):.184;
+    const outer=y>.365&&Math.abs(x+.015)>.245;
+    const lock=y>.465&&y<.85&&a>sideLimit&&a<.245&&z>.025;
+    const cap=y>.52&&(z<-.055||y>hairline&&y>.75);
+    const hair=outer||lock||cap;
+    if(hair){
+      hairCount++;
+      const strand=.5+.5*Math.sin(78*x+11*y+17*z+1.3*Math.sin(y*23));
+      col=mix(cream,gold,.12+.17*strand);
+      if(outer){
+        const dye=sm((.785-y)/.30)*sm((Math.abs(x+.015)-.215)/.045);
+        const tone=side<0?mix(red,redLight,.20+.28*strand):mix(blue,blueLight,.22+.28*strand);
+        col=mix(col,tone,dye);
+        // The two pigtail ties are red accents near the attachment points.
+        const tie=Math.exp(-(((Math.abs(x+.01)-.235)/.023)**2)-(((y-.849)/.032)**2));
+        col=mix(col,[.78,.15,.22],tie*.88);
+      }
+    }else{
+      const warmth=.025*sm((.45-y)/.9)+.025*Math.exp(-(((y-.50)/.12)**2));
+      col=mix(skin,[.92,.66,.59],warmth);
+    }
+    // Detailed face map is projected only across the actual front of the head.
+    const front=!hair&&y>.475&&y<.88&&a<.205&&z>.055;
+    if(front){faceCount++;UV.set([(x-X0)/(X1-X0)*.86+.07,(Y1-y)/(Y1-Y0)*.86+.07],i*2);}
+    else UV.set([.005,.005],i*2);
+    C.set(col.map(srgb),i*3);
+  }
+  if(faceCount<200||hairCount<1000)throw Error('Harley paint masks do not match sculpt');
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=1024;const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,1024,1024);
+  const u=x=>1024*((x-X0)/(X1-X0)*.86+.07),v=y=>1024*((Y1-y)/(Y1-Y0)*.86+.07);
+  ctx.setTransform(1,0,0,1,0,0);
+  function ellipse(x,y,rx,ry,fill,angle=0){ctx.beginPath();ctx.ellipse(u(x),v(y),rx*1024*.86/(X1-X0),ry*1024*.86/(Y1-Y0),angle,0,Math.PI*2);ctx.fillStyle=fill;ctx.fill();}
+  function glow(x,y,rx,ry,rgb,alpha){
+    ctx.save();ctx.translate(u(x),v(y));ctx.scale(rx*1024*.86/(X1-X0),ry*1024*.86/(Y1-Y0));
+    const g=ctx.createRadialGradient(0,0,0,0,0,1);g.addColorStop(0,'rgba('+rgb+','+alpha+')');g.addColorStop(.45,'rgba('+rgb+','+alpha*.7+')');g.addColorStop(1,'rgba('+rgb+',0)');
+    ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();
+  }
+  function path(points,color){ctx.beginPath();for(const p of points){if(p[0]==='M')ctx.moveTo(u(p[1]),v(p[2]));else if(p[0]==='C')ctx.bezierCurveTo(u(p[1]),v(p[2]),u(p[3]),v(p[4]),u(p[5]),v(p[6]));else if(p[0]==='L')ctx.lineTo(u(p[1]),v(p[2]));}ctx.closePath();ctx.fillStyle=color;ctx.fill();}
+  // Multiplier texture: rosy cheeks, soft coral nose and warm eye makeup.
+  for(const x of [-.153,.066]){glow(x,.600,.075,.053,'231,107,108',.58);glow(x,.699,.064,.035,'147,77,78',.24);}
+  glow(-.043,.602,.035,.034,'233,104,112',.63);
+  glow(-.043,.624,.025,.033,'247,155,146',.24);
+  for(const [x,d] of [[-.140,-1],[.064,1]]){
+    const yy=.670,outer=x+d*.057,inner=x-d*.052;
+    // Eye whites and dark eyeliner follow the mesh's almond-shaped eye sockets.
+    ellipse(x,yy,.055,.038,'#f9f7f6',d*.06);
+    const eyePath=[['M',inner,yy-.007],['C',x-d*.031,yy+.037,x+d*.027,yy+.046,outer,yy+.010],['C',x+d*.041,yy-.036,x-d*.030,yy-.036,inner,yy-.007]];
+    path(eyePath,'#fffdfa');
+    ctx.save();ctx.beginPath();ctx.ellipse(u(x),v(yy),.033*1024*.86/(X1-X0),.033*1024*.86/(Y1-Y0),0,0,Math.PI*2);ctx.clip();
+    const g=ctx.createRadialGradient(u(x),v(yy),3,u(x),v(yy),60);g.addColorStop(0,'#0b1e38');g.addColorStop(.35,'#124f84');g.addColorStop(.64,'#269fe1');g.addColorStop(.83,'#70c4ee');g.addColorStop(1,'#133a65');ctx.fillStyle=g;ctx.fillRect(u(x)-75,v(yy)-75,150,150);
+    for(let k=0;k<48;k++){const t=k*Math.PI/24;ctx.beginPath();ctx.moveTo(u(x)+Math.cos(t)*25,v(yy)+Math.sin(t)*25);ctx.lineTo(u(x)+Math.cos(t)*53,v(yy)+Math.sin(t)*53);ctx.strokeStyle=k%3?'#206eae66':'#b0eaff99';ctx.lineWidth=1.8;ctx.stroke();}
+    ctx.restore();ellipse(x,yy,.0155,.0178,'#08121f');ellipse(x-.010,yy+.012,.008,.008,'#ffffff');ellipse(x+.010,yy-.010,.0037,.0037,'#effbff');
+    path([['M',inner,yy-.001],['C',x-d*.024,yy+.040,x+d*.026,yy+.048,outer,yy+.015],['L',outer+d*.010,yy+.030],['C',x+d*.025,yy+.027,x-d*.025,yy+.034,inner,yy-.001]],'#322025');
+    // Short tapered lashes, thicker toward the outer corner.
+    for(let k=0;k<5;k++){const xx=x+d*(.016+k*.008),yt=yy+.034-.002*k;path([['M',xx-d*.003,yt-.005],['C',xx+d*.005,yt+.008,xx+d*.009,yt+.013,xx+d*.011,yt+.017],['C',xx+d*.009,yt+.004,xx+d*.006,yt-.002,xx,yt-.005]],'#372126');}
+    // Thick, gently arched warm-brown eyebrows.
+    path([['M',x-d*.048,.742],['C',x-d*.017,.753,x+d*.022,.757,x+d*.056,.738],['C',x+d*.023,.747,x-d*.013,.742,x-d*.044,.728],['L',x-d*.048,.742]],'#68453a');
+  }
+  // Closed smiling lips matched to the sculpt's lip crease.
+  path([['M',-.109,.550],['C',-.088,.562,-.070,.564,-.047,.555],['C',-.024,.565,-.003,.560,.024,.550],['C',-.006,.538,-.023,.527,-.047,.529],['C',-.072,.529,-.094,.540,-.109,.550]],'#dd746d');
+  path([['M',-.109,.550],['C',-.079,.544,-.010,.541,.024,.550],['C',-.009,.534,-.078,.535,-.109,.550]],'#a8434b');
+  glow(-.044,.536,.036,.007,'255,222,209',.69);
+  const png=Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]),x=>x.charCodeAt(0));
+  // Append paint data, never rewrite existing mesh/skin/animation buffer views.
+  const chunks=[{at:0,bytes:bin}];let end=bin.length;
+  function view(bytes,target){end=(end+3)&~3;const at=end;end+=bytes.byteLength;chunks.push({at,bytes});const i=j.bufferViews.length;j.bufferViews.push({buffer:0,byteOffset:at,byteLength:bytes.byteLength,...(target?{target}:{})});return i;}
+  function accessor(data,type){const v=view(new Uint8Array(data.buffer),34962),i=j.accessors.length;j.accessors.push({bufferView:v,componentType:5126,count:pa.count,type});return i;}
+  attrs.COLOR_0=accessor(C,'VEC3');attrs.TEXCOORD_0=accessor(UV,'VEC2');
+  j.images??=[];j.textures??=[];j.samplers??=[];
+  const image=j.images.length;j.images.push({name:'Harley V2 facial paint',mimeType:'image/png',bufferView:view(png)});
+  const sampler=j.samplers.length;j.samplers.push({magFilter:9729,minFilter:9987,wrapS:33071,wrapT:33071});
+  const tex=j.textures.length;j.textures.push({source:image,sampler});
+  j.materials[p.material]={name:'Harley V2 reference paint',pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],baseColorTexture:{index:tex},metallicFactor:0,roughnessFactor:.61}};
+  j.extras={...j.extras,paintRevision:1};const out=new Uint8Array(end);for(const x of chunks)out.set(x.bytes,x.at);j.buffers[0].byteLength=out.length;
+  console.info('Harley V2 paint',{faceCount,hairCount,texture:1024});return encodeRigGLB(j,out).buffer;
+}
+
 let harleyCandidateToken=0;
 async function loadHarleyCandidate(buffer,persist=true){
   if(!activeCharacters?.replaceThird||!harleyRigURL)throw Error('Wait for the game to finish loading');
@@ -807,7 +905,7 @@ async function loadHarleyCandidate(buffer,persist=true){
   try{
     statusLine.textContent='Fitting Harley V2 locally…';
     const response=await fetch(harleyRigURL);if(!response.ok)throw Error('Animation template unavailable');
-    const rig=await response.arrayBuffer(),fitted=fitHarleyV2(buffer,rig),animated=attachHarleyClips(correctPartnerLegs(fitted,'harley-v2'),rig);
+    const rig=await response.arrayBuffer(),fitted=paintHarleyV2(fitHarleyV2(buffer,rig)),animated=attachHarleyClips(correctPartnerLegs(fitted,'harley-v2'),rig);
     if(token!==harleyCandidateToken||owner!==activeCharacters)return;
     url=URL.createObjectURL(new Blob([animated],{type:'model/gltf-binary'}));
     asset=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');
