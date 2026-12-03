@@ -1,7 +1,9 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>Game 2 • Character Lab</title><style>*{box-sizing:border-box}body{margin:0;background:#15231d;color:white;font:15px system-ui;touch-action:none}canvas{width:100vw;height:100dvh;display:block;touch-action:none}#release{display:block;font:11px system-ui;margin-top:4px;color:#c4dacc}#release:empty{display:none}#hud{position:absolute;top:12px;left:12px;background:#14251ddb;padding:12px;border-radius:12px;max-width:90vw}#pad{position:absolute;bottom:24px;left:24px;width:132px;height:132px;border:2px solid #ffffff66;border-radius:50%;background:#0004;touch-action:none}#knob{position:absolute;left:43px;top:43px;width:44px;height:44px;border-radius:50%;background:#fff9;pointer-events:none}button,label{display:inline-block;background:#395d49;color:white;border:0;border-radius:7px;padding:9px;margin-top:6px}#run{position:absolute;right:24px;bottom:42px;padding:22px}#greet{position:absolute;right:24px;bottom:122px;padding:12px}#jump,#dance,#drag,#hug{position:absolute;right:24px;bottom:172px;padding:12px}#dance{bottom:222px}#drag{bottom:272px}#hug{bottom:322px}#playtap{position:absolute;right:24px;bottom:372px;padding:12px}#playtap:disabled{opacity:.45}#drag:disabled,#hug:disabled{display:none}#greet:disabled{opacity:.48}input{display:none}</style><script src="https://cdn.babylonjs.com/babylon.js"></script><script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script><style>
-body{isolation:isolate;background:#92b8cf}#view{position:relative;z-index:0}
+body{position:relative;isolation:isolate;background:#92b8cf}#view{position:relative;z-index:0}
 #pad,#run,#greet,#jump,#dance,#drag,#hug,#playtap,#pause-menu-button{z-index:7}
-#tv-html-mesh iframe{border:0;background:#000}
+#tv-html-mesh iframe{display:block;border:0;background:#000;-webkit-backface-visibility:visible;backface-visibility:visible}
+#tv-html-mesh{overflow:hidden;-webkit-backface-visibility:visible!important;backface-visibility:visible!important}
+#css-container_overlay{overflow:hidden;pointer-events:none}
 #hud{z-index:8}#tv-status-compact{display:block;font-size:11px;color:#d3e6d9}#tv-imports summary{font-size:11px;cursor:pointer;touch-action:manipulation}body.tv-on #hud{width:148px;max-width:148px;padding:7px;font-size:11px}body.tv-on #tv-status-compact{max-height:28px;overflow:hidden;font-size:10px;line-height:14px}body.tv-on #hud b{display:block;font-size:10px}body.tv-on #hud #release{display:block;font-size:9px}body.tv-on #hud #status,body.tv-on #tv-imports,body.tv-on #tv-hint,body.tv-on #hud>div:last-child:not(#tv-actions){display:none}body.tv-on #tv-actions button{font-size:11px;padding:6px}#tv-status-compact{display:none}body.tv-on #tv-status-compact{display:block}
 #tv-hint{font-size:11px;color:#d3e6d9;max-width:235px}
 #tv-actions button{margin:3px 3px 0 0;font-size:12px;padding:8px;touch-action:manipulation}
@@ -260,7 +262,10 @@ function screenVisible(){
  const r=canvas.getBoundingClientRect(),rw=engine.getRenderWidth(),rh=engine.getRenderHeight();
  const corners=[local(-W/2,Y+H/2,Z+.025),local(W/2,Y+H/2,Z+.025),local(W/2,Y-H/2,Z+.025),local(-W/2,Y-H/2,Z+.025)];
  const p=corners.map(point=>{const v=B.Vector3.Project(point,B.Matrix.Identity(),s.getTransformMatrix(),cam.viewport.toGlobal(rw,rh));return {x:r.left+v.x*r.width/rw,y:r.top+v.y*r.height/rh,z:v.z};});
- if(p.some(v=>!Number.isFinite(v.z)||v.z<0||v.z>1||v.x<r.left||v.x>r.right||v.y<r.top||v.y>r.bottom))return false;
+ if(p.some(v=>!Number.isFinite(v.z)||v.z<0||v.z>1))return false;
+ const left=Math.min(...p.map(v=>v.x)),right=Math.max(...p.map(v=>v.x)),top=Math.min(...p.map(v=>v.y)),bottom=Math.max(...p.map(v=>v.y));
+ const area=Math.max(1,(right-left)*(bottom-top)),shown=Math.max(0,Math.min(right,r.right)-Math.max(left,r.left))*Math.max(0,Math.min(bottom,r.bottom)-Math.max(top,r.top));
+ if(shown/area<.5)return false;
  const hit=s.pickWithRay(new B.Ray(eye,ray.scale(1/distance),Math.max(0,distance-.08)),m=>m.isEnabled()&&m.isVisible&&m.visibility>0&&m.isPickable&&m.parent!==root&&m!==htmlScreen);
  return !hit?.hit;
 }
@@ -322,17 +327,17 @@ async function mount(){
  try{
  const addon=await loadAddon();
  if(!powered||token!==serial)return;
- if(!htmlRenderer){s.clearColor=new B.Color4(0,0,0,0);htmlRenderer=new addon.HtmlMeshRenderer(s);}
- const mesh=new addon.HtmlMesh(s,'tv-html-mesh',{captureOnPointerEnter:true,isCanvasOverlay:false});
+ if(!htmlRenderer){s.clearColor=originalClear.clone();htmlRenderer=new addon.HtmlMeshRenderer(s);}
+ const mesh=new addon.HtmlMesh(s,'tv-html-mesh',{captureOnPointerEnter:false,isCanvasOverlay:true});
  htmlScreen=mesh;
- mesh.parent=root;mesh.position.set(0,Y,Z+.045);mesh.rotation.y=Math.PI;
+ mesh.position.copyFrom(local(0,Y,Z+.045));mesh.rotation.y=root.rotation.y+Math.PI;mesh.billboardMode=B.Mesh.BILLBOARDMODE_NONE;mesh.computeWorldMatrix(true);
  frame=document.createElement('iframe');frame.title='TV music videos';
- frame.width='480';frame.height='270';frame.style.width='480px';frame.style.height='270px';frame.style.border='0';
+ frame.width='480';frame.height='270';frame.style.width='480px';frame.style.height='270px';frame.style.border='0';frame.style.display='block';
  frame.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';frame.allowFullscreen=true;frame.referrerPolicy='strict-origin-when-cross-origin';
  const params=new URLSearchParams({playsinline:'1',enablejsapi:'1',controls:'1',autoplay:'0'});
  if(location.origin!=='null')params.set('origin',location.origin);
  frame.src='https://www.youtube.com/embed/'+ids[index]+'?'+params;
- mesh.setContent(frame,W,H);screen.setEnabled(false);
+ mesh.setContent(frame,W,H);mesh.computeWorldMatrix(true);screen.setEnabled(true);mesh.setEnabled(true);
  loadAPI();loadTimer=setTimeout(()=>{if(!ready&&powered)note('HtmlMesh ready · tap Play on screen.');},6500);
  update(true);
  }catch(e){if(token!==serial)return;screen.setEnabled(true);try{htmlScreen?.dispose();}catch(_){}htmlScreen=null;frame=null;note('TV setup error: '+e.message);}
@@ -341,7 +346,10 @@ function update(force=false){
  if(!powered||!htmlScreen)return;
  const now=performance.now();if(!force&&now-lastLayout<100)return;lastLayout=now;
  const show=screenVisible(),old=visible;visible=show;
- if(old!==show){if(!show)command(p=>p.pauseVideo());else if(wanted)command(p=>p.playVideo());}
+ // The world position stays fixed even when the HTML surface is unavailable.
+ // Do not let the foreground video render through characters or behind the TV.
+ if(htmlScreen.element){htmlScreen.element.style.visibility=show?'visible':'hidden';htmlScreen.element.style.pointerEvents=show?'auto':'none';}
+ if(old!==show){if(!show){command(p=>p.pauseVideo());note('TV on · screen out of view.');}else if(wanted){command(p=>p.playVideo());note('TV in view · tap Play if needed.');}}
 }
 function start(){
  if(powered)return;
@@ -354,7 +362,7 @@ function stop(){
  clearTimeout(loadTimer);serial++;powered=false;wanted=false;ready=false;visible=false;
  screenMat.emissiveColor=B.Color3.Black();
  try{yt?.destroy();}catch(_){}try{htmlScreen?.dispose();}catch(_){}
- yt=null;frame=null;htmlScreen=null;screen.setEnabled(true);
+ yt=null;frame=null;htmlScreen=null;screen.setEnabled(true);document.body.style.pointerEvents='auto';
  buttons();note('TV off · tap Power to start.');
 }
 function switchPower(){if(powered)stop();else start();}
