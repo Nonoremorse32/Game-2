@@ -545,7 +545,7 @@ async function loadCharacters(url, custom = false) {
     container = await B.SceneLoader.LoadAssetContainerAsync('', url, s, null, '.glb');
     if (token !== requestId) return;
     if (!container.meshes.some(m => m.getTotalVertices())) throw new Error('Empty model');
-    for (let i = 0; i < actors.length; i++) {
+    for (let i = 0; i < 2; i++) {
       instances.push(instantiateActor(container, actors[i], i ? 'npc-' : 'player-', custom));
     }
     activeCharacters?.dispose();
@@ -555,8 +555,19 @@ async function loadCharacters(url, custom = false) {
     }
     visuals = instances.map(character => ({parts: [], limbs: [], character}));
     const owned = container;
-    let partnerContainer=null,playerContainer=null;
+    let partnerContainer=null,playerContainer=null,thirdContainer=null,thirdCharacter=null;
     activeCharacters = {
+      replaceThird(character,asset){
+        const old=thirdCharacter,oldAsset=thirdContainer;
+        if(actors.length===2){actors.push(thirdRoot);fighters.push(makeFighter(thirdRoot,2));}
+        else {clearWet(fighters[2]);}
+        thirdCharacter=character;thirdContainer=asset;visuals[2]={parts:[],limbs:[],character};thirdRoot.setEnabled(true);character.pose('idle');
+        old?.dispose();oldAsset?.dispose();
+      },
+      removeThird(){
+        if(actors.length>2){const f=fighters[2];if(f.pick){f.pick.g.reserved=null;f.pick=null;}dropGun(f);clearWet(f);fighters.pop();actors.pop();visuals.pop();}
+        if(npc===thirdRoot)npc=actors[1];thirdRoot.setEnabled(false);thirdCharacter?.dispose();thirdContainer?.dispose();thirdCharacter=null;thirdContainer=null;
+      },
       replacePlayer(character,asset){
         const old=instances[0],oldAsset=playerContainer;
         instances[0]=character;playerContainer=asset;visuals[0]={parts:[],limbs:[],character};character.pose('idle');
@@ -569,12 +580,12 @@ async function loadCharacters(url, custom = false) {
         visuals[1]={parts:[],limbs:[],character};character.pose('idle');
         old?.dispose();oldAsset?.dispose();
       },
-      dispose(){instances.forEach(i=>i.dispose());partnerContainer?.dispose();playerContainer?.dispose();owned.dispose();}
+      dispose(){this.removeThird();instances.forEach(i=>i.dispose());partnerContainer?.dispose();playerContainer?.dispose();owned.dispose();}
     };
     container = null;
     for (const actor of instances) actor.pose('idle');
     statusLine.textContent = custom ? 'Imported character' : 'Character ready · drag to orbit';
-    if(!custom&&!partnerRestoreStarted){partnerImportToken=0;void restoreIvy().then(restoreHarleyCandidate);}
+    if(!custom){partnerRestoreStarted=false;partnerImportToken=0;void restoreIvy().then(restoreHarleyCandidate);}
   } catch (error) {
     instances.forEach(i => i.dispose());
     if (token === requestId) statusLine.textContent = 'Character could not load · ' + error.message;
@@ -677,7 +688,7 @@ function fitHarleyV2(rawBuffer, rigBuffer) {
 }
 let harleyCandidateToken=0;
 async function loadHarleyCandidate(buffer,persist=true){
-  if(!activeCharacters?.replacePlayer||!harleyRigURL)throw Error('Wait for the game to finish loading');
+  if(!activeCharacters?.replaceThird||!harleyRigURL)throw Error('Wait for the game to finish loading');
   const token=++harleyCandidateToken,owner=activeCharacters;
   let candidate=null,asset=null,url=null;
   try{
@@ -689,10 +700,10 @@ async function loadHarleyCandidate(buffer,persist=true){
     asset=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');
     if(token!==harleyCandidateToken||owner!==activeCharacters)return;
     if(!asset.skeletons.length||asset.animationGroups.length<3)throw Error('Candidate animation rig failed to load');
-    candidate=instantiateActor(asset,actors[0],'player-',true,false);
+    candidate=instantiateActor(asset,thirdRoot,'third-',false,true);
     if(!candidate.joint('Hand.R')||!candidate.joint('Head')||!candidate.joint('HairTip.L'))throw Error('Candidate joints missing');
-    owner.replacePlayer(candidate,asset);candidate=null;asset=null;
-    statusLine.textContent='Harley V2 candidate ready · Ivy unchanged';
+    owner.replaceThird(candidate,asset);candidate=null;asset=null;
+    statusLine.textContent='Harley + Ivy + Harley V2 ready';
     if(persist)try{await savedPartner('put',fitted,'harley-v2');}catch(e){statusLine.textContent+=' · not saved on device';}
   }finally{candidate?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
 }
@@ -702,7 +713,7 @@ document.getElementById('harley-v2-file').onchange=async event=>{
 };
 document.getElementById('harley-v2-reset').onclick=async()=>{
   ++harleyCandidateToken;try{await savedPartner('delete',null,'harley-v2');}catch(e){console.warn(e);}
-  activeCharacters?.resetPlayer?.();statusLine.textContent='Original Harley restored · Ivy unchanged';
+  activeCharacters?.removeThird?.();statusLine.textContent='Harley + Ivy ready · third character removed';
 };
 async function restoreHarleyCandidate(){
   try{const data=await savedPartner('get',null,'harley-v2');if(data)await loadHarleyCandidate(data,false);}catch(e){console.warn('Candidate restore failed',e);}

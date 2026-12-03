@@ -242,7 +242,7 @@ function tapAction() {
   const relative=relativeTap();
   if (!relative) return;
   const {kind,range,outward}=relative;
-  const character=visuals[1].character;
+  const character=visuals[actors.indexOf(npc)].character;
   const spring=kind==='front'?'ChestSoft':'HipSoft';
   const a=visuals[0].character?.joint('UpperArm.R');
   if (!a || !character?.joint(spring+'.R') || !character?.joint(spring+'.L')) return;
@@ -319,7 +319,7 @@ s.onAfterAnimationsObservable.add(()=>{
   if(dancePoseActive){poseDanceArms();return;}
   const move=tapSession;
   if(!move)return;
-  const actor=visuals[0].character, partner=visuals[1].character;
+  const actor=visuals[0].character, partner=visuals[actors.indexOf(npc)].character;
   const upper=actor?.joint('UpperArm.R'), elbow=actor?.joint('Forearm.R'), hand=actor?.joint('Hand.R');
   const finger=actor?.joint('Middle1.R');
   const soft=partner?.joint(move.spring+'.'+move.side);
@@ -421,7 +421,7 @@ function poseHug(){
   if(weight<.001)return;
   const errors=[];
   for(let i=0;i<2;i++){
-    const root=actors[i], otherRoot=actors[1-i], a=visuals[i].character, b=visuals[1-i].character;
+    const pair=[0,actors.indexOf(npc)], root=actors[pair[i]], otherRoot=actors[pair[1-i]], a=visuals[pair[i]].character, b=visuals[pair[1-i]].character;
     if(!a||!b)continue;
     const otherForward=new B.Vector3(Math.sin(otherRoot.rotation.y),0,Math.cos(otherRoot.rotation.y));
     const otherRight=new B.Vector3(Math.cos(otherRoot.rotation.y),0,-Math.sin(otherRoot.rotation.y));
@@ -490,7 +490,7 @@ hugButton.onclick = hug;
 
 function contactAtChest(actor, center) {
   const forward = new B.Vector3(Math.sin(actor.rotation.y), 0, Math.cos(actor.rotation.y));
-  const other = actor === player ? visuals[1].character : visuals[0].character;
+  const other = actor === player ? visuals[actors.indexOf(npc)].character : visuals[0].character;
   const radius = .085;
   let penetration = 0;
 
@@ -568,7 +568,7 @@ function moveOnGround(root, dx, dz) {
     z = center.z + radius * oz / distance;
   }
   for (const tree of obstacles) slide(tree, .41);
-  slide(root === player ? npc.position : player.position, .52);
+  for(const other of actors)if(other!==root)slide(other.position,.52);
   root.position.x = x;
   root.position.z = z;
   const onStone = stones.some(stone => (stone.x-x)**2 + (stone.z-z)**2 < .67**2);
@@ -585,9 +585,9 @@ function walk(root, visual, dx, dz, speed, dt) {
   const waterState=typeof waterMotion==='function'?waterMotion(root,dt):null;
   if (waterState) {
     state=waterState;
-  } else if (tapSession) {
+  } else if (tapSession && (root===player||root===npc)) {
     state = root===player?'tap-'+tapSession.kind:'tap-react-'+tapSession.kind;
-  } else if (hugSession) {
+  } else if (hugSession && (root===player||root===npc)) {
     state = hugSession.elapsed<.33?'walk':'hug';
   } else if (root === npc && dragging) {
     const x = player.position.x - Math.sin(player.rotation.y) * .93;
@@ -614,7 +614,7 @@ function walk(root, visual, dx, dz, speed, dt) {
     state='idle';
   } else if (root === player && dancing && distance <= .10 && greeting <= 0) {
     state = 'dance';
-  } else if (greeting > 0) {
+  } else if (greeting > 0 && (root===player||root===npc)) {
     const other = root === player ? npc : player;
     const delta = face(root, other.position.x-root.position.x, other.position.z-root.position.z, dt);
     state = Math.abs(delta) > .4 ? (delta > 0 ? 'turnright' : 'turnleft') : 'greet';
