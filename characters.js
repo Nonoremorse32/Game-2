@@ -2,7 +2,7 @@ let activeCharacters;
 let requestId = 0;
 const statusLine = document.getElementById('status');
 
-function secondaryMotion(instance, actor, prefix, longHair) {
+function secondaryMotion(instance, actor, prefix, longHair, fittedPartner) {
   const joints = new Map((instance.skeletons[0]?.bones || []).map(bone => [
     bone.name.replace(prefix, ''), bone.getTransformNode()
   ]));
@@ -76,7 +76,7 @@ function secondaryMotion(instance, actor, prefix, longHair) {
   const relaxedFingers = fingers.map(([name, node]) => {
     const [, digit, segment, side] = /^(\w+)([123])\.([RL])$/.exec(name);
     return {node, sign: side === 'L' ? -1 : 1, rest: fingerRest.get(name),
-      curl: relaxedCurl[digit][Number(segment)-1]};
+      curl: relaxedCurl[digit][Number(segment)-1] * (fittedPartner ? .66 : 1)};
   });
   const previous = actor.position.clone();
   const lastVelocity = B.Vector3.Zero();
@@ -261,7 +261,7 @@ function secondaryMotion(instance, actor, prefix, longHair) {
   return update;
 }
 
-function instantiateActor(container, actor, prefix, custom, longHair = false) {
+function instantiateActor(container, actor, prefix, custom, longHair = false, fittedPartner = false) {
   const instance = container.instantiateModelsToScene(name => prefix + name, false, {doNotInstantiate: true});
   const mount = new B.TransformNode(prefix + 'mount', s);
   for (const node of instance.rootNodes) node.parent = mount;
@@ -269,8 +269,12 @@ function instantiateActor(container, actor, prefix, custom, longHair = false) {
   for (const mesh of mount.getChildMeshes()) mesh.computeWorldMatrix(true);
   const {min, max} = mount.getHierarchyBoundingVectors();
   const scale = 1.8 / Math.max(.001, max.y - min.y);
-  mount.scaling.setAll(scale);
-  mount.position.set(-(min.x + max.x) * scale / 2, -min.y * scale, -(min.z + max.z) * scale / 2);
+  // Keep the fit on the actor mount so the face, hair, limbs and rig scale together.
+  const width = scale * (fittedPartner ? 1.06 : 1);
+  const height = scale * (fittedPartner ? .96 : 1);
+  const depth = scale * (fittedPartner ? 1.035 : 1);
+  mount.scaling.set(width, height, depth);
+  mount.position.set(-(min.x + max.x) * width / 2, -min.y * height, -(min.z + max.z) * depth / 2);
   mount.parent = actor;
   const clips = new Map(instance.animationGroups.map(group => [group.name.slice(prefix.length).toLowerCase(), group]));
   for (const clip of clips.values()) clip.stop();
@@ -341,7 +345,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false) {
   }
   let blinkIn = prefix === 'player-' ? 2.8 : 3.7, closedFor = 0, secondBlink = false;
   const playing = new Map();
-  const animateSecondary = secondaryMotion(instance, actor, prefix, longHair);
+  const animateSecondary = secondaryMotion(instance, actor, prefix, longHair, fittedPartner);
   const joints = new Map((instance.skeletons[0]?.bones || []).map(b => [b.name.replace(prefix, ''), b.getTransformNode()]));
   return {
     walkSpeed: custom ? 1.17 : 0.66,
@@ -421,9 +425,8 @@ function encodeRigGLB(json,bin){
   return bytes;
 }
 
-// Character-specific rest-stance repair. Work on a fresh copy of the fitted GLB,
-// preserving the saved source, materials, hair, hands, and upper-body weights.
-function correctPartnerLegs(buffer,kind){
+// Fit a fresh copy so restoring an import never applies the correction twice.
+function refinePartnerRig(buffer,kind){
   const {json:j,bin:source}=readRigGLB(buffer),bin=source.slice(),dv=new DataView(bin.buffer);
   const skin=j.skins?.[0];if(!skin)return buffer;
   const joints=skin.joints,names=joints.map(i=>j.nodes[i].name),id=new Map(names.map((n,i)=>[n,i]));
@@ -438,7 +441,7 @@ function correctPartnerLegs(buffer,kind){
   const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
   // The third character's source was measured: the lower legs fan outward.
   // Ivy instead needs a modest outward separation below the hip.
-  const direction=kind==='ivy'?1:-1, amount=kind==='ivy'?.032:.068;
+  const direction=kind==='ivy'?1:-1, amount=kind==='ivy'?.048:.088;
   const signR=Math.sign(r[0]-mid)||-1, signL=-signR;
   function offset(y,side){return direction*side*amount*smooth((hip-y)/(.86*len));}
   function sideOf(x){return x<mid?-1:1;}
@@ -448,19 +451,100 @@ function correctPartnerLegs(buffer,kind){
     return {a,n,get,set};
   }
   const shifts=new Map(),legNames=/^(Thigh|Shin|Foot|Toe)\.[RL]$/;
-  for(const i of joints){const name=j.nodes[i].name,p=at(i);if(legNames.test(name))shifts.set(i,offset(p[1],name.endsWith('.R')?signR:signL));}
-  const ib=access(skin.inverseBindMatrices);
-  for(const i of joints){const d=shifts.get(i)||0,pp=parent.get(i),pd=shifts.get(pp)||0;if(d||pd){const n=j.nodes[i];n.translation=[...(n.translation||[0,0,0])];n.translation[0]+=d-pd;ib.set(joints.indexOf(i),12,ib.get(joints.indexOf(i),12)-d);}}
+  const digits=/^(Index|Middle|Ring|Little|Thumb)[123]\.([RL])$/;
+  const hasReplacementHands=j.extras?.sculptRevision===37 && j.meshes[0]?.primitives.length===6;
+  const hands=hasReplacementHands ? ['R','L'].map(side=>({
+    side, center:bone('Hand.'+side), forearm:id.get('Forearm.'+side), hand:id.get('Hand.'+side)
+  })) : [];
+  // Match skinning across the wrist join where the imported arm meets the hand.
+  function blendWrist(J,W,i,fit,y) {
+    const {forearm,hand,center}=fit;
+    const seam=center[1]+(kind==='ivy'?.035:.034);
+    const distance=y-seam;
+    const strength=1-smooth((Math.abs(distance)-.003)/.022);
+    if(!strength) return;
+    const weights=new Map();
+    let armWeight=0;
+    for(let k=0;k<4;k++){
+      const joint=J.get(i,k),weight=W.get(i,k);
+      weights.set(joint,(weights.get(joint)||0)+weight*(1-strength));
+      if(joint===forearm||joint===hand) armWeight+=weight;
+    }
+    if(armWeight<.35) return;
+    const handWeight=smooth((.025-distance)/.050);
+    weights.set(forearm,(weights.get(forearm)||0)+strength*(1-handWeight));
+    weights.set(hand,(weights.get(hand)||0)+strength*handWeight);
+    const ranked=[...weights].sort((a,b)=>b[1]-a[1]).slice(0,4);
+    const total=ranked.reduce((sum,[,weight])=>sum+weight,0);
+    for(let k=0;k<4;k++){
+      J.set(i,k,ranked[k]?.[0]||0);
+      W.set(i,k,(ranked[k]?.[1]||0)/total);
+    }
+    return true;
+  }
+  function handFit(y, wristY) {
+    const distance = Math.max(0, wristY - y);
+    const blend = smooth(distance / .048);
+    const t = Math.min(1, distance / .048);
+    const slope = 6 * t * (1 - t) / .048;
+    return {width: 1 - .09 * blend, shiftY: .17 * distance * blend,
+      widthSlope: .09 * slope, heightSlope: 1 - .17 * (blend + distance * slope)};
+  }
+  function handShift(x,y,z,wrist) {
+    const {width,shiftY} = handFit(y,wrist[1]);
+    return [(x-wrist[0])*(width-1),shiftY,(z-wrist[2])*(width-1)];
+  }
+  for(const i of joints){
+    const name=j.nodes[i].name,p=at(i),digit=digits.exec(name);
+    if(legNames.test(name)) shifts.set(i,[offset(p[1],name.endsWith('.R')?signR:signL),0,0]);
+    else if(hasReplacementHands && digit) shifts.set(i,handShift(...p,hands[digit[2]==='R'?0:1].center));
+  }
+  const ib=access(skin.inverseBindMatrices),zero=[0,0,0];
+  for (const [index,i] of joints.entries()) {
+    const shift=shifts.get(i)||zero, parentShift=shifts.get(parent.get(i))||zero;
+    if(shift===zero && parentShift===zero) continue;
+    const node=j.nodes[i];
+    node.translation=(node.translation||zero).map((v,k)=>v+shift[k]-parentShift[k]);
+    for(let k=0;k<3;k++) ib.set(index,12+k,ib.get(index,12+k)-shift[k]);
+  }
   // Check and correct cross-leg weight assignments, then remove only triangles
   // bridging the two leg regions well below the hip, never the hip surface.
   const edited=new Set(),indexEdited=new Set();let moved=0,reweighted=0,bridges=0;
-  for(const mesh of j.meshes)for(const p of mesh.primitives){
+  for(const mesh of j.meshes)for(const [primitiveIndex,p] of mesh.primitives.entries()){
+    // Revision 37 has separate replacement hand surfaces after the body and hair.
+    const wrist=mesh===j.meshes[0] ? hands[5-primitiveIndex]?.center : null;
     const a=p.attributes;if(a.POSITION===undefined||a.JOINTS_0===undefined||a.WEIGHTS_0===undefined)continue;
     const P=access(a.POSITION),J=access(a.JOINTS_0),W=access(a.WEIGHTS_0),N=a.NORMAL===undefined?null:access(a.NORMAL);
     if(W.a.componentType!==5126)throw Error('Unsupported normalized leg weights');
     const region=new Int8Array(P.a.count);
     for(let i=0;i<P.a.count;i++){
       const x=P.get(i,0),y=P.get(i,1),side=sideOf(x);
+      if(hasReplacementHands && y>-.24 && y<.06 && !edited.has(a.POSITION)){
+        const fit=hands.find(({center})=>Math.abs(y-center[1])<.067 && Math.abs(x-center[0])<.085);
+        let taper=1,taperSlope=0;
+        if(fit && blendWrist(J,W,i,fit,y)){
+          const seam=fit.center[1]+(kind==='ivy'?.035:.034);
+          const rim=Math.abs(y-seam)/.025;
+          const reduction=kind==='ivy'?.08:.20;
+          taper=1-reduction*(1-smooth(rim));
+          taperSlope=rim<1 ? reduction*6*rim*(1-rim)*Math.sign(y-seam)/.025 : 0;
+        }
+        if((wrist && y<wrist[1]) || taper<1){
+          const center=wrist||fit.center,z=P.get(i,2);
+          const hand=wrist ? handFit(y,wrist[1]) : {width:1,shiftY:0,widthSlope:0,heightSlope:1};
+          const width=hand.width*taper,widthSlope=hand.widthSlope*taper+hand.width*taperSlope;
+          P.set(i,0,center[0]+(x-center[0])*width);
+          P.set(i,1,y+hand.shiftY);
+          P.set(i,2,center[2]+(z-center[2])*width);
+          if(N){
+            const nx=N.get(i,0)/width,nz=N.get(i,2)/width;
+            const ny=(N.get(i,1)-widthSlope*((x-center[0])*nx+(z-center[2])*nz))/hand.heightSlope;
+            const length=Math.hypot(nx,ny,nz)||1;
+            N.set(i,0,nx/length);N.set(i,1,ny/length);N.set(i,2,nz/length);
+          }
+          continue;
+        }
+      }
       if(y>=hip-.11*len)continue;
       let legWeight=0,own=0,other=0;
       for(let k=0;k<4;k++){const name=names[J.get(i,k)]||'',w=W.get(i,k);if(!legNames.test(name))continue;legWeight+=w;const s=name.endsWith('.R')?signR:signL;if(s===side)own+=w;else other+=w;}
@@ -605,13 +689,13 @@ async function loadIvyPartner(buffer,persist=true){
     statusLine.textContent='Fitting Ivy · loading shared animations…';
     const response=await fetch(harleyRigURL);if(!response.ok)throw Error('Harley animation source unavailable');
     if (readRigGLB(buffer).json.extras?.sculptRevision !== 37 && earlierIvyAssets.has(await rigDigest(buffer))) buffer = await loadRigAsset(ivyAsset);
-    const fitted=attachHarleyClips(correctPartnerLegs(buffer,'ivy'),await response.arrayBuffer());
+    const fitted=attachHarleyClips(refinePartnerRig(buffer,'ivy'),await response.arrayBuffer());
     if(token!==partnerImportToken||owner!==activeCharacters)return;
     objectURL=URL.createObjectURL(new Blob([fitted],{type:'model/gltf-binary'}));
     container=await B.SceneLoader.LoadAssetContainerAsync('',objectURL,s,null,'.glb');
     if(token!==partnerImportToken||owner!==activeCharacters)return;
     if(!container.skeletons.length||container.animationGroups.length<3)throw Error('Fitted rig or animation clips failed to load');
-    character=instantiateActor(container,actors[1],'npc-',false,true);
+    character=instantiateActor(container,actors[1],'npc-',false,true,true);
     if(!character.joint('Hand.R')||!character.joint('Head')||!character.joint('HairTip.L'))throw Error('Fitted joints did not bind');
     owner.replacePartner(character,container);
     character=null;container=null;
@@ -946,13 +1030,13 @@ async function loadHarleyCandidate(buffer,persist=true){
   try{
     statusLine.textContent='Fitting Harley V2 locally…';
     const response=await fetch(harleyRigURL);if(!response.ok)throw Error('Animation template unavailable');
-    const rig=await response.arrayBuffer(),fitted=await currentHarleySculpt(buffer,rig),animated=attachHarleyClips(correctPartnerLegs(fitted,'harley-v2'),rig);
+    const rig=await response.arrayBuffer(),fitted=await currentHarleySculpt(buffer,rig),animated=attachHarleyClips(refinePartnerRig(fitted,'harley-v2'),rig);
     if(token!==harleyCandidateToken||owner!==activeCharacters)return;
     url=URL.createObjectURL(new Blob([animated],{type:'model/gltf-binary'}));
     asset=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');
     if(token!==harleyCandidateToken||owner!==activeCharacters)return;
     if(!asset.skeletons.length||asset.animationGroups.length<3)throw Error('Candidate animation rig failed to load');
-    candidate=instantiateActor(asset,thirdRoot,'third-',true,false);
+    candidate=instantiateActor(asset,thirdRoot,'third-',true,false,true);
     if(!candidate.joint('Hand.R')||!candidate.joint('Head')||!candidate.joint('HairTip.L'))throw Error('Candidate joints missing');
     owner.replaceThird(candidate,asset);candidate=null;asset=null;
     statusLine.textContent='Harley + Ivy + Harley V2 ready';
