@@ -12,11 +12,17 @@ body{height:100dvh;display:flex;overflow:hidden}
 #radioControls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px}
 #radioControls input{display:inline-block;width:85px;accent-color:#95bc9d}
 #radioControls a{color:#c6e6ce}
-#radioStatus{font-size:11px;color:#b5c9ba}
+#radioStatus,#radioHint{font-size:11px;color:#b5c9ba}
+#radioTransport{display:flex;gap:5px;flex:0 0 100%;justify-content:space-between}
+#radioTransport button{flex:1;padding:7px 4px;margin:0;font-size:12px}
+#radioTransport button:disabled{opacity:.45}
+#radioVolume{touch-action:pan-x}
+#radioDock{min-width:216px}
+@media(max-width:700px) and (orientation:portrait){#radioDock{max-height:57dvh}}
 #radioOpen[hidden]{display:none}
 @media(max-width:700px) and (orientation:portrait){body{flex-direction:column}#radioDock{flex:0 0 auto;min-width:0;padding:5px 8px;gap:3px}#radioPlayer{height:200px;aspect-ratio:auto}#radioHead button{padding:3px 8px}#radioControls{font-size:11px}}
 @media(max-height:420px) and (orientation:landscape){#radioDock{flex-basis:245px;padding:5px;gap:3px}#radioPlayer{height:200px;aspect-ratio:auto}}
-</style></head><body><div id="gameStage"><canvas id="view"></canvas><div id="hud"><b>GAME 2 · Character Lab · Radio test 05</b><div id="status">Loading character…</div><button id="radioOpen" type="button" hidden>♫ Radio on</button><label>Import character GLB<input type="file" id="file" accept=".glb"></label></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button></div><aside id="radioDock" aria-label="Game 2 music radio"><div id="radioHead"><strong>♫ Game 2 Radio</strong><button id="radioClose" type="button">Radio off</button></div><div id="radioPlayer"></div><div id="radioControls"><span>Music</span><input id="radioVolume" type="range" min="0" max="100" value="15" aria-label="Music volume"><a href="https://www.youtube.com/watch_videos?video_ids=5dmQ3QWpy1Q,s1tAYmMjLdY,TkV5709EG5M" target="_blank" rel="noopener noreferrer">Open in YouTube</a></div><div id="radioStatus" role="status">Loading playlist…</div></aside><script>window.addEventListener("error", e=>{document.getElementById("status").textContent="Startup error: "+e.message;});window.addEventListener("unhandledrejection",e=>{document.getElementById("status").textContent="Loading error: "+String(e.reason);});</script><script>
+</style></head><body><div id="gameStage"><canvas id="view"></canvas><div id="hud"><b>GAME 2 · Character Lab · Radio menu 06</b><div id="status">Loading character…</div><button id="radioOpen" type="button" hidden>☰ Menu</button><label>Import character GLB<input type="file" id="file" accept=".glb"></label></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button></div><aside id="radioDock" aria-label="Game 2 music radio"><div id="radioHead"><strong>Game 2 · Start / Radio</strong><button id="radioClose" type="button">Start game</button></div><div id="radioPlayer"></div><div id="radioControls"><div id="radioTransport"><button type="button" id="radioBack" disabled aria-label="Previous song">⏮ Back</button><button type="button" id="radioPlay" disabled>▶ Play</button><button type="button" id="radioNext" disabled aria-label="Next song">Next ⏭</button></div><span>Radio volume</span><input id="radioVolume" type="range" min="0" max="100" value="15" aria-label="Music volume"><a href="https://www.youtube.com/watch_videos?video_ids=5dmQ3QWpy1Q,s1tAYmMjLdY,TkV5709EG5M" target="_blank" rel="noopener noreferrer">Open in YouTube</a></div><div id="radioStatus" role="status">Loading playlist…</div><small id="radioHint">Start game restores the full screen and stops YouTube. To play music while moving, leave the radio panel open.</small></aside><script>window.addEventListener("error", e=>{document.getElementById("status").textContent="Startup error: "+e.message;});window.addEventListener("unhandledrejection",e=>{document.getElementById("status").textContent="Loading error: "+String(e.reason);});</script><script>
 const B=BABYLON, canvas=document.getElementById('view'),engine=new B.Engine(canvas,true,{adaptToDeviceRatio:false});let densityLimit = 1.75;
 let sampleSeconds = 0, sampleFrames = 0, fastWindows = 0;
 function resizeGame() {
@@ -265,15 +271,22 @@ let x=joy.x+(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+(gp?.axes
 const ids=['5dmQ3QWpy1Q','s1tAYmMjLdY','TkV5709EG5M'];
 const dock=document.getElementById('radioDock'),slot=document.getElementById('radioPlayer'),status=document.getElementById('radioStatus'),volume=document.getElementById('radioVolume'),open=document.getElementById('radioOpen');
 let player=null,frame=null,ready=false,serial=0,apiLoading=false;
+const back=document.getElementById('radioBack'),play=document.getElementById('radioPlay'),next=document.getElementById('radioNext');
+try{const saved=localStorage.getItem('game2.radio.volume');if(saved!==null&&Number.isFinite(Number(saved)))volume.value=String(Math.min(100,Math.max(0,Number(saved))));}catch(_){}
+function transport(enabled,playing=false){back.disabled=play.disabled=next.disabled=!enabled;play.textContent=playing?'Ⅱ Pause':'▶ Play';}
+function command(fn){if(ready&&player&&!dock.hidden)try{fn(player);}catch(_){note('Use the video controls if this command is unavailable.');}}
+back.addEventListener('click',()=>command(p=>p.previousVideo()));
+next.addEventListener('click',()=>command(p=>p.nextVideo()));
+play.addEventListener('click',()=>command(p=>{if(p.getPlayerState()===1||p.getPlayerState()===3)p.pauseVideo();else p.playVideo();}));
 function note(msg){status.textContent=msg;}
 function volumeLevel(){return Number(volume.value);}
 function attach(){
  if(!frame||dock.hidden||!window.YT||!window.YT.Player||player)return;
  const generation=serial;
  player=new YT.Player(frame,{events:{
- onReady(e){if(generation!==serial)return;ready=true;try{e.target.setVolume(volumeLevel());if(!document.hidden)e.target.playVideo();}catch(_){}note('If music does not start, tap Play on the video.');},
+ onReady(e){if(generation!==serial)return;ready=true;transport(true);try{e.target.setVolume(volumeLevel());e.target.setLoop(true);}catch(_){}note('Tap Play to start the radio.');},
  onAutoplayBlocked(){if(generation===serial)note('Tap Play on the video to start music.');},
- onStateChange(e){if(generation!==serial)return;if(e.data===1)note('Playing · phone volume may control music on iOS.');else if(e.data===2)note('Paused.');},
+ onStateChange(e){if(generation!==serial)return;if((document.hidden||dock.hidden)&&e.data===1){try{e.target.pauseVideo();}catch(_){}return;}transport(true,e.data===1||e.data===3);if(e.data===1)note('Playing · phone volume may control music on iOS.');else if(e.data===2)note('Paused.');},
  onError(){if(generation===serial)note('Video unavailable here. Try the YouTube link.');}
  }});
 }
@@ -287,7 +300,7 @@ function loadAPI(){
 }
 function start(){
  if(frame)return;
- serial++;ready=false;dock.hidden=false;open.hidden=true;
+ serial++;ready=false;transport(false);dock.hidden=false;open.hidden=true;
  frame=document.createElement('iframe');frame.title='Game 2 Radio – YouTube playlist';
  frame.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';frame.allowFullscreen=true;
  frame.referrerPolicy='strict-origin-when-cross-origin';
@@ -298,12 +311,12 @@ function start(){
  window.dispatchEvent(new Event('resize'));
 }
 function stop(){
- serial++;ready=false;
+ serial++;ready=false;transport(false);
  if(player){try{player.destroy();}catch(_){}player=null;}
  slot.replaceChildren();frame=null;dock.hidden=true;open.hidden=false;
  window.dispatchEvent(new Event('resize'));
 }
-volume.addEventListener('input',()=>{if(ready&&player)try{player.setVolume(volumeLevel());}catch(_){}});
+volume.addEventListener('input',()=>{try{localStorage.setItem('game2.radio.volume',String(volumeLevel()));}catch(_){}command(p=>p.setVolume(volumeLevel()));});
 document.getElementById('radioClose').addEventListener('click',stop);
 open.addEventListener('click',start);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&ready&&player)try{player.pauseVideo();}catch(_){}});
