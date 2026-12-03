@@ -1,4 +1,22 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>Game 2 • Character Lab</title><style>*{box-sizing:border-box}body{margin:0;background:#15231d;color:white;font:15px system-ui;touch-action:none}canvas{width:100vw;height:100dvh;display:block;touch-action:none}#hud{position:absolute;top:12px;left:12px;background:#14251ddb;padding:12px;border-radius:12px;max-width:90vw}#pad{position:absolute;bottom:24px;left:24px;width:132px;height:132px;border:2px solid #ffffff66;border-radius:50%;background:#0004;touch-action:none}#knob{position:absolute;left:43px;top:43px;width:44px;height:44px;border-radius:50%;background:#fff9;pointer-events:none}button,label{display:inline-block;background:#395d49;color:white;border:0;border-radius:7px;padding:9px;margin-top:6px}#run{position:absolute;right:24px;bottom:42px;padding:22px}#greet{position:absolute;right:24px;bottom:122px;padding:12px}#greet:disabled{opacity:.48}input{display:none}</style><script src="https://cdn.babylonjs.com/babylon.js"></script><script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script></head><body><canvas id="view"></canvas><div id="hud"><b>GAME 2 · Character Lab · Recovery 04</b><div id="status">Loading character…</div><label>Import character GLB<input type="file" id="file" accept=".glb"></label></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><script>window.addEventListener("error", e=>{document.getElementById("status").textContent="Startup error: "+e.message;});window.addEventListener("unhandledrejection",e=>{document.getElementById("status").textContent="Loading error: "+String(e.reason);});</script><script>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>Game 2 • Character Lab</title><style>*{box-sizing:border-box}body{margin:0;background:#15231d;color:white;font:15px system-ui;touch-action:none}canvas{width:100vw;height:100dvh;display:block;touch-action:none}#hud{position:absolute;top:12px;left:12px;background:#14251ddb;padding:12px;border-radius:12px;max-width:90vw}#pad{position:absolute;bottom:24px;left:24px;width:132px;height:132px;border:2px solid #ffffff66;border-radius:50%;background:#0004;touch-action:none}#knob{position:absolute;left:43px;top:43px;width:44px;height:44px;border-radius:50%;background:#fff9;pointer-events:none}button,label{display:inline-block;background:#395d49;color:white;border:0;border-radius:7px;padding:9px;margin-top:6px}#run{position:absolute;right:24px;bottom:42px;padding:22px}#greet{position:absolute;right:24px;bottom:122px;padding:12px}#greet:disabled{opacity:.48}input{display:none}</style><script src="https://cdn.babylonjs.com/babylon.js"></script><script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script><style>
+body{height:100dvh;display:flex;overflow:hidden}
+#gameStage{position:relative;flex:1;min-width:0;min-height:0}
+#gameStage canvas{width:100%;height:100%;display:block}
+#gameStage #hud{max-width:calc(100% - 24px)}
+#radioDock{flex:0 0 310px;min-width:216px;background:#14251d;display:flex;flex-direction:column;padding:8px;gap:5px;overflow:auto;touch-action:pan-y}
+#radioDock[hidden]{display:none}
+#radioHead{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#radioHead button,#radioOpen{margin:0;padding:5px 9px}
+#radioPlayer{width:100%;min-height:200px;aspect-ratio:16/9;flex:none;border:0;background:#000}
+#radioPlayer iframe{width:100%;height:100%;min-height:200px;display:block;border:0}
+#radioControls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px}
+#radioControls input{display:inline-block;width:85px;accent-color:#95bc9d}
+#radioControls a{color:#c6e6ce}
+#radioStatus{font-size:11px;color:#b5c9ba}
+#radioOpen[hidden]{display:none}
+@media(max-width:700px) and (orientation:portrait){body{flex-direction:column}#radioDock{flex:0 0 auto;min-width:0;padding:5px 8px;gap:3px}#radioPlayer{height:200px;aspect-ratio:auto}#radioHead button{padding:3px 8px}#radioControls{font-size:11px}}
+@media(max-height:420px) and (orientation:landscape){#radioDock{flex-basis:245px;padding:5px;gap:3px}#radioPlayer{height:200px;aspect-ratio:auto}}
+</style></head><body><div id="gameStage"><canvas id="view"></canvas><div id="hud"><b>GAME 2 · Character Lab · Radio test 05</b><div id="status">Loading character…</div><button id="radioOpen" type="button" hidden>♫ Radio on</button><label>Import character GLB<input type="file" id="file" accept=".glb"></label></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button></div><aside id="radioDock" aria-label="Game 2 music radio"><div id="radioHead"><strong>♫ Game 2 Radio</strong><button id="radioClose" type="button">Radio off</button></div><div id="radioPlayer"></div><div id="radioControls"><span>Music</span><input id="radioVolume" type="range" min="0" max="100" value="15" aria-label="Music volume"><a href="https://www.youtube.com/watch_videos?video_ids=5dmQ3QWpy1Q,s1tAYmMjLdY,TkV5709EG5M" target="_blank" rel="noopener noreferrer">Open in YouTube</a></div><div id="radioStatus" role="status">Loading playlist…</div></aside><script>window.addEventListener("error", e=>{document.getElementById("status").textContent="Startup error: "+e.message;});window.addEventListener("unhandledrejection",e=>{document.getElementById("status").textContent="Loading error: "+String(e.reason);});</script><script>
 const B=BABYLON, canvas=document.getElementById('view'),engine=new B.Engine(canvas,true,{adaptToDeviceRatio:false});let densityLimit = 1.75;
 let sampleSeconds = 0, sampleFrames = 0, fastWindows = 0;
 function resizeGame() {
@@ -241,4 +259,56 @@ if(gp){
  cam.radius=B.Scalar.Clamp(cam.radius+((gp.buttons[6]?.value||0)-(gp.buttons[7]?.value||0))*4*dt,3,9);
 }
 let x=joy.x+(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+(gp?.axes[0]||0),y=joy.y+(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+(gp?.axes[1]||0);let forward=cam.target.subtract(cam.position);forward.y=0;forward.normalize();let right=B.Vector3.Cross(B.Vector3.Up(),forward);walk(player,visuals[0],right.x*x-forward.x*y,right.z*x-forward.z*y,running||keys.shift||gp?.buttons[0]?.pressed?3.2:1.55,dt);let tx=5*Math.cos(time*.17),tz=5*Math.sin(time*.17);walk(npc,visuals[1],tx-npc.position.x,tz-npc.position.z,1.1,dt);cam.target.copyFrom(B.Vector3.Lerp(cam.target,player.position.add(new B.Vector3(0,1,0)),.12));}catch(error){document.getElementById('status').textContent='Movement error: '+error.message;} try{s.render()}catch(error){document.getElementById('status').textContent='Render error: '+error.message;}});addEventListener('resize',resizeGame);
+</script><script>
+(function(){
+'use strict';
+const ids=['5dmQ3QWpy1Q','s1tAYmMjLdY','TkV5709EG5M'];
+const dock=document.getElementById('radioDock'),slot=document.getElementById('radioPlayer'),status=document.getElementById('radioStatus'),volume=document.getElementById('radioVolume'),open=document.getElementById('radioOpen');
+let player=null,frame=null,ready=false,serial=0,apiLoading=false;
+function note(msg){status.textContent=msg;}
+function volumeLevel(){return Number(volume.value);}
+function attach(){
+ if(!frame||dock.hidden||!window.YT||!window.YT.Player||player)return;
+ const generation=serial;
+ player=new YT.Player(frame,{events:{
+ onReady(e){if(generation!==serial)return;ready=true;try{e.target.setVolume(volumeLevel());if(!document.hidden)e.target.playVideo();}catch(_){}note('If music does not start, tap Play on the video.');},
+ onAutoplayBlocked(){if(generation===serial)note('Tap Play on the video to start music.');},
+ onStateChange(e){if(generation!==serial)return;if(e.data===1)note('Playing · phone volume may control music on iOS.');else if(e.data===2)note('Paused.');},
+ onError(){if(generation===serial)note('Video unavailable here. Try the YouTube link.');}
+ }});
+}
+function loadAPI(){
+ if(window.YT&&window.YT.Player){attach();return;}
+ if(apiLoading)return;apiLoading=true;
+ window.onYouTubeIframeAPIReady=attach;
+ const script=document.createElement('script');script.src='https://www.youtube.com/iframe_api';script.async=true;
+ script.onerror=()=>{apiLoading=false;note('Use the video controls or open in YouTube.');};
+ document.head.appendChild(script);
+}
+function start(){
+ if(frame)return;
+ serial++;ready=false;dock.hidden=false;open.hidden=true;
+ frame=document.createElement('iframe');frame.title='Game 2 Radio – YouTube playlist';
+ frame.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';frame.allowFullscreen=true;
+ frame.referrerPolicy='strict-origin-when-cross-origin';
+ const query=new URLSearchParams({playlist:ids.slice(1).join(','),loop:'1',playsinline:'1',enablejsapi:'1',autoplay:'0',controls:'1'});
+ if(location.origin!=='null')query.set('origin',location.origin);
+ frame.src='https://www.youtube.com/embed/'+ids[0]+'?'+query.toString();
+ slot.appendChild(frame);note('Loading playlist · tap Play if needed.');loadAPI();
+ window.dispatchEvent(new Event('resize'));
+}
+function stop(){
+ serial++;ready=false;
+ if(player){try{player.destroy();}catch(_){}player=null;}
+ slot.replaceChildren();frame=null;dock.hidden=true;open.hidden=false;
+ window.dispatchEvent(new Event('resize'));
+}
+volume.addEventListener('input',()=>{if(ready&&player)try{player.setVolume(volumeLevel());}catch(_){}});
+document.getElementById('radioClose').addEventListener('click',stop);
+open.addEventListener('click',start);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&ready&&player)try{player.pauseVideo();}catch(_){}});
+window.addEventListener('pagehide',()=>{if(ready&&player)try{player.pauseVideo();}catch(_){}});
+window.addEventListener('pageshow',e=>{if(e.persisted&&frame){stop();start();}});
+start();
+})();
 </script></body></html>
