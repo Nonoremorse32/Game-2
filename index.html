@@ -1,10 +1,10 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>Game 2 • Character Lab</title><style>*{box-sizing:border-box}body{margin:0;background:#15231d;color:white;font:15px system-ui;touch-action:none}canvas{width:100vw;height:100dvh;display:block;touch-action:none}#release{display:block;font:11px system-ui;margin-top:4px;color:#c4dacc}#release:empty{display:none}#hud{position:absolute;top:12px;left:12px;background:#14251ddb;padding:12px;border-radius:12px;max-width:90vw}#pad{position:absolute;bottom:24px;left:24px;width:132px;height:132px;border:2px solid #ffffff66;border-radius:50%;background:#0004;touch-action:none}#knob{position:absolute;left:43px;top:43px;width:44px;height:44px;border-radius:50%;background:#fff9;pointer-events:none}button,label{display:inline-block;background:#395d49;color:white;border:0;border-radius:7px;padding:9px;margin-top:6px}#run{position:absolute;right:24px;bottom:42px;padding:22px}#greet{position:absolute;right:24px;bottom:122px;padding:12px}#jump,#dance,#drag,#hug{position:absolute;right:24px;bottom:172px;padding:12px}#dance{bottom:222px}#drag{bottom:272px}#hug{bottom:322px}#playtap{position:absolute;right:24px;bottom:372px;padding:12px}#playtap:disabled{opacity:.45}#drag:disabled,#hug:disabled{display:none}#greet:disabled{opacity:.48}input{display:none}</style><script src="https://cdn.babylonjs.com/babylon.js"></script><script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script><style>
-#radio-settings{margin:9px 0;padding:8px 5px;border-top:1px solid #668473;color:#e1f0e6}
-#radio-settings button{font-size:12px;padding:8px 5px;margin:3px 2px}
-#radio-settings input{display:inline-block;width:110px;vertical-align:middle;touch-action:pan-x;accent-color:#a5c7ad}
-#radio-status{display:block;font-size:11px;color:#c4dacc;line-height:1.3;margin-top:4px}
+#radio-banner{display:flex;align-items:center;gap:6px;width:max-content;max-width:100%;margin:5px 0 0;padding:4px 6px;border-radius:6px;background:#29493a;color:#e1f0e6;font-size:11px;touch-action:manipulation}
+#radio-banner a,#radio-settings a{color:white;background:#395d49;text-decoration:none;border-radius:5px;padding:6px 8px;display:inline-block;touch-action:manipulation}
+#radio-settings{margin:9px 0;padding:8px 5px;border-top:1px solid #668473;color:#e1f0e6;font-size:12px}
+#radio-settings a{margin:4px 3px}
 #pause-overlay>div{max-height:100%;overflow:auto;touch-action:pan-y}
-</style></head><body><canvas id="view"></canvas><div id="hud"><b>GAME 2 · Character Lab</b><div id="status">Loading character…</div><small id="release"></small><label>Import character GLB<input type="file" id="file" accept=".glb"></label><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="playtap" disabled>Slap</button><script>
+</style></head><body><canvas id="view"></canvas><div id="hud"><b>GAME 2 · Character Lab</b><div id="status">Loading character…</div><small id="release"></small><div id="radio-banner"><span>♫ Radio</span><a href="https://www.youtube.com/watch_videos?video_ids=5dmQ3QWpy1Q,s1tAYmMjLdY,TkV5709EG5M" target="_blank" rel="noopener noreferrer">▶ Play playlist</a></div><label>Import character GLB<input type="file" id="file" accept=".glb"></label><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="playtap" disabled>Slap</button><script>
 const B=BABYLON, canvas=document.getElementById('view'),engine=new B.Engine(canvas,true,{adaptToDeviceRatio:false});let densityLimit = 1.75;
 let sampleSeconds = 0, sampleFrames = 0, fastWindows = 0;
 function resizeGame() {
@@ -138,7 +138,7 @@ spawnDefaultWaterGun();
 let paused=false,firstPerson=false,pauseHeld=false,thirdCamera={alpha:cam.alpha,beta:cam.beta,radius:cam.radius},hiddenPlayerMeshes=new Map();
 const menuButton=document.createElement('button');menuButton.id='pause-menu-button';menuButton.textContent='Ⅱ  Menu';menuButton.style.cssText='position:fixed;top:max(10px,env(safe-area-inset-top));right:12px;z-index:12;margin:0;padding:11px 13px;touch-action:manipulation';document.body.append(menuButton);
 const pauseOverlay=document.createElement('div');pauseOverlay.id='pause-overlay';pauseOverlay.hidden=true;pauseOverlay.style.cssText='display:none;position:fixed;inset:0;z-index:30;background:#0b1918dc;align-items:center;justify-content:center;touch-action:manipulation;padding:20px';
-pauseOverlay.innerHTML='<div style="width:min(100%,340px);background:#223b30;border:1px solid #739181;border-radius:16px;padding:24px;text-align:center"><h2 style="margin:0 0 7px">Paused</h2><p style="color:#c2d9cb;margin:0 0 17px">Game 2 · Settings</p><button id="camera-toggle" style="display:block;width:100%;padding:15px">Camera: Third person</button><button id="refresh-game" style="display:block;width:100%;padding:15px">Refresh game / latest update</button><div id="radio-settings"><strong style="font-size:13px">Radio</strong><div><button id="radio-prev">⏮ Back</button><button id="radio-play">▶ Play</button><button id="radio-next">Next ⏭</button></div><div><label for="radio-vol" style="margin:0;background:none;padding:0;font-size:12px">Volume</label> <input id="radio-vol" type="range" min="0" max="100" value="15" aria-label="Radio volume"> <span id="radio-level" style="font-size:12px">15%</span></div><small id="radio-status">Original instrumental test station · starts after first tap.</small><small style="display:block;font-size:10px;color:#c4dacc">Test tracks are original game music, not the YouTube playlist.</small></div><button id="resume-game" style="display:block;width:100%;padding:15px;background:#678f72">Resume game</button><small style="display:block;margin-top:12px;color:#c4dacc">Refreshing restarts the current play session.</small></div>';
+pauseOverlay.innerHTML='<div style="width:min(100%,340px);background:#223b30;border:1px solid #739181;border-radius:16px;padding:24px;text-align:center"><h2 style="margin:0 0 7px">Paused</h2><p style="color:#c2d9cb;margin:0 0 17px">Game 2 · Settings</p><button id="camera-toggle" style="display:block;width:100%;padding:15px">Camera: Third person</button><button id="refresh-game" style="display:block;width:100%;padding:15px">Refresh game / latest update</button><div id="radio-settings"><strong>♫ YouTube Radio</strong><div><a href="https://www.youtube.com/watch_videos?video_ids=5dmQ3QWpy1Q,s1tAYmMjLdY,TkV5709EG5M" target="_blank" rel="noopener noreferrer">▶ YouTube</a><a href="https://music.youtube.com/watch_videos?video_ids=5dmQ3QWpy1Q,s1tAYmMjLdY,TkV5709EG5M" target="_blank" rel="noopener noreferrer">YouTube Music</a></div><small style="display:block;color:#c4dacc;line-height:1.4">Start the playlist, then return to the game. With Premium, use iPhone Control Center for playback controls if background playback stays active.</small></div><button id="resume-game" style="display:block;width:100%;padding:15px;background:#678f72">Resume game</button><small style="display:block;margin-top:12px;color:#c4dacc">Refreshing restarts the current play session.</small></div>';
 document.body.append(pauseOverlay);
 const reticle=document.createElement('div');reticle.textContent='+';reticle.style.cssText='display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font:26px system-ui;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;z-index:5';document.body.append(reticle);
 function firstLook(){return new B.Vector3(-Math.cos(cam.alpha)*Math.sin(cam.beta),-Math.cos(cam.beta),-Math.sin(cam.alpha)*Math.sin(cam.beta)).normalize()}
@@ -186,70 +186,4 @@ if(gp){
  if(!firstPerson)cam.radius=B.Scalar.Clamp(cam.radius+((gp.buttons[6]?.value||0)-(gp.buttons[7]?.value||0))*4*dt,4,12);
 }
 let x=joy.x+(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+(gp?.axes[0]||0),y=joy.y+(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+(gp?.axes[1]||0);let forward=firstPerson?firstLook():cam.target.subtract(cam.position);forward.y=0;forward.normalize();let right=B.Vector3.Cross(B.Vector3.Up(),forward);walk(player,visuals[0],right.x*x-forward.x*y,right.z*x-forward.z*y,running||keys.shift||gp?.buttons[0]?.pressed?3.2:1.55,dt);for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i-1)*2.6;let tx=5*Math.cos(time*.17+phase),tz=5*Math.sin(time*.17+phase);if(!rival.gun&&!rival.angry&&guns[i]?.owner===null){tx=guns[i].root.position.x+1.05*Math.cos(time*.45+phase);tz=guns[i].root.position.z+1.05*Math.sin(time*.45+phase)}else if(rival.angry&&!rival.gun){const free=guns.filter(g=>g.owner===null&&g.reserved===null).sort((a,b)=>B.Vector3.DistanceSquared(a.root.position,root.position)-B.Vector3.DistanceSquared(b.root.position,root.position))[0];if(free){tx=free.root.position.x;tz=free.root.position.z}}walk(root,visuals[i],tx-root.position.x,tz-root.position.z,1.1,dt);}updateGameCamera();drawProp(dt);s.render()});addEventListener('resize',resizeGame);
-</script><script>
-(function(){
-'use strict';
-const q=id=>document.getElementById(id),play=q('radio-play'),prev=q('radio-prev'),next=q('radio-next'),vol=q('radio-vol'),level=q('radio-level'),status=q('radio-status');
-const tracks=[
- {name:'Quiet streets',bpm:92, chords:[[48,55,60,63],[44,51,56,60],[51,58,63,67],[46,53,58,62]],mel:[67,63,60,67,65,63,58,62]},
- {name:'Late afternoon',bpm:105,chords:[[45,52,57,60],[48,55,60,64],[43,50,55,59],[50,57,62,65]],mel:[64,60,67,64,62,59,65,62]},
- {name:'Lantern walk',bpm:82,chords:[[50,57,62,65],[46,53,58,62],[53,60,65,69],[48,55,60,64]],mel:[69,65,62,65,67,65,64,60]}
-];
-let ctx=null,gain=null,source=null,track=0,offset=0,started=0,wanted=false,serial=0,auto=true;
-const cache=new Map(),note=s=>status.textContent=s;
-try{const v=localStorage.getItem('game2.radio.volume');if(v!==null&&Number.isFinite(Number(v)))vol.value=String(Math.max(0,Math.min(100,Number(v))));}catch(_){}
-function init(){if(ctx)return;const A=window.AudioContext||window.webkitAudioContext;if(!A)throw Error('Web Audio unavailable');ctx=new A();gain=ctx.createGain();gain.gain.value=Number(vol.value)/100;gain.connect(ctx.destination);}
-function render(i){
- if(cache.has(i))return cache.get(i);
- const t=tracks[i],beat=60/t.bpm,rate=22050,length=32*beat;
- const O=window.OfflineAudioContext||window.webkitOfflineAudioContext;
- if(!O)throw Error('Offline audio unavailable');
- const off=new O(1,Math.ceil(length*rate),rate);
- const mix=off.createGain();mix.gain.value=.55;mix.connect(off.destination);
- const hz=n=>440*Math.pow(2,(n-69)/12);
- function tone(n,when,dur,amp,kind,attack,release){
-  const osc=off.createOscillator(),env=off.createGain();osc.type=kind;osc.frequency.value=hz(n);
-  const end=Math.min(length,when+dur);if(end<=when+.01)return;
-  env.gain.setValueAtTime(.0001,when);env.gain.linearRampToValueAtTime(amp,Math.min(end-.005,when+attack));env.gain.exponentialRampToValueAtTime(.0001,Math.max(when+.006,end));
-  osc.connect(env);env.connect(mix);osc.start(when);osc.stop(end);
- }
- for(let bar=0;bar<8;bar++){
-  const chord=t.chords[bar%4],start=bar*4*beat;
-  for(const n of chord.slice(1))tone(n,start,beat*3.95,.037,'sine',.09,.3);
-  for(let k=0;k<4;k++){
-   const at=start+k*beat;
-   tone(chord[0]-12,at,beat*.68,.14,'triangle',.018,.16);
-   tone(chord[1+(k%3)],at+beat*.5,beat*.42,.052,'triangle',.008,.12);
-   if(k===0||k===2)tone(31,at,.14,.075,'sine',.005,.08);
-  }
-  for(let k=0;k<4;k++){const n=t.mel[(bar*3+k)%t.mel.length];if(k!==3||bar%2===0)tone(n,start+(k+.1)*beat,beat*.75,.055,'sine',.035,.2);}
- }
- const pending=off.startRendering().catch(e=>{cache.delete(i);throw e;});cache.set(i,pending);return pending;
-}
-function refresh(){play.textContent=wanted?'Ⅱ Pause':'▶ Play';note((wanted?(source?'Playing: ':'Loading: '):'Paused: ')+tracks[track].name);}
-function stopSource(remember){
- if(source){if(remember&&ctx)offset=Math.max(0,offset+ctx.currentTime-started);const old=source;source=null;old.onended=null;try{old.stop();}catch(_){}old.disconnect();}
-}
-async function begin(){
- const token=++serial;wanted=true;refresh();
- try{
-  init();await ctx.resume();if(token!==serial||!wanted)return;
-  if(ctx.state!=='running')throw Error('Tap Play to enable audio');
-  const buf=await render(track);if(token!==serial||!wanted||document.hidden)return;
-  const node=ctx.createBufferSource();node.buffer=buf;node.connect(gain);source=node;offset=offset%buf.duration;started=ctx.currentTime;
-  node.onended=()=>{if(source!==node||!wanted)return;source=null;node.disconnect();offset=0;track=(track+1)%tracks.length;begin();};
-  node.start(0,offset);refresh();
- }catch(e){if(token!==serial)return;wanted=false;refresh();note('Radio could not start · '+e.message);}
-}
-function pause(){auto=false;serial++;wanted=false;stopSource(true);refresh();}
-function change(step){auto=false;const was=wanted;serial++;stopSource(false);track=(track+step+tracks.length)%tracks.length;offset=0;if(was)begin();else refresh();}
-play.onclick=()=>{auto=false;if(wanted)pause();else begin();};
-prev.onclick=()=>change(-1);next.onclick=()=>change(1);
-function setVolume(){level.textContent=vol.value+'%';try{localStorage.setItem('game2.radio.volume',vol.value);}catch(_){}if(gain&&ctx)gain.gain.setTargetAtTime(Number(vol.value)/100,ctx.currentTime,.025);}
-vol.addEventListener('input',setVolume);setVolume();
-function firstTap(e){if(!auto||e.target.closest('#radio-settings'))return;auto=false;begin();}
-document.addEventListener('click',firstTap);document.addEventListener('pointerup',firstTap);document.addEventListener('keydown',firstTap);
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&wanted)pause();});
-window.addEventListener('pagehide',()=>{if(wanted)pause();});
-})();
 </script></body></html>
