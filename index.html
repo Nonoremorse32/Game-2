@@ -1,16 +1,14 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>Game 2 • Character Lab</title><style>*{box-sizing:border-box}body{margin:0;background:#15231d;color:white;font:15px system-ui;touch-action:none}canvas{width:100vw;height:100dvh;display:block;touch-action:none}#release{display:block;font:11px system-ui;margin-top:4px;color:#c4dacc}#release:empty{display:none}#hud{position:absolute;top:12px;left:12px;background:#14251ddb;padding:12px;border-radius:12px;max-width:90vw}#pad{position:absolute;bottom:24px;left:24px;width:132px;height:132px;border:2px solid #ffffff66;border-radius:50%;background:#0004;touch-action:none}#knob{position:absolute;left:43px;top:43px;width:44px;height:44px;border-radius:50%;background:#fff9;pointer-events:none}button,label{display:inline-block;background:#395d49;color:white;border:0;border-radius:7px;padding:9px;margin-top:6px}#run{position:absolute;right:24px;bottom:42px;padding:22px}#greet{position:absolute;right:24px;bottom:122px;padding:12px}#jump,#dance,#drag,#hug{position:absolute;right:24px;bottom:172px;padding:12px}#dance{bottom:222px}#drag{bottom:272px}#hug{bottom:322px}#playtap{position:absolute;right:24px;bottom:372px;padding:12px}#playtap:disabled{opacity:.45}#drag:disabled,#hug:disabled{display:none}#greet:disabled{opacity:.48}input{display:none}</style><script src="https://cdn.babylonjs.com/babylon.js"></script><script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script><style>
 #tv-player{position:fixed;left:0;top:0;z-index:6;width:320px;height:240px;background:#000;transform-origin:0 0;touch-action:manipulation}
-#tv-player[hidden],#tv-focus-controls[hidden]{display:none!important}
+#tv-player[hidden]{display:none!important}
 #tv-player iframe{display:block;width:320px;height:240px;border:0}
 #tv-hint{font-size:11px;color:#d3e6d9;max-width:235px}
-#tv-actions button,#tv-focus-controls button{margin:3px 3px 0 0;font-size:12px;padding:8px;touch-action:manipulation}
-#tv-focus-controls{position:fixed;z-index:15;bottom:max(8px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);white-space:nowrap;background:#15231de8;padding:5px;border-radius:8px}
-body.tv-focus #hud,body.tv-focus #pad,body.tv-focus #run,body.tv-focus #greet,body.tv-focus #jump,body.tv-focus #dance,body.tv-focus #drag,body.tv-focus #hug,body.tv-focus #playtap,body.tv-focus #tv-prop-button{visibility:hidden}
+#tv-actions button{margin:3px 3px 0 0;font-size:12px;padding:8px;touch-action:manipulation}
 #radio-settings{margin:9px 0;padding:8px 5px;border-top:1px solid #668473;color:#e1f0e6;font-size:12px}
 #radio-settings button{font-size:12px;padding:8px;margin:3px 2px}
 #radio-settings input{display:inline-block;width:110px;vertical-align:middle;touch-action:pan-x}
 #pause-overlay>div{max-height:100%;overflow:auto;touch-action:pan-y}
-</style></head><body><canvas id="view"></canvas><div id="hud"><b>GAME 2 · Character Lab</b><div id="status">Loading character…</div><small id="release"></small><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-view" type="button">View TV</button></div><label>Import character GLB<input type="file" id="file" accept=".glb"></label><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="playtap" disabled>Slap</button><script>
+</style></head><body><canvas id="view"></canvas><div id="hud"><b>GAME 2 · Character Lab</b><div id="status">Loading character…</div><small id="release"></small><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button></div><label>Import character GLB<input type="file" id="file" accept=".glb"></label><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="playtap" disabled>Slap</button><script>
 const B=BABYLON, canvas=document.getElementById('view'),engine=new B.Engine(canvas,true,{adaptToDeviceRatio:false});let densityLimit = 1.75;
 let sampleSeconds = 0, sampleFrames = 0, fastWindows = 0;
 function resizeGame() {
@@ -144,7 +142,7 @@ spawnDefaultWaterGun();
 let paused=false,firstPerson=false,pauseHeld=false,thirdCamera={alpha:cam.alpha,beta:cam.beta,radius:cam.radius},hiddenPlayerMeshes=new Map();
 const menuButton=document.createElement('button');menuButton.id='pause-menu-button';menuButton.textContent='Ⅱ  Menu';menuButton.style.cssText='position:fixed;top:max(10px,env(safe-area-inset-top));right:12px;z-index:12;margin:0;padding:11px 13px;touch-action:manipulation';document.body.append(menuButton);
 const pauseOverlay=document.createElement('div');pauseOverlay.id='pause-overlay';pauseOverlay.hidden=true;pauseOverlay.style.cssText='display:none;position:fixed;inset:0;z-index:30;background:#0b1918dc;align-items:center;justify-content:center;touch-action:manipulation;padding:20px';
-pauseOverlay.innerHTML='<div style="width:min(100%,340px);background:#223b30;border:1px solid #739181;border-radius:16px;padding:24px;text-align:center"><h2 style="margin:0 0 7px">Paused</h2><p style="color:#c2d9cb;margin:0 0 17px">Game 2 · Settings</p><button id="camera-toggle" style="display:block;width:100%;padding:15px">Camera: Third person</button><button id="refresh-game" style="display:block;width:100%;padding:15px">Refresh game / latest update</button><div id="radio-settings"><strong>TV radio</strong><div><button id="tv-prev" disabled>Back</button><button id="tv-toggle" disabled>Play / pause</button><button id="tv-skip" disabled>Next</button><button id="tv-off">Off</button></div><div><label for="tv-volume" style="margin:0;padding:0;background:none">Volume</label> <input id="tv-volume" type="range" min="0" max="100" value="15" aria-label="TV volume"></div><small style="display:block;color:#c4dacc">TV Power and CH + work from the game. Playback pauses when the screen is out of view or covered by the menu.</small></div><button id="resume-game" style="display:block;width:100%;padding:15px;background:#678f72">Resume game</button><small style="display:block;margin-top:12px;color:#c4dacc">Refreshing restarts the current play session.</small></div>';
+pauseOverlay.innerHTML='<div style="width:min(100%,340px);background:#223b30;border:1px solid #739181;border-radius:16px;padding:24px;text-align:center"><h2 style="margin:0 0 7px">Paused</h2><p style="color:#c2d9cb;margin:0 0 17px">Game 2 · Settings</p><button id="camera-toggle" style="display:block;width:100%;padding:15px">Camera: Third person</button><button id="refresh-game" style="display:block;width:100%;padding:15px">Refresh game / latest update</button><div id="radio-settings"><strong>TV radio</strong><div><button id="tv-prev" disabled>Back</button><button id="tv-toggle" disabled>Play / pause</button><button id="tv-skip" disabled>Next</button><button id="tv-off">Off</button></div><div><label for="tv-volume" style="margin:0;padding:0;background:none">Volume</label> <input id="tv-volume" type="range" min="0" max="100" value="15" aria-label="TV volume"></div><small style="display:block;color:#c4dacc">Tap the red/green power button or the blue channel button on the TV. Gameplay stays active. YouTube pauses when its screen is not visible.</small></div><button id="resume-game" style="display:block;width:100%;padding:15px;background:#678f72">Resume game</button><small style="display:block;margin-top:12px;color:#c4dacc">Refreshing restarts the current play session.</small></div>';
 document.body.append(pauseOverlay);
 const reticle=document.createElement('div');reticle.textContent='+';reticle.style.cssText='display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font:26px system-ui;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;z-index:5';document.body.append(reticle);
 function firstLook(){return new B.Vector3(-Math.cos(cam.alpha)*Math.sin(cam.beta),-Math.cos(cam.beta),-Math.sin(cam.alpha)*Math.sin(cam.beta)).normalize()}
@@ -195,7 +193,7 @@ let x=joy.x+(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+(gp?.axes
 </script><script>
 (function(){
 'use strict';
-const q=id=>document.getElementById(id),hint=q('tv-hint'),vol=q('tv-volume'),prev=q('tv-prev'),toggle=q('tv-toggle'),skip=q('tv-skip'),off=q('tv-off'),power=q('tv-power'),channel=q('tv-channel'),view=q('tv-view');
+const q=id=>document.getElementById(id),hint=q('tv-hint'),vol=q('tv-volume'),prev=q('tv-prev'),toggle=q('tv-toggle'),skip=q('tv-skip'),off=q('tv-off'),power=q('tv-power'),channel=q('tv-channel');
 const root=new B.TransformNode('tvPrototype',s);root.position.set(-2.4,0,.1);root.rotation.y=.35;
 const W=2.8,H=2.1,Y=1.56,Z=.275;
 const casing=mat('tv-casing','#292e2b'),screenMat=mat('tv-dark-screen','#131c1e'),standMat=mat('tv-stand','#50564e'),powerMat=mat('tv-power-red','#b94637'),channelMat=mat('tv-channel-blue','#5489b8');
@@ -203,22 +201,29 @@ function piece(name,w,h,d,x,y,z,m){const mesh=B.MeshBuilder.CreateBox(name,{widt
 const box=piece('tv-box',3.45,2.36,.52,.2,Y,0,casing);
 const screen=piece('tv-front',W,H,.026,0,Y,Z,screenMat);
 const stand=piece('tv-stand',1.65,.39,.75,.2,.195,0,standMat);
-const pButton=piece('tv-physical-power',.28,.26,.08,1.6,Y+.55,.29,powerMat);
-const cButton=piece('tv-physical-channel',.28,.26,.08,1.6,Y+.13,.29,channelMat);
-const slot=document.createElement('div');slot.id='tv-player';slot.hidden=true;document.body.append(slot);
-const focusControls=document.createElement('div');focusControls.id='tv-focus-controls';focusControls.hidden=true;focusControls.innerHTML='<button id="tv-focus-power" type="button">TV On</button><button id="tv-focus-next" type="button" disabled>CH +</button><button id="tv-focus-exit" type="button">Back to game</button>';document.body.append(focusControls);
-propButton.id='tv-prop-button';
-const ids=['5dmQ3QWpy1Q','s1tAYmMjLdY','TkV5709EG5M'];
-let frame=null,yt=null,ready=false,loading=false,serial=0,wanted=false,visible=false,focused=false,lastLayout=0,index=0;
-const focusCam=new B.FreeCamera('tv-view-camera',new B.Vector3(0,0,0),s);focusCam.fov=.65;focusCam.minZ=.05;
+const pButton=piece('tv-physical-power',.32,.30,.10,1.6,Y+.55,.31,powerMat);
+const cButton=piece('tv-physical-channel',.32,.30,.10,1.6,Y+.13,.31,channelMat);
+function sign(name,text,y){const t=new B.DynamicTexture(name,{width:256,height:64},s,false);t.hasAlpha=true;t.drawText(text,null,43,'bold 34px Arial','#ffffff','transparent',true);const m=new B.StandardMaterial(name,s);m.diffuseTexture=t;m.emissiveColor=B.Color3.White();m.useAlphaFromDiffuseTexture=true;m.backFaceCulling=false;const plane=B.MeshBuilder.CreatePlane(name,{width:.33,height:.10,sideOrientation:B.Mesh.DOUBLESIDE},s);plane.parent=root;plane.position.set(1.6,y,.375);plane.rotation.y=Math.PI;plane.material=m;plane.isPickable=false;}
+sign('tv-power-label','POWER',Y+.79);sign('tv-channel-label','CH+',Y-.12);
 const local=(x,y,z)=>B.Vector3.TransformCoordinates(new B.Vector3(x,y,z),root.computeWorldMatrix(true));
+const cos=Math.cos(root.rotation.y),sin=Math.sin(root.rotation.y);
+window.tvResolveGround=function(x,z,px,pz){
+ const toLocal=(a,b)=>{const dx=a-root.position.x,dz=b-root.position.z;return {x:cos*dx-sin*dz-.2,z:sin*dx+cos*dz};};
+ const old=toLocal(px,pz),v=toLocal(x,z),hx=1.725+.28,hz=.375+.28;
+ if(Math.abs(v.x)>=hx||Math.abs(v.z)>=hz)return {x,z};
+ if(Math.abs(old.x)>=hx&&Math.abs(old.z)<hz)v.x=Math.sign(old.x)*hx;
+ else if(Math.abs(old.z)>=hz&&Math.abs(old.x)<hx)v.z=Math.sign(old.z)*hz;
+ else if(hx-Math.abs(v.x)<hz-Math.abs(v.z))v.x=(Math.sign(v.x)||1)*hx;
+ else v.z=(Math.sign(v.z)||Math.sign(old.z)||1)*hz;
+ const world=local(v.x+.2,0,v.z);return {x:world.x,z:world.z};
+};
+const slot=document.createElement('div');slot.id='tv-player';slot.hidden=true;document.body.append(slot);
+const ids=['5dmQ3QWpy1Q','s1tAYmMjLdY','TkV5709EG5M'];
+let frame=null,yt=null,ready=false,loading=false,serial=0,powered=false,wanted=false,visible=false,lastLayout=0,index=0;
 try{const v=localStorage.getItem('game2.radio.volume');if(v!==null&&Number.isFinite(Number(v)))vol.value=String(Math.min(100,Math.max(0,Number(v))));}catch(_){}
 const note=t=>hint.textContent=t;
 function command(fn){if(ready&&yt)try{fn(yt);}catch(_){}}
-function buttons(){power.textContent=q('tv-focus-power').textContent=frame?'TV Off':'TV On';channel.disabled=q('tv-focus-next').disabled=skip.disabled=prev.disabled=toggle.disabled=!frame;toggle.textContent=wanted?'Pause':'Play';powerMat.diffuseColor=B.Color3.FromHexString(frame?'#49bb65':'#b94637');}
-function fitFocus(){const center=local(0,Y,Z),front=local(0,Y,Z+1).subtract(center).normalize(),r=canvas.getBoundingClientRect(),aspect=r.width/Math.max(1,r.height),tan=Math.tan(focusCam.fov/2);const d=Math.max(H/(2*tan*.68),W/(2*tan*aspect*.85));focusCam.position.copyFrom(center.add(front.scale(d)));focusCam.setTarget(center);}
-function setFocus(on){if(focused===on)return;focused=on;document.body.classList.toggle('tv-focus',on);focusControls.hidden=!on;view.textContent=on?'Back to game':'View TV';if(on){fitFocus();s.activeCamera=focusCam;cam.detachControl();joy.x=joy.y=0;running=false;keys={};}else{s.activeCamera=cam;if(!paused)cam.attachControl(canvas,true);}lastLayout=0;}
-window.addEventListener('resize',()=>{if(focused)fitFocus();lastLayout=0;});
+function buttons(){power.textContent=powered?'TV Off':'TV On';channel.disabled=skip.disabled=prev.disabled=toggle.disabled=!powered;toggle.textContent=wanted?'Pause':'Play';powerMat.diffuseColor=B.Color3.FromHexString(powered?'#49bb65':'#b94637');}
 function quadMatrix(p){
  const [a,b,c,d]=p,dx1=b.x-c.x,dx2=d.x-c.x,dx3=a.x-b.x+c.x-d.x,dy1=b.y-c.y,dy2=d.y-c.y,dy3=a.y-b.y+c.y-d.y,den=dx1*dy2-dx2*dy1;
  if(Math.abs(den)<1e-6)return null;
@@ -226,44 +231,49 @@ function quadMatrix(p){
  const m=[(b.x-a.x+g*b.x)/320,(b.y-a.y+g*b.y)/320,0,g/320,(d.x-a.x+h*d.x)/240,(d.y-a.y+h*d.y)/240,0,h/240,0,0,1,0,a.x,a.y,0,1];
  return m.every(Number.isFinite)?'matrix3d('+m.join(',')+')':null;
 }
+let why='Turn toward the front of the TV.';
 function layout(){
- const camera=s.activeCamera||cam,r=canvas.getBoundingClientRect(),rw=engine.getRenderWidth(),rh=engine.getRenderHeight();
+ const r=canvas.getBoundingClientRect(),rw=engine.getRenderWidth(),rh=engine.getRenderHeight();
  const center=local(0,Y,Z+.02),front=local(0,Y,Z+1).subtract(center).normalize();
- if(B.Vector3.Dot(camera.position.subtract(center),front)<=0)return null;
+ if(B.Vector3.Dot(cam.position.subtract(center),front)<=0){why='Turn toward the front of the TV.';return null;}
  const corners=[local(-W/2,Y+H/2,Z+.018),local(W/2,Y+H/2,Z+.018),local(W/2,Y-H/2,Z+.018),local(-W/2,Y-H/2,Z+.018)];
- const p=corners.map(v=>{const x=B.Vector3.Project(v,B.Matrix.Identity(),s.getTransformMatrix(),camera.viewport.toGlobal(rw,rh));return {x:r.left+x.x*r.width/rw,y:r.top+x.y*r.height/rh,z:x.z};});
- if(p.some(v=>v.z<0||v.z>1||v.x<0||v.y<0||v.x>innerWidth||v.y>innerHeight))return null;
+ let p=corners.map(v=>{const x=B.Vector3.Project(v,B.Matrix.Identity(),s.getTransformMatrix(),cam.viewport.toGlobal(rw,rh));return {x:r.left+x.x*r.width/rw,y:r.top+x.y*r.height/rh,z:x.z};});
+ if(p[0].x>p[1].x)p=[p[1],p[0],p[3],p[2]];
+ if(p.some(v=>v.z<0||v.z>1||v.x<0||v.y<0||v.x>innerWidth||v.y>innerHeight)){why='Keep the entire TV screen in view.';return null;}
  const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
- if(Math.min(dist(p[0],p[1]),dist(p[3],p[2]),dist(p[0],p[3]),dist(p[1],p[2]))<200)return null;
+ if(Math.min(dist(p[0],p[1]),dist(p[3],p[2]),dist(p[0],p[3]),dist(p[1],p[2]))<200){why='Move closer or zoom the camera until the TV screen is large enough.';return null;}
  const bounds={left:Math.min(...p.map(v=>v.x)),right:Math.max(...p.map(v=>v.x)),top:Math.min(...p.map(v=>v.y)),bottom:Math.max(...p.map(v=>v.y))};
- const controls=focused?[focusControls,q('pause-menu-button')]:[q('hud'),q('pad'),q('run'),q('greet'),q('jump'),q('dance'),q('drag'),q('hug'),q('playtap'),q('pause-menu-button'),propButton];
- if(controls.some(el=>{if(!el||!el.getClientRects().length||getComputedStyle(el).visibility==='hidden')return false;const v=el.getBoundingClientRect();return bounds.left<v.right&&bounds.right>v.left&&bounds.top<v.bottom&&bounds.bottom>v.top;}))return null;
- // A screen-sized viewport may not render over intervening scene geometry.
- const eye=camera.position;for(const point of [center,...corners]){const dir=point.subtract(eye),len=dir.length();if(len<=.01)return null;const hit=s.pickWithRay(new B.Ray(eye,dir.scale(1/len),Math.max(0,len-.08)),m=>m.isEnabled()&&m.isVisible&&m.visibility>0&&m.isPickable&&m!==box&&m!==screen&&m!==stand&&m!==pButton&&m!==cButton);if(hit?.hit)return null;}
+ const controls=[q('hud'),q('pad'),q('run'),q('greet'),q('jump'),q('dance'),q('drag'),q('hug'),q('playtap'),q('pause-menu-button'),propButton];
+ if(controls.some(el=>{if(!el||!el.getClientRects().length||getComputedStyle(el).visibility==='hidden')return false;const v=el.getBoundingClientRect();return bounds.left<v.right&&bounds.right>v.left&&bounds.top<v.bottom&&bounds.bottom>v.top;})){why='Keep the TV screen clear of the game controls.';return null;}
+ const eye=cam.position;for(const point of [center,...corners]){const dir=point.subtract(eye),len=dir.length();if(len<=.01)return null;const hit=s.pickWithRay(new B.Ray(eye,dir.scale(1/len),Math.max(0,len-.08)),m=>m.isEnabled()&&m.isVisible&&m.visibility>0&&m.isPickable&&m.parent!==root);if(hit?.hit){why='The TV screen is blocked by something.';return null;}}
  return quadMatrix(p);
 }
-function update(){if(!frame)return;const now=performance.now();if(now-lastLayout<50)return;lastLayout=now;
- const transform=!paused&&!document.hidden?layout():null,show=!!transform;
- if(show){slot.style.transform=transform;slot.hidden=false;}else{if(visible)command(p=>p.pauseVideo());slot.hidden=true;}
- if(show!==visible){visible=show;if(show&&wanted)command(p=>{if(p.getPlaylistIndex()!==index)p.playVideoAt(index);else p.playVideo();});note(show?'TV ready · CH + changes songs.':'TV on · use View TV for a clear screen.');}
-}
 function attach(){if(!frame||yt||!window.YT||!YT.Player)return;const token=serial;yt=new YT.Player(frame,{events:{
-onReady(e){if(token!==serial)return;ready=true;try{e.target.setVolume(Number(vol.value));e.target.setLoop(true);if(index)e.target.playVideoAt(index);if(visible&&wanted)e.target.playVideo();else e.target.pauseVideo();}catch(_){}},
-onStateChange(e){if(token!==serial)return;if(e.data===1&&(!visible||document.hidden||paused||!wanted)){try{e.target.pauseVideo();}catch(_){}return;}if(e.data===1){try{index=e.target.getPlaylistIndex();}catch(_){}note('TV playing · CH + changes songs.');}},
-onAutoplayBlocked(){if(token===serial)note('Tap Play on the TV screen.');},
-onError(){if(token===serial)note('Video unavailable · try CH +.');}
+onReady(e){if(token!==serial)return;ready=true;try{e.target.setVolume(Number(vol.value));e.target.setLoop(true);if(visible&&wanted){if(index)e.target.playVideoAt(index);else e.target.playVideo();}else e.target.pauseVideo();}catch(_){}},
+onStateChange(e){if(token!==serial)return;if(e.data===1&&(!visible||document.hidden||paused||!wanted)){try{e.target.pauseVideo();}catch(_){}return;}if(e.data===1){try{index=e.target.getPlaylistIndex();}catch(_){}note('TV playing · tap blue CH+ to skip.');}},
+onAutoplayBlocked(){if(token===serial)note('Tap Play directly on the YouTube screen.');},
+onError(){if(token===serial)note('Video unavailable · try CH+.');}
 }});}
 function loadAPI(){if(window.YT&&YT.Player){attach();return;}if(loading)return;loading=true;window.onYouTubeIframeAPIReady=()=>{loading=false;attach();};const js=document.createElement('script');js.src='https://www.youtube.com/iframe_api';js.async=true;js.onerror=()=>{loading=false;note('TV API unavailable.');};document.head.append(js);}
-function start(){if(frame)return;serial++;wanted=true;ready=false;index=0;frame=document.createElement('iframe');frame.title='TV music videos';frame.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';frame.allowFullscreen=true;frame.referrerPolicy='strict-origin-when-cross-origin';const p=new URLSearchParams({playlist:ids.slice(1).join(','),loop:'1',playsinline:'1',enablejsapi:'1',controls:'1',autoplay:'0'});if(location.origin!=='null')p.set('origin',location.origin);frame.src='https://www.youtube.com/embed/'+ids[0]+'?'+p;slot.append(frame);buttons();setFocus(true);loadAPI();note('TV starting. Tap its Play button if needed.');}
-function stop(){serial++;wanted=false;ready=false;try{yt?.destroy();}catch(_){}yt=null;frame=null;slot.replaceChildren();slot.hidden=true;visible=false;buttons();note('TV off · tap Power to start.');}
-function switchPower(){if(frame)stop();else start();}
-function change(step){if(!frame)return;index=(index+step+ids.length)%ids.length;wanted=true;buttons();if(!visible&&!paused)setFocus(true);command(p=>{if(visible)p.playVideoAt(index);else{p.pauseVideo();}});lastLayout=0;}
-power.onclick=q('tv-focus-power').onclick=switchPower;channel.onclick=q('tv-focus-next').onclick=()=>change(1);view.onclick=()=>setFocus(!focused);q('tv-focus-exit').onclick=()=>setFocus(false);
+function mount(){if(frame||!visible||!powered)return;serial++;ready=false;frame=document.createElement('iframe');frame.title='TV music videos';frame.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';frame.allowFullscreen=true;frame.referrerPolicy='strict-origin-when-cross-origin';const p=new URLSearchParams({playlist:ids.slice(1).join(','),loop:'1',playsinline:'1',enablejsapi:'1',controls:'1',autoplay:wanted?'1':'0'});if(location.origin!=='null')p.set('origin',location.origin);frame.src='https://www.youtube.com/embed/'+ids[0]+'?'+p;slot.append(frame);loadAPI();note('TV loading · tap Play on the screen if needed.');}
+function update(force=false){if(!powered)return;const now=performance.now();if(!force&&now-lastLayout<70)return;lastLayout=now;
+ const transform=!paused&&!document.hidden?layout():null,show=!!transform,old=visible;visible=show;
+ if(show){slot.style.transform=transform;slot.hidden=false;if(!frame)mount();else if(!old&&wanted)command(p=>{if(p.getPlaylistIndex()!==index)p.playVideoAt(index);else p.playVideo();});}
+ else{if(old)command(p=>p.pauseVideo());slot.hidden=true;note('TV on · '+why);}
+}
+function start(){if(powered)return;powered=true;wanted=true;index=0;buttons();note('TV on · face the screen.');update(true);}
+function stop(){serial++;powered=false;wanted=false;ready=false;try{yt?.destroy();}catch(_){}yt=null;frame=null;slot.replaceChildren();slot.hidden=true;visible=false;buttons();note('TV off · tap Power to start.');}
+function switchPower(){if(powered)stop();else start();}
+function change(step){if(!powered)return;index=(index+step+ids.length)%ids.length;wanted=true;buttons();if(visible)command(p=>p.playVideoAt(index));else note('Channel selected · face the screen to play.');}
+power.onclick=switchPower;channel.onclick=()=>change(1);
 skip.onclick=()=>change(1);prev.onclick=()=>change(-1);toggle.onclick=()=>{wanted=!wanted;buttons();command(p=>{if(!wanted)p.pauseVideo();else if(visible)p.playVideo();});};off.onclick=stop;
-s.onPointerObservable.add(info=>{if(info.type!==B.PointerEventTypes.POINTERTAP||paused)return;const mesh=info.pickInfo?.pickedMesh;if(mesh===pButton)switchPower();else if(mesh===cButton)change(1);else if(mesh===box||mesh===screen||mesh===stand){if(!frame)start();else setFocus(true);}});
+let down=null;
+canvas.addEventListener('pointerdown',e=>{down={id:e.pointerId,x:e.clientX,y:e.clientY};});
+canvas.addEventListener('pointercancel',()=>down=null);
+canvas.addEventListener('pointerup',e=>{const d=down;down=null;if(paused||!d||d.id!==e.pointerId||Math.hypot(e.clientX-d.x,e.clientY-d.y)>12)return;const r=canvas.getBoundingClientRect(),hit=s.pick(e.clientX-r.left,e.clientY-r.top),mesh=hit?.pickedMesh;if(mesh===pButton)switchPower();else if(mesh===cButton)change(1);else if(mesh===box||mesh===screen||mesh===stand){if(!powered)start();else change(1);}});
 vol.addEventListener('input',()=>{try{localStorage.setItem('game2.radio.volume',vol.value);}catch(_){}command(p=>p.setVolume(Number(vol.value)));});
-s.onAfterRenderObservable.add(update);
-new MutationObserver(()=>{if(paused){command(p=>p.pauseVideo());slot.hidden=true;visible=false;}else{if(focused)cam.detachControl();lastLayout=0;}}).observe(q('pause-overlay'),{attributes:true,attributeFilter:['hidden']});
+s.onAfterRenderObservable.add(()=>update());
+new MutationObserver(()=>{if(paused){command(p=>p.pauseVideo());slot.hidden=true;visible=false;}else lastLayout=0;}).observe(q('pause-overlay'),{attributes:true,attributeFilter:['hidden']});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){command(p=>p.pauseVideo());slot.hidden=true;visible=false;}else lastLayout=0;});
 window.addEventListener('pagehide',()=>command(p=>p.pauseVideo()));buttons();
 })();
