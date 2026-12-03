@@ -240,7 +240,7 @@ const API='https://api.audius.co/v1';
 const surface=B.MeshBuilder.CreatePlane('tv-radio-surface',{width:W,height:H},s);surface.parent=root;surface.position.set(0,Y,Z+.025);surface.rotation.y=Math.PI;surface.setEnabled(false);
 const display=new B.DynamicTexture('tv-radio-display',{width:512,height:436},s,false);
 const g=display.getContext();
-const material=new B.StandardMaterial('tv-radio-material',s);material.disableLighting=true;material.diffuseColor=B.Color3.Black();material.emissiveColor=B.Color3.White();material.emissiveTexture=display;material.specularColor=B.Color3.Black();surface.material=material;
+const material=new B.StandardMaterial('tv-radio-material',s);material.disableLighting=true;material.diffuseColor=B.Color3.Black();material.emissiveColor=B.Color3.Black();material.emissiveTexture=display;material.specularColor=B.Color3.Black();surface.material=material; // Babylon adds emissiveColor to emissiveTexture: white washes out every pixel.
 const audio=new Audio();audio.preload='auto';
 let tracks=[],index=0,selected=null,powered=false,watching=false,serial=0,request=0,prefetch=null,loading=false,art=null,artToken=0,statusText='Radio off',lastDraw=0,loadTimer=null;
 const panel=document.createElement('div');panel.id='tv-watch-controls';panel.hidden=true;panel.innerHTML='<div><button id="watch-power">Power</button><button id="watch-pause">Play</button><button id="watch-prev">Back</button><button id="watch-next">CH +</button><button id="watch-exit">Back to game</button></div><div><input id="watch-query" placeholder="Artist or song" aria-label="Search Audius"><button id="watch-search">Search</button><button id="watch-rock">Rock</button></div><select id="watch-song" aria-label="Choose track" style="max-width:95%"><option>Loading catalog…</option></select><small id="watch-status" style="display:block;color:#c4dacc;font-size:11px"></small><a id="watch-source" target="_blank" rel="noopener" style="color:#c4dacc;font-size:11px">Audius catalog</a>';document.body.append(panel);q('watch-source').href='https://audius.co/';
@@ -332,6 +332,6 @@ q('watch-search').onclick=()=>{prefetch=catalog(q('watch-query').value.trim());}
 let down=null;canvas.addEventListener('pointerdown',e=>{down={id:e.pointerId,x:e.clientX,y:e.clientY};});canvas.addEventListener('pointercancel',()=>down=null);
 canvas.addEventListener('pointerup',e=>{const d=down;down=null;if(paused||watching||!d||d.id!==e.pointerId||Math.hypot(e.clientX-d.x,e.clientY-d.y)>12)return;const r=canvas.getBoundingClientRect(),hit=s.pick(e.clientX-r.left,e.clientY-r.top),mesh=hit?.pickedMesh;if(mesh===pButton)switchPower();else if(mesh===cButton)change(1);else if(mesh===box||mesh===screen||mesh===stand||mesh===surface){watch(true);if(!powered)start();}});
 new MutationObserver(()=>{if(paused&&watching)watch(false);}).observe(q('pause-overlay'),{attributes:true,attributeFilter:['hidden']});
-s.onAfterRenderObservable.add(draw);window.addEventListener('pagehide',()=>audio.pause());buttons();prefetch=catalog();
+let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFailed=false;}catch(e){if(!displayFailed){displayFailed=true;console.error('TV display error',e);q('watch-status').textContent='Display error: '+e.message;}}});window.addEventListener('pagehide',()=>audio.pause());buttons();prefetch=catalog();
 })();
 </script></body></html>
