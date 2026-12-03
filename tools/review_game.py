@@ -40,9 +40,9 @@ def review(url, output, release):
         print(proof)
         (output / "loaded-model.txt").write_text(proof)
 
-        expected_status = "Harley + Ivy ready" if release.get("ivyPath") else "Character ready"
+        expected_status = "Jade (player) + Ivy ready" if release.get("ivyPath") else "Jade ready"
         if release.get("harleyV2Path"):
-            expected_status = "Harley + Ivy + Harley V2 ready"
+            expected_status = "Jade (player) + Ivy + Harley ready"
         expect(page.locator("#status")).to_contain_text(expected_status, timeout=45_000)
         expect(page.locator("#view")).to_be_visible()
         expect(page.locator("#release")).to_contain_text("Build " + release["version"])

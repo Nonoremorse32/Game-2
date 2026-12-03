@@ -435,19 +435,19 @@ function refinePartnerRig(buffer,kind){
   function at(i){if(world.has(i))return world.get(i);const n=j.nodes[i],p=parent.get(i),q=n.translation||[0,0,0],a=p===undefined?[0,0,0]:at(p);const v=q.map((x,k)=>x+a[k]);world.set(i,v);return v;}
   for(const i of joints)at(i);
   function bone(n){const i=id.get(n);if(i===undefined)throw Error('Missing '+n);return at(joints[i]);}
-  const pelvis=bone('Pelvis'),r=bone('Thigh.R'),l=bone('Thigh.L'),rk=bone('Shin.R'),lk=bone('Shin.L'),rf=bone('Foot.R'),lf=bone('Foot.L');
+  const r=bone('Thigh.R'),l=bone('Thigh.L'),rk=bone('Shin.R'),lk=bone('Shin.L'),rf=bone('Foot.R'),lf=bone('Foot.L');
   const mid=(r[0]+l[0])/2,hip=(r[1]+l[1])/2,knee=(rk[1]+lk[1])/2,foot=(rf[1]+lf[1])/2,len=hip-foot;
   if(!(len>.35&&len<1.5))return buffer;
   const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
   // The third character's source was measured: the lower legs fan outward.
   // Ivy instead needs a modest outward separation below the hip.
-  const direction=kind==='ivy'?1:-1, amount=kind==='ivy'?.063:.088;
+  const amount=kind==='ivy'?.060:.088;
   const signR=Math.sign(r[0]-mid)||-1, signL=-signR;
   function offset(y,side){
     const d=(hip-y)/len;
     // Move the inner thigh apart earlier, without widening the hips or spreading the ankles excessively.
-    if(kind==='ivy')return side*amount*smooth(d/.39)*(1-.27*smooth((d-.55)/.45));
-    return direction*side*amount*smooth(d/.86);
+    if(kind==='ivy')return side*amount*smooth((d-.035)/.34)*(1-.36*smooth((d-.52)/.48));
+    return -side*amount*smooth(d/.86);
   }
   function sideOf(x){return x<mid?-1:1;}
   function access(i){const a=j.accessors[i],v=j.bufferViews[a.bufferView],n={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16}[a.type],sz={5121:1,5123:2,5125:4,5126:4}[a.componentType];if(!n||!sz||a.sparse)throw Error('Unsupported leg repair accessor');const base=(v.byteOffset||0)+(a.byteOffset||0),stride=v.byteStride||n*sz;
@@ -459,24 +459,22 @@ function refinePartnerRig(buffer,kind){
   const digits=/^(Index|Middle|Ring|Little|Thumb)[123]\.([RL])$/;
   const hasReplacementHands=j.extras?.sculptRevision===37 && j.meshes[0]?.primitives.length===6;
   const hands=hasReplacementHands ? ['R','L'].map(side=>({
-    side, center:bone('Hand.'+side), forearm:id.get('Forearm.'+side), hand:id.get('Hand.'+side)
+    center:bone('Hand.'+side), forearm:id.get('Forearm.'+side), hand:id.get('Hand.'+side),
+    seam:kind==='ivy'?.025:-.05492
   })) : [];
-  // Match skinning across the wrist join where the imported arm meets the hand.
+  // The forearm and replacement hand duplicate their shared rim. Give the
+  // matching vertices identical weights even when the incoming weights differ.
   function blendWrist(J,W,i,fit,y) {
-    const {forearm,hand,center}=fit;
-    const seam=center[1]+(kind==='ivy'?.035:.034);
+    const {forearm,hand,seam}=fit;
     const distance=y-seam;
-    const strength=1-smooth((Math.abs(distance)-.003)/.022);
+    const strength=1-smooth((Math.abs(distance)-.001)/.026);
     if(!strength) return;
     const weights=new Map();
-    let armWeight=0;
     for(let k=0;k<4;k++){
       const joint=J.get(i,k),weight=W.get(i,k);
       weights.set(joint,(weights.get(joint)||0)+weight*(1-strength));
-      if(joint===forearm||joint===hand) armWeight+=weight;
     }
-    if(armWeight<.35) return;
-    const handWeight=smooth((.025-distance)/.050);
+    const handWeight=smooth((.027-distance)/.054);
     weights.set(forearm,(weights.get(forearm)||0)+strength*(1-handWeight));
     weights.set(hand,(weights.get(hand)||0)+strength*handWeight);
     const ranked=[...weights].sort((a,b)=>b[1]-a[1]).slice(0,4);
@@ -485,27 +483,36 @@ function refinePartnerRig(buffer,kind){
       J.set(i,k,ranked[k]?.[0]||0);
       W.set(i,k,(ranked[k]?.[1]||0)/total);
     }
-    return true;
   }
-  function handFit(y, wristY) {
-    const distance = Math.max(0, wristY - y);
-    const blend = smooth(distance / .048);
-    const t = Math.min(1, distance / .048);
-    const slope = 6 * t * (1 - t) / .048;
-    // The source hand is already anatomically small relative to body height.
-    // Preserve its palm and finger length rather than shrinking them by 17%.
-    const widthReduction=.035, lengthReduction=.04;
-    return {width:1-widthReduction*blend,shiftY:lengthReduction*distance*blend,
-      widthSlope:widthReduction*slope,heightSlope:1-lengthReduction*(blend+distance*slope)};
+  function handFit(y,wristY) {
+    const distance=Math.max(0,wristY-y);
+    const t=Math.min(1,distance/.048);
+    const blend=smooth(t);
+    const slope=6*t*(1-t)/.048;
+    // Preserve finger length and broaden Harley's palm slightly.
+    const widthGain=kind==='ivy'?0:.07;
+    return {width:1+widthGain*blend,widthSlope:-widthGain*slope};
   }
   function handShift(x,y,z,wrist) {
-    const {width,shiftY} = handFit(y,wrist[1]);
-    return [(x-wrist[0])*(width-1),shiftY,(z-wrist[2])*(width-1)];
+    const {width}=handFit(y,wrist[1]);
+    return [(x-wrist[0])*(width-1),0,(z-wrist[2])*(width-1)];
   }
   for(const i of joints){
     const name=j.nodes[i].name,p=at(i),digit=digits.exec(name);
     if(legNames.test(name)) shifts.set(i,[offset(p[1],name.endsWith('.R')?signR:signL),0,0]);
     else if(hasReplacementHands && digit) shifts.set(i,handShift(...p,hands[digit[2]==='R'?0:1].center));
+  }
+  const positionKey=(x,y,z)=>`${x},${y},${z}`;
+  for(const [index,fit] of hands.entries()){
+    const handMesh=j.meshes[0].primitives[5-index];
+    const positions=access(handMesh.attributes.POSITION);
+    fit.rim=new Set();
+    for(let i=0;i<positions.a.count;i++){
+      const y=positions.get(i,1);
+      if(Math.abs(y-fit.seam)<.00001){
+        fit.rim.add(positionKey(positions.get(i,0),y,positions.get(i,2)));
+      }
+    }
   }
   const ib=access(skin.inverseBindMatrices),zero=[0,0,0];
   for (const [index,i] of joints.entries()) {
@@ -520,42 +527,44 @@ function refinePartnerRig(buffer,kind){
   const edited=new Set(),indexEdited=new Set();let moved=0,reweighted=0,bridges=0;
   for(const mesh of j.meshes)for(const [primitiveIndex,p] of mesh.primitives.entries()){
     // Revision 37 has separate replacement hand surfaces after the body and hair.
-    const wrist=mesh===j.meshes[0] ? hands[5-primitiveIndex]?.center : null;
+    const replacement=mesh===j.meshes[0] && primitiveIndex>=4 ? hands[5-primitiveIndex] : null;
     const a=p.attributes;if(a.POSITION===undefined||a.JOINTS_0===undefined||a.WEIGHTS_0===undefined)continue;
     const P=access(a.POSITION),J=access(a.JOINTS_0),W=access(a.WEIGHTS_0),N=a.NORMAL===undefined?null:access(a.NORMAL);
     if(W.a.componentType!==5126)throw Error('Unsupported normalized leg weights');
     const region=new Int8Array(P.a.count);
     for(let i=0;i<P.a.count;i++){
       const x=P.get(i,0),y=P.get(i,1),side=sideOf(x);
-      if(hasReplacementHands && y>-.27 && y<.10 && !edited.has(a.POSITION)){
-        const fit=hands.find(({center})=>Math.abs(y-center[1])<.082 && Math.abs(x-center[0])<.085 && Math.abs(P.get(i,2)-center[2])<.09);
-        let taper=1,taperSlope=0;
-        if(fit && blendWrist(J,W,i,fit,y)){
-          const seam=fit.center[1]+(kind==='ivy'?.035:.034);
-          const rim=Math.abs(y-seam)/.025;
-          const reduction=kind==='ivy'?.025:.05;
-          taper=1-reduction*(1-smooth(rim));
-          taperSlope=rim<1 ? reduction*6*rim*(1-rim)*Math.sign(y-seam)/.025 : 0;
-        }
-        if((wrist && y<wrist[1]) || taper<1){
-          const center=wrist||fit.center,z=P.get(i,2);
-          const hand=wrist ? handFit(y,wrist[1]) : {width:1,shiftY:0,widthSlope:0,heightSlope:1};
-          const width=hand.width*taper,widthSlope=hand.widthSlope*taper+hand.width*taperSlope;
-          P.set(i,0,center[0]+(x-center[0])*width);
-          P.set(i,1,y+hand.shiftY);
-          P.set(i,2,center[2]+(z-center[2])*width);
-          if(N){
-            const nx=N.get(i,0)/width,nz=N.get(i,2)/width;
-            const ny=(N.get(i,1)-widthSlope*((x-center[0])*nx+(z-center[2])*nz))/hand.heightSlope;
-            const length=Math.hypot(nx,ny,nz)||1;
-            N.set(i,0,nx/length);N.set(i,1,ny/length);N.set(i,2,nz/length);
+      if(hasReplacementHands && !edited.has(a.POSITION)){
+        const z=P.get(i,2);
+        const fit=replacement || hands.find(({center,seam})=>
+          Math.abs(y-seam)<.027 && Math.abs(x-center[0])<.056 && Math.abs(z-center[2])<.075);
+        if(fit){
+          // Body vertices near a hanging hand can belong to the hip. Only
+          // apply the forearm side of the blend to arm-weighted vertices.
+          let armWeight=0;
+          for(let k=0;k<4;k++){
+            const joint=J.get(i,k);
+            if(joint===fit.forearm||joint===fit.hand)armWeight+=W.get(i,k);
           }
-          continue;
+          if(replacement||armWeight>.35||fit.rim.has(positionKey(x,y,z))) blendWrist(J,W,i,fit,y);
+          const center=fit.center;
+          const {width,widthSlope}=replacement ? handFit(y,center[1]) : {width:1,widthSlope:0};
+          if(width!==1){
+            P.set(i,0,center[0]+(x-center[0])*width);
+            P.set(i,2,center[2]+(z-center[2])*width);
+            if(N){
+              const nx=N.get(i,0)/width,nz=N.get(i,2)/width;
+              const ny=N.get(i,1)-widthSlope*((x-center[0])*nx+(z-center[2])*nz);
+              const length=Math.hypot(nx,ny,nz)||1;
+              N.set(i,0,nx/length);N.set(i,1,ny/length);N.set(i,2,nz/length);
+            }
+          }
+          if(replacement)continue;
         }
       }
       if(y>=hip-(kind==='ivy'?.035:.11)*len)continue;
-      let legWeight=0,own=0,other=0;
-      for(let k=0;k<4;k++){const name=names[J.get(i,k)]||'',w=W.get(i,k);if(!legNames.test(name))continue;legWeight+=w;const s=name.endsWith('.R')?signR:signL;if(s===side)own+=w;else other+=w;}
+      let legWeight=0,other=0;
+      for(let k=0;k<4;k++){const name=names[J.get(i,k)]||'',w=W.get(i,k);if(!legNames.test(name))continue;legWeight+=w;const s=name.endsWith('.R')?signR:signL;if(s!==side)other+=w;}
       if(legWeight<.45)continue;region[i]=side;
       if(!edited.has(a.POSITION)){
         P.set(i,0,x+offset(y,side));moved++;
@@ -578,7 +587,7 @@ function refinePartnerRig(buffer,kind){
       I.a.count=out;delete I.a.min;delete I.a.max;indexEdited.add(p.indices);
     }
   }
-  console.info('Partner limb repair v38',{kind,moved,reweighted,bridges,hip,knee,foot,amount});
+  console.info('Partner limb repair',{kind,moved,reweighted,bridges,hip,knee,foot,amount});
   return encodeRigGLB(j,bin).buffer;
 }
 
