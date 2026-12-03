@@ -1,8 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>Game 2 • Character Lab</title><style>*{box-sizing:border-box}body{margin:0;background:#15231d;color:white;font:15px system-ui;touch-action:none}canvas{width:100vw;height:100dvh;display:block;touch-action:none}#release{display:block;font:11px system-ui;margin-top:4px;color:#c4dacc}#release:empty{display:none}#hud{position:absolute;top:12px;left:12px;background:#14251ddb;padding:12px;border-radius:12px;max-width:90vw}#pad{position:absolute;bottom:24px;left:24px;width:132px;height:132px;border:2px solid #ffffff66;border-radius:50%;background:#0004;touch-action:none}#knob{position:absolute;left:43px;top:43px;width:44px;height:44px;border-radius:50%;background:#fff9;pointer-events:none}button,label{display:inline-block;background:#395d49;color:white;border:0;border-radius:7px;padding:9px;margin-top:6px}#run{position:absolute;right:24px;bottom:42px;padding:22px}#greet{position:absolute;right:24px;bottom:122px;padding:12px}#jump,#dance,#drag,#hug{position:absolute;right:24px;bottom:172px;padding:12px}#dance{bottom:222px}#drag{bottom:272px}#hug{bottom:322px}#playtap{position:absolute;right:24px;bottom:372px;padding:12px}#playtap:disabled{opacity:.45}#drag:disabled,#hug:disabled{display:none}#greet:disabled{opacity:.48}input{display:none}</style><script src="https://cdn.babylonjs.com/babylon.js"></script><script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script><style>
-#tv-player{position:fixed;left:0;top:0;z-index:6;width:360px;height:202.5px;background:#000;transform-origin:0 0;touch-action:manipulation}
-#tv-player[hidden]{display:block!important;visibility:hidden;pointer-events:none}
+body{isolation:isolate;background:#92b8cf}#view{position:relative;z-index:0}
 #pad,#run,#greet,#jump,#dance,#drag,#hug,#playtap,#pause-menu-button{z-index:7}
-#tv-player iframe{display:block;width:360px;height:202.5px;border:0}
+#tv-html-mesh iframe{border:0;background:#000}
 #hud{z-index:8}#tv-status-compact{display:block;font-size:11px;color:#d3e6d9}#tv-imports summary{font-size:11px;cursor:pointer;touch-action:manipulation}body.tv-on #hud{width:148px;max-width:148px;padding:7px;font-size:11px}body.tv-on #tv-status-compact{max-height:28px;overflow:hidden;font-size:10px;line-height:14px}body.tv-on #hud b{display:block;font-size:10px}body.tv-on #hud #release{display:block;font-size:9px}body.tv-on #hud #status,body.tv-on #tv-imports,body.tv-on #tv-hint,body.tv-on #hud>div:last-child:not(#tv-actions){display:none}body.tv-on #tv-actions button{font-size:11px;padding:6px}#tv-status-compact{display:none}body.tv-on #tv-status-compact{display:block}
 #tv-hint{font-size:11px;color:#d3e6d9;max-width:235px}
 #tv-actions button{margin:3px 3px 0 0;font-size:12px;padding:8px;touch-action:manipulation}
@@ -232,7 +231,20 @@ window.tvResolveGround=function(x,z,px,pz){
  else v.z=(Math.sign(v.z)||Math.sign(old.z)||1)*hz;
  const world=local(v.x+caseX,0,v.z);return {x:world.x,z:world.z};
 };
-const slot=document.createElement('div');slot.id='tv-player';slot.hidden=true;document.body.append(slot);
+let htmlRenderer=null,htmlScreen=null,addonPromise=null,visible=false;
+const originalClear=s.clearColor.clone();
+function loadAddon(){
+ if(window.ADDONS?.HtmlMesh&&window.ADDONS?.HtmlMeshRenderer)return Promise.resolve(window.ADDONS);
+ if(addonPromise)return addonPromise;
+ addonPromise=new Promise((resolve,reject)=>{
+ const tag=document.createElement('script');
+ const version=B.Engine.Version;
+ tag.src='https://cdn.jsdelivr.net/npm/babylonjs-addons@'+encodeURIComponent(version)+'/babylonjs.addons.min.js';
+ tag.onload=()=>{if(window.ADDONS?.HtmlMesh&&window.ADDONS?.HtmlMeshRenderer)resolve(window.ADDONS);else reject(new Error('HtmlMesh exports unavailable'));};
+ tag.onerror=()=>reject(new Error('HtmlMesh package could not load for engine '+version));document.head.append(tag);
+ }).catch(e=>{addonPromise=null;throw e;});
+ return addonPromise;
+}
 const ids=['s1tAYmMjLdY','TkV5709EG5M','5dmQ3QWpy1Q'];
 const failedChannels=new Set();
 let frame=null,yt=null,ready=false,loading=false,serial=0,powered=false,wanted=false,lastLayout=0,index=0,pendingChannel=false,loadTimer;
@@ -240,31 +252,17 @@ try{const v=localStorage.getItem('game2.radio.volume');if(v!==null&&Number.isFin
 const note=t=>{hint.textContent=t;q('tv-status-compact').textContent=t;};
 function command(fn){if(ready&&yt)try{fn(yt);}catch(_){}}
 function buttons(){document.body.classList.toggle('tv-on',powered);power.textContent=powered?'TV Off':'TV On';channel.disabled=skip.disabled=prev.disabled=toggle.disabled=!powered;toggle.textContent=wanted?'Pause':'Play';powerMat.diffuseColor=B.Color3.FromHexString(powered?'#49bb65':'#b94637');}
-function quadMatrix(p){
- const [a,b,c,d]=p,dx1=b.x-c.x,dx2=d.x-c.x,dx3=a.x-b.x+c.x-d.x,dy1=b.y-c.y,dy2=d.y-c.y,dy3=a.y-b.y+c.y-d.y,den=dx1*dy2-dx2*dy1;
- if(Math.abs(den)<1e-6)return null;
- const g=(dx3*dy2-dx2*dy3)/den,h=(dx1*dy3-dx3*dy1)/den;
- const m=[(b.x-a.x+g*b.x)/360,(b.y-a.y+g*b.y)/360,0,g/360,(d.x-a.x+h*d.x)/202.5,(d.y-a.y+h*d.y)/202.5,0,h/202.5,0,0,1,0,a.x,a.y,0,1];
- return m.every(Number.isFinite)?'matrix3d('+m.join(',')+')':null;
-}
-function layout(){
+// Visibility check only; HtmlMesh itself handles the 3D projection and depth mask.
+function screenVisible(){
+ const eye=cam.position,center=local(0,Y,Z+.025),front=local(0,Y,Z+1).subtract(center).normalize();
+ const ray=center.subtract(eye),distance=ray.length();
+ if(paused||document.hidden||distance<=.08||B.Vector3.Dot(ray,front)>=0)return false;
  const r=canvas.getBoundingClientRect(),rw=engine.getRenderWidth(),rh=engine.getRenderHeight();
- const center=local(0,Y,Z+.02),front=local(0,Y,Z+1).subtract(center).normalize();
- const eye=cam.position,ray=center.subtract(eye),distance=ray.length();
- if(distance<=.08||B.Vector3.Dot(ray,front)>=0)return null;
- const corners=[local(-W/2,Y+H/2,Z+.018),local(W/2,Y+H/2,Z+.018),local(W/2,Y-H/2,Z+.018),local(-W/2,Y-H/2,Z+.018)];
- let projected=corners.map(point=>{
-   const v=B.Vector3.Project(point,B.Matrix.Identity(),s.getTransformMatrix(),cam.viewport.toGlobal(rw,rh));
-   return {x:r.left+v.x*r.width/rw,y:r.top+v.y*r.height/rh,z:v.z};
- });
- if(projected.some(v=>!Number.isFinite(v.z)||v.z<0||v.z>1))return null;
- if(projected[0].x>projected[1].x)projected=[projected[1],projected[0],projected[3],projected[2]];
- // The viewport clips screens that are partly in view, and the controls sit above the player.
- if(projected.every(v=>v.x<r.left)||projected.every(v=>v.x>r.right)||
-    projected.every(v=>v.y<r.top)||projected.every(v=>v.y>r.bottom))return null;
- const hit=s.pickWithRay(new B.Ray(eye,ray.scale(1/distance),distance-.08),
-   m=>m.isEnabled()&&m.isVisible&&m.visibility>0&&m.isPickable&&m.parent!==root);
- return hit?.hit ? null : quadMatrix(projected);
+ const corners=[local(-W/2,Y+H/2,Z+.025),local(W/2,Y+H/2,Z+.025),local(W/2,Y-H/2,Z+.025),local(-W/2,Y-H/2,Z+.025)];
+ const p=corners.map(point=>{const v=B.Vector3.Project(point,B.Matrix.Identity(),s.getTransformMatrix(),cam.viewport.toGlobal(rw,rh));return {x:r.left+v.x*r.width/rw,y:r.top+v.y*r.height/rh,z:v.z};});
+ if(p.some(v=>!Number.isFinite(v.z)||v.z<0||v.z>1||v.x<r.left||v.x>r.right||v.y<r.top||v.y>r.bottom))return false;
+ const hit=s.pickWithRay(new B.Ray(eye,ray.scale(1/distance),Math.max(0,distance-.08)),m=>m.isEnabled()&&m.isVisible&&m.visibility>0&&m.isPickable&&m.parent!==root&&m!==htmlScreen);
+ return !hit?.hit;
 }
 function attach(){
  if(!frame||yt||!window.YT||!YT.Player)return;
@@ -274,7 +272,7 @@ function attach(){
      if(token!==serial)return;
      clearTimeout(loadTimer);ready=true;
      e.target.setVolume(Number(vol.value));
-     if(wanted){
+     if(wanted&&visible){
        note('Tap Play on the TV if playback is blocked.');
        if(pendingChannel)e.target.loadVideoById(ids[index]);
        else e.target.playVideo();
@@ -284,11 +282,12 @@ function attach(){
    onStateChange(e){
      if(token!==serial)return;
      if(e.data===1){
+       if(!visible){e.target.pauseVideo();return;}
        wanted=true;buttons();
        failedChannels.clear();
        note('TV playing · CH+ to skip.');
      }else if(e.data===2){
-       wanted=false;buttons();note('TV paused · tap Play to resume.');
+       if(visible){wanted=false;buttons();note('TV paused · tap Play to resume.');}
      }else if(e.data===0&&wanted){
        change(1);
      }
@@ -318,54 +317,59 @@ function loadAPI(){
  js.onerror=()=>{loading=false;js.remove();if(powered)note('Tap Play on the TV screen.');};
  document.head.append(js);
 }
-function mount(){
- serial++;ready=false;
+async function mount(){
+ const token=++serial;ready=false;
+ try{
+ const addon=await loadAddon();
+ if(!powered||token!==serial)return;
+ if(!htmlRenderer){s.clearColor=new B.Color4(0,0,0,0);htmlRenderer=new addon.HtmlMeshRenderer(s);}
+ const mesh=new addon.HtmlMesh(s,'tv-html-mesh',{captureOnPointerEnter:true,isCanvasOverlay:false});
+ htmlScreen=mesh;
+ mesh.parent=root;mesh.position.set(0,Y,Z+.045);mesh.rotation.y=Math.PI;
  frame=document.createElement('iframe');frame.title='TV music videos';
- frame.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';
- frame.allowFullscreen=true;frame.referrerPolicy='strict-origin-when-cross-origin';
- const params=new URLSearchParams({playsinline:'1',enablejsapi:'1',controls:'1',autoplay:'1'});
+ frame.width='480';frame.height='270';frame.style.width='480px';frame.style.height='270px';frame.style.border='0';
+ frame.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';frame.allowFullscreen=true;frame.referrerPolicy='strict-origin-when-cross-origin';
+ const params=new URLSearchParams({playsinline:'1',enablejsapi:'1',controls:'1',autoplay:'0'});
  if(location.origin!=='null')params.set('origin',location.origin);
  frame.src='https://www.youtube.com/embed/'+ids[index]+'?'+params;
- slot.append(frame);loadAPI();
- loadTimer=setTimeout(()=>{if(!ready)note('TV still loading · tap Play on the screen.');},6500);
+ mesh.setContent(frame,W,H);screen.setEnabled(false);
+ loadAPI();loadTimer=setTimeout(()=>{if(!ready&&powered)note('HtmlMesh ready · tap Play on screen.');},6500);
+ update(true);
+ }catch(e){if(token!==serial)return;screen.setEnabled(true);try{htmlScreen?.dispose();}catch(_){}htmlScreen=null;frame=null;note('TV setup error: '+e.message);}
 }
 function update(force=false){
- if(!powered)return;
- const now=performance.now();
- if(!force&&now-lastLayout<32)return;
- lastLayout=now;
- const transform=paused||document.hidden ? null : layout();
- slot.hidden=!transform;
- if(transform)slot.style.transform=transform;
+ if(!powered||!htmlScreen)return;
+ const now=performance.now();if(!force&&now-lastLayout<100)return;lastLayout=now;
+ const show=screenVisible(),old=visible;visible=show;
+ if(old!==show){if(!show)command(p=>p.pauseVideo());else if(wanted)command(p=>p.playVideo());}
 }
 function start(){
  if(powered)return;
  powered=true;wanted=true;index=0;pendingChannel=false;failedChannels.clear();buttons();
  screenMat.emissiveColor=B.Color3.FromHexString('#20363b');
- note('TV loading · tap Play on the screen if needed.');
- update(true);mount();
+ note('Loading 3D HtmlMesh TV…');mount();
 }
 function stop(){
  if(!powered)return;
- clearTimeout(loadTimer);serial++;powered=false;wanted=false;ready=false;
+ clearTimeout(loadTimer);serial++;powered=false;wanted=false;ready=false;visible=false;
  screenMat.emissiveColor=B.Color3.Black();
- try{yt?.destroy();}catch(_){}
- yt=null;frame=null;slot.replaceChildren();slot.hidden=true;
+ try{yt?.destroy();}catch(_){}try{htmlScreen?.dispose();}catch(_){}
+ yt=null;frame=null;htmlScreen=null;screen.setEnabled(true);
  buttons();note('TV off · tap Power to start.');
 }
 function switchPower(){if(powered)stop();else start();}
 function change(step){
  if(!powered)return;
  index=(index+step+ids.length)%ids.length;wanted=true;failedChannels.clear();buttons();
- if(ready)command(p=>p.loadVideoById(ids[index]));
+ if(ready)command(p=>{if(visible)p.loadVideoById(ids[index]);else p.cueVideoById(ids[index]);});
  else pendingChannel=true;
 }
 power.onclick=switchPower;channel.onclick=()=>change(1);
-skip.onclick=()=>change(1);prev.onclick=()=>change(-1);toggle.onclick=()=>{wanted=!wanted;buttons();command(p=>{if(wanted)p.playVideo();else p.pauseVideo();});};off.onclick=stop;
+skip.onclick=()=>change(1);prev.onclick=()=>change(-1);toggle.onclick=()=>{wanted=!wanted;buttons();command(p=>{if(wanted&&visible)p.playVideo();else p.pauseVideo();});};off.onclick=stop;
 let down=null;
 canvas.addEventListener('pointerdown',e=>{down={id:e.pointerId,x:e.clientX,y:e.clientY};});
 canvas.addEventListener('pointercancel',()=>down=null);
-canvas.addEventListener('pointerup',e=>{const d=down;down=null;if(paused||!d||d.id!==e.pointerId||Math.hypot(e.clientX-d.x,e.clientY-d.y)>12)return;const r=canvas.getBoundingClientRect(),hit=s.pick(e.clientX-r.left,e.clientY-r.top),mesh=hit?.pickedMesh;if(mesh===pButton)switchPower();else if(mesh===cButton)change(1);else if(!powered&&(mesh===box||mesh===screen||mesh===stand))start();});
+canvas.addEventListener('pointerup',e=>{const d=down;down=null;if(paused||!d||d.id!==e.pointerId||Math.hypot(e.clientX-d.x,e.clientY-d.y)>12)return;const r=canvas.getBoundingClientRect(),hit=s.pick(e.clientX-r.left,e.clientY-r.top),mesh=hit?.pickedMesh;if(mesh===pButton)switchPower();else if(mesh===cButton)change(1);else if(!powered&&(mesh===box||mesh===screen||mesh===stand||mesh===htmlScreen))start();});
 vol.addEventListener('input',()=>{try{localStorage.setItem('game2.radio.volume',vol.value);}catch(_){}command(p=>p.setVolume(Number(vol.value)));});
 s.onAfterRenderObservable.add(()=>update());
 new MutationObserver(()=>update(true)).observe(q('pause-overlay'),{attributes:true,attributeFilter:['hidden']});
