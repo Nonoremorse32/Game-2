@@ -2,7 +2,7 @@
 #tv-player{position:fixed;left:0;top:0;z-index:6;width:240px;height:240px;background:#000;transform-origin:0 0;touch-action:manipulation}
 #tv-player[hidden]{display:none!important}
 #tv-player iframe{display:block;width:240px;height:240px;border:0}
-#hud{z-index:8}#tv-status-compact{display:block;font-size:11px;color:#d3e6d9}#tv-imports summary{font-size:11px;cursor:pointer;touch-action:manipulation}body.tv-on #hud{max-width:150px;padding:7px;font-size:11px}body.tv-on #hud #status,body.tv-on #hud #release,body.tv-on #tv-imports,body.tv-on #tv-hint,body.tv-on #hud>div:last-child:not(#tv-actions){display:none}body.tv-on #tv-actions button{font-size:11px;padding:6px}#tv-status-compact{display:none}body.tv-on #tv-status-compact{display:block}
+#hud{z-index:8}#tv-status-compact{display:block;font-size:11px;color:#d3e6d9}#tv-imports summary{font-size:11px;cursor:pointer;touch-action:manipulation}body.tv-on #hud{width:148px;max-width:148px;padding:7px;font-size:11px}body.tv-on #tv-status-compact{max-height:28px;overflow:hidden;font-size:10px;line-height:14px}body.tv-on #hud b{display:block;font-size:10px}body.tv-on #hud #release{display:block;font-size:9px}body.tv-on #hud #status,body.tv-on #tv-imports,body.tv-on #tv-hint,body.tv-on #hud>div:last-child:not(#tv-actions){display:none}body.tv-on #tv-actions button{font-size:11px;padding:6px}#tv-status-compact{display:none}body.tv-on #tv-status-compact{display:block}
 #tv-hint{font-size:11px;color:#d3e6d9;max-width:235px}
 #tv-actions button{margin:3px 3px 0 0;font-size:12px;padding:8px;touch-action:manipulation}
 #radio-settings{margin:9px 0;padding:8px 5px;border-top:1px solid #668473;color:#e1f0e6;font-size:12px}
@@ -196,13 +196,19 @@ let x=joy.x+(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+(gp?.axes
 'use strict';
 const q=id=>document.getElementById(id),hint=q('tv-hint'),vol=q('tv-volume'),prev=q('tv-prev'),toggle=q('tv-toggle'),skip=q('tv-skip'),off=q('tv-off'),power=q('tv-power'),channel=q('tv-channel');
 const root=new B.TransformNode('tvPrototype',s);
-// Place the prototype between the initial camera and spawn, facing the default camera.
-// Size it once for the phone's viewport, then leave it fixed in world space.
-const alpha=Math.PI*.43,beta=1.32,frontX=Math.cos(alpha),frontZ=Math.sin(alpha),sideX=-frontZ,sideZ=frontX;
-const viewportHeight=Math.max(300,canvas.clientHeight),viewportWidth=Math.max(280,canvas.clientWidth),targetPixels=Math.min(245,Math.max(210,Math.min(viewportWidth-80,viewportHeight-100)));
-const distance=2.25,depth=5.3-distance*Math.sin(beta),focal=viewportHeight/(2*Math.tan(.60/2));
-const H=Math.max(.48,targetPixels*depth/focal),W=H,Y=1+distance*Math.cos(beta)/Math.sin(beta),Z=.13;
-const lateral=.16;root.position.set(frontX*distance+sideX*lateral,0,frontZ*distance+sideZ*lateral);root.rotation.y=Math.atan2(frontX,frontZ);
+// Choose the screen position in the initial camera's view, then keep it fixed in world space.
+// Leave the controls at the edges and the spawn character behind the television.
+const vw=canvas.clientWidth,vh=canvas.clientHeight,portrait=vh>vw;
+cam.getViewMatrix(true);cam.getProjectionMatrix(true);
+const f=cam.target.subtract(cam.position).normalize(),right=B.Vector3.Cross(B.Vector3.Up(),f).normalize(),up=B.Vector3.Cross(f,right).normalize();
+const focal=vh/(2*Math.tan(cam.fov/2)),depth=2.05;
+const target=Math.min(246,portrait?Math.max(210,vw-128):Math.max(210,vh-86));
+const cx=portrait?(vw-80)/2:vw/2,cy=portrait?Math.max(120+target/2,vh*.34):vh*.49;
+const center=cam.position.add(f.scale(depth)).add(right.scale((cx-vw/2)*depth/focal)).add(up.scale((vh/2-cy)*depth/focal));
+const H=target*depth/focal*1.12,W=target*depth/focal*1.07,Y=center.y,Z=.13;
+const flat=cam.position.subtract(center);flat.y=0;flat.normalize();
+root.rotation.y=Math.atan2(flat.x,flat.z);
+root.position.set(center.x-flat.x*Z,0,center.z-flat.z*Z);
 const casing=mat('tv-casing','#292e2b'),screenMat=mat('tv-dark-screen','#131c1e'),standMat=mat('tv-stand','#50564e'),powerMat=mat('tv-power-red','#b94637'),channelMat=mat('tv-channel-blue','#5489b8');
 function piece(name,w,h,d,x,y,z,m){const mesh=B.MeshBuilder.CreateBox(name,{width:w,height:h,depth:d},s);mesh.parent=root;mesh.position.set(x,y,z);mesh.material=m;return mesh;}
 const buttonX=W/2+.13,caseW=W+.4,caseH=H+.12,caseX=.12;
@@ -249,7 +255,7 @@ function layout(){
  if(p[0].x>p[1].x)p=[p[1],p[0],p[3],p[2]];
  if(p.some(v=>v.z<0||v.z>1||v.x<r.left||v.y<r.top||v.x>r.right||v.y>r.bottom)){why='Keep the entire TV screen in view.';return null;}
  const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
- if(Math.min(dist(p[0],p[1]),dist(p[3],p[2]),dist(p[0],p[3]),dist(p[1],p[2]))<200){why='Move closer or zoom the camera until the TV screen is large enough.';return null;}
+ const shortEdge=Math.floor(Math.min(dist(p[0],p[1]),dist(p[3],p[2]),dist(p[0],p[3]),dist(p[1],p[2])));if(shortEdge<200){why='Screen '+shortEdge+'px · need 200px. Move camera closer.';return null;}
  const bounds={left:Math.min(...p.map(v=>v.x)),right:Math.max(...p.map(v=>v.x)),top:Math.min(...p.map(v=>v.y)),bottom:Math.max(...p.map(v=>v.y))};
  const controls=[q('hud'),q('pad'),q('run'),q('greet'),q('jump'),q('dance'),q('drag'),q('hug'),q('playtap'),q('pause-menu-button'),propButton];
  if(controls.some(el=>{if(!el||!el.getClientRects().length||getComputedStyle(el).visibility==='hidden')return false;const v=el.getBoundingClientRect();return bounds.left<v.right&&bounds.right>v.left&&bounds.top<v.bottom&&bounds.bottom>v.top;})){why='Keep the TV screen clear of the game controls.';return null;}
@@ -267,7 +273,7 @@ function mount(){if(frame||!visible||!powered)return;serial++;ready=false;frame=
 function update(force=false){if(!powered)return;const now=performance.now();if(!force&&now-lastLayout<70)return;lastLayout=now;
  const transform=!paused&&!document.hidden?layout():null,show=!!transform,old=visible;visible=show;
  if(show){slot.style.transform=transform;slot.hidden=false;if(!frame)mount();else if(!old&&wanted)command(p=>{if(p.getPlaylistIndex()!==index)p.playVideoAt(index);else p.playVideo();});}
- else{if(old)command(p=>p.pauseVideo());slot.hidden=true;if(!paused&&!document.hidden)note('TV on · '+why);}
+ else{if(old)command(p=>p.pauseVideo());slot.hidden=true;if(!paused&&!document.hidden&&hint.textContent!=='TV on · '+why)note('TV on · '+why);}
 }
 function start(){if(powered)return;powered=true;wanted=true;index=0;buttons();screenMat.emissiveColor=B.Color3.FromHexString('#20363b');note('TV on · face the screen.');update(true);}
 function stop(){screenMat.emissiveColor=B.Color3.Black();serial++;powered=false;wanted=false;ready=false;try{yt?.destroy();}catch(_){}yt=null;frame=null;slot.replaceChildren();slot.hidden=true;visible=false;buttons();note('TV off · tap Power to start.');}
