@@ -420,6 +420,76 @@ function encodeRigGLB(json,bin){
   d.setUint32(20+jlen,blen,true);d.setUint32(24+jlen,0x004e4942,true);bytes.set(bin,28+jlen);
   return bytes;
 }
+
+// Character-specific rest-stance repair. Work on a fresh copy of the fitted GLB,
+// preserving the saved source, materials, hair, hands, and upper-body weights.
+function correctPartnerLegs(buffer,kind){
+  const {json:j,bin:source}=readRigGLB(buffer),bin=source.slice(),dv=new DataView(bin.buffer);
+  const skin=j.skins?.[0];if(!skin)return buffer;
+  const joints=skin.joints,names=joints.map(i=>j.nodes[i].name),id=new Map(names.map((n,i)=>[n,i]));
+  const parent=new Map();j.nodes.forEach((n,i)=>(n.children||[]).forEach(k=>parent.set(k,i)));
+  const world=new Map();
+  function at(i){if(world.has(i))return world.get(i);const n=j.nodes[i],p=parent.get(i),q=n.translation||[0,0,0],a=p===undefined?[0,0,0]:at(p);const v=q.map((x,k)=>x+a[k]);world.set(i,v);return v;}
+  for(const i of joints)at(i);
+  function bone(n){const i=id.get(n);if(i===undefined)throw Error('Missing '+n);return at(joints[i]);}
+  const pelvis=bone('Pelvis'),r=bone('Thigh.R'),l=bone('Thigh.L'),rk=bone('Shin.R'),lk=bone('Shin.L'),rf=bone('Foot.R'),lf=bone('Foot.L');
+  const mid=(r[0]+l[0])/2,hip=(r[1]+l[1])/2,knee=(rk[1]+lk[1])/2,foot=(rf[1]+lf[1])/2,len=hip-foot;
+  if(!(len>.35&&len<1.5))return buffer;
+  const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
+  // The third character's source was measured: the lower legs fan outward.
+  // Ivy instead needs a modest outward separation below the hip.
+  const direction=kind==='ivy'?1:-1, amount=kind==='ivy'?.032:.068;
+  const signR=Math.sign(r[0]-mid)||-1, signL=-signR;
+  function offset(y,side){return direction*side*amount*smooth((hip-y)/(.86*len));}
+  function sideOf(x){return x<mid?-1:1;}
+  function access(i){const a=j.accessors[i],v=j.bufferViews[a.bufferView],n={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16}[a.type],sz={5121:1,5123:2,5125:4,5126:4}[a.componentType];if(!n||!sz||a.sparse)throw Error('Unsupported leg repair accessor');const base=(v.byteOffset||0)+(a.byteOffset||0),stride=v.byteStride||n*sz;
+    function get(i,k=0){const p=base+i*stride+k*sz;return a.componentType===5126?dv.getFloat32(p,true):a.componentType===5125?dv.getUint32(p,true):a.componentType===5123?dv.getUint16(p,true):dv.getUint8(p);}
+    function set(i,k,x){const p=base+i*stride+k*sz;if(a.componentType===5126)dv.setFloat32(p,x,true);else if(a.componentType===5125)dv.setUint32(p,x,true);else if(a.componentType===5123)dv.setUint16(p,x,true);else dv.setUint8(p,x);}
+    return {a,n,get,set};
+  }
+  const shifts=new Map(),legNames=/^(Thigh|Shin|Foot|Toe)\.[RL]$/;
+  for(const i of joints){const name=j.nodes[i].name,p=at(i);if(legNames.test(name))shifts.set(i,offset(p[1],name.endsWith('.R')?signR:signL));}
+  const ib=access(skin.inverseBindMatrices);
+  for(const i of joints){const d=shifts.get(i)||0,pp=parent.get(i),pd=shifts.get(pp)||0;if(d||pd){const n=j.nodes[i];n.translation=[...(n.translation||[0,0,0])];n.translation[0]+=d-pd;ib.set(joints.indexOf(i),12,ib.get(joints.indexOf(i),12)-d);}}
+  // Check and correct cross-leg weight assignments, then remove only triangles
+  // bridging the two leg regions well below the hip, never the hip surface.
+  const edited=new Set(),indexEdited=new Set();let moved=0,reweighted=0,bridges=0;
+  for(const mesh of j.meshes)for(const p of mesh.primitives){
+    const a=p.attributes;if(a.POSITION===undefined||a.JOINTS_0===undefined||a.WEIGHTS_0===undefined)continue;
+    const P=access(a.POSITION),J=access(a.JOINTS_0),W=access(a.WEIGHTS_0),N=a.NORMAL===undefined?null:access(a.NORMAL);
+    if(W.a.componentType!==5126)throw Error('Unsupported normalized leg weights');
+    const region=new Int8Array(P.a.count);
+    for(let i=0;i<P.a.count;i++){
+      const x=P.get(i,0),y=P.get(i,1),side=sideOf(x);
+      if(y>=hip-.11*len)continue;
+      let legWeight=0,own=0,other=0;
+      for(let k=0;k<4;k++){const name=names[J.get(i,k)]||'',w=W.get(i,k);if(!legNames.test(name))continue;legWeight+=w;const s=name.endsWith('.R')?signR:signL;if(s===side)own+=w;else other+=w;}
+      if(legWeight<.45)continue;region[i]=side;
+      if(!edited.has(a.POSITION)){
+        P.set(i,0,x+offset(y,side));moved++;
+        if(N){const dx=(offset(y+.001,side)-offset(y-.001,side))/.002,nx=N.get(i,0),ny=N.get(i,1)-dx*nx,nz=N.get(i,2),m=Math.hypot(nx,ny,nz)||1;N.set(i,0,nx/m);N.set(i,1,ny/m);N.set(i,2,nz/m);}
+        if(other>.0001&&y<hip-.22*len){
+          const merged=new Map();for(let k=0;k<4;k++){let z=J.get(i,k),n=names[z]||'',w=W.get(i,k);if(legNames.test(n)&&((n.endsWith('.R')?signR:signL)!==side)){z=id.get(n.slice(0,-1)+(side===signR?'R':'L'))??z;}merged.set(z,(merged.get(z)||0)+w);}
+          const top=[...merged].sort((a,b)=>b[1]-a[1]),total=top.reduce((s,x)=>s+x[1],0)||1;for(let k=0;k<4;k++){J.set(i,k,top[k]?.[0]||0);W.set(i,k,(top[k]?.[1]||0)/total);}reweighted++;
+        }
+      }
+    }
+    if(!edited.has(a.POSITION)){
+      edited.add(a.POSITION);const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];for(let i=0;i<P.a.count;i++)for(let k=0;k<3;k++){const v=P.get(i,k);min[k]=Math.min(min[k],v);max[k]=Math.max(max[k],v);}P.a.min=min;P.a.max=max;
+    }
+    if(kind==='ivy'&&p.indices!==undefined&&!indexEdited.has(p.indices)){
+      const I=access(p.indices);let out=0;
+      for(let i=0;i<I.a.count;i+=3){const f=[I.get(i),I.get(i+1),I.get(i+2)];const signs=f.map(k=>region[k]);
+        if(signs.includes(-1)&&signs.includes(1)&&f.every(k=>P.get(k,1)<hip-.24*len)){bridges++;continue;}
+        for(const k of f)I.set(out++,0,k);
+      }
+      I.a.count=out;delete I.a.min;delete I.a.max;indexEdited.add(p.indices);
+    }
+  }
+  console.info('Partner leg repair',{kind,moved,reweighted,bridges,hip,knee,foot,amount});
+  return encodeRigGLB(j,bin).buffer;
+}
+
 function attachHarleyClips(ivyBuffer,harleyBuffer){
   const target=readRigGLB(ivyBuffer), source=readRigGLB(harleyBuffer);
   const j=target.json,r=source.json;
@@ -494,7 +564,7 @@ async function loadIvyPartner(buffer,persist=true){
   try{
     statusLine.textContent='Fitting Ivy · loading shared animations…';
     const response=await fetch(harleyRigURL);if(!response.ok)throw Error('Harley animation source unavailable');
-    const fitted=attachHarleyClips(buffer,await response.arrayBuffer());
+    const fitted=attachHarleyClips(correctPartnerLegs(buffer,'ivy'),await response.arrayBuffer());
     if(token!==partnerImportToken||owner!==activeCharacters)return;
     objectURL=URL.createObjectURL(new Blob([fitted],{type:'model/gltf-binary'}));
     container=await B.SceneLoader.LoadAssetContainerAsync('',objectURL,s,null,'.glb');
@@ -737,7 +807,7 @@ async function loadHarleyCandidate(buffer,persist=true){
   try{
     statusLine.textContent='Fitting Harley V2 locally…';
     const response=await fetch(harleyRigURL);if(!response.ok)throw Error('Animation template unavailable');
-    const rig=await response.arrayBuffer(),fitted=fitHarleyV2(buffer,rig),animated=attachHarleyClips(fitted,rig);
+    const rig=await response.arrayBuffer(),fitted=fitHarleyV2(buffer,rig),animated=attachHarleyClips(correctPartnerLegs(fitted,'harley-v2'),rig);
     if(token!==harleyCandidateToken||owner!==activeCharacters)return;
     url=URL.createObjectURL(new Blob([animated],{type:'model/gltf-binary'}));
     asset=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');
