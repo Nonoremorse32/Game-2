@@ -41,6 +41,8 @@ def review(url, output, release):
         (output / "loaded-model.txt").write_text(proof)
 
         expected_status = "Harley + Ivy ready" if release.get("ivyPath") else "Character ready"
+        if release.get("harleyV2Path"):
+            expected_status = "Harley + Ivy + Harley V2 ready"
         expect(page.locator("#status")).to_contain_text(expected_status, timeout=45_000)
         expect(page.locator("#view")).to_be_visible()
         expect(page.locator("#release")).to_contain_text("Build " + release["version"])
@@ -69,7 +71,7 @@ def review(url, output, release):
         page.keyboard.up("Shift")
         page.keyboard.up("w")
         page.wait_for_function("s.animationGroups.some(g => g.name === 'player-Idle' && g.isPlaying)")
-        assert page.evaluate(r"""() => s.skeletons.length === 2 && s.skeletons.every(skeleton =>
+        assert page.evaluate(r"""() => s.skeletons.length === actors.length && s.skeletons.every(skeleton =>
           skeleton.bones.filter(bone => /(?:Index|Middle|Ring|Little|Thumb)[123]\.[RL]$/.test(bone.name)).length === 30 &&
           skeleton.bones.filter(bone => /(?:Hair|ChestSoft|HipSoft)\.[RL]$/.test(bone.name)).length === 6)
         """)

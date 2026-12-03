@@ -28,6 +28,10 @@ def verify(base_url, public, expected):
         ivy_digest = hashlib.sha256(read(urljoin(base_url, expected["ivyPath"]))).hexdigest()
         if ivy_digest != expected["ivySha256"]:
             raise ValueError(f"Preview Ivy SHA-256 is {ivy_digest}, expected {expected['ivySha256']}")
+    if expected.get("harleyV2Path"):
+        digest = hashlib.sha256(read(urljoin(base_url, expected["harleyV2Path"]))).hexdigest()
+        if digest != expected["harleyV2Sha256"]:
+            raise ValueError("Preview Harley V2 differs from the fitted asset")
     if read(base_url) != (public / "index.html").read_bytes():
         raise ValueError("Preview HTML differs from this build")
     actual = hashlib.sha256(read(urljoin(base_url, expected["modelPath"]))).hexdigest()

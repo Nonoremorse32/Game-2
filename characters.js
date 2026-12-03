@@ -557,6 +557,46 @@ async function savedPartner(mode,data,key='ivy'){
     tx.oncomplete=()=>resolve(q.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
   });}finally{db.close();}
 }
+const ivyAsset = 'assets/ivy.glb';
+const harleyV2Asset = 'assets/harley-v2.glb';
+
+async function loadRigAsset(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw Error('Character asset unavailable: ' + response.status);
+  return response.arrayBuffer();
+}
+
+async function rigDigest(data) {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  return Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
+}
+
+async function currentHarleySculpt(buffer, rig) {
+  const {json, bin} = readRigGLB(buffer);
+  if (json.extras?.sculptRevision === 37) return buffer;
+  const primitive = json.meshes?.[0]?.primitives?.[0];
+  const pos = json.accessors?.[primitive?.attributes?.POSITION];
+  if (pos?.count === 19834 && pos.componentType === 5126 && pos.type === 'VEC3') {
+    const view = json.bufferViews[pos.bufferView];
+    const start = (view.byteOffset || 0) + (pos.byteOffset || 0);
+    if (!view.byteStride || view.byteStride === 12) {
+      const digest = await rigDigest(bin.subarray(start, start + 12 * pos.count));
+      if (digest === '5764cf1a9b9432d40082810c0ee6b766bf42971cb91d0bb718f8ef1de28bc6ad' ||
+          digest === '5b3247732158db7675e007cfa9becd8d32afc8b88323905c166356fe809002c4') {
+        return loadRigAsset(harleyV2Asset);
+      }
+    }
+  }
+  return paintHarleyV2(fitHarleyV2(buffer,rig));
+}
+
+const earlierIvyAssets = new Set([
+  'e5e009dcd3f050f6b3ba55d680b286608d31be7aaf15a2fe642cdcbce369878c',
+  'bc1fcf65e79989cbbbb3666767d677cf7a2c862c3c310c269b7bb0db3bab010c',
+  'ec42f72d79794f24161379a956d6a240b0e7a78d7fec96fda812002d4d6d2a62',
+  'c0522aad98820a91298b6b20741b7a2bb162db7e38fe16e5537b9801babec0f5'
+]);
+
 async function loadIvyPartner(buffer,persist=true){
   if(!activeCharacters?.replacePartner||!harleyRigURL){statusLine.textContent='Wait for Harley to finish loading, then import Ivy';return;}
   const token=++partnerImportToken, owner=activeCharacters;
@@ -564,6 +604,7 @@ async function loadIvyPartner(buffer,persist=true){
   try{
     statusLine.textContent='Fitting Ivy · loading shared animations…';
     const response=await fetch(harleyRigURL);if(!response.ok)throw Error('Harley animation source unavailable');
+    if (readRigGLB(buffer).json.extras?.sculptRevision !== 37 && earlierIvyAssets.has(await rigDigest(buffer))) buffer = await loadRigAsset(ivyAsset);
     const fitted=attachHarleyClips(correctPartnerLegs(buffer,'ivy'),await response.arrayBuffer());
     if(token!==partnerImportToken||owner!==activeCharacters)return;
     objectURL=URL.createObjectURL(new Blob([fitted],{type:'model/gltf-binary'}));
@@ -586,7 +627,7 @@ async function restoreIvy(){
   if(partnerImportToken!==0)return;
   if(!data){
     try{
-      const response=await fetch('assets/ivy.glb');
+      const response=await fetch(ivyAsset);
       if(response.ok){
         const candidate=await response.arrayBuffer();
         if(candidate.byteLength>=20&&new DataView(candidate).getUint32(0,true)===0x46546c67)data=candidate;
@@ -905,7 +946,7 @@ async function loadHarleyCandidate(buffer,persist=true){
   try{
     statusLine.textContent='Fitting Harley V2 locally…';
     const response=await fetch(harleyRigURL);if(!response.ok)throw Error('Animation template unavailable');
-    const rig=await response.arrayBuffer(),fitted=paintHarleyV2(fitHarleyV2(buffer,rig)),animated=attachHarleyClips(correctPartnerLegs(fitted,'harley-v2'),rig);
+    const rig=await response.arrayBuffer(),fitted=await currentHarleySculpt(buffer,rig),animated=attachHarleyClips(correctPartnerLegs(fitted,'harley-v2'),rig);
     if(token!==harleyCandidateToken||owner!==activeCharacters)return;
     url=URL.createObjectURL(new Blob([animated],{type:'model/gltf-binary'}));
     asset=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');
@@ -923,11 +964,19 @@ document.getElementById('harley-v2-file').onchange=async event=>{
   try{await loadHarleyCandidate(await file.arrayBuffer());}catch(e){console.error(e);statusLine.textContent='Harley V2 import failed · '+e.message;}
 };
 document.getElementById('harley-v2-reset').onclick=async()=>{
-  ++harleyCandidateToken;try{await savedPartner('delete',null,'harley-v2');}catch(e){console.warn(e);}
+  ++harleyCandidateToken;try{await savedPartner('put',false,'harley-v2');}catch(e){console.warn(e);}
   activeCharacters?.removeThird?.();statusLine.textContent='Harley + Ivy ready · third character removed';
 };
-async function restoreHarleyCandidate(){
-  try{const data=await savedPartner('get',null,'harley-v2');if(data)await loadHarleyCandidate(data,false);}catch(e){console.warn('Candidate restore failed',e);}
+async function restoreHarleyCandidate() {
+  const token = harleyCandidateToken, owner = activeCharacters;
+  let data;
+  try { data = await savedPartner('get', null, 'harley-v2'); }
+  catch (error) { console.warn('Harley V2 storage unavailable', error); }
+  if (data === false || token !== harleyCandidateToken || owner !== activeCharacters) return;
+  try {
+    const buffer = data || await loadRigAsset(harleyV2Asset);
+    if (token === harleyCandidateToken && owner === activeCharacters) await loadHarleyCandidate(buffer, false);
+  } catch (error) { console.warn('Harley V2 restore failed', error); }
 }
 
 loadCharacters('assets/character.glb');

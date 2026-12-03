@@ -32,7 +32,10 @@ let characters = replaceMarker(characterSource,
   "loadCharacters('assets/character.glb');", `loadCharacters('${modelPath}');`);
 const ivy = await readFile('assets/ivy.glb').catch(e=>{if(e.code==='ENOENT')return null;throw e;});
 const ivyPath = ivy ? 'assets/' + digestName('ivy','glb',ivy) : null;
-if(ivyPath) characters = replaceMarker(characters,"fetch('assets/ivy.glb')",`fetch('${ivyPath}')`);
+if(ivyPath) characters = replaceMarker(characters,"'assets/ivy.glb'",`'${ivyPath}'`);
+const harleyV2 = await readFile('assets/harley-v2.glb');
+const harleyV2Path = 'assets/' + digestName('harley-v2', 'glb', harleyV2);
+characters = replaceMarker(characters, "'assets/harley-v2.glb'", `'${harleyV2Path}'`);
 const characterPath = digestName('characters', 'js', characters);
 const motionPath = digestName('motion', 'js', motion);
 let html = replaceMarker(htmlSource, 'src="characters.js"', `src="${characterPath}"`);
@@ -40,7 +43,7 @@ html = replaceMarker(html, 'src="motion.js"', `src="${motionPath}"`);
 html = replaceMarker(html, '<small id="release"></small>',
   `<small id="release">Build ${version} · Commit ${commit.slice(0, 7)} · Model ${digest(model).slice(0, 8)}</small>`);
 
-const release = { version, commit, modelPath, modelSha256: digest(model), ...(ivyPath ? {ivyPath,ivySha256:digest(ivy)} : {}) };
+const release = { version, commit, modelPath, modelSha256: digest(model), harleyV2Path, harleyV2Sha256: digest(harleyV2), ...(ivyPath ? {ivyPath,ivySha256:digest(ivy)} : {}) };
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist/assets', { recursive: true });
 await Promise.all([
@@ -50,6 +53,7 @@ await Promise.all([
   writeFile('dist/' + characterPath, characters),
   writeFile('dist/' + motionPath, motion),
   writeFile('dist/' + modelPath, model),
+  writeFile('dist/' + harleyV2Path, harleyV2),
   ...(ivyPath ? [writeFile('dist/' + ivyPath, ivy)] : []),
   writeFile('dist/release.json', JSON.stringify(release, null, 2) + '\n'),
   writeFile('dist/_headers', '/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n'),
