@@ -604,7 +604,8 @@ document.getElementById('file').onchange = event => {
 function fitHarleyV2(rawBuffer, rigBuffer) {
   const {json:raw,bin:rb}=readRigGLB(rawBuffer);
   const {json:rig}=readRigGLB(rigBuffer);
-  if(raw.extras?.game2Rig==='harley-compatible'&&raw.skins?.length)return rawBuffer;
+  const oldFit=raw.extras?.game2Rig==='harley-compatible'&&raw.skins?.length;
+  if(oldFit&&raw.extras?.fitRevision===2)return rawBuffer;
   const primitive=raw.meshes?.[0]?.primitives?.[0];
   if(!primitive||raw.meshes.length!==1||raw.meshes[0].primitives.length!==1)throw Error('Select the original Harley V2 sculpt GLB');
   function accessor(id,width) {
@@ -614,7 +615,9 @@ function fitHarleyV2(rawBuffer, rigBuffer) {
     const stride=v.byteStride||size*width,off=(v.byteOffset||0)+(a.byteOffset||0);
     return {count:a.count,get(i,k=0){const p=off+i*stride+k*size;return a.componentType===5126?d.getFloat32(p,true):a.componentType===5125?d.getUint32(p,true):a.componentType===5123?d.getUint16(p,true):d.getUint8(p);}};
   }
-  const pos=accessor(primitive.attributes.POSITION,3), ind=accessor(primitive.indices,1);
+  const sourcePos=accessor(primitive.attributes.POSITION,3), ind=accessor(primitive.indices,1);
+  const pos={count:sourcePos.count,get(i,k){const v=sourcePos.get(i,k);return oldFit?(v-[.02,.11,0][k])/.94:v;}};
+  const oldColor=oldFit&&primitive.attributes.COLOR_0!==undefined?accessor(primitive.attributes.COLOR_0,3):null;
   if(pos.count!==19834||ind.count!==120000)throw Error('This fitting preset is for the supplied Harley V2 (19,834 vertices)');
   const P=new Float32Array(pos.count*3),N=new Float32Array(P.length),C=new Float32Array(P.length),J=new Uint16Array(pos.count*4),W=new Float32Array(J.length),I=new Uint32Array(ind.count);
   const norm=(a)=>Math.hypot(...a),sub=(a,b)=>a.map((v,k)=>v-b[k]),add=(a,b)=>a.map((v,k)=>v+b[k]),mul=(a,k)=>a.map(v=>v*k),dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),cl=(x,a,b)=>Math.max(a,Math.min(b,x)),smooth=x=>{x=cl(x,0,1);return x*x*(3-2*x);};
@@ -637,14 +640,14 @@ function fitHarleyV2(rawBuffer, rigBuffer) {
   const old=new Map(),now=new Map();
   function orig(i){if(old.has(i))return old.get(i);const n=nodes[i],p=parents.get(i);if(n.matrix||n.rotation?.some((v,k)=>Math.abs(v-[0,0,0,1][k])>1e-5)||n.scale?.some(v=>Math.abs(v-1)>1e-5))throw Error('Unexpected rig rest transform');const q=add(n.translation||[0,0,0],p===undefined?[0,0,0]:orig(p));old.set(i,q);return q;}
   nodes.forEach((n,i)=>orig(i));
-  const loc={Pelvis:[0,-.12,0],Spine:[0,.10,-.015],Neck:[0,.45,-.025],Head:[0,.56,-.02]};
+  const loc={Pelvis:[-.012,-.105,-.025],Spine:[-.012,.10,-.012],Neck:[-.012,.445,-.02],Head:[-.012,.535,-.025]};
   for(const side of ['R','L']){
     const d=side==='R'?-1:1;
-    const points={Thigh:[.105,-.16,0],Shin:[.195,-.55,.035],Foot:[.278,-.93,-.01],Toe:[.288,-.97,.12],UpperArm:[.145,.405,-.015],Forearm:[.255,.075,0],Hand:[.367,-.225,.015],Hair:[.31,.855,-.07],HairMid:[.42,.62,-.09],HairTip:[.36,.36,-.11]};
-    for(const [key,p] of Object.entries(points))loc[key+'.'+side]=[d*p[0],p[1],p[2]];
+    const points={Thigh:[.105,-.16,.005],Shin:[.145,-.55,.018],Foot:[.215,-.935,-.025],Toe:[.23,-.975,.105],UpperArm:[.145,.395,-.018],Forearm:[.228,.095,-.01],Hand:[.354,-.218,.005],Hair:[.27,.855,-.06],HairMid:[.418,.66,-.075],HairTip:[.36,.345,-.075],ChestSoft:[.087,.285,.105],HipSoft:[.135,-.09,-.075]};
+    for(const [key,p] of Object.entries(points))loc[key+'.'+side]=[-.012+d*p[0],p[1],p[2]];
     const base=names.get('Hand.'+side), hand=orig(base);
     for(const [i,n] of nodes.entries())if(new RegExp('^(Index|Middle|Ring|Little|Thumb)[123]\\.'+side+'$').test(n.name)){
-      const v=sub(orig(i),hand);loc[n.name]=add(loc['Hand.'+side],[d*Math.max(0,Math.abs(v[0])*.65+Math.abs(v[1])*.32),v[1]*.58,v[2]*.62]);
+      const v=sub(orig(i),hand);loc[n.name]=add(loc['Hand.'+side],[d*(Math.abs(v[0])*.55+Math.abs(v[1])*.44),v[1]*.42,v[2]*.66]);
     }
   }
   function fitted(i){if(now.has(i))return now.get(i);const n=nodes[i],p=parents.get(i);let q=loc[n.name]?transform(loc[n.name]):p!==undefined?add(fitted(p),mul(sub(orig(i),orig(p)),.90)):orig(i);now.set(i,q);return q;}
@@ -656,22 +659,62 @@ function fitHarleyV2(rawBuffer, rigBuffer) {
     const v=sub(end,start),t=cl(dot(sub(p,start),v)/Math.max(1e-12,dot(v,v)),0,1),dist=norm(sub(p,add(start,mul(v,t))));a.push({k,w:1/Math.pow(dist+.022,4)});}return a;}
   function assign(i,weights){weights.sort((a,b)=>b.w-a.w);const top=weights.slice(0,4),sum=top.reduce((s,a)=>s+a.w,0);if(!sum)throw Error('No skin influence');for(let k=0;k<4;k++){J[i*4+k]=top[k]?.k||0;W[i*4+k]=(top[k]?.w||0)/sum;}}
   const skin=[.88,.72,.66],blonde=[.93,.75,.39],pink=[.89,.15,.36],blue=[.12,.48,.86],mix=(a,b,t)=>a.map((x,k)=>x*(1-t)+b[k]*t);
+  const region=new Uint8Array(pos.count), handNames=['Index1','Index2','Index3','Middle1','Middle2','Middle3','Ring1','Ring2','Ring3','Little1','Little2','Little3','Thumb1','Thumb2','Thumb3'];
+  const weighted=(arr,f)=>arr.map(v=>({k:v.k,w:v.w*f}));
+  const distanceTo=(p,a,b)=>{const v=sub(b,a),t=cl(dot(sub(p,a),v)/Math.max(1e-12,dot(v,v)),0,1);return norm(sub(p,add(a,mul(v,t))));};
   for(let i=0;i<pos.count;i++){
-    const x=pos.get(i,0),y=pos.get(i,1),z=pos.get(i,2),p=[P[i*3],P[i*3+1],P[i*3+2]],a=Math.abs(x+.01),side=x<-.01?'R':'L',sideNames=names=>names.map(n=>n+'.'+side);
-    let group,color=skin;
+    const x=pos.get(i,0),y=pos.get(i,1),z=pos.get(i,2),p=[P[i*3],P[i*3+1],P[i*3+2]],a=Math.abs(x+.012),side=x<-.012?'R':'L',sideNames=names=>names.map(n=>n+'.'+side);
+    let weights,color=skin;
     const hair=y>.275&&a>(y>.50?.235:.25);
-    if(hair){group=sideNames(['Hair','HairMid','HairTip']);color=mix(blonde,side==='R'?pink:blue,smooth((.75-y)/.39));}
-    else if(y>.49){group=['Head'];if(z<-.07||y>.89)color=blonde;}
-    else if(y>.41&&a<.14)group=['Neck','Head','Spine'];
-    else if(y<-.18&&a<.29+Math.max(0,-y-.4)*.15)group=sideNames(['Thigh','Shin','Foot','Toe']);
-    else if(y<.45&&y>-.34&&a>.17+Math.max(0,.38-y)*.29){
-      group=sideNames(['UpperArm','Forearm','Hand']);
-      if(y<-.18)group.push(...sideNames(['Index1','Index2','Index3','Middle1','Middle2','Middle3','Ring1','Ring2','Ring3','Little1','Little2','Little3','Thumb1','Thumb2','Thumb3']));
-      if(y>.34)group.push('Spine');
-    }else if(y<-.15)group=sideNames(['Thigh','Shin','Foot']);
-    else group=['Pelvis','Spine','Neck',...(y<-.06?sideNames(['Thigh']):[])];
-    assign(i,options(group,p));C.set(color,i*3);
+    if(hair){
+      region[i]=side==='R'?1:2;weights=options([...sideNames(['Hair','HairMid','HairTip']),'Head'],p);
+      // Keep pigtails independent of arm and torso bones; only root blends into head.
+      weights=weights.map(v=>({k:v.k,w:v.w*(v.k===jointId.get('Head')?smooth((y-.70)/.15)*.65:1)}));
+      color=mix(blonde,side==='R'?pink:blue,smooth((.75-y)/.39));
+    }else if(y>.49){region[i]=3;weights=options(['Head'],p);if(z<-.07||y>.89)color=blonde;}
+    else if(y>.41&&a<.14){region[i]=3;weights=options(['Neck','Head','Spine'],p);}
+    else {
+      const armDist=Math.min(distanceTo(p,transform(loc['UpperArm.'+side]),transform(loc['Forearm.'+side])),distanceTo(p,transform(loc['Forearm.'+side]),transform(loc['Hand.'+side])));
+      const armMask=smooth((a-(.125+Math.max(0,.35-y)*.34))/.065)*smooth((.135-armDist)/.055);
+      const handMask=y<-.15&&a>.285&&y>-.36;
+      if(handMask){region[i]=side==='R'?4:5;weights=options(sideNames(['Hand',...handNames]),p);}
+      else if(y>-.30&&y<.45&&armMask>.12){
+        region[i]=side==='R'?4:5;const arm=options(sideNames(['UpperArm','Forearm','Hand']),p),body=options(['Spine','Pelvis','Neck'],p);
+        weights=[...weighted(arm,armMask),...weighted(body,(1-armMask)*.45)];
+      }else if(y<-.18){
+        region[i]=side==='R'?6:7;
+        weights=options(sideNames(['Thigh','Shin','Foot','Toe']),p);
+        if(y>-.32)weights.push(...weighted(options(['Pelvis'],p),smooth((y+.32)/.14)*.6));
+      }else{
+        region[i]=8;weights=options(['Pelvis','Spine','Neck',...(y<-.06?sideNames(['Thigh']):[])],p);
+        // Give existing auxiliary deformation joints localized, blended weights instead of zero influence.
+        const upperMask=smooth((y-.18)/.08)*smooth((.39-y)/.06)*smooth((z-.035)/.07)*smooth((.18-a)/.05);
+        const lowerMask=smooth((y+.20)/.065)*smooth((.025-y)/.065)*smooth((-.015-z)/.07)*smooth((.22-a)/.06);
+        const aux=upperMask>.02?'ChestSoft':lowerMask>.02?'HipSoft':null;
+        const amount=aux==='ChestSoft'?upperMask:lowerMask;
+        if(aux){const k=jointId.get(aux+'.'+side);if(k!==undefined){const total=weights.reduce((s,v)=>s+v.w,0);weights=weighted(weights,1-amount*.48);weights.push({k,w:total*amount*.48});}}
+      }
+    }
+    assign(i,weights);C.set(oldColor?[oldColor.get(i,0),oldColor.get(i,1),oldColor.get(i,2)]:color,i*3);
   }
+  // Smooth adjacent weights at body joints without bleeding across the isolated hair or opposite limbs.
+  const adjacency=Array.from({length:pos.count},()=>new Set());
+  for(let i=0;i<I.length;i+=3){const a=I[i],b=I[i+1],c=I[i+2];adjacency[a].add(b).add(c);adjacency[b].add(a).add(c);adjacency[c].add(a).add(b);}
+  const compatible=(a,b)=>a===b||(a===8&&b>=4)||(b===8&&a>=4)||(a===3&&b===8)||(a===8&&b===3);
+  for(let pass=0;pass<2;pass++){
+    const prevJ=J.slice(),prevW=W.slice();
+    for(let i=0;i<pos.count;i++){
+      if(region[i]===1||region[i]===2||region[i]===3)continue;
+      const ns=[...adjacency[i]].filter(n=>compatible(region[i],region[n]));if(!ns.length)continue;
+      const weights=new Map();const addWeight=(n,f)=>{for(let k=0;k<4;k++){const j=prevJ[n*4+k];weights.set(j,(weights.get(j)||0)+prevW[n*4+k]*f);}};
+      addWeight(i,.76);for(const n of ns)addWeight(n,.24/ns.length);
+      assign(i,[...weights].map(([k,w])=>({k,w})));
+    }
+  }
+  const used=new Set();for(let i=0;i<J.length;i++)if(W[i]>.001)used.add(J[i]);
+  for(const name of ['Head','Spine','Pelvis','UpperArm.L','UpperArm.R','Forearm.L','Forearm.R','Hand.L','Hand.R','Thigh.L','Thigh.R','Shin.L','Shin.R','Foot.L','Foot.R','Hair.L','Hair.R'])if(!used.has(jointId.get(name)))throw Error('No mesh influence for '+name);
+  for(let i=0;i<W.length;i+=4){const total=W[i]+W[i+1]+W[i+2]+W[i+3];if(!Number.isFinite(total)||Math.abs(total-1)>.0001)throw Error('Invalid normalized skin weights');}
+
   const IBM=new Float32Array(joints.length*16);
   joints.forEach((j,i)=>{const p=fitted(j),o=i*16;IBM[o]=IBM[o+5]=IBM[o+10]=IBM[o+15]=1;for(let k=0;k<3;k++)IBM[o+12+k]=-p[k];});
   const meshNode=rig.nodes.findIndex(n=>n.skin===0&&n.mesh!==undefined);
@@ -683,7 +726,7 @@ function fitHarleyV2(rawBuffer, rigBuffer) {
   const attrs={POSITION:put(P,'VEC3',5126,pos.count,34962,min,max),NORMAL:put(N,'VEC3',5126,pos.count,34962),COLOR_0:put(C,'VEC3',5126,pos.count,34962),JOINTS_0:put(J,'VEC4',5123,pos.count,34962),WEIGHTS_0:put(W,'VEC4',5126,pos.count,34962)};
   const indices=put(I,'SCALAR',5125,I.length,34963),inverseBindMatrices=put(IBM,'MAT4',5126,joints.length);
   const bin=new Uint8Array(end);for(const part of parts)bin.set(part.bytes,part.at);
-  const json={asset:{version:'2.0',generator:'Game2 sculpt-first local candidate'},extras:{game2Rig:'harley-compatible'},scene:rig.scene||0,scenes:rig.scenes,nodes,skins:[{joints,inverseBindMatrices,...(rig.skins[0].skeleton!==undefined?{skeleton:rig.skins[0].skeleton}:{})}],meshes:[{primitives:[{attributes:attrs,indices,material:0}]}],materials:[{name:'Harley V2 provisional paint',pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],metallicFactor:0,roughnessFactor:.72}}],buffers:[{byteLength:bin.length}],bufferViews:views,accessors:acc};
+  const json={asset:{version:'2.0',generator:'Game2 sculpt-first local candidate'},extras:{game2Rig:'harley-compatible',fitRevision:2},scene:rig.scene||0,scenes:rig.scenes,nodes,skins:[{joints,inverseBindMatrices,...(rig.skins[0].skeleton!==undefined?{skeleton:rig.skins[0].skeleton}:{})}],meshes:[{primitives:[{attributes:attrs,indices,material:0}]}],materials:[{name:'Harley V2 provisional paint',pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],metallicFactor:0,roughnessFactor:.72}}],buffers:[{byteLength:bin.length}],bufferViews:views,accessors:acc};
   return encodeRigGLB(json,bin).buffer;
 }
 let harleyCandidateToken=0;
@@ -700,11 +743,11 @@ async function loadHarleyCandidate(buffer,persist=true){
     asset=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');
     if(token!==harleyCandidateToken||owner!==activeCharacters)return;
     if(!asset.skeletons.length||asset.animationGroups.length<3)throw Error('Candidate animation rig failed to load');
-    candidate=instantiateActor(asset,thirdRoot,'third-',false,true);
+    candidate=instantiateActor(asset,thirdRoot,'third-',true,false);
     if(!candidate.joint('Hand.R')||!candidate.joint('Head')||!candidate.joint('HairTip.L'))throw Error('Candidate joints missing');
     owner.replaceThird(candidate,asset);candidate=null;asset=null;
     statusLine.textContent='Harley + Ivy + Harley V2 ready';
-    if(persist)try{await savedPartner('put',fitted,'harley-v2');}catch(e){statusLine.textContent+=' · not saved on device';}
+    if(persist||fitted!==buffer)try{await savedPartner('put',fitted,'harley-v2');}catch(e){statusLine.textContent+=' · not saved on device';}
   }finally{candidate?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
 }
 document.getElementById('harley-v2-file').onchange=async event=>{
