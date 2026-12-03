@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>Game 2 • Character Lab</title><style>*{box-sizing:border-box}body{margin:0;background:#15231d;color:white;font:15px system-ui;touch-action:none}canvas{width:100vw;height:100dvh;display:block;touch-action:none}#release{display:block;font:11px system-ui;margin-top:4px;color:#c4dacc}#release:empty{display:none}#hud{position:absolute;top:12px;left:12px;background:#14251ddb;padding:12px;border-radius:12px;max-width:90vw}#pad{position:absolute;bottom:24px;left:24px;width:132px;height:132px;border:2px solid #ffffff66;border-radius:50%;background:#0004;touch-action:none}#knob{position:absolute;left:43px;top:43px;width:44px;height:44px;border-radius:50%;background:#fff9;pointer-events:none}button,label{display:inline-block;background:#395d49;color:white;border:0;border-radius:7px;padding:9px;margin-top:6px}#run{position:absolute;right:24px;bottom:42px;padding:22px}#greet{position:absolute;right:24px;bottom:122px;padding:12px}#jump,#dance,#drag,#hug{position:absolute;right:24px;bottom:172px;padding:12px}#dance{bottom:222px}#drag{bottom:272px}#hug{bottom:322px}#playtap{position:absolute;right:24px;bottom:372px;padding:12px}#playtap:disabled{opacity:.45}#drag:disabled,#hug:disabled{display:none}#greet:disabled{opacity:.48}input{display:none}</style><script src="https://cdn.babylonjs.com/babylon.js"></script><script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script><style>
 body{position:relative;isolation:isolate;background:#92b8cf}#view{position:relative;z-index:0}
 #pad,#run,#greet,#jump,#dance,#drag,#hug,#playtap,#pause-menu-button{z-index:7}
-#tv-live{position:fixed;z-index:6;background:#000;overflow:hidden;touch-action:manipulation}
+#tv-live{position:fixed;left:0;top:0;width:480px;height:408px;z-index:6;background:#000;overflow:hidden;touch-action:manipulation;transform-origin:0 0}
 #tv-live[hidden],#tv-watch-controls[hidden]{display:none!important}
 #tv-live iframe{display:block;width:100%;height:100%;border:0}
 #tv-watch-controls{position:fixed;z-index:16;left:8px;right:8px;bottom:max(8px,env(safe-area-inset-bottom));background:#14251df2;padding:8px;border-radius:9px;text-align:center;touch-action:manipulation}
@@ -149,7 +149,7 @@ spawnDefaultWaterGun();
 let paused=false,firstPerson=false,pauseHeld=false,thirdCamera={alpha:cam.alpha,beta:cam.beta,radius:cam.radius},hiddenPlayerMeshes=new Map();
 const menuButton=document.createElement('button');menuButton.id='pause-menu-button';menuButton.textContent='Ⅱ  Menu';menuButton.style.cssText='position:fixed;top:max(10px,env(safe-area-inset-top));right:12px;z-index:12;margin:0;padding:11px 13px;touch-action:manipulation';document.body.append(menuButton);
 const pauseOverlay=document.createElement('div');pauseOverlay.id='pause-overlay';pauseOverlay.hidden=true;pauseOverlay.style.cssText='display:none;position:fixed;inset:0;z-index:30;background:#0b1918dc;align-items:center;justify-content:center;touch-action:manipulation;padding:20px';
-pauseOverlay.innerHTML='<div style="width:min(100%,340px);background:#223b30;border:1px solid #739181;border-radius:16px;padding:24px;text-align:center"><h2 style="margin:0 0 7px">Paused</h2><p style="color:#c2d9cb;margin:0 0 17px">Game 2 · Settings</p><button id="camera-toggle" style="display:block;width:100%;padding:15px">Camera: Third person</button><button id="refresh-game" style="display:block;width:100%;padding:15px">Refresh game / latest update</button><div id="radio-settings"><strong>TV radio</strong><div><button id="tv-prev" disabled>Back</button><button id="tv-toggle" disabled>Play / pause</button><button id="tv-skip" disabled>Next</button><button id="tv-off">Off</button></div><div><label for="tv-volume" style="margin:0;padding:0;background:none">Volume</label> <input id="tv-volume" type="range" min="0" max="100" value="15" aria-label="TV volume"></div><small style="display:block;color:#c4dacc">Watch opens the TV close-up. A visible mini-player continues playback when you leave.</small></div><button id="resume-game" style="display:block;width:100%;padding:15px;background:#678f72">Resume game</button><small style="display:block;margin-top:12px;color:#c4dacc">Refreshing restarts the current play session.</small></div>';
+pauseOverlay.innerHTML='<div style="width:min(100%,340px);background:#223b30;border:1px solid #739181;border-radius:16px;padding:24px;text-align:center"><h2 style="margin:0 0 7px">Paused</h2><p style="color:#c2d9cb;margin:0 0 17px">Game 2 · Settings</p><button id="camera-toggle" style="display:block;width:100%;padding:15px">Camera: Third person</button><button id="refresh-game" style="display:block;width:100%;padding:15px">Refresh game / latest update</button><div id="radio-settings"><strong>TV radio</strong><div><button id="tv-prev" disabled>Back</button><button id="tv-toggle" disabled>Play / pause</button><button id="tv-skip" disabled>Next</button><button id="tv-off">Off</button></div><div><label for="tv-volume" style="margin:0;padding:0;background:none">Volume</label> <input id="tv-volume" type="range" min="0" max="100" value="15" aria-label="TV volume"></div><small style="display:block;color:#c4dacc">Watch opens the TV close-up. Video is displayed only on the actual television screen.</small></div><button id="resume-game" style="display:block;width:100%;padding:15px;background:#678f72">Resume game</button><small style="display:block;margin-top:12px;color:#c4dacc">Refreshing restarts the current play session.</small></div>';
 document.body.append(pauseOverlay);
 const reticle=document.createElement('div');reticle.textContent='+';reticle.style.cssText='display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font:26px system-ui;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;z-index:5';document.body.append(reticle);
 function firstLook(){return new B.Vector3(-Math.cos(cam.alpha)*Math.sin(cam.beta),-Math.cos(cam.beta),-Math.sin(cam.alpha)*Math.sin(cam.beta)).normalize()}
@@ -242,7 +242,7 @@ const panel=document.createElement('div');panel.id='tv-watch-controls';panel.hid
 propButton.id='tv-prop-button';
 const ids=['s1tAYmMjLdY','TkV5709EG5M','5dmQ3QWpy1Q'];
 const wc=new B.FreeCamera('tv-watch-camera',B.Vector3.Zero(),s);wc.fov=.68;wc.minZ=.025;
-let frame=null,yt=null,ready=false,loading=false,serial=0,powered=false,wanted=false,index=0,watching=false,mode='',pending=null,custom=false,timer;
+let frame=null,yt=null,ready=false,loading=false,serial=0,powered=false,wanted=false,index=0,watching=false,mode='',pending=null,custom=false,timer,screenVisible=false,pausedByScreen=false;
 try{const v=localStorage.getItem('game2.radio.volume');if(v!==null&&Number.isFinite(Number(v)))vol.value=String(Math.min(100,Math.max(0,Number(v))));}catch(_){}
 const note=t=>{hint.textContent=t;q('tv-status-compact').textContent=t;q('watch-status').textContent=t;};
 function cmd(fn){if(ready&&yt)try{fn(yt);}catch(e){note(e.message);}}
@@ -250,35 +250,63 @@ function buttons(){document.body.classList.toggle('tv-on',powered);power.textCon
 function fitWatch(){const r=canvas.getBoundingClientRect(),center=local(0,Y,Z+.02),front=local(0,Y,Z+1).subtract(center).normalize();const bottom=panel.getBoundingClientRect().height+12;const scale=Math.min((r.width-20)/W,Math.max(200,r.height-bottom-20)/H)*.94;const dist=r.height/(2*Math.tan(wc.fov/2)*scale);const offset=bottom/2/scale;wc.position.copyFrom(center.add(front.scale(dist)).add(new B.Vector3(0,-offset,0)));wc.setTarget(center.add(new B.Vector3(0,-offset,0)));}
 function watch(on){if(watching===on)return;watching=on;panel.hidden=!on;document.body.classList.toggle('tv-watching',on);if(on){joy.x=joy.y=0;knob.style.transform='';running=false;keys={};cam.detachControl();fitWatch();s.activeCamera=wc;}else{s.activeCamera=cam;if(!paused)cam.attachControl(canvas,true);}mode='';update();}
 window.addEventListener('resize',()=>{if(watching)fitWatch();update();});
-function rectOnTV(camera){const r=canvas.getBoundingClientRect(),rw=engine.getRenderWidth(),rh=engine.getRenderHeight(),center=local(0,Y,Z+.02),front=local(0,Y,Z+1).subtract(center).normalize(),ray=center.subtract(camera.position),len=ray.length();if(len<.02||B.Vector3.Dot(ray,front)>=0)return null;
-const corners=[local(-W/2,Y+H/2,Z+.02),local(W/2,Y+H/2,Z+.02),local(W/2,Y-H/2,Z+.02),local(-W/2,Y-H/2,Z+.02)];
-const matrix=camera.getViewMatrix().multiply(camera.getProjectionMatrix());const p=corners.map(v=>{const k=B.Vector3.Project(v,B.Matrix.Identity(),matrix,camera.viewport.toGlobal(rw,rh));return {x:r.left+k.x*r.width/rw,y:r.top+k.y*r.height/rh,z:k.z};});
-if(p.some(v=>!Number.isFinite(v.x)||!Number.isFinite(v.y)||v.z<0||v.z>1))return null;
-const left=Math.min(...p.map(v=>v.x)),right=Math.max(...p.map(v=>v.x)),top=Math.min(...p.map(v=>v.y)),bottom=Math.max(...p.map(v=>v.y)),width=right-left,height=bottom-top;if(left<r.left||right>r.right||top<r.top||bottom>r.bottom||width<200||height<200)return null;
-const sorted=p.slice().sort((a,b)=>a.y-b.y),u=sorted.slice(0,2).sort((a,b)=>a.x-b.x),d=sorted.slice(2).sort((a,b)=>a.x-b.x);if(Math.max(Math.abs(u[0].y-u[1].y),Math.abs(d[0].y-d[1].y),Math.abs(u[0].x-d[0].x),Math.abs(u[1].x-d[1].x))>Math.min(width,height)*.055)return null;
-if(!watching){const hit=s.pickWithRay(new B.Ray(camera.position,ray.scale(1/len),Math.max(0,len-.08)),m=>m.isEnabled()&&m.isVisible&&m.visibility>0&&m.isPickable&&m.parent!==root);if(hit?.hit)return null;const controls=[q('hud'),q('pad'),q('run'),q('greet'),q('jump'),q('dance'),q('drag'),q('hug'),q('playtap'),q('pause-menu-button'),propButton];if(controls.some(el=>{if(!el||!el.getClientRects().length)return false;const b=el.getBoundingClientRect();return left<b.right&&right>b.left&&top<b.bottom&&bottom>b.top;}))return null;}
-return {left,top,width,height};}
-function update(){if(!powered||!frame)return;const r=canvas.getBoundingClientRect();let rect=rectOnTV(s.activeCamera||cam),nextMode='screen';
-if(!rect&&watching){const available=Math.max(200,panel.getBoundingClientRect().top-r.top-16),width=Math.min(r.width-16,Math.max(200,available*W/H)),height=Math.max(200,Math.min(available,width*H/W));rect={left:r.left+(r.width-width)/2,top:r.top+8+(available-height)/2,width,height};nextMode='watch';}
-if(!rect||paused){const hud=q('hud').getBoundingClientRect(),width=200,height=200;rect={left:r.left+8,top:Math.max(r.top+8,Math.min(hud.bottom+6,r.bottom-height-144)),width,height};nextMode='mini';}
-if(paused){rect={left:r.right-208,top:r.top+8,width:200,height:200};}
-live.style.left=Math.round(rect.left)+'px';live.style.top=Math.round(rect.top)+'px';live.style.width=Math.round(rect.width)+'px';live.style.height=Math.round(rect.height)+'px';live.style.zIndex=paused?'31':'6';live.hidden=false;
-if(nextMode!==mode){mode=nextMode;note(mode==='mini'?'TV on · visible mini-player.':'TV screen · choose a song or tap Play.');}}
+function projectTV(camera){
+ const r=canvas.getBoundingClientRect(),center=local(0,Y,Z+.012);
+ const front=local(0,Y,Z+1).subtract(center).normalize(),ray=center.subtract(camera.position),len=ray.length();
+ if(paused||document.hidden||len<.025||B.Vector3.Dot(ray,front)>=0)return null;
+ const corners=[local(W/2,Y+H/2,Z+.012),local(-W/2,Y+H/2,Z+.012),local(-W/2,Y-H/2,Z+.012),local(W/2,Y-H/2,Z+.012)];
+ const matrix=camera.getViewMatrix(true).multiply(camera.getProjectionMatrix(true));
+ let p=corners.map(v=>{const k=B.Vector3.Project(v,B.Matrix.Identity(),matrix,camera.viewport.toGlobal(r.width,r.height));return {x:r.left+k.x,y:r.top+k.y,z:k.z};});
+ if(p[0].x>p[1].x)p=[p[1],p[0],p[3],p[2]];
+ if(p.some(v=>!Number.isFinite(v.x)||!Number.isFinite(v.y)||v.z<0||v.z>1||v.x<r.left||v.x>r.right||v.y<r.top||v.y>r.bottom))return null;
+ const edge=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+ if(Math.min(edge(p[0],p[1]),edge(p[1],p[2]),edge(p[2],p[3]),edge(p[3],p[0]))<200)return null;
+ const left=Math.min(...p.map(v=>v.x)),right=Math.max(...p.map(v=>v.x)),top=Math.min(...p.map(v=>v.y)),bottom=Math.max(...p.map(v=>v.y));
+ const controls=watching?[panel]:[q('hud'),q('pad'),q('run'),q('greet'),q('jump'),q('dance'),q('drag'),q('hug'),q('playtap'),q('pause-menu-button'),propButton];
+ if(controls.some(el=>{if(!el||!el.getClientRects().length||getComputedStyle(el).visibility==='hidden')return false;const b=el.getBoundingClientRect();return left<b.right&&right>b.left&&top<b.bottom&&bottom>b.top;}))return null;
+ if(!watching){for(const target of [center,...corners]){const dir=target.subtract(camera.position),d=dir.length();if(d<=.025)return null;const hit=s.pickWithRay(new B.Ray(camera.position,dir.scale(1/d),Math.max(0,d-.025)),m=>m.isEnabled()&&m.isVisible&&m.visibility>0&&m.isPickable&&m.parent!==root);if(hit?.hit)return null;}}
+ return p;
+}
+// Map the four corners of the browser player to the four physical TV corners.
+function screenMatrix(p){
+ const [a,b,c,d]=p,dx1=b.x-c.x,dx2=d.x-c.x,dx3=a.x-b.x+c.x-d.x,dy1=b.y-c.y,dy2=d.y-c.y,dy3=a.y-b.y+c.y-d.y,den=dx1*dy2-dx2*dy1;
+ if(Math.abs(den)<1e-6)return null;
+ const g=(dx3*dy2-dx2*dy3)/den,h=(dx1*dy3-dx3*dy1)/den;
+ const m=[(b.x-a.x+g*b.x)/480,(b.y-a.y+g*b.y)/480,0,g/480,(d.x-a.x+h*d.x)/408,(d.y-a.y+h*d.y)/408,0,h/408,0,0,1,0,a.x,a.y,0,1];
+ return m.every(Number.isFinite)?m:null;
+}
+function update(){
+ if(!powered||!frame)return;
+ const p=projectTV(s.activeCamera||cam),m=p&&screenMatrix(p),show=!!m,old=screenVisible;screenVisible=show;
+ if(show){
+ // Use a regular rectangular element in the head-on view to avoid Safari 3D video compositing bugs.
+ const [a,b,c,d]=p;
+ const straight=Math.max(Math.abs(a.y-b.y),Math.abs(c.y-d.y),Math.abs(a.x-d.x),Math.abs(b.x-c.x))<.75;
+ if(straight){live.style.left=a.x+'px';live.style.top=a.y+'px';live.style.width=(b.x-a.x)+'px';live.style.height=(d.y-a.y)+'px';live.style.transform='none';}
+ else{live.style.left='0px';live.style.top='0px';live.style.width='480px';live.style.height='408px';live.style.transform='matrix3d('+m.join(',')+')';}
+ live.hidden=false;
+ if(!old&&wanted){pausedByScreen=false;cmd(player=>player.playVideo());note('TV screen · tap Play if needed.');}
+ }else{
+ if(old||!live.hidden){pausedByScreen=true;cmd(player=>player.pauseVideo());}
+ live.hidden=true;
+ if(old)note('TV on · use Watch to see the screen.');
+ }
+}
 function attach(){if(!frame||yt||!window.YT||!YT.Player)return;const token=serial;yt=new YT.Player(frame,{events:{
-onReady(e){if(token!==serial)return;clearTimeout(timer);ready=true;e.target.setVolume(Number(vol.value));if(pending){const p=pending;pending=null;apply(p);}else if(wanted)e.target.playVideo();note('TV ready · tap Play if needed.');},
-onStateChange(e){if(token!==serial)return;if(e.data===1){wanted=true;buttons();note('TV playing · CH+ to skip.');}else if(e.data===2){wanted=false;buttons();note('TV paused.');}else if(e.data===0&&wanted&&!custom)change(1);},
+onReady(e){if(token!==serial)return;clearTimeout(timer);ready=true;e.target.setVolume(Number(vol.value));if(pending){const p=pending;pending=null;apply(p);}else if(wanted&&screenVisible)e.target.playVideo();else e.target.pauseVideo();note('TV ready · use Watch if screen is out of view.');},
+onStateChange(e){if(token!==serial)return;if(e.data===1){if(!screenVisible){pausedByScreen=true;e.target.pauseVideo();return;}wanted=true;pausedByScreen=false;buttons();note('TV playing · CH+ to skip.');}else if(e.data===2){if(!pausedByScreen&&screenVisible){wanted=false;buttons();note('TV paused.');}}else if(e.data===0&&wanted&&!custom)change(1);},
 onAutoplayBlocked(){if(token===serial)note('Tap Play on the YouTube screen.');},onError(e){if(token===serial)note('YouTube error '+e.data+' · select another video.');}}});}
 function api(){if(window.YT&&YT.Player){attach();return;}if(loading)return;loading=true;window.onYouTubeIframeAPIReady=()=>{loading=false;attach();};const t=document.createElement('script');t.src='https://www.youtube.com/iframe_api';t.async=true;t.onerror=()=>{loading=false;t.remove();note('TV controls could not load.');};document.head.append(t);}
-function start(){if(powered)return;powered=true;wanted=true;custom=false;index=0;pending=null;serial++;ready=false;buttons();screenMat.emissiveColor=B.Color3.FromHexString('#20363b');frame=document.createElement('iframe');frame.title='Game 2 television';frame.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';frame.allowFullscreen=true;frame.referrerPolicy='strict-origin-when-cross-origin';const p=new URLSearchParams({playsinline:'1',enablejsapi:'1',controls:'1',autoplay:'1'});if(location.origin!=='null')p.set('origin',location.origin);frame.src='https://www.youtube.com/embed/'+ids[index]+'?'+p;live.append(frame);update();api();timer=setTimeout(()=>{if(!ready&&powered)note('Tap Play on the TV screen.');},6500);}
-function stop(){if(!powered)return;clearTimeout(timer);serial++;powered=false;wanted=false;ready=false;pending=null;try{yt?.destroy();}catch(_){}yt=null;frame=null;live.replaceChildren();live.hidden=true;screenMat.emissiveColor=B.Color3.Black();buttons();note('TV off.');}
-function apply(item){wanted=true;buttons();if(!ready){pending=item;return;}cmd(p=>{if(item.list)p.loadPlaylist({list:item.list,listType:'playlist',index:0});else p.loadVideoById(item.id);});}
+function start(){if(powered)return;powered=true;wanted=true;custom=false;index=0;pending=null;serial++;ready=false;buttons();screenMat.emissiveColor=B.Color3.FromHexString('#20363b');frame=document.createElement('iframe');frame.title='Game 2 television';frame.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';frame.allowFullscreen=true;frame.referrerPolicy='strict-origin-when-cross-origin';const p=new URLSearchParams({playsinline:'1',enablejsapi:'1',controls:'1',autoplay:'0'});if(location.origin!=='null')p.set('origin',location.origin);frame.src='https://www.youtube.com/embed/'+ids[index]+'?'+p;live.append(frame);update();api();timer=setTimeout(()=>{if(!ready&&powered)note('Tap Play on the TV screen.');},6500);}
+function stop(){if(!powered)return;clearTimeout(timer);serial++;powered=false;wanted=false;ready=false;pending=null;try{yt?.destroy();}catch(_){}yt=null;frame=null;live.replaceChildren();live.hidden=true;screenVisible=false;pausedByScreen=false;screenMat.emissiveColor=B.Color3.Black();buttons();note('TV off.');}
+function apply(item){wanted=true;buttons();if(!ready){pending=item;return;}cmd(p=>{if(item.list){if(screenVisible)p.loadPlaylist({list:item.list,listType:'playlist',index:0});else p.cuePlaylist({list:item.list,listType:'playlist',index:0});}else if(screenVisible)p.loadVideoById(item.id);else p.cueVideoById(item.id);});}
 function change(step){if(!powered)return;if(custom){cmd(p=>step>0?p.nextVideo():p.previousVideo());return;}index=(index+step+ids.length)%ids.length;q('watch-song').value=String(index);apply({id:ids[index]});}
 function switchPower(){if(powered)stop();else start();}
 power.onclick=q('watch-power').onclick=switchPower;channel.onclick=q('watch-next').onclick=skip.onclick=()=>change(1);prev.onclick=()=>change(-1);
 q('tv-watch').onclick=()=>{watch(true);if(!powered)start();};q('watch-exit').onclick=()=>watch(false);
 q('watch-song').onchange=e=>{if(!powered)start();custom=false;index=Number(e.target.value);apply({id:ids[index]});};
 q('watch-load').onclick=()=>{try{const raw=q('watch-url').value.trim();let id='',list='';if(/^[A-Za-z0-9_-]{11}$/.test(raw))id=raw;else{const u=new URL(raw);if(!['youtube.com','www.youtube.com','m.youtube.com','music.youtube.com','youtu.be'].includes(u.hostname))throw Error('Use a YouTube link');list=u.searchParams.get('list')||'';const parts=u.pathname.split('/').filter(Boolean);id=u.hostname==='youtu.be'?parts[0]:u.searchParams.get('v')||(['embed','shorts'].includes(parts[0])?parts[1]:'')||'';}if(!/^[A-Za-z0-9_-]{10,150}$/.test(list)&&!/^[A-Za-z0-9_-]{11}$/.test(id))throw Error('Video or playlist ID not found');if(!powered)start();custom=true;apply(list?{list}:{id});}catch(e){note(e.message);}};
-toggle.onclick=()=>{wanted=!wanted;buttons();cmd(p=>wanted?p.playVideo():p.pauseVideo());};off.onclick=stop;
+toggle.onclick=()=>{wanted=!wanted;buttons();cmd(p=>wanted&&screenVisible?p.playVideo():p.pauseVideo());};off.onclick=stop;
 let down=null;canvas.addEventListener('pointerdown',e=>{down={id:e.pointerId,x:e.clientX,y:e.clientY};});canvas.addEventListener('pointercancel',()=>down=null);
 canvas.addEventListener('pointerup',e=>{const d=down;down=null;if(paused||watching||!d||d.id!==e.pointerId||Math.hypot(e.clientX-d.x,e.clientY-d.y)>12)return;const r=canvas.getBoundingClientRect(),hit=s.pick(e.clientX-r.left,e.clientY-r.top),mesh=hit?.pickedMesh;if(mesh===pButton)switchPower();else if(mesh===cButton)change(1);else if(mesh===box||mesh===screen||mesh===stand){watch(true);if(!powered)start();}});
 vol.addEventListener('input',()=>{try{localStorage.setItem('game2.radio.volume',vol.value);}catch(_){}cmd(p=>p.setVolume(Number(vol.value)));});
