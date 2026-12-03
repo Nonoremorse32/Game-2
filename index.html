@@ -3,17 +3,7 @@
 #radio-settings button{font-size:12px;padding:8px 5px;margin:3px 2px}
 #radio-settings input{display:inline-block;width:110px;vertical-align:middle;touch-action:pan-x;accent-color:#a5c7ad}
 #radio-status{display:block;font-size:11px;color:#c4dacc;line-height:1.3;margin-top:4px}
-#radio-video{position:fixed;left:8px;bottom:170px;width:200px;height:200px;z-index:9;background:#000;border:1px solid #597466;touch-action:manipulation}
-#radio-video[hidden]{display:none!important}
-#radio-video iframe{display:block;width:200px;height:200px;border:0}
-body.radio-menu-visible #radio-video{z-index:31;left:50%;transform:translateX(-50%);bottom:8px}
-body.radio-menu-visible #pause-overlay{align-items:flex-start!important;padding-top:8px!important;padding-bottom:214px!important;overflow:auto;touch-action:pan-y!important}
 #pause-overlay>div{max-height:100%;overflow:auto;touch-action:pan-y}
-@media(orientation:landscape){
-#radio-video{left:50%;transform:translateX(-50%);bottom:8px}
-body.radio-menu-visible #radio-video{left:8px;transform:none;bottom:50%;transform:translateY(50%)}
-body.radio-menu-visible #pause-overlay{align-items:center!important;justify-content:flex-end!important;padding:8px 12px 8px 218px!important}
-}
 </style></head><body><canvas id="view"></canvas><div id="hud"><b>GAME 2 · Character Lab</b><div id="status">Loading character…</div><small id="release"></small><label>Import character GLB<input type="file" id="file" accept=".glb"></label><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="playtap" disabled>Slap</button><script>
 const B=BABYLON, canvas=document.getElementById('view'),engine=new B.Engine(canvas,true,{adaptToDeviceRatio:false});let densityLimit = 1.75;
 let sampleSeconds = 0, sampleFrames = 0, fastWindows = 0;
@@ -148,7 +138,7 @@ spawnDefaultWaterGun();
 let paused=false,firstPerson=false,pauseHeld=false,thirdCamera={alpha:cam.alpha,beta:cam.beta,radius:cam.radius},hiddenPlayerMeshes=new Map();
 const menuButton=document.createElement('button');menuButton.id='pause-menu-button';menuButton.textContent='Ⅱ  Menu';menuButton.style.cssText='position:fixed;top:max(10px,env(safe-area-inset-top));right:12px;z-index:12;margin:0;padding:11px 13px;touch-action:manipulation';document.body.append(menuButton);
 const pauseOverlay=document.createElement('div');pauseOverlay.id='pause-overlay';pauseOverlay.hidden=true;pauseOverlay.style.cssText='display:none;position:fixed;inset:0;z-index:30;background:#0b1918dc;align-items:center;justify-content:center;touch-action:manipulation;padding:20px';
-pauseOverlay.innerHTML='<div style="width:min(100%,340px);background:#223b30;border:1px solid #739181;border-radius:16px;padding:24px;text-align:center"><h2 style="margin:0 0 7px">Paused</h2><p style="color:#c2d9cb;margin:0 0 17px">Game 2 · Settings</p><button id="camera-toggle" style="display:block;width:100%;padding:15px">Camera: Third person</button><button id="refresh-game" style="display:block;width:100%;padding:15px">Refresh game / latest update</button><div id="radio-settings"><strong style="font-size:13px">Radio</strong><div><button id="radio-prev" disabled>⏮ Back</button><button id="radio-play">▶ Play</button><button id="radio-next" disabled>Next ⏭</button></div><div><label for="radio-vol" style="margin:0;background:none;padding:0;font-size:12px">Volume</label> <input id="radio-vol" type="range" min="0" max="100" value="15" aria-label="Radio volume"> <span id="radio-level" style="font-size:12px">15%</span></div><button id="radio-hide" type="button" hidden>Hide / stop radio</button><small id="radio-status">Music can continue during play with the visible YouTube player.</small></div><button id="resume-game" style="display:block;width:100%;padding:15px;background:#678f72">Resume game</button><small style="display:block;margin-top:12px;color:#c4dacc">Refreshing restarts the current play session.</small></div>';
+pauseOverlay.innerHTML='<div style="width:min(100%,340px);background:#223b30;border:1px solid #739181;border-radius:16px;padding:24px;text-align:center"><h2 style="margin:0 0 7px">Paused</h2><p style="color:#c2d9cb;margin:0 0 17px">Game 2 · Settings</p><button id="camera-toggle" style="display:block;width:100%;padding:15px">Camera: Third person</button><button id="refresh-game" style="display:block;width:100%;padding:15px">Refresh game / latest update</button><div id="radio-settings"><strong style="font-size:13px">Radio</strong><div><button id="radio-prev">⏮ Back</button><button id="radio-play">▶ Play</button><button id="radio-next">Next ⏭</button></div><div><label for="radio-vol" style="margin:0;background:none;padding:0;font-size:12px">Volume</label> <input id="radio-vol" type="range" min="0" max="100" value="15" aria-label="Radio volume"> <span id="radio-level" style="font-size:12px">15%</span></div><small id="radio-status">Original instrumental test station · starts after first tap.</small><small style="display:block;font-size:10px;color:#c4dacc">Test tracks are original game music, not the YouTube playlist.</small></div><button id="resume-game" style="display:block;width:100%;padding:15px;background:#678f72">Resume game</button><small style="display:block;margin-top:12px;color:#c4dacc">Refreshing restarts the current play session.</small></div>';
 document.body.append(pauseOverlay);
 const reticle=document.createElement('div');reticle.textContent='+';reticle.style.cssText='display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font:26px system-ui;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;z-index:5';document.body.append(reticle);
 function firstLook(){return new B.Vector3(-Math.cos(cam.alpha)*Math.sin(cam.beta),-Math.cos(cam.beta),-Math.sin(cam.alpha)*Math.sin(cam.beta)).normalize()}
@@ -199,29 +189,67 @@ let x=joy.x+(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+(gp?.axes
 </script><script>
 (function(){
 'use strict';
-const ids=['5dmQ3QWpy1Q','s1tAYmMjLdY','TkV5709EG5M'];
-const q=id=>document.getElementById(id),overlay=q('pause-overlay'),play=q('radio-play'),prev=q('radio-prev'),next=q('radio-next'),hide=q('radio-hide'),vol=q('radio-vol'),level=q('radio-level'),status=q('radio-status');
-const slot=document.createElement('div');slot.id='radio-video';slot.hidden=true;document.body.append(slot);
-let player=null,frame=null,ready=false,loading=false,serial=0;
-const note=s=>status.textContent=s;
-try{const v=localStorage.getItem('game2.radio.volume');if(v!==null&&Number.isFinite(Number(v)))vol.value=String(Math.min(100,Math.max(0,Number(v))));}catch(_){}
-function sync(){document.body.classList.toggle('radio-menu-visible',!slot.hidden&&!overlay.hidden);}
-new MutationObserver(sync).observe(overlay,{attributes:true,attributeFilter:['hidden','style']});
-function command(fn){if(ready&&player)try{fn(player);}catch(_){note('Try the video controls.');}}
-function transport(active,playing){prev.disabled=next.disabled=!active;play.disabled=false;play.textContent=playing?'Ⅱ Pause':'▶ Play';}
-function attach(){if(!frame||player||!window.YT||!YT.Player)return;const token=serial;player=new YT.Player(frame,{events:{
-onReady(e){if(token!==serial)return;ready=true;transport(true,false);try{e.target.setVolume(Number(vol.value));e.target.setLoop(true);if(!document.hidden)e.target.playVideo();}catch(_){}note('If playback is blocked, tap Play on the video.');},
-onStateChange(e){if(token!==serial)return;if(e.data===1&&(document.hidden||slot.hidden)){try{e.target.pauseVideo();}catch(_){}return;}transport(true,e.data===1||e.data===3);if(e.data===1)note('Playing in game · iPhone may use device volume.');else if(e.data===2)note('Paused.');},
-onAutoplayBlocked(){if(token===serial)note('Tap Play on the video to start.');},
-onError(){if(token===serial)note('Video unavailable. Try another song.');}
-}});}
-function loadAPI(){if(window.YT&&YT.Player){attach();return;}if(loading)return;loading=true;window.onYouTubeIframeAPIReady=()=>{loading=false;attach();};const script=document.createElement('script');script.src='https://www.youtube.com/iframe_api';script.async=true;script.onerror=()=>{loading=false;note('Use the embedded video controls.');};document.head.append(script);}
-function start(){if(frame)return;serial++;slot.hidden=false;hide.hidden=false;hide.style.display='inline-block';sync();frame=document.createElement('iframe');frame.title='Game 2 YouTube radio';frame.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';frame.allowFullscreen=true;frame.referrerPolicy='strict-origin-when-cross-origin';const params=new URLSearchParams({playlist:ids.slice(1).join(','),loop:'1',playsinline:'1',enablejsapi:'1',controls:'1',autoplay:'0'});if(location.origin!=='null')params.set('origin',location.origin);frame.src='https://www.youtube.com/embed/'+ids[0]+'?'+params;slot.append(frame);note('Loading radio…');loadAPI();}
-function stop(){serial++;ready=false;try{player?.destroy();}catch(_){}player=null;frame=null;slot.replaceChildren();slot.hidden=true;hide.hidden=true;hide.style.display='none';sync();transport(false,false);note('Radio stopped. Press Play to reopen.');}
-play.onclick=()=>{if(!frame){start();return;}command(p=>{if(p.getPlayerState()===1||p.getPlayerState()===3)p.pauseVideo();else p.playVideo();});};
-prev.onclick=()=>command(p=>p.previousVideo());next.onclick=()=>command(p=>p.nextVideo());hide.onclick=stop;hide.style.display='none';
-function setVolume(){level.textContent=vol.value+'%';try{localStorage.setItem('game2.radio.volume',vol.value);}catch(_){}command(p=>p.setVolume(Number(vol.value)));}
+const q=id=>document.getElementById(id),play=q('radio-play'),prev=q('radio-prev'),next=q('radio-next'),vol=q('radio-vol'),level=q('radio-level'),status=q('radio-status');
+const tracks=[
+ {name:'Quiet streets',bpm:92, chords:[[48,55,60,63],[44,51,56,60],[51,58,63,67],[46,53,58,62]],mel:[67,63,60,67,65,63,58,62]},
+ {name:'Late afternoon',bpm:105,chords:[[45,52,57,60],[48,55,60,64],[43,50,55,59],[50,57,62,65]],mel:[64,60,67,64,62,59,65,62]},
+ {name:'Lantern walk',bpm:82,chords:[[50,57,62,65],[46,53,58,62],[53,60,65,69],[48,55,60,64]],mel:[69,65,62,65,67,65,64,60]}
+];
+let ctx=null,gain=null,source=null,track=0,offset=0,started=0,wanted=false,serial=0,auto=true;
+const cache=new Map(),note=s=>status.textContent=s;
+try{const v=localStorage.getItem('game2.radio.volume');if(v!==null&&Number.isFinite(Number(v)))vol.value=String(Math.max(0,Math.min(100,Number(v))));}catch(_){}
+function init(){if(ctx)return;const A=window.AudioContext||window.webkitAudioContext;if(!A)throw Error('Web Audio unavailable');ctx=new A();gain=ctx.createGain();gain.gain.value=Number(vol.value)/100;gain.connect(ctx.destination);}
+function render(i){
+ if(cache.has(i))return cache.get(i);
+ const t=tracks[i],beat=60/t.bpm,rate=22050,length=32*beat;
+ const O=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+ if(!O)throw Error('Offline audio unavailable');
+ const off=new O(1,Math.ceil(length*rate),rate);
+ const mix=off.createGain();mix.gain.value=.55;mix.connect(off.destination);
+ const hz=n=>440*Math.pow(2,(n-69)/12);
+ function tone(n,when,dur,amp,kind,attack,release){
+  const osc=off.createOscillator(),env=off.createGain();osc.type=kind;osc.frequency.value=hz(n);
+  const end=Math.min(length,when+dur);if(end<=when+.01)return;
+  env.gain.setValueAtTime(.0001,when);env.gain.linearRampToValueAtTime(amp,Math.min(end-.005,when+attack));env.gain.exponentialRampToValueAtTime(.0001,Math.max(when+.006,end));
+  osc.connect(env);env.connect(mix);osc.start(when);osc.stop(end);
+ }
+ for(let bar=0;bar<8;bar++){
+  const chord=t.chords[bar%4],start=bar*4*beat;
+  for(const n of chord.slice(1))tone(n,start,beat*3.95,.037,'sine',.09,.3);
+  for(let k=0;k<4;k++){
+   const at=start+k*beat;
+   tone(chord[0]-12,at,beat*.68,.14,'triangle',.018,.16);
+   tone(chord[1+(k%3)],at+beat*.5,beat*.42,.052,'triangle',.008,.12);
+   if(k===0||k===2)tone(31,at,.14,.075,'sine',.005,.08);
+  }
+  for(let k=0;k<4;k++){const n=t.mel[(bar*3+k)%t.mel.length];if(k!==3||bar%2===0)tone(n,start+(k+.1)*beat,beat*.75,.055,'sine',.035,.2);}
+ }
+ const pending=off.startRendering().catch(e=>{cache.delete(i);throw e;});cache.set(i,pending);return pending;
+}
+function refresh(){play.textContent=wanted?'Ⅱ Pause':'▶ Play';note((wanted?(source?'Playing: ':'Loading: '):'Paused: ')+tracks[track].name);}
+function stopSource(remember){
+ if(source){if(remember&&ctx)offset=Math.max(0,offset+ctx.currentTime-started);const old=source;source=null;old.onended=null;try{old.stop();}catch(_){}old.disconnect();}
+}
+async function begin(){
+ const token=++serial;wanted=true;refresh();
+ try{
+  init();await ctx.resume();if(token!==serial||!wanted)return;
+  if(ctx.state!=='running')throw Error('Tap Play to enable audio');
+  const buf=await render(track);if(token!==serial||!wanted||document.hidden)return;
+  const node=ctx.createBufferSource();node.buffer=buf;node.connect(gain);source=node;offset=offset%buf.duration;started=ctx.currentTime;
+  node.onended=()=>{if(source!==node||!wanted)return;source=null;node.disconnect();offset=0;track=(track+1)%tracks.length;begin();};
+  node.start(0,offset);refresh();
+ }catch(e){if(token!==serial)return;wanted=false;refresh();note('Radio could not start · '+e.message);}
+}
+function pause(){auto=false;serial++;wanted=false;stopSource(true);refresh();}
+function change(step){auto=false;const was=wanted;serial++;stopSource(false);track=(track+step+tracks.length)%tracks.length;offset=0;if(was)begin();else refresh();}
+play.onclick=()=>{auto=false;if(wanted)pause();else begin();};
+prev.onclick=()=>change(-1);next.onclick=()=>change(1);
+function setVolume(){level.textContent=vol.value+'%';try{localStorage.setItem('game2.radio.volume',vol.value);}catch(_){}if(gain&&ctx)gain.gain.setTargetAtTime(Number(vol.value)/100,ctx.currentTime,.025);}
 vol.addEventListener('input',setVolume);setVolume();
-document.addEventListener('visibilitychange',()=>{if(document.hidden)command(p=>p.pauseVideo());});window.addEventListener('pagehide',()=>command(p=>p.pauseVideo()));
+function firstTap(e){if(!auto||e.target.closest('#radio-settings'))return;auto=false;begin();}
+document.addEventListener('click',firstTap);document.addEventListener('pointerup',firstTap);document.addEventListener('keydown',firstTap);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&wanted)pause();});
+window.addEventListener('pagehide',()=>{if(wanted)pause();});
 })();
 </script></body></html>
