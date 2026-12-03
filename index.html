@@ -203,8 +203,8 @@ const vw=canvas.clientWidth,vh=canvas.clientHeight,portrait=vh>vw;
 cam.getViewMatrix(true);cam.getProjectionMatrix(true);
 const f=cam.target.subtract(cam.position).normalize(),right=B.Vector3.Cross(B.Vector3.Up(),f).normalize(),up=B.Vector3.Cross(f,right).normalize();
 const focal=vh/(2*Math.tan(cam.fov/2)),depth=2.05;
-const target=Math.min(246,portrait?Math.max(210,vw-128):Math.max(210,vh-86));
-const cx=portrait?(vw-54)/2:vw/2,cy=portrait?Math.max(120+target/2,vh*.34):vh*.49;
+const target=Math.min(230,portrait?Math.max(175,vw-145):Math.max(190,vh-86));
+const cx=portrait?(vw-72)/2:vw/2,cy=portrait?Math.max(120+target/2,vh*.34):vh*.49;
 const center=cam.position.add(f.scale(depth)).add(right.scale((cx-vw/2)*depth/focal)).add(up.scale((vh/2-cy)*depth/focal));
 const W=target*depth/focal*1.07,H=W*9/16,Y=center.y,Z=.13;
 const flat=cam.position.subtract(center);flat.y=0;flat.normalize();
@@ -216,9 +216,9 @@ const buttonX=-W/2-.10,caseW=W+.28,caseH=H+.12,caseX=-.085;
 const box=piece('tv-box',caseW,caseH,.24,caseX,Y,0,casing);
 const screen=piece('tv-front',W,H,.018,0,Y,Z,screenMat);
 const standH=Math.max(.15,Y-caseH/2),stand=piece('tv-stand',Math.max(.45,W*.62),standH,.42,caseX,standH/2,0,standMat);
-const pButton=piece('tv-physical-power',.15,.15,.06,buttonX,Y+H*.22,.16,powerMat);
-const cButton=piece('tv-physical-channel',.15,.15,.06,buttonX,Y-H*.12,.16,channelMat);
-function sign(name,text,y){const t=new B.DynamicTexture(name,{width:256,height:64},s,false);t.hasAlpha=true;t.drawText(text,null,43,'bold 34px Arial','#ffffff','transparent',true);const m=new B.StandardMaterial(name,s);m.diffuseTexture=t;m.emissiveColor=B.Color3.White();m.useAlphaFromDiffuseTexture=true;m.backFaceCulling=false;const plane=B.MeshBuilder.CreatePlane(name,{width:.33,height:.10,sideOrientation:B.Mesh.DOUBLESIDE},s);plane.parent=root;plane.position.set(buttonX,y,.195);plane.rotation.y=Math.PI;plane.material=m;plane.isPickable=false;}
+const pButton=piece('tv-physical-power',.10,.10,.06,buttonX,Y+H*.22,.16,powerMat);
+const cButton=piece('tv-physical-channel',.10,.10,.06,buttonX,Y-H*.12,.16,channelMat);
+function sign(name,text,y){const t=new B.DynamicTexture(name,{width:256,height:64},s,false);t.hasAlpha=true;t.drawText(text,null,43,'bold 34px Arial','#ffffff','transparent',true);const m=new B.StandardMaterial(name,s);m.diffuseTexture=t;m.emissiveColor=B.Color3.White();m.useAlphaFromDiffuseTexture=true;m.backFaceCulling=false;const plane=B.MeshBuilder.CreatePlane(name,{width:.18,height:.055,sideOrientation:B.Mesh.DOUBLESIDE},s);plane.parent=root;plane.position.set(buttonX,y,.195);plane.rotation.y=Math.PI;plane.material=m;plane.isPickable=false;}
 sign('tv-power-label','POWER',Y+H*.22+.12);sign('tv-channel-label','CH+',Y-H*.12-.12);
 const local=(x,y,z)=>B.Vector3.TransformCoordinates(new B.Vector3(x,y,z),root.computeWorldMatrix(true));
 const cos=Math.cos(root.rotation.y),sin=Math.sin(root.rotation.y);
@@ -233,7 +233,8 @@ window.tvResolveGround=function(x,z,px,pz){
  const world=local(v.x+caseX,0,v.z);return {x:world.x,z:world.z};
 };
 const slot=document.createElement('div');slot.id='tv-player';slot.hidden=true;document.body.append(slot);
-const ids=['5dmQ3QWpy1Q','s1tAYmMjLdY','TkV5709EG5M'];
+const ids=['s1tAYmMjLdY','TkV5709EG5M','5dmQ3QWpy1Q'];
+const failedChannels=new Set();
 let frame=null,yt=null,ready=false,loading=false,serial=0,powered=false,wanted=false,lastLayout=0,index=0,pendingChannel=false,loadTimer;
 try{const v=localStorage.getItem('game2.radio.volume');if(v!==null&&Number.isFinite(Number(v)))vol.value=String(Math.min(100,Math.max(0,Number(v))));}catch(_){}
 const note=t=>{hint.textContent=t;q('tv-status-compact').textContent=t;};
@@ -272,10 +273,10 @@ function attach(){
    onReady(e){
      if(token!==serial)return;
      clearTimeout(loadTimer);ready=true;
-     e.target.setVolume(Number(vol.value));e.target.setLoop(true);
+     e.target.setVolume(Number(vol.value));
      if(wanted){
        note('Tap Play on the TV if playback is blocked.');
-       if(pendingChannel)e.target.playVideoAt(index);
+       if(pendingChannel)e.target.loadVideoById(ids[index]);
        else e.target.playVideo();
      }else e.target.pauseVideo();
      pendingChannel=false;
@@ -284,15 +285,27 @@ function attach(){
      if(token!==serial)return;
      if(e.data===1){
        wanted=true;buttons();
-       const playingIndex=e.target.getPlaylistIndex();
-       if(Number.isInteger(playingIndex)&&playingIndex>=0)index=playingIndex;
+       failedChannels.clear();
        note('TV playing · CH+ to skip.');
      }else if(e.data===2){
        wanted=false;buttons();note('TV paused · tap Play to resume.');
+     }else if(e.data===0&&wanted){
+       change(1);
      }
    },
    onAutoplayBlocked(){if(token===serial)note('Tap Play directly on the TV screen.');},
-   onError(e){if(token===serial){clearTimeout(loadTimer);note('Video unavailable ('+e.data+') · try CH+.');}}
+   onError(e){
+     if(token!==serial)return;
+     clearTimeout(loadTimer);
+     failedChannels.add(index);
+     if(wanted&&ready&&failedChannels.size<ids.length){
+       do{index=(index+1)%ids.length;}while(failedChannels.has(index));
+       note('Channel unavailable · switching video.');
+       e.target.loadVideoById(ids[index]);
+     }else{
+       note('Video unavailable ('+e.data+') · try CH+.');
+     }
+   }
  }});
 }
 function loadAPI(){
@@ -310,9 +323,9 @@ function mount(){
  frame=document.createElement('iframe');frame.title='TV music videos';
  frame.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';
  frame.allowFullscreen=true;frame.referrerPolicy='strict-origin-when-cross-origin';
- const params=new URLSearchParams({playlist:ids.slice(1).join(','),loop:'1',playsinline:'1',enablejsapi:'1',controls:'1',autoplay:'1'});
+ const params=new URLSearchParams({playsinline:'1',enablejsapi:'1',controls:'1',autoplay:'1'});
  if(location.origin!=='null')params.set('origin',location.origin);
- frame.src='https://www.youtube.com/embed/'+ids[0]+'?'+params;
+ frame.src='https://www.youtube.com/embed/'+ids[index]+'?'+params;
  slot.append(frame);loadAPI();
  loadTimer=setTimeout(()=>{if(!ready)note('TV still loading · tap Play on the screen.');},6500);
 }
@@ -327,7 +340,7 @@ function update(force=false){
 }
 function start(){
  if(powered)return;
- powered=true;wanted=true;index=0;pendingChannel=false;buttons();
+ powered=true;wanted=true;index=0;pendingChannel=false;failedChannels.clear();buttons();
  screenMat.emissiveColor=B.Color3.FromHexString('#20363b');
  note('TV loading · tap Play on the screen if needed.');
  update(true);mount();
@@ -343,8 +356,8 @@ function stop(){
 function switchPower(){if(powered)stop();else start();}
 function change(step){
  if(!powered)return;
- index=(index+step+ids.length)%ids.length;wanted=true;buttons();
- if(ready)command(p=>p.playVideoAt(index));
+ index=(index+step+ids.length)%ids.length;wanted=true;failedChannels.clear();buttons();
+ if(ready)command(p=>p.loadVideoById(ids[index]));
  else pendingChannel=true;
 }
 power.onclick=switchPower;channel.onclick=()=>change(1);
