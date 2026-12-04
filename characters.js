@@ -726,6 +726,7 @@ async function restoreIvy(){
   let data=null;
   try{data=await savedPartner('get');}catch(e){console.warn('Ivy restore',e);}
   if(partnerImportToken!==0)return;
+  if(data && await rigDigest(data)==='0da748f611dd46d3f01aadc7fd59b1de9f3d7bb4ec1bbc610cb0285486d1b05a')data=null;
   if(!data){
     try{
       const response=await fetch(ivyAsset);
@@ -1075,6 +1076,7 @@ async function restoreHarleyCandidate() {
   catch (error) { console.warn('Harley V2 storage unavailable', error); }
   if (data === false || token !== harleyCandidateToken || owner !== activeCharacters) return;
   try {
+    if (data && await rigDigest(data) === 'f567660ed212c0ffa7d227eb3d77630a47a992860096f952c5a5b8f18e745a3a') data = null;
     const buffer = data || await loadRigAsset(harleyV2Asset);
     if (token === harleyCandidateToken && owner === activeCharacters) await loadHarleyCandidate(buffer, false);
   } catch (error) { console.warn('Harley V2 restore failed', error); }
