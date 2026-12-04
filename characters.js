@@ -261,14 +261,14 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner) {
   return update;
 }
 
-function instantiateActor(container, actor, prefix, custom, longHair = false, fittedPartner = false) {
+function instantiateActor(container, actor, prefix, custom, longHair = false, fittedPartner = false, stature = 1) {
   const instance = container.instantiateModelsToScene(name => prefix + name, false, {doNotInstantiate: true});
   const mount = new B.TransformNode(prefix + 'mount', s);
   for (const node of instance.rootNodes) node.parent = mount;
   mount.computeWorldMatrix(true);
   for (const mesh of mount.getChildMeshes()) mesh.computeWorldMatrix(true);
   const {min, max} = mount.getHierarchyBoundingVectors();
-  const scale = 1.8 / Math.max(.001, max.y - min.y);
+  const scale = 1.8 * stature / Math.max(.001, max.y - min.y);
   // Keep the fit on the actor mount so the face, hair, limbs and rig scale together.
   const width = scale * (fittedPartner ? 1.06 : 1);
   const height = scale * (fittedPartner ? .96 : 1);
@@ -703,6 +703,7 @@ const earlierIvyAssets = new Set([
   '943204b8f0087b161838553505ae6bd158d37eade9dec7115dd24c9f9a892bb3',
   'db04722af25c3bb473e299e2d1c4602eb9798baf6e11b88d4aeb61369e574737',
   'fb152e374b18f13b3d8f618496d1a34fa2e667692f5e769a2658c1edb0c8d40b',
+  '5b801c80ae4bc4dc2c24a39e1c3d7ff6b4b697fc127a685d3de1eba041683053',
   'f6dc8093afd8ab4204df16fb6a3c8fc643c98b5876d60c3faa87087f199db504',
 ]);
 
@@ -712,6 +713,7 @@ const previousHarleyDefaults = new Set([
   '149a6993db00d7c17e3e4ca464ebd1e162149294937451f32543af634176abe5',
   '1dd2faf2e9fb2d47146ebe6fca983c515e246f057f568568fa14dbb6ac4dd444',
   '8c9632d810ba981e3e5ef7f608096c51cabb965bb2d96be3b4b797bc92a8d814',
+  '5e49d921b9dc577573fdec0da0e572c504e7622a4b14b37465852e023ca3b729',
   '9b78431b8cf71782d67b8b3a85f499988ad5781991188ebafb028abce2a09cb4',
 ]);
 
@@ -729,7 +731,8 @@ async function loadIvyPartner(buffer,persist=true){
     container=await B.SceneLoader.LoadAssetContainerAsync('',objectURL,s,null,'.glb');
     if(token!==partnerImportToken||owner!==activeCharacters)return;
     if(!container.skeletons.length||container.animationGroups.length<3)throw Error('Fitted rig or animation clips failed to load');
-    character=instantiateActor(container,actors[1],'npc-',false,true,true);
+    const stature=readRigGLB(buffer).json.extras?.petiteStature===.945 ? .945 : 1;
+    character=instantiateActor(container,actors[1],'npc-',false,true,true,stature);
     if(!character.joint('Hand.R')||!character.joint('Head')||!character.joint('HairTip.L'))throw Error('Fitted joints did not bind');
     owner.replacePartner(character,container);
     character=null;container=null;
@@ -1070,7 +1073,8 @@ async function loadHarleyCandidate(buffer,persist=true){
     asset=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');
     if(token!==harleyCandidateToken||owner!==activeCharacters)return;
     if(!asset.skeletons.length||asset.animationGroups.length<3)throw Error('Candidate animation rig failed to load');
-    candidate=instantiateActor(asset,thirdRoot,'third-',true,false,true);
+    const stature=readRigGLB(fitted).json.extras?.petiteStature===.945 ? .945 : 1;
+    candidate=instantiateActor(asset,thirdRoot,'third-',true,false,true,stature);
     if(!candidate.joint('Hand.R')||!candidate.joint('Head')||!candidate.joint('HairTip.L'))throw Error('Candidate joints missing');
     owner.replaceThird(candidate,asset);candidate=null;asset=null;
     statusLine.textContent='Jade (player) + Ivy + Harley ready';
