@@ -700,11 +700,13 @@ const earlierIvyAssets = new Set([
   'c0522aad98820a91298b6b20741b7a2bb162db7e38fe16e5537b9801babec0f5',
   '0da748f611dd46d3f01aadc7fd59b1de9f3d7bb4ec1bbc610cb0285486d1b05a',
   '8f6c70331178143f2b99fc5a7c0ad13ac5e1dca78aa35607ecd7f9a23560b76a',
+  '943204b8f0087b161838553505ae6bd158d37eade9dec7115dd24c9f9a892bb3',
 ]);
 
 const previousHarleyDefaults = new Set([
   'f567660ed212c0ffa7d227eb3d77630a47a992860096f952c5a5b8f18e745a3a',
   '7e8bca26d120e2b59656bc8e9d2fbd74205fada995a24e2798ce9694069d8cc0',
+  '149a6993db00d7c17e3e4ca464ebd1e162149294937451f32543af634176abe5',
 ]);
 
 async function loadIvyPartner(buffer,persist=true){
