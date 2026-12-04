@@ -427,7 +427,9 @@ function encodeRigGLB(json,bin){
 
 // Fit a fresh copy so restoring an import never applies the correction twice.
 function refinePartnerRig(buffer,kind){
-  const {json:j,bin:source}=readRigGLB(buffer),bin=source.slice(),dv=new DataView(bin.buffer);
+  const {json:j,bin:source}=readRigGLB(buffer);
+  if (j.extras?.trellisBody === 1) return buffer;
+  const bin=source.slice(),dv=new DataView(bin.buffer);
   const skin=j.skins?.[0];if(!skin)return buffer;
   const joints=skin.joints,names=joints.map(i=>j.nodes[i].name),id=new Map(names.map((n,i)=>[n,i]));
   const parent=new Map();j.nodes.forEach((n,i)=>(n.children||[]).forEach(k=>parent.set(k,i)));
@@ -695,7 +697,14 @@ const earlierIvyAssets = new Set([
   'e5e009dcd3f050f6b3ba55d680b286608d31be7aaf15a2fe642cdcbce369878c',
   'bc1fcf65e79989cbbbb3666767d677cf7a2c862c3c310c269b7bb0db3bab010c',
   'ec42f72d79794f24161379a956d6a240b0e7a78d7fec96fda812002d4d6d2a62',
-  'c0522aad98820a91298b6b20741b7a2bb162db7e38fe16e5537b9801babec0f5'
+  'c0522aad98820a91298b6b20741b7a2bb162db7e38fe16e5537b9801babec0f5',
+  '0da748f611dd46d3f01aadc7fd59b1de9f3d7bb4ec1bbc610cb0285486d1b05a',
+  '8f6c70331178143f2b99fc5a7c0ad13ac5e1dca78aa35607ecd7f9a23560b76a',
+]);
+
+const previousHarleyDefaults = new Set([
+  'f567660ed212c0ffa7d227eb3d77630a47a992860096f952c5a5b8f18e745a3a',
+  '7e8bca26d120e2b59656bc8e9d2fbd74205fada995a24e2798ce9694069d8cc0',
 ]);
 
 async function loadIvyPartner(buffer,persist=true){
@@ -705,7 +714,7 @@ async function loadIvyPartner(buffer,persist=true){
   try{
     statusLine.textContent='Fitting Ivy · loading shared animations…';
     const response=await fetch(harleyRigURL);if(!response.ok)throw Error('Harley animation source unavailable');
-    if (readRigGLB(buffer).json.extras?.sculptRevision !== 37 && earlierIvyAssets.has(await rigDigest(buffer))) buffer = await loadRigAsset(ivyAsset);
+    if (earlierIvyAssets.has(await rigDigest(buffer))) buffer = await loadRigAsset(ivyAsset);
     const fitted=attachHarleyClips(refinePartnerRig(buffer,'ivy'),await response.arrayBuffer());
     if(token!==partnerImportToken||owner!==activeCharacters)return;
     objectURL=URL.createObjectURL(new Blob([fitted],{type:'model/gltf-binary'}));
@@ -726,7 +735,6 @@ async function restoreIvy(){
   let data=null;
   try{data=await savedPartner('get');}catch(e){console.warn('Ivy restore',e);}
   if(partnerImportToken!==0)return;
-  if(data && await rigDigest(data)==='0da748f611dd46d3f01aadc7fd59b1de9f3d7bb4ec1bbc610cb0285486d1b05a')data=null;
   if(!data){
     try{
       const response=await fetch(ivyAsset);
@@ -1076,7 +1084,7 @@ async function restoreHarleyCandidate() {
   catch (error) { console.warn('Harley V2 storage unavailable', error); }
   if (data === false || token !== harleyCandidateToken || owner !== activeCharacters) return;
   try {
-    if (data && await rigDigest(data) === 'f567660ed212c0ffa7d227eb3d77630a47a992860096f952c5a5b8f18e745a3a') data = null;
+    if (data && previousHarleyDefaults.has(await rigDigest(data))) data = null;
     const buffer = data || await loadRigAsset(harleyV2Asset);
     if (token === harleyCandidateToken && owner === activeCharacters) await loadHarleyCandidate(buffer, false);
   } catch (error) { console.warn('Harley V2 restore failed', error); }
