@@ -13,7 +13,7 @@ body.tv-watching #hud,body.tv-watching #pad,body.tv-watching #run,body.tv-watchi
 #radio-settings button{font-size:12px;padding:8px;margin:3px 2px}
 #radio-settings input{display:inline-block;width:110px;vertical-align:middle;touch-action:pan-x}
 #pause-overlay>div{max-height:100%;overflow:auto;touch-action:pan-y}
-</style></head><body><canvas id="view"></canvas><div id="hud"><b>GAME 2 · Character Lab · Bruce painted</b><div id="status">Loading character…</div><small id="release"></small><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import character GLB<input type="file" id="file" accept=".glb"></label><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="playtap" disabled>Slap</button><script>
+</style></head><body><canvas id="view"></canvas><div id="hud"><b>GAME 2 · Character Lab · Bruce polish</b><div id="status">Loading character…</div><small id="release"></small><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import character GLB<input type="file" id="file" accept=".glb"></label><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="playtap" disabled>Slap</button><script>
 const B=BABYLON, canvas=document.getElementById('view'),engine=new B.Engine(canvas,true,{adaptToDeviceRatio:false});let densityLimit = 1.75;
 let sampleSeconds = 0, sampleFrames = 0, fastWindows = 0;
 function resizeGame() {
@@ -160,7 +160,7 @@ addEventListener('keydown',e=>{if(e.code==='Escape'&&!e.repeat){e.preventDefault
 try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{}
 
 
-/* Bruce: repaired sculpt, detailed hyena coat, half previous size. */
+/* Bruce: sculpt, modeled facial details and idle personality. Locomotion unchanged. */
 (function(){
  const height=0.96, root=new B.TransformNode('Bruce',s), mount=new B.TransformNode('Bruce motion',s);
  mount.parent=root;root.position.set(-1.75,0,1.55);root.setEnabled(false);
@@ -176,12 +176,114 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
   node.computeWorldMatrix(true);for(const m of node.getChildMeshes())m.computeWorldMatrix(true);
   const {min,max}=node.getHierarchyBoundingVectors();
   const h=max.y-min.y;if(!(h>.01&&Number.isFinite(h)))throw Error('Invalid Bruce bounds');
-  const scale=height/h;node.scaling.scaleInPlace(scale);node.position.set(-(min.x+max.x)*scale/2,-min.y*scale,-(min.z+max.z)*scale/2);
-  if(visual)visual.dispose(false,true);visual=node;node.parent=mount;
+  const scale=height/(kind==='polished hyena' ? 1.924 : h);node.scaling.scaleInPlace(scale);node.position.set(-(min.x+max.x)*scale/2,-min.y*scale,-(min.z+max.z)*scale/2);
+  if(visual){visual.dispose(false,true);idleRig?.manager?.dispose();idleRig=null;}visual=node;node.parent=mount;
   for(const m of node.getChildMeshes())m.isPickable=false;
-  ready=true;root.setEnabled(enabled&&spawn());say('Bruce ready · ½ previous size · '+kind);
+  ready=true;root.setEnabled(enabled&&spawn());say('Bruce ready · polished sculpt · '+kind);
  }
 
+
+
+ // Bruce's sculpt coordinates are x = left/right, y = up, z = forward.
+ const clamp01=t=>Math.max(0,Math.min(1,t));
+ const smooth=(a,b,t)=>{t=clamp01((t-a)/(b-a));return t*t*(3-2*t);};
+ let idleRig=null,clockBruce=0,blinkAt=3.2,blinkStart=-10;
+ function sculptBruce(src,faces){
+  const p=src.slice(),n=p.length/3,adj=Array.from({length:n},()=>new Set());
+  for(let i=0;i<faces.length;i+=3){const a=faces[i],b=faces[i+1],c=faces[i+2];adj[a].add(b).add(c);adj[b].add(a).add(c);adj[c].add(a).add(b);}
+  // Gentle Taubin smoothing retains the good paw's silhouette and ear tips.
+  for(const factor of [.26,-.24,.19,-.17]){const old=p.slice();for(let i=0;i<n;i++){
+   if(!adj[i].size)continue;const y=old[3*i+1],x=old[3*i],z=old[3*i+2];const weight=(y<-.88?.18:y>.7?.45:1);
+   for(let j=0;j<3;j++){let m=0;for(const k of adj[i])m+=old[k*3+j];p[i*3+j]+=factor*weight*(m/adj[i].size-old[i*3+j]);}
+  }}
+  for(let i=0;i<p.length;i+=3){let x=p[i],y=p[i+1],z=p[i+2];
+   const crest=(1-smooth(.12,.225,Math.abs(x+.025)))*smooth(.51,.88,y)*smooth(.21,.42,z);
+   // Tall swept crest, not the ears. The foot/body scale is held fixed.
+   p[i+1]+=.29*crest;p[i+2]-=.105*crest;
+   if(y<-.90)p[i+1]=Math.max(-.996,p[i+1]);
+  }return p;
+ }
+ function detailBruce(node,mesh,painted){
+  const head=new B.TransformNode('Bruce expressive head',s);head.parent=node;head.position.set(0,-.12,.36);
+  function color(n,c,gloss=0){const m=mat('Bruce '+n,c);m.specularColor=new B.Color3(gloss,gloss,gloss);m.specularPower=64;return m;}
+  const black=color('charcoal fur','#272523',.035),fur=color('honey fur','#bb7339',.025),cream=color('cream fur','#e2bd80',.02),mane=color('mane blue charcoal','#252a30',.035),maneTip=color('mane highlights','#41464c',.04),noseMat=color('nose','#282423',.32),nostrilMat=color('nostrils','#100d0c',.02),eyeWhite=color('ivory','#f3e8d3',.18),rim=color('eye rim','#302019',.05),pupilMat=color('pupil','#0b0807',.35),shine=color('eye glint','#fff6df',.04),clawMat=color('claws','#63584a',.07),padMat=color('paw pads','#4b3530',.025);
+  shine.emissiveColor=new B.Color3(.45,.42,.35);
+  function ell(n,parent,xyz,sc,m,segments=12){const o=B.MeshBuilder.CreateSphere(n,{diameter:2,segments},s);o.parent=parent;o.position.set(...xyz);o.scaling.set(...sc);o.material=m;o.isPickable=false;return o;}
+  function headPos(x,y,z){return [x,y+.12,z-.36];}
+  function tuft(n,parent,base,tip,radius,m){
+   const a=new B.Vector3(...base),b=new B.Vector3(...tip),d=b.subtract(a);
+   const path=[a,a.add(d.scale(.45)),a.add(d.scale(.78)),b];
+   const t=B.MeshBuilder.CreateTube(n,{path,radiusFunction:i=>radius*[.92,1,.62,.045][i],tessellation:5,cap:B.Mesh.CAP_ALL},s);t.parent=parent;t.material=m;t.isPickable=false;return t;
+  }
+  const eyes=[];
+  for(const side of [-1,1]){
+   const x=side<0?-.226:.205,y=.231,z=.745;
+   const socket=ell('Bruce soft eye rim '+side,head,headPos(x,y,z-.008),[.133,.126,.082],rim);
+   const eye=new B.TransformNode('Bruce blinking eye '+side,s);eye.parent=head;eye.position.set(...headPos(x,y,z));
+   ell('Bruce eyeball '+side,eye,[0,0,0],[.116,.113,.083],eyeWhite,20);
+   const gaze=new B.TransformNode('Bruce gaze '+side,s);gaze.parent=eye;gaze.position.set(.008,0,.077);
+   // Curved amber iris with radial striations instead of a flat disk.
+   const positions=[],indices=[],colors=[],normals=[],rings=7,segs=36;
+   for(let j=0;j<=rings;j++)for(let k=0;k<=segs;k++){
+    const r=j/rings,t=k/segs*Math.PI*2,rr=.078*r;
+    positions.push(Math.cos(t)*rr,Math.sin(t)*rr*1.06,.015*(1-r*r));
+    const v=.5+.25*Math.sin(t*13)+.14*Math.cos(t*23+r*5),edge=smooth(.74,1,r);
+    colors.push((.55+.33*v)*(1-.57*edge),(.23+.31*v)*(1-.66*edge),(.035+.065*v)*(1-.45*edge),1);
+    if(j<rings&&k<segs){const a=j*(segs+1)+k,b=a+segs+1;indices.push(a,b,a+1,a+1,b,b+1);}
+   }
+   B.VertexData.ComputeNormals(positions,indices,normals);const im=new B.Mesh('Bruce amber iris '+side,s),vd=new B.VertexData();vd.positions=positions;vd.indices=indices;vd.colors=colors;vd.normals=normals;vd.applyToMesh(im);im.parent=gaze;im.material=color('iris '+side,'#ffffff',.17);im.material.backFaceCulling=false;
+   ell('Bruce pupil '+side,gaze,[0,0,.016],[.044,.052,.015],pupilMat,16);
+   ell('Bruce eye catchlight '+side,gaze,[-.019,.029,.028],[.014,.016,.006],shine,10);
+   ell('Bruce eye secondary glint '+side,gaze,[.026,-.025,.024],[.006,.007,.004],shine,8);
+   // The eyelid closes over the socket while the eye contracts.
+   const lid=ell('Bruce eyelid '+side,head,headPos(x,y,z+.009),[.12,.115,.078],fur,16);lid.setEnabled(false);
+   eyes.push({eye,lid,gaze,socket});
+   for(let k=0;k<3;k++){const off=k*.025;tuft('Bruce cheek tuft',head,headPos(side*(.31+off),.075+k*.025,.69-k*.035),headPos(side*(.44+off*.45),.035+k*.021,.64-k*.035),.026,k===0?cream:fur);}
+   for(let k=0;k<3;k++)tuft('Bruce ear base fluff',head,headPos(side*(.31+k*.033),.32+k*.04,.36),headPos(side*(.35+k*.033),.43+k*.04,.38),.019,k%2?fur:cream);
+  }
+  const nose=ell('Bruce rounded nose',head,headPos(-.012,.067,.916),[.123,.081,.066],noseMat,20);
+  for(const x of [-.058,.036]){const n=ell('Bruce nostril',head,headPos(x,.059,.971),[.023,.019,.012],nostrilMat,12);n.rotation.z=x<0?-.30:.30;}
+  // A continuous smile with tapered ends and actual curved geometry.
+  const smile=[];for(let i=0;i<=16;i++){const x=-.195+i*.39/16;smile.push(new B.Vector3(...headPos(x,-.068+.50*x*x,.842-.20*x*x)));}
+  const lip=B.MeshBuilder.CreateTube('Bruce smile crease',{path:smile,radiusFunction:i=>.004+.007*Math.sin(i*Math.PI/16),tessellation:6,cap:B.Mesh.CAP_ALL},s);lip.parent=head;lip.material=nostrilMat;lip.isPickable=false;
+  // Layer the original crest with backward curving tufts, leaving both ears intact.
+  for(let i=0;i<7;i++){const x=(i%3-1)*.052,z=.76-Math.floor(i/3)*.13,y=.77+(.045*Math.cos(i*2));tuft('Bruce swept mohawk',head,headPos(x,y,z),headPos(x*.65,y+.31+(.045*Math.sin(i*3)),z-.145),.048,i%3===0?maneTip:mane);}
+  for(let i=0;i<7;i++){const y=.42-i*.081,z=.22-i*.038;tuft('Bruce layered neck mane',head,headPos(-.02,y,z),headPos(-.025,y-.10,z-.095),.04,i%3===0?maneTip:mane);}
+  for(let i=0;i<7;i++){const x=(i%4-1.5)*.075,y=-.20-Math.floor(i/4)*.11;tuft('Bruce chest fur',node,[x,y,.48],[x*.86,y-.13,.49],.039,i%3?cream:fur);}
+  // Toe caps and unobtrusive claws on all four feet. Mirrored rear paw pair.
+  for(const [cx,cz] of [[-.18,.40],[.15,.43],[-.17,-.34],[.365,-.34]]){
+   for(let k=0;k<3;k++){const x=cx+(k-1)*.069,z=cz+.083-(k===1?0:.012);
+    ell('Bruce toe',node,[x,-.949,z],[.045,.041,.062],black,10);
+    ell('Bruce claw',node,[x,-.968,z+.05],[.014,.015,.027],clawMat,8);
+   }
+   ell('Bruce underside paw pad',node,[cx,-.984,cz],[.075,.008,.063],padMat,10);
+   for(let k=0;k<3;k++)ell('Bruce toe pad',node,[cx+(k-1)*.062,-.984,cz+.067],[.026,.007,.024],padMat,8);
+  }
+  // Independent morphs preserve the base geometry and avoid moving the feet.
+  const p=painted.positions, manager=new B.MorphTargetManager(s);mesh.morphTargetManager=manager;
+  const targets={};function target(name,fn){const out=p.slice();for(let i=0;i<p.length;i+=3){const q=fn(p[i],p[i+1],p[i+2]);out[i]=q[0];out[i+1]=q[1];out[i+2]=q[2];}const t=new B.MorphTarget('Bruce '+name,0,s);t.setPositions(out);manager.addTarget(t);targets[name]=t;}
+  function headPose(x,y,z,az,ax){const w=smooth(-.30,-.10,y)*smooth(.05,.26,z),dy=y+.12,dz=z-.36;let xx=x*Math.cos(az)-dy*Math.sin(az),yy=x*Math.sin(az)+dy*Math.cos(az);let y2=yy*Math.cos(ax)-dz*Math.sin(ax),z2=yy*Math.sin(ax)+dz*Math.cos(ax);return [x+(xx-x)*w,y+(y2-dy)*w,z+(z2-dz)*w];}
+  target('curious left',(x,y,z)=>headPose(x,y,z,.10,0));target('curious right',(x,y,z)=>headPose(x,y,z,-.10,0));target('sniff',(x,y,z)=>headPose(x,y,z,0,.105));
+  for(const side of [-1,1])target('ear '+side,(x,y,z)=>{const w=smooth(.29,.57,side*x)*smooth(.32,.75,y);return [x+side*.045*w,y-.035*w,z-.035*w];});
+  target('tail left',(x,y,z)=>{const w=smooth(-.43,-.90,z)*smooth(-.55,-.28,y);return [x+.23*w,y+.025*w,z+.035*w];});
+  target('tail right',(x,y,z)=>{const w=smooth(-.43,-.90,z)*smooth(-.55,-.28,y);return [x-.23*w,y+.025*w,z+.035*w];});
+  return {head,eyes,targets,manager};
+ }
+ function animateBruceIdle(dt,moving,d){
+  if(!idleRig)return;clockBruce+=dt;
+  if(clockBruce>=blinkAt){blinkStart=clockBruce;blinkAt=clockBruce+2.8+2.7*(.5+.5*Math.sin(clockBruce*1.37));}
+  const t=clockBruce-blinkStart,blink=t<0||t>.22?0:Math.sin(Math.PI*t/.22);
+  const curious=moving?0:Math.sin(clockBruce*.72)*(.35+.65*Math.pow(Math.max(0,Math.sin(clockBruce*.28)),4));
+  const sniff=moving?0:.72*Math.pow(Math.max(0,Math.sin(clockBruce*.47-1)),14);
+  const earL=Math.pow(Math.max(0,Math.sin(clockBruce*1.83)),22),earR=Math.pow(Math.max(0,Math.sin(clockBruce*1.43+1)),25);
+  const wag=Math.sin(clockBruce*(d<2.1?4.8:2.4))*(moving?.50:.80);
+  const {targets,head,eyes}=idleRig;
+  targets['curious left'].influence=Math.max(0,curious);targets['curious right'].influence=Math.max(0,-curious);targets.sniff.influence=sniff;
+  targets['ear -1'].influence=earL;targets['ear 1'].influence=earR;
+  targets['tail left'].influence=Math.max(0,wag);targets['tail right'].influence=Math.max(0,-wag);
+  head.rotation.z=.10*curious;head.rotation.x=.105*sniff;
+  for(const e of eyes){e.eye.scaling.y=Math.max(.045,1-.96*blink);e.lid.setEnabled(blink>.76);e.gaze.position.x=.008+.008*Math.sin(clockBruce*.82);e.gaze.position.y=-.009*sniff;}
+ }
 
 function brucePalette(x,y,z,front){
  const clamp=v=>Math.max(0,Math.min(1,v));
@@ -193,8 +295,8 @@ function brucePalette(x,y,z,front){
  const tuft=Math.sin(x*45+z*27)*Math.sin(y*62+z*18);
  let c=mix(gold,honey,.45+.20*Math.sin(y*4+z*3)+.045*grain);
  // Belly and a long pale breast bib, tapering between the shoulders.
- const bib=E(x,y,-.035,-.32,.235,.39);
- c=mix(c,cream,(1-sm(.68,1.08,bib))*sm(.04,.34,z)*.96*(1-sm(-.12,-.035,y)));
+ const bib=E(x,y,-.035,-.32,.255,.39);
+ c=mix(c,cream,(1-sm(.68,1.08,bib))*sm(.18,.36,z)*.96*(1-sm(-.12,-.035,y)));
  const belly=E(z,y,-.09,-.61,.43,.13);
  c=mix(c,[.81,.65,.43],(1-sm(.65,1.06,belly))*(1-sm(.13,.28,Math.abs(x))));
  // Dark socks, with a slightly uneven transition into tawny fur.
@@ -220,7 +322,7 @@ function brucePalette(x,y,z,front){
  if(y>.28&&ax>.25){
   const cover=(1-sm(.95,1.17,ear))*sm(.245,.33,ax);
   const inner=1-sm(.76,.96,E(ax,y,.472,.638,.145,.235,side===-1?-.25:.25));
-  const earShade=front?mix([.105,.079,.072],[.31,.185,.125],inner*(.65+.25*sm(.35,.85,y))):[.16,.125,.102];
+  const earShade=front?mix([.10,.075,.067],[.35,.215,.15],inner*(.65+.25*sm(.35,.85,y))):[.16,.125,.102];
   c=mix(c,earShade,cover*.98);
   const edge=sm(.82,.99,ear)*(1-sm(1.01,1.12,ear));
   c=mix(c,[.61,.38,.20],edge*cover*.50);
@@ -235,15 +337,7 @@ function brucePalette(x,y,z,front){
   const ex=side===-1?-.226:.205,ey=.231;
   const r=E(x,y,ex,ey,.132,.127,side*.10);
   c=mix(c,[.105,.073,.052],1-sm(.97,1.21,r));
-  c=mix(c,[.95,.89,.75],1-sm(.83,.95,r));
-  const iris=E(x,y,ex+.009,ey-.004,.087,.096);
-  const irisHue=mix([.27,.105,.029],[.92,.48,.087],.73+.18*Math.sin(Math.atan2(y-ey,x-ex)*12)+.06*grain);
-  c=mix(c,[.17,.077,.028],1-sm(.96,1.06,iris));
-  c=mix(c,irisHue,1-sm(.80,.96,iris));
-  const pupil=E(x,y,ex+.012,ey+.002,.055,.068);
-  c=mix(c,[.017,.013,.011],1-sm(.84,1.03,pupil));
-  const hi=E(x,y,ex-.014,ey+.043,.023,.023), hi2=E(x,y,ex+.035,ey-.030,.011,.012);
-  c=mix(c,[1,.98,.91],Math.max(1-sm(.60,1.1,hi),.75*(1-sm(.58,1.2,hi2))));
+  // Real eye geometry supplies sclera, iris, pupil and glints; base stays a dark socket.
   const brow=E(x,y,ex,ey+.119,.15,.031,side*.23);
   c=mix(c,[.12,.084,.060],1-sm(.72,1.23,brow));
   // Charcoal muzzle wrapping around the nose and lower jaw.
@@ -253,7 +347,7 @@ function brucePalette(x,y,z,front){
   c=mix(c,[.31,.24,.18],(1-sm(.64,1.1,chin))*.64);
   const nose=E(x,y,-.014,.072,.123,.086);
   c=mix(c,mix([.075,.065,.059],[.22,.19,.17],sm(.04,.15,y)*.65),1-sm(.82,1.06,nose));
-  for(const nostril of [-.056,.037])c=mix(c,[.023,.018,.015],1-sm(.70,1.15,E(x,y,nostril,.064,.025,.022)));
+  // Nostrils are now separate modeled details.
   const lip=-.070+.38*x*x;
   c=mix(c,[.055,.042,.034],(1-sm(.009,.021,Math.abs(y-lip)))*(1-sm(.18,.245,Math.abs(x))));
  }
@@ -264,9 +358,9 @@ function brucePalette(x,y,z,front){
 }
 
 function paintBruce(pos,indices){
- const p=Array.from(pos);let faces=Array.from(indices);
+ const p=sculptBruce(Array.from(pos),indices);let faces=Array.from(indices);
  // Uniform subdivision avoids T-junctions and keeps marking edges consistent.
- for(let pass=0;pass<3;pass++){
+ for(let pass=0;pass<2;pass++){
   const mid=new Map(),next=[];
   function edge(a,b){const key=Math.min(a,b)+':'+Math.max(a,b);if(mid.has(key))return mid.get(key);const k=p.length/3;for(let j=0;j<3;j++)p.push((p[a*3+j]+p[b*3+j])*.5);mid.set(key,k);return k;}
   for(let i=0;i<faces.length;i+=3){const a=faces[i],b=faces[i+1],c=faces[i+2];
@@ -274,7 +368,7 @@ function paintBruce(pos,indices){
   }faces=next;
  }
  // Reconstruct front depth from original triangles so markings do not bleed to the rear.
- const N=144,minX=-.74,maxX=.70,minY=-1.02,maxY=.97,depth=new Float32Array(N*N);depth.fill(-10);
+ const N=144,minX=-.74,maxX=.70,minY=-1.02,maxY=1.26,depth=new Float32Array(N*N);depth.fill(-10);
  const gx=x=>(x-minX)/(maxX-minX)*(N-1),gy=y=>(y-minY)/(maxY-minY)*(N-1);
  for(let i=0;i<indices.length;i+=3){
   const a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3,ax=gx(pos[a]),ay=gy(pos[a+1]),bx=gx(pos[b]),by=gy(pos[b+1]),cx=gx(pos[c]),cy=gy(pos[c+1]);
@@ -287,7 +381,7 @@ function paintBruce(pos,indices){
  const normals=[];B.VertexData.ComputeNormals(p,faces,normals);
  const colors=[];
  for(let i=0;i<p.length;i+=3){const x=p[i],y=p[i+1],z=p[i+2],ix=Math.max(0,Math.min(N-1,Math.round(gx(x)))),iy=Math.max(0,Math.min(N-1,Math.round(gy(y))));
-  const front=z>.23&&z>depth[iy*N+ix]-.105;
+  const front=z>.23&&z>depth[iy*N+ix]-.12;
   const c=brucePalette(x,y,z,front);colors.push(c[0],c[1],c[2],1);
  }
  return {positions:p,indices:faces,normals,colors};
@@ -320,7 +414,7 @@ function paintBruce(pos,indices){
   const painted=paintBruce(pos,indices);
   const node=new B.TransformNode('Bruce painted sculpt',s),mesh=new B.Mesh('Bruce repaired mesh',s),data=new B.VertexData();
   data.positions=painted.positions;data.indices=painted.indices;data.normals=painted.normals;data.colors=painted.colors;data.applyToMesh(mesh);
-  mesh.material=mat('Bruce detailed coat','#ffffff');mesh.material.backFaceCulling=false;mesh.material.specularColor=new B.Color3(.045,.035,.025);mesh.useVertexColors=true;mesh.parent=node;install(node,'painted hyena coat');
+  mesh.material=mat('Bruce detailed coat','#ffffff');mesh.material.backFaceCulling=false;mesh.material.specularColor=new B.Color3(.045,.035,.025);mesh.useVertexColors=true;mesh.parent=node;const nextRig=detailBruce(node,mesh,painted);install(node,'polished hyena');idleRig=nextRig;
  }
  button.onclick=()=>{enabled=!enabled;button.textContent='Bruce: '+(enabled?'ON':'OFF');button.setAttribute('aria-pressed',String(enabled));root.setEnabled(enabled&&ready&&spawn());};
  picker.onchange=async()=>{const file=picker.files?.[0];picker.value='';if(!file)return;const id=++serial,url=URL.createObjectURL(file);let c;try{
@@ -335,6 +429,7 @@ function paintBruce(pos,indices){
   if(!root.isEnabled()||d>12){root.setEnabled(spawn());return;}
   let moved=false;
   if(d>1.55){const step=Math.min(d-1.35,Math.min(6,1.9+(d-1.55)*2.4)*dt),sx=dx/d*step,sz=dz/d*step;for(const [x,z] of [[r.x+sx,r.z+sz],[r.x+sx,r.z],[r.x,r.z+sz]]){if(!legal(x,z)||Math.hypot(x-r.x,z-r.z)<.00001)continue;const angle=Math.atan2(x-r.x,z-r.z),delta=Math.atan2(Math.sin(angle-root.rotation.y),Math.cos(angle-root.rotation.y));root.rotation.y+=delta*Math.min(1,dt*8);r.set(x,floor(x,z),z);moved=true;break;}}
+  animateBruceIdle(dt,moved,d);
   phase+=dt*(moved?9:2);mount.position.y=moved?.014*(1+Math.sin(phase)):0;mount.scaling.y=1+.008*Math.sin(phase);
  });
  loadMobile().catch(e=>{say('Bruce load error: '+e.message);console.warn(e);});
