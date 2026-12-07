@@ -1566,63 +1566,132 @@ function barbaraFaceTexture(){
   for(let frame=0;frame<4;frame++)ctx.drawImage(drawBarbaraFace(frame),(frame%2)*1024,Math.floor(frame/2)*1024);
   return Uint8Array.from(atob(atlas.toDataURL('image/png').split(',')[1]),x=>x.charCodeAt(0));
 }
-// Recover facial relief from the uploaded GLB's front surface, not the decimated preview.
+// Rebuild the damaged, nonmanifold preview as a continuous skin shell.
+ // Recover front facial relief from the actual compressed Barbara asset, not a donor face.
 function refineBarbaraFace(head){
-  const depth=Uint8Array.from(atob('Bw4aLSwsNDY3MyUmJCEeSFFXW15fW1tfXFlUTDshIyYqMzo+PTsxHSEnKy4sDhQoLSovNDY2MigoJiMfSVNYXF1bW1tdXVpVTj0jJSkuNzs/PjowISkuMTEwExkrLSsxNDU1LyopJyQhSVNXVllbXFtaV1dVTyIlKC0zOT1APzotKTA0NDUxFyMtLTAyMzQzLCsqKCUiH0lRVlpdXl1bWFJMPyQnKjA0Oj5BPzsrMjY3ODUyGSguLjEyMjMxLCwrKSYjIElSWF1eYF9dWlRNPiYoLTI2Oj9BPzsxODo6ODUyGyovLzExMTIwLSwsKSYkIUtUWl9hY2JgW1ZOQCcpLzM3Oj9BQDo4PDw8OTUxHSovMDExMDEvLS0sKSckIk5Yl52goaCdm1lRQScqLzM4O0BBQDo9Pj47ODUqLCowMTIyMTAvLi0sKickIpKZn6OkpaSjoJuTRScsLzM3PEBBQD0/Pz47NCcaMzEwMTI0MzEwLy0sKSaJkpidoaSmp6alop6Zk4orLzQ3PEBCQEBBQD02KiQZNTc0MjI1NTMxMC0sgouRlpqeoqWmp6elo5+alpGLgzM2PEBCQEFCQDkwKSMaNzk5NzQ1NzUyMXuGjJGUl5ufo6aoqamnpaCcmJWRjYZ8O0BBQEJBPTUsKCIbODk7Ozg2Nzc0gIiOkpSXmZ2ip6utrq2rqKOempeVko6IgD9BQEJAOzErJyIdNjo9PTw4ODiBio+TlpeZm5+mq6+xsrGvrKagnJmXlZOPioJAQEI/OS4qJyMfMzg8PT07OIKLkJSXmZqanKCmq7C0tbSxrKehnJqZmZeUkYuDQEE9Ny0qJyMVLzU7PT49gYqQlZibnJ2cnKCusra4ubi3s66gnJubnJqYlZCKgkA8NC0qJyMUJzQ3PD19iI+VmZyen5+go6itsrW3t7e1s66pop+enp2bmZWPiX06MS0qJyAAIzI1OXOFjpSZnJ+hoqKjpKitsbS1tra0sq2opKKioaGfnJmUj4Z1MCwpJxsAIi8zNoCMk5icn6GjpKSlpqitsbS2t7W0sq2opqWkpKOhn5yZk4t/LywpJhcAISoyNIWQl5ufoqSlpqenqKquub/BwcG/uq+pqKempqSjoZ6blpCGLysoJRcBHyYxeYmTmZ2goqSmpqeoqaqvu8HExMPBu7Gqqainp6alo6GdmZKKeyonJBcBHCUwgI2UmZ6ho6Wmpqeoqauutr7CxMK+t62rqaiop6alo6GempWNgComIRYBHCQ5g46UmZ2goqOkpaanqKqtsri8vr24sqyqqKinpqWko6CdmpWPhCglIRYBHDtDhY6UmZueoKGio6Slpqirr7S4ubi0r6uopqWkpKOioJ+cmZSOhEM8IBUBNTxGhIySlpmbnqChoaGio6WnrbK1trWxraimo6OioqGgnpyalpKNg0c8MxMBMzhpgomPk5ibnZ6goKCfnqCkqq+ys7OvqqWhnp+goKCfnZyYk5CKgmw5My0BLzRtf4aMk5aanqGjo6Ohn52hqa+xsrGuqaCdn6Gjo6OhnpqWk4yGfmozLywoLEtre4KLkJacoKOkpaSjoZ6hqK6wsbCtqKGeoKOlpaSjoJyWkIuCemkwLCknK1Bpd4CIj5edoaOlpqWkop+iqK2wsbCuqKKfoaSlpqWkoZ2Xj4mAd2dOKiclK1NodX6Ij5adoaOlpqaloqCjqa6wsbCuqKOgoqSmpqWkoZ2Wj4h9dGVQKiglLVRndImOj5WboKKkpKSjoaKlq6+xsbGvqqWioaOlpaSioJuVjox9cmNSKyglL1VojZOVlZSanaGio6Khn6WorLCxsrGvrKeln6Gio6KhnpqVk5SRcmNTLSkmR1ZpdpaanJuam56foJ+fpaWqrrCys7KwraqlpZ+foJ+em5mam5mVc2NULysnSldpd4SeoaKioJ6enqKmpaisr7KztLOyr6yopaWhnp2cn6GhoZ+Ac2NUNS0pS1hqeIWgpaanoaSkpKSmqKuusbO0tLSzsa6qp6WkpKSjpaenpKGBdGJVPTApT1lreoWTlqadn6Kjpaapq66xs7S1tbW0s7GtqqimpKKhn5yplJCAdGFXSy4UipGYnIWOmp2goqSlp6mssLO1tLW2tra1tLSyr6uopqSioJ6ak4l/c2JjY11FlJugpamtsLKipKapq66xtLa2tbW2tra1tba1s7CtqqeloqCZj4d9cXV0cWdalp2jqa6ytLe6vbysr7K0tbW0tbW2tra1tLO1tLKwraqnopqUjYR9goB8eHBmmJ+kqa+zt7u+wMPDwq6vsbKztLW1trW0s7Kxr62rqaWhnJeRioiLiYaCe3JlmKCnrLG0uLy/wcPFyMfGsLGztLS1tbW0s7Kwrqypp6KemZSOkJKQjoqDfHRllJylq7CzuL2/wsXHyMrKybGys7S0tLSzsrCvraqopaGcl5OWl5aTkIyGgHZql56kq7C0t7u/wsXHycrMzMvJsrOzs7Oysa+tq6mmo5+al5ubmpiVko6If3RpipGWn6Syuby/wsXHysvMzs3My7GysrKxr66sqaekoZyanZ6dm5mWkYh+dGNaepOZoqaosby/wsXGycvMzc/Pzcyws7SyrqyqqKainpygoJ+enJmUkIqCbFUigYqapamur7K9wcTGyMrMzc7P0M3Lya65uKqopqOgnqGioaCdmpiVkYl7bjQeeo6an6qusrO3vMPGyMnLzc7Oz8/Nysm8vammpKGeoaKjoZ+dm5iTjoh5Zy8AdoSWn6KusK23urzDx8fKy83Ozs7OzcrIvrykoZ+ho6OioJ6cm5eTjoN3VDk3WIKNnKGpsbOzuby/xcbHycvNzc7NzcvJx7+in6CioqGgn52cmZaRi4BtQz8ATWiKk6CkqrO2uLu/wsXHx8jLzM3My8vJx8XAoKOjoZ+enZuZl5WPhHhdRwAA'),c=>c.charCodeAt(0));
-  if(depth.length!==45*49)throw Error('Barbara facial relief data');
-  let p=Array.from(head.p),idx=Array.from(head.idx);
-  for(let pass=0;pass<2;pass++){
-    const cache=new Map(),tri=[];
-    function mid(a,b){const key=Math.min(a,b)+':'+Math.max(a,b);if(cache.has(key))return cache.get(key);const k=p.length/3;for(let i=0;i<3;i++)p.push((p[a*3+i]+p[b*3+i])*.5);cache.set(key,k);return k;}
-    for(let i=0;i<idx.length;i+=3){const a=idx[i],b=idx[i+1],c=idx[i+2],ab=mid(a,b),bc=mid(b,c),ca=mid(c,a);tri.push(a,ab,ca,ab,b,bc,ca,bc,c,ab,bc,ca);}
-    idx=tri;
+ const raw=head.p,tri=head.idx,N=81,loX=-.43,hiX=.41,loY=-.17,hiY=.56;
+ const grid=new Float64Array(N*N);grid.fill(-1);
+ const gx=x=>(x-loX)/(hiX-loX)*(N-1),gy=y=>(y-loY)/(hiY-loY)*(N-1);
+ const clamp=t=>Math.max(0,Math.min(1,t)),sm=(a,b,t)=>{t=clamp((t-a)/(b-a));return t*t*(3-2*t)};
+ for(let i=0;i<tri.length;i+=3){
+  const a=tri[i]*3,b=tri[i+1]*3,c=tri[i+2]*3;
+  const ax=gx(raw[a]),ay=gy(raw[a+1]),bx=gx(raw[b]),by=gy(raw[b+1]),cx=gx(raw[c]),cy=gy(raw[c+1]);
+  const den=(by-cy)*(ax-cx)+(cx-bx)*(ay-cy);if(Math.abs(den)<1e-9)continue;
+  for(let y=Math.max(0,Math.floor(Math.min(ay,by,cy)));y<=Math.min(N-1,Math.ceil(Math.max(ay,by,cy)));y++)
+   for(let x=Math.max(0,Math.floor(Math.min(ax,bx,cx)));x<=Math.min(N-1,Math.ceil(Math.max(ax,bx,cx)));x++){
+    const A=((by-cy)*(x-cx)+(cx-bx)*(y-cy))/den,B=((cy-ay)*(x-cx)+(ax-cx)*(y-cy))/den,C=1-A-B;
+    if(Math.min(A,B,C)<-.00001)continue;
+    const z=A*raw[a+2]+B*raw[b+2]+C*raw[c+2];
+    if(z>.22&&z<.59)grid[y*N+x]=Math.max(grid[y*N+x],z);
+   }
+ }
+ // Robust smooth relief: suppress source outliers and retain local nose, lips, cheek and orbital depth.
+ let relief=grid;
+ for(let pass=0;pass<4;pass++){
+  const old=relief,next=new Float64Array(old);
+  for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+   const i=y*N+x;if(old[i]<0)continue;
+   const q=[];for(let j=-1;j<=1;j++)for(let k=-1;k<=1;k++)if(old[(y+j)*N+x+k]>0)q.push(old[(y+j)*N+x+k]);
+   if(q.length<4)continue;q.sort((a,b)=>a-b);const median=q[Math.floor(q.length/2)];
+   const avg=q.filter(z=>Math.abs(z-median)<.045).reduce((a,b,_,ar)=>a+b/ar.length,0);
+   next[i]=Math.abs(old[i]-median)>.045?median:.46*old[i]+.54*avg;
+  }relief=next;
+ }
+ function sample(x,y){
+  const u=gx(x),v=gy(y);if(u<0||u>=N-1||v<0||v>=N-1)return NaN;
+  const X=Math.floor(u),Y=Math.floor(v),fx=u-X,fy=v-Y;
+  const q=[relief[Y*N+X],relief[Y*N+X+1],relief[(Y+1)*N+X],relief[(Y+1)*N+X+1]];
+  if(q.some(z=>z<0))return NaN;
+  return (q[0]*(1-fx)+q[1]*fx)*(1-fy)+(q[2]*(1-fx)+q[3]*fx)*fy;
+ }
+ // Each section has an anatomical width, front depth and rear depth. The
+ // original projected face measurements guide these; the forehead is deliberately smooth.
+ // The neck is fitted to the same existing donor transform, not a new body.
+ const profile=[
+  [-.46,.147,.155,-.112],[-.35,.145,.161,-.112],[-.25,.142,.174,-.126],
+  [-.19,.143,.195,-.145],[-.135,.126,.303,-.160],[-.085,.178,.374,-.182],
+  [-.02,.236,.405,-.209],[.08,.292,.422,-.233],[.18,.333,.434,-.251],
+  [.29,.350,.424,-.266],[.40,.358,.433,-.271],[.50,.357,.449,-.266],
+  [.60,.347,.451,-.249],[.69,.320,.413,-.220],[.77,.262,.347,-.177],
+  [.84,.172,.250,-.116],[.90,.071,.137,-.035],[.915,.014,.072,.046]
+ ];
+ function section(y){
+  let i=0;while(i<profile.length-2&&profile[i+1][0]<y)i++;
+  const A=profile[i],B=profile[i+1],t=clamp((y-A[0])/(B[0]-A[0]));
+  return [1,2,3].map(k=>{
+   const P=profile[Math.max(0,i-1)],Q=profile[Math.min(profile.length-1,i+2)];
+   const d=B[0]-A[0],m0=(B[k]-P[k])/(B[0]-P[0])*d,m1=(Q[k]-A[k])/(Q[0]-A[0])*d;
+   return (2*t*t*t-3*t*t+1)*A[k]+(t*t*t-2*t*t+t)*m0+(-2*t*t*t+3*t*t)*B[k]+(t*t*t-t*t)*m1;
+  });
+ }
+ const gauss=(x,y,cx,cy,wx,wy)=>Math.exp(-(((x-cx)/wx)**2+((y-cy)/wy)**2));
+ const center=-.016;
+ function point(y,theta,withFace=true){
+  const [w,F,R]=section(y),sn=Math.sin(theta),cs=Math.cos(theta),x=center+w*sn,mid=(F+R)/2;
+  // Slightly flatter front planes than a pure sphere, with rounded temples.
+  let z=mid+(F-mid)*Math.sign(cs)*Math.pow(Math.abs(cs),cs>=0?.70:1.02);
+  if(cs<0)z=mid+(mid-R)*cs;
+  if(withFace&&cs>0){
+   const front=sm(.15,.82,cs),local=sm(-.145,-.065,y)*(1-sm(.43,.53,y));
+   const a=sample(x,y),mirror=sample(2*center-x,y);
+   let measured=Number.isFinite(a)?a:Number.isFinite(mirror)?mirror:NaN;
+   if(Number.isFinite(a)&&Number.isFinite(mirror))measured=.68*a+.32*mirror;
+   // No sharp forehead lumps; depth samples taper out well below the hairline.
+   if(Number.isFinite(measured)){
+    const change=Math.max(-.045,Math.min(.065,measured-z));
+    z+=change*front*local*.83;
+   }
+   // Restore the facial landmarks from the original atlas coordinates.
+   const nose=.023*gauss(x,y,-.014,.237,.043,.100)+.027*gauss(x,y,-.014,.157,.048,.035);
+   const lip=.010*gauss(x,y,-.014,.061,.091,.022)+.008*gauss(x,y,-.014,.029,.077,.018);
+   let orbit=0,cheek=0;for(const e of [-.221,.163]){
+    orbit-=.013*gauss(x,y,e,.332,.085,.040);
+    orbit+=.008*gauss(x,y,e,.401,.095,.025);
+    cheek+=.016*gauss(x,y,e,.185,.106,.077);
+   }
+   z+=(nose+lip+orbit+cheek)*front*sm(-.12,-.06,y)*(1-sm(.46,.53,y));
   }
-  const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
-  for(let i=0;i<p.length;i+=3){
-    const x=p[i],y=p[i+1],z=p[i+2],u=(x+.43)/.84*44,v=(y+.22)/.91*48;
-    if(u<0||u>=44||v<0||v>=48||z<.18)continue;
-    const X=Math.floor(u),Y=Math.floor(v),fx=u-X,fy=v-Y,qs=[depth[Y*45+X],depth[Y*45+X+1],depth[(Y+1)*45+X],depth[(Y+1)*45+X+1]];
-    if(qs.some(q=>q===0))continue;
-    const dz=((qs[0]*(1-fx)+qs[1]*fx)*(1-fy)+(qs[2]*(1-fx)+qs[3]*fx)*fy-1)/300-.15;
-    if(dz<.24||Math.abs(dz-z)>.17)continue;
-    const mask=smooth((.37-Math.abs(x+.016))/.09)*smooth((y+.16)/.12)*smooth((.57-y)/.08)*smooth((z-.18)/.13);
-    p[i+2]=z+(dz-z)*mask;
+  return [x,y,z];
+ }
+ const p=[],idx=[],faceIdx=[],otherIdx=[],hairIdx=[],hairFlags=[];
+ const rows=76,segments=80;
+ function put(q,hair=false){const i=p.length/3;p.push(...q);hairFlags.push(hair?1:0);return i;}
+ function triPut(a,b,c,which){idx.push(a,b,c);which.push(a,b,c);}
+ for(let i=0;i<=rows;i++){
+  const y=-.46+(1.375*i/rows);
+  for(let k=0;k<segments;k++)put(point(y,k/segments*2*Math.PI));
+ }
+ for(let i=0;i<rows;i++)for(let k=0;k<segments;k++){
+  const a=i*segments+k,b=i*segments+(k+1)%segments,c=a+segments,d=b+segments;
+  const theta=(k+.5)/segments*Math.PI*2,y=-.46+1.375*(i+.5)/rows;
+  // The atlas covers only the forward skin; its neutral base matches the side skin.
+  const which=Math.cos(theta)>.30&&y>-.18&&y<.66?faceIdx:otherIdx;
+  triPut(a,b,c,which);triPut(b,d,c,which);
+ }
+ const bottom=put([center,-.46,.02]),top=put([center,.916,.059]);
+ for(let k=0;k<segments;k++){
+  const q=(k+1)%segments,base=rows*segments;
+  triPut(bottom,q,k,otherIdx);triPut(top,base+k,base+q,otherIdx);
+ }
+ // Smooth scalp cap overlaps the skin; original crown-rooted hair locks are retained.
+ // A soft, mildly asymmetric hairline keeps Barbara's auburn appearance.
+ const hairRows=24,base=p.length/3;
+ for(let i=0;i<=hairRows;i++){
+  const t=i/hairRows;
+  for(let k=0;k<segments;k++){
+   const a=k/segments*Math.PI*2,front=Math.max(0,Math.cos(a));
+   const line=.32+.265*front**1.7+.027*Math.sin(a*2)*front;
+   const y=line+(.906-line)*t,q=point(y,a,false),w=.012*(1-.60*t);
+   put([q[0]+Math.sin(a)*w,y+.012*sm(.75,1,t),q[2]+Math.cos(a)*w],true);
   }
-  // Local sculpt offsets after original-source relief. Keep hair, back of head and neck intact.
-  const gauss=(x,y,cx,cy,wx,wy)=>Math.exp(-(((x-cx)/wx)**2+((y-cy)/wy)**2));
-  for(let i=0;i<p.length;i+=3){
-    const x=p[i],y=p[i+1],z=p[i+2];
-    if(z<.20||y<-.15||y>.55||Math.abs(x+.016)>.355)continue;
-    const edge=smooth((.355-Math.abs(x+.016))/.065)*smooth((y+.15)/.06)*smooth((.55-y)/.065)*smooth((z-.20)/.075);
-    let dz=.010*gauss(x,y,-.014,.24,.049,.105)+.009*gauss(x,y,-.014,.16,.046,.036);
-    dz+=.006*gauss(x,y,-.014,.057,.095,.023)+.004*gauss(x,y,-.014,.029,.074,.017);
-    for(const e of [-.221,.163]){dz+=.006*gauss(x,y,e,.387,.089,.023)+.004*gauss(x,y,e,.273,.085,.023)+.009*gauss(x,y,e,.185,.10,.066)-.004*gauss(x,y,e,.332,.063,.040);}
-    p[i+2]+=dz*edge;
-    p[i]-=(x+.016)*.025*edge*gauss(x,y,-.016,-.065,.30,.10);
-  }
-  // Fair the cheek and jaw planes while retaining the eyes, nose and lips.
-  const adjacent=Array.from({length:p.length/3},()=>new Set());
-  for(let i=0;i<idx.length;i+=3){
-    const [a,b,c]=idx.slice(i,i+3);
-    adjacent[a].add(b).add(c);
-    adjacent[b].add(a).add(c);
-    adjacent[c].add(a).add(b);
-  }
-  for(let pass=0;pass<5;pass++){
-    const source=p.slice();
-    for(let i=0;i<adjacent.length;i++){
-      const [x,y,z]=source.slice(i*3,i*3+3);
-      const jaw=smooth((.215-y)/.13)*smooth((y+.19)/.10)*smooth((z-.165)/.15);
-      const detail=1-.88*gauss(x,y,-.014,.084,.134,.067);
-      if(jaw<=0||!adjacent[i].size)continue;
-      for(let k=0;k<3;k++){
-        let mean=0;
-        for(const neighbor of adjacent[i])mean+=source[neighbor*3+k];
-        p[i*3+k]+=(mean/adjacent[i].size-source[i*3+k])*.33*jaw*detail;
-      }
-    }
-  }
-  return {p:new Float32Array(p),idx:new Uint32Array(idx)};
+ }
+ for(let i=0;i<hairRows;i++)for(let k=0;k<segments;k++){
+  const a=base+i*segments+k,b=base+i*segments+(k+1)%segments,c=a+segments,d=b+segments;
+  triPut(a,b,c,hairIdx);triPut(b,d,c,hairIdx);
+ }
+ const crown=put([center,.932,.059],true);
+ for(let k=0;k<segments;k++)triPut(crown,base+hairRows*segments+k,base+hairRows*segments+(k+1)%segments,hairIdx);
+ return {p:new Float32Array(p),idx:new Uint32Array(idx),faceIndices:faceIdx,otherIndices:otherIdx,hairIndices:hairIdx,hairFlags,skinVertexCount:base,skinIndexCount:faceIdx.length+otherIdx.length};
 }
 function buildBarbaraLocks(j, bin, acc, headID) {
   const skin=j.skins[0];
@@ -1695,19 +1764,19 @@ function buildBarbaraLocks(j, bin, acc, headID) {
 }
 function buildBarbaraRig(donor,head){
   const {json:j,bin}=readRigGLB(donor),prims=j.meshes[0].primitives,body=prims.find(p=>j.materials[p.material]?.name==='Fitted body skin');if(!body)throw Error('Harley body not found');
-  const {p:source,idx}=refineBarbaraFace(head),n=source.length/3,p=new Float32Array(source.length),norm=new Float32Array(source.length),col=new Float32Array(n*4),uv=new Float32Array(n*2),joint=new Uint16Array(n*4),weight=new Float32Array(n*4);
+  const sculpt=refineBarbaraFace(head),{p:source,idx}=sculpt,n=source.length/3,p=new Float32Array(source.length),norm=new Float32Array(source.length),col=new Float32Array(n*4),uv=new Float32Array(n*2),joint=new Uint16Array(n*4),weight=new Float32Array(n*4);
   const headID=j.skins[0].joints.findIndex(i=>j.nodes[i].name==='Head'),neckID=j.skins[0].joints.findIndex(i=>j.nodes[i].name==='Neck');
   if(headID<0||neckID<0)throw Error('Barbara joints not found');
   for(let i=0;i<n;i++){
-    const x=source[i*3],y=source[i*3+1],z=source[i*3+2],hair=(y>.46&&z<.23)||(y>.56+.12*Math.max(0,1-Math.abs(x)/.47))||(y>.43&&Math.abs(x)>.35);
+    const x=source[i*3],y=source[i*3+1],z=source[i*3+2],hair=sculpt.hairFlags[i]===1;
     // Fit the imported head at the donor's existing neck seam.
     const scale=.40, neck=Math.max(0,Math.min(1,(-y-.17)/.23)),neckExpand=hair?1:1+neck*.15;
     p[i*3]=x*scale*neckExpand-.014;p[i*3+1]=y*scale+.623;p[i*3+2]=z*scale*neckExpand+.003;
     // Project a continuous face texture rather than sampling eyes on sparse vertices.
     const front=!hair&&z>.18&&y>-.23&&y<.66&&x>-.43&&x<.41;
     uv.set([.06+.88*(x+.43)/.84,.06+.88*(.66-y)/.89],i*2);
-    let rgb=hair?[.30,.087,.035]:[.94,.76,.66];
-    if(hair){const light=.95+.16*Math.sin(x*29+y*13);rgb=[.41,.173,.094].map(v=>v*light);}
+    let rgb=hair?[.30,.087,.035]:[239/255,193/255,170/255];
+    if(hair){const angle=Math.atan2(x+.016,z-.02),light=.94+.11*Math.sin(angle*26+y*10)+.04*Math.sin(angle*64);rgb=[.41,.173,.094].map(v=>v*light);}
     const linear=c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4;
     col.set([...rgb.map(linear),1],i*4);
     const w=hair?0:neck*.74;joint.set([headID,neckID,0,0],i*4);weight.set([1-w,w,0,0],i*4);
@@ -1724,19 +1793,12 @@ function buildBarbaraRig(donor,head){
   const texture=j.textures.length;j.textures.push({source:image,sampler});
   const material=j.materials.length;j.materials.push({name:'Barbara expression atlas',doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],baseColorTexture:{index:texture},roughnessFactor:.76,metallicFactor:0}});
   const hairMaterial=j.materials.length;j.materials.push({name:'Barbara hair and neck',doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],roughnessFactor:.82,metallicFactor:0}});
-  const faceIndices=[],otherIndices=[];
-  for(let i=0;i<idx.length;i+=3){
-    const a=idx[i],b=idx[i+1],c=idx[i+2],x=(source[a*3]+source[b*3]+source[c*3])/3,y=(source[a*3+1]+source[b*3+1]+source[c*3+1])/3,z=(source[a*3+2]+source[b*3+2]+source[c*3+2])/3;
-    const face=z>.20&&y>-.15&&y<.56&&Math.abs(x+.016)<.355;
-    // Keep the original face, collar and crown. The separate locks cover the back.
-    const hanging=y<.405&&(z<-.12||(Math.abs(x)>.304&&y<.20)||(y<-.17&&Math.abs(x)>.192));
-    if(!hanging)(face?faceIndices:otherIndices).push(a,b,c);
-  }
+  const faceIndices=sculpt.faceIndices,otherIndices=sculpt.otherIndices.concat(sculpt.hairIndices);
   const attributes={POSITION:acc(p,'VEC3',5126,n,true),NORMAL:acc(norm,'VEC3',5126,n),COLOR_0:acc(col,'VEC4',5126,n),TEXCOORD_0:acc(uv,'VEC2',5126,n),JOINTS_0:acc(joint,'VEC4',5123,n),WEIGHTS_0:acc(weight,'VEC4',5126,n)};
   const {COLOR_0,...faceAttributes}=attributes;
   const locks=buildBarbaraLocks(j,bin,acc,headID);
   j.meshes[0].primitives=[body,{attributes:faceAttributes,indices:acc(Uint32Array.from(faceIndices),'SCALAR',5125,faceIndices.length),material},{attributes,indices:acc(Uint32Array.from(otherIndices),'SCALAR',5125,otherIndices.length),material:hairMaterial},locks];
-  j.extras={...j.extras,barbaraPreview:6};const out=new Uint8Array(end);for(const c of chunks)out.set(c.bytes,c.at);j.buffers[0].byteLength=end;return encodeRigGLB(j,out).buffer;
+  j.extras={...j.extras,barbaraPreview:7};const out=new Uint8Array(end);for(const c of chunks)out.set(c.bytes,c.at);j.buffers[0].byteLength=end;return encodeRigGLB(j,out).buffer;
 }
 async function restoreBarbara(donor,owner){
   const token=++barbaraToken;let asset=null,character=null,url=null;
@@ -1752,7 +1814,7 @@ async function restoreBarbara(donor,owner){
     character=instantiateActor(asset,barbaraRoot,'barbara-',true,true,true,1,fit.naturalStance===true,fit.relaxedArms||false,fit.groundedWalk===true,fit.expressiveGait===true);
     if(!character.joint('Head')||!character.joint('Hand.R'))throw Error('Barbara rig not bound');
     owner.replaceBarbara(character,asset);character=null;asset=null;
-    statusLine.textContent='Jade (player) + Ivy + Harley + Barbara face and hair ready';
+    statusLine.textContent='Jade (player) + Ivy + Harley + Barbara repaired face and hair ready';
   }catch(e){console.warn('Barbara preview failed',e);if(owner===activeCharacters)statusLine.textContent='Cast ready · Barbara preview failed: '+e.message;}
   finally{character?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
 }
