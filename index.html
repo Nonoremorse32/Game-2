@@ -13,7 +13,7 @@ body.tv-watching #hud,body.tv-watching #pad,body.tv-watching #run,body.tv-watchi
 #radio-settings button{font-size:12px;padding:8px;margin:3px 2px}
 #radio-settings input{display:inline-block;width:110px;vertical-align:middle;touch-action:pan-x}
 #pause-overlay>div{max-height:100%;overflow:auto;touch-action:pan-y}
-</style></head><body><canvas id="view"></canvas><div id="hud"><b>GAME 2 · Character Lab · Bruce polish</b><div id="status">Loading character…</div><small id="release"></small><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import character GLB<input type="file" id="file" accept=".glb"></label><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="playtap" disabled>Slap</button><script>
+</style></head><body><canvas id="view"></canvas><div id="hud"><b>GAME 2 · Character Lab · Bruce coat & mane</b><div id="status">Loading character…</div><small id="release"></small><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import character GLB<input type="file" id="file" accept=".glb"></label><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="playtap" disabled>Slap</button><script>
 const B=BABYLON, canvas=document.getElementById('view'),engine=new B.Engine(canvas,true,{adaptToDeviceRatio:false});let densityLimit = 1.75;
 let sampleSeconds = 0, sampleFrames = 0, fastWindows = 0;
 function resizeGame() {
@@ -160,7 +160,7 @@ addEventListener('keydown',e=>{if(e.code==='Escape'&&!e.repeat){e.preventDefault
 try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{}
 
 
-/* Bruce: sculpt, modeled facial details and idle personality. Locomotion unchanged. */
+/* Bruce: balanced markings, continuous tapered mane, rounded limbs and tail. Locomotion unchanged. */
 (function(){
  const height=0.96, root=new B.TransformNode('Bruce',s), mount=new B.TransformNode('Bruce motion',s);
  mount.parent=root;root.position.set(-1.75,0,1.55);root.setEnabled(false);
@@ -179,7 +179,7 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
   const scale=height/(kind==='polished hyena' ? 1.924 : h);node.scaling.scaleInPlace(scale);node.position.set(-(min.x+max.x)*scale/2,-min.y*scale,-(min.z+max.z)*scale/2);
   if(visual){visual.dispose(false,true);idleRig?.manager?.dispose();idleRig=null;}visual=node;node.parent=mount;
   for(const m of node.getChildMeshes())m.isPickable=false;
-  ready=true;root.setEnabled(enabled&&spawn());say('Bruce ready · polished sculpt · '+kind);
+  ready=true;root.setEnabled(enabled&&spawn());say('Bruce ready · balanced coat & tapered mane · '+kind);
  }
 
 
@@ -192,14 +192,24 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
   const p=src.slice(),n=p.length/3,adj=Array.from({length:n},()=>new Set());
   for(let i=0;i<faces.length;i+=3){const a=faces[i],b=faces[i+1],c=faces[i+2];adj[a].add(b).add(c);adj[b].add(a).add(c);adj[c].add(a).add(b);}
   // Gentle Taubin smoothing retains the good paw's silhouette and ear tips.
-  for(const factor of [.26,-.24,.19,-.17]){const old=p.slice();for(let i=0;i<n;i++){
-   if(!adj[i].size)continue;const y=old[3*i+1],x=old[3*i],z=old[3*i+2];const weight=(y<-.88?.18:y>.7?.45:1);
+  for(const factor of [.31,-.26,.24,-.20,.16,-.13]){const old=p.slice();for(let i=0;i<n;i++){
+   if(!adj[i].size)continue;const y=old[3*i+1],x=old[3*i],z=old[3*i+2];const weight=(y<-.93?.12:y>.7?.45:1);
    for(let j=0;j<3;j++){let m=0;for(const k of adj[i])m+=old[k*3+j];p[i*3+j]+=factor*weight*(m/adj[i].size-old[i*3+j]);}
   }}
   for(let i=0;i<p.length;i+=3){let x=p[i],y=p[i+1],z=p[i+2];
    const crest=(1-smooth(.12,.225,Math.abs(x+.025)))*smooth(.51,.88,y)*smooth(.21,.42,z);
    // Tall swept crest, not the ears. The foot/body scale is held fixed.
    p[i+1]+=.29*crest;p[i+2]-=.105*crest;
+   // Round hind hocks and the rear edge of all four legs, pinning the soles.
+   const leg=smooth(-.45,-.70,y)*(1-smooth(-.91,-.98,y));
+   const backLeg=(1-smooth(-.12,.02,z)),rearCenter=z<-.12?-.35:.36;
+   p[i+2]+=(rearCenter-z)*leg*(backLeg?.14:.09);
+   const tail=smooth(-.51,-.64,z)*smooth(-.58,-.36,y);
+   if(tail>0){
+    const t=smooth(-.53,-.93,z),cx=.15+.07*t,cy=-.39+.22*t;
+    const fullness=1+tail*(.17*Math.sin(Math.PI*t)-.15*smooth(.72,1,t));
+    p[i]=cx+(p[i]-cx)*fullness;p[i+1]=cy+(p[i+1]-cy)*fullness;
+   }
    if(y<-.90)p[i+1]=Math.max(-.996,p[i+1]);
   }return p;
  }
@@ -238,7 +248,7 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
    // The eyelid closes over the socket while the eye contracts.
    const lid=ell('Bruce eyelid '+side,head,headPos(x,y,z+.009),[.12,.115,.078],fur,16);lid.setEnabled(false);
    eyes.push({eye,lid,gaze,socket});
-   for(let k=0;k<3;k++){const off=k*.025;tuft('Bruce cheek tuft',head,headPos(side*(.31+off),.075+k*.025,.69-k*.035),headPos(side*(.44+off*.45),.035+k*.021,.64-k*.035),.026,k===0?cream:fur);}
+   for(let k=0;k<3;k++){const off=k*.025;tuft('Bruce cheek tuft',head,headPos(side*(.31+off),.075+k*.025,.69-k*.035),headPos(side*(.44+off*.45+(side<0?.009:0)),.035+k*.021+(side>0?.008:0),.64-k*.035),.026,k===0?cream:fur);}
    for(let k=0;k<3;k++)tuft('Bruce ear base fluff',head,headPos(side*(.31+k*.033),.32+k*.04,.36),headPos(side*(.35+k*.033),.43+k*.04,.38),.019,k%2?fur:cream);
   }
   const nose=ell('Bruce rounded nose',head,headPos(-.012,.067,.916),[.123,.081,.066],noseMat,20);
@@ -246,9 +256,23 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
   // A continuous smile with tapered ends and actual curved geometry.
   const smile=[];for(let i=0;i<=16;i++){const x=-.195+i*.39/16;smile.push(new B.Vector3(...headPos(x,-.068+.50*x*x,.842-.20*x*x)));}
   const lip=B.MeshBuilder.CreateTube('Bruce smile crease',{path:smile,radiusFunction:i=>.004+.007*Math.sin(i*Math.PI/16),tessellation:6,cap:B.Mesh.CAP_ALL},s);lip.parent=head;lip.material=nostrilMat;lip.isPickable=false;
-  // Layer the original crest with backward curving tufts, leaving both ears intact.
+  // Preserve the tall crest, then anchor a continuous graduated ridge to
+  // the actual rear surface, from crown all the way to the shoulders.
   for(let i=0;i<7;i++){const x=(i%3-1)*.052,z=.76-Math.floor(i/3)*.13,y=.77+(.045*Math.cos(i*2));tuft('Bruce swept mohawk',head,headPos(x,y,z),headPos(x*.65,y+.31+(.045*Math.sin(i*3)),z-.145),.048,i%3===0?maneTip:mane);}
-  for(let i=0;i<7;i++){const y=.42-i*.081,z=.22-i*.038;tuft('Bruce layered neck mane',head,headPos(-.02,y,z),headPos(-.025,y-.10,z-.095),.04,i%3===0?maneTip:mane);}
+  for(let i=0;i<13;i++){
+   const y=.81-i*.073,t=i/12,cx=bruceNapeCenter(y),len=.235*(1-t)+.030;
+   for(const side of [-1,0,1]){
+    const x=cx+side*(.044*(1-t)+.018),z=painted.surface.rear(x,y,3);if(!Number.isFinite(z))continue;
+    const parent=y>-.025?head:node,convert=parent===head?headPos:(...v)=>v;
+    const base=convert(x,y,z+.027),tip=convert(cx+side*.028,y+.045*(1-t)-.014*t,z-len*(side===0?1:.75));
+    tuft('Bruce continuous tapering nape',parent,base,tip,.036*(1-t)+.012,side===0&&i%4===0?maneTip:mane);
+   }
+  }
+  for(let i=0;i<8;i++){
+   const z=.05-i*.064,t=i/7,x=bruceSpineCenter(z),y=painted.surface.back(x,z,3);
+   if(!Number.isFinite(y))continue;
+   tuft('Bruce short spine fur',node,[x,y-.019,z],[x,y+.065*(1-t)+.009,z-.042],.025*(1-t)+.009,mane);
+  }
   for(let i=0;i<7;i++){const x=(i%4-1.5)*.075,y=-.20-Math.floor(i/4)*.11;tuft('Bruce chest fur',node,[x,y,.48],[x*.86,y-.13,.49],.039,i%3?cream:fur);}
   // Toe caps and unobtrusive claws on all four feet. Mirrored rear paw pair.
   for(const [cx,cz] of [[-.18,.40],[.15,.43],[-.17,-.34],[.365,-.34]]){
@@ -262,7 +286,7 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
   // Independent morphs preserve the base geometry and avoid moving the feet.
   const p=painted.positions, manager=new B.MorphTargetManager(s);mesh.morphTargetManager=manager;
   const targets={};function target(name,fn){const out=p.slice();for(let i=0;i<p.length;i+=3){const q=fn(p[i],p[i+1],p[i+2]);out[i]=q[0];out[i+1]=q[1];out[i+2]=q[2];}const t=new B.MorphTarget('Bruce '+name,0,s);t.setPositions(out);manager.addTarget(t);targets[name]=t;}
-  function headPose(x,y,z,az,ax){const w=smooth(-.30,-.10,y)*smooth(.05,.26,z),dy=y+.12,dz=z-.36;let xx=x*Math.cos(az)-dy*Math.sin(az),yy=x*Math.sin(az)+dy*Math.cos(az);let y2=yy*Math.cos(ax)-dz*Math.sin(ax),z2=yy*Math.sin(ax)+dz*Math.cos(ax);return [x+(xx-x)*w,y+(y2-dy)*w,z+(z2-dz)*w];}
+  function headPose(x,y,z,az,ax){const w=smooth(-.30,-.10,y)*smooth(-.15,.10,z),dy=y+.12,dz=z-.36;let xx=x*Math.cos(az)-dy*Math.sin(az),yy=x*Math.sin(az)+dy*Math.cos(az);let y2=yy*Math.cos(ax)-dz*Math.sin(ax),z2=yy*Math.sin(ax)+dz*Math.cos(ax);return [x+(xx-x)*w,y+(y2-dy)*w,z+(z2-dz)*w];}
   target('curious left',(x,y,z)=>headPose(x,y,z,.10,0));target('curious right',(x,y,z)=>headPose(x,y,z,-.10,0));target('sniff',(x,y,z)=>headPose(x,y,z,0,.105));
   for(const side of [-1,1])target('ear '+side,(x,y,z)=>{const w=smooth(.29,.57,side*x)*smooth(.32,.75,y);return [x+side*.045*w,y-.035*w,z-.035*w];});
   target('tail left',(x,y,z)=>{const w=smooth(-.43,-.90,z)*smooth(-.55,-.28,y);return [x+.23*w,y+.025*w,z+.035*w];});
@@ -285,7 +309,63 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
   for(const e of eyes){e.eye.scaling.y=Math.max(.045,1-.96*blink);e.lid.setEnabled(blink>.76);e.gaze.position.x=.008+.008*Math.sin(clockBruce*.82);e.gaze.position.y=-.009*sniff;}
  }
 
-function brucePalette(x,y,z,front){
+
+ // Surface-aware projections, calculated once during loading. Each projection
+ // stores the exterior surface, not a flat paint overlay.
+ function bruceSurface(p,faces,u,v,d,sign,allow=()=>true){
+  const N=132,lo=-1.30,hi=1.30,span=hi-lo,data=new Float32Array(N*N);data.fill(-1e6);
+  const grid=x=>(x-lo)/span*(N-1);
+  for(let i=0;i<faces.length;i+=3){
+   const a=faces[i]*3,b=faces[i+1]*3,c=faces[i+2]*3;
+   const ax=grid(p[a+u]),ay=grid(p[a+v]),bx=grid(p[b+u]),by=grid(p[b+v]),cx=grid(p[c+u]),cy=grid(p[c+v]);
+   const den=(by-cy)*(ax-cx)+(cx-bx)*(ay-cy);if(Math.abs(den)<1e-8)continue;
+   for(let j=Math.max(0,Math.floor(Math.min(ay,by,cy)));j<=Math.min(N-1,Math.ceil(Math.max(ay,by,cy)));j++)
+   for(let k=Math.max(0,Math.floor(Math.min(ax,bx,cx)));k<=Math.min(N-1,Math.ceil(Math.max(ax,bx,cx)));k++){
+    const A=((by-cy)*(k-cx)+(cx-bx)*(j-cy))/den,Bb=((cy-ay)*(k-cx)+(ax-cx)*(j-cy))/den,C=1-A-Bb;
+    if(Math.min(A,Bb,C)<-.025)continue;
+    const val=A*p[a+d]+Bb*p[b+d]+C*p[c+d];
+    if(!allow(val,lo+k*span/(N-1),lo+j*span/(N-1)))continue;
+    const idx=j*N+k;data[idx]=Math.max(data[idx],sign*val);
+   }
+  }
+  return (U,V,search=2)=>{
+   const x=Math.round(grid(U)),y=Math.round(grid(V));let best=-1e6,dist=Infinity;
+   for(let j=-search;j<=search;j++)for(let k=-search;k<=search;k++){
+    const X=x+k,Y=y+j;if(X<0||X>=N||Y<0||Y>=N)continue;
+    const val=data[Y*N+X],D=j*j+k*k;if(val>-1e5&&D<dist){best=val;dist=D;}
+   }
+   return best>-1e5?best*sign:NaN;
+  };
+ }
+ function bruceSpineCenter(z){return .025+.095*smooth(.02,-.48,z);}
+ function bruceNapeCenter(y){return -.025+.055*smooth(.62,-.20,y);}
+ function brucePaintSurfaces(p,faces){
+  return {
+   left:bruceSurface(p,faces,2,1,0,-1),
+   right:bruceSurface(p,faces,2,1,0,1),
+   rear:bruceSurface(p,faces,0,1,2,-1,(z,x,y)=>z>-.14&&y>-.19),
+   back:bruceSurface(p,faces,0,2,1,1,(y,x,z)=>y<.14&&z<.13)
+  };
+ }
+ function roundBruceJoints(p,faces){
+  const adj=Array.from({length:p.length/3},()=>new Set());
+  for(let i=0;i<faces.length;i+=3){const a=faces[i],b=faces[i+1],c=faces[i+2];adj[a].add(b).add(c);adj[b].add(a).add(c);adj[c].add(a).add(b);}
+  for(const factor of [.42,.34,-.24,.22,-.12]){
+   const old=p.slice();for(let i=0;i<adj.length;i++){
+    const x=old[i*3],y=old[i*3+1],z=old[i*3+2];
+    const sole=1-smooth(-.88,-.98,y);
+    const lower=smooth(-.48,-.68,y)*sole;
+    const hip=smooth(-.16,-.36,y)*(1-smooth(-.64,-.80,y))*smooth(.09,.24,Math.abs(x))*(1-smooth(.48,.60,Math.abs(z)));
+    const shoulder=smooth(-.10,-.22,y)*(1-smooth(-.51,-.69,y))*smooth(.12,.27,Math.abs(x))*smooth(-.05,.24,z)*(1-smooth(.42,.58,z));
+    const tail=smooth(-.52,-.74,z)*smooth(-.60,-.34,y);
+    const w=Math.max(lower,hip*.8,shoulder*.65,tail*.6);
+    if(w<.005||!adj[i].size)continue;
+    for(let j=0;j<3;j++){let avg=0;for(const k of adj[i])avg+=old[k*3+j];p[i*3+j]+=factor*w*(avg/adj[i].size-old[i*3+j]);}
+   }
+  }
+ }
+
+function brucePalette(x,y,z,front,surface=null){
  const clamp=v=>Math.max(0,Math.min(1,v));
  const sm=(a,b,v)=>{let t=clamp((v-a)/(b-a));return t*t*(3-2*t)};
  const E=(u,v,cx,cy,rx,ry,a=0)=>{const dx=u-cx,dy=v-cy;return Math.hypot((dx*Math.cos(a)+dy*Math.sin(a))/rx,(-dx*Math.sin(a)+dy*Math.cos(a))/ry);};
@@ -301,21 +381,35 @@ function brucePalette(x,y,z,front){
  c=mix(c,[.81,.65,.43],(1-sm(.65,1.06,belly))*(1-sm(.13,.28,Math.abs(x))));
  // Dark socks, with a slightly uneven transition into tawny fur.
  c=mix(c,dark,1-sm(-.86,-.66,y+.022*Math.sin(z*22+x*34)));
- // Irregular hyena spots, arranged on both flanks, shoulders and thighs.
- const spots=[[-.35,-.45,.10,.081],[-.18,-.35,.075,.082],[.02,-.42,.086,.105],[.20,-.31,.065,.083],[.30,-.49,.072,.081],[-.39,-.61,.082,.071],[-.11,-.58,.062,.065],[.13,-.60,.07,.061],[.40,-.44,.066,.077],[-.25,-.72,.06,.056],[.28,-.65,.052,.063],[-.43,-.30,.056,.06]];
- if(y<-.15&&y>-.78&&Math.abs(x)>.13&&z>-.58){
-  let cover=0;for(let i=0;i<spots.length;i++){let [cz,cy,rx,ry]=spots[i];if(x<0){cz+=.035*Math.sin(i*4.3);cy+=.025*Math.cos(i*2.1);}
-   let r=E(z,y,cz,cy,rx,ry,.6*Math.sin(i*3));r+=.12*Math.sin(z*68+y*49+i);cover=Math.max(cover,1-sm(.77,1.07,r));}
-  c=mix(c,[.105,.075,.064],cover*sm(.13,.25,Math.abs(x)));
+
+ // Both flanks use their actual visible exterior, including the narrower left
+ // flank. Same density, slightly different size and position on either side.
+ const spots=[[-.37,-.37,.075,.068],[-.21,-.31,.062,.075],[-.04,-.24,.060,.074],[.14,-.26,.072,.085],[.30,-.32,.057,.074],[-.39,-.51,.073,.082],[-.23,-.47,.077,.087],[-.05,-.44,.077,.086],[.13,-.46,.069,.077],[.30,-.49,.058,.068],[-.30,-.65,.052,.073],[-.12,-.60,.059,.065],[.10,-.61,.054,.066],[.27,-.65,.051,.068]];
+ const center=bruceSpineCenter(z),sideSign=x<center?-1:1;
+ let flank=0;
+ if(surface&&y<-.12&&y>-.80&&z>-.56&&z<.45){
+  const edge=sideSign<0?surface.left(z,y):surface.right(z,y);
+  flank=Number.isFinite(edge)?(1-sm(.018,.085,Math.abs(x-edge)))*sm(.045,.12,Math.abs(x-center)):0;
  }
- // Dark tail, warmer near its attachment and subtle charcoal bands toward its tip.
- if(z<-.48&&y>-.54){const t=sm(-.48,-.87,z);c=mix(c,mix([.20,.15,.11],mane,.56+.16*Math.sin(z*29)),t); }
- // Mane: tapering forehead crest, rear head and dorsal stripe.
- const crestWidth=.12+.055*sm(.48,.78,y);
- const crest=(1-sm(crestWidth,crestWidth+.045,Math.abs(x+.025)))*sm(.49,.65,y);
- const backHead=(1-sm(.19,.30,Math.abs(x+.025)))*sm(-.17,.04,y)*(1-sm(.24,.46,z));
- const backStripe=(1-sm(.095,.18,Math.abs(x)))*sm(-.57,-.36,y)*(1-sm(-.12,.23,z))*(1-sm(.03,.19,y));
- c=mix(c,mix(mane,[.19,.20,.21],.16+.10*tuft),Math.max(crest,backHead*.94,backStripe*.88));
+ if(flank>.015){
+  let cover=0;for(let i=0;i<spots.length;i++){
+   let [cz,cy,rx,ry]=spots[i];if(sideSign<0){cz+=.022*Math.sin(i*4.3);cy+=.018*Math.cos(i*2.1);rx*=.94+.12*Math.sin(i*1.7);}
+   let r=E(z,y,cz,cy,rx,ry,.46*Math.sin(i*3));r+=.085*Math.sin(z*68+y*49+i);
+   cover=Math.max(cover,1-sm(.78,1.05,r));
+  }
+  c=mix(c,[.085,.061,.053],cover*flank*(1-sm(-.69,-.81,y)));
+ }
+ // A soft gradient at the tail base, with a deeper charcoal fluffy tip.
+ if(z<-.48&&y>-.56){const t=sm(-.48,-.88,z);c=mix(c,mix([.27,.18,.10],[.065,.068,.075],.45+.55*t),t);}
+ // One continuous symmetric dark stripe: crest, nape, shoulders, spine.
+ const crestWidth=.135+.035*sm(.48,.78,y);
+ const crest=(1-sm(crestWidth-.012,crestWidth+.018,Math.abs(x+.025)))*sm(.45,.62,y);
+ const nz=surface?surface.rear(x,y):NaN,by=surface?surface.back(x,z):NaN;
+ const napeWidth=.105+.055*sm(-.12,.52,y);
+ const nape=Number.isFinite(nz)?(1-sm(napeWidth-.014,napeWidth+.015,Math.abs(x-bruceNapeCenter(y))))*(1-sm(.018,.09,Math.abs(z-nz)))*sm(-.19,-.06,y):0;
+ const stripeWidth=.065+.065*sm(-.48,.08,z);
+ const stripe=Number.isFinite(by)?(1-sm(stripeWidth-.013,stripeWidth+.014,Math.abs(x-center)))*(1-sm(.020,.08,Math.abs(y-by)))*sm(-.53,-.43,z)*(1-sm(.08,.14,z)):0;
+ c=mix(c,mix([.075,.080,.087],[.145,.153,.163],.19+.055*tuft),Math.max(crest,nape,stripe));
  // Large ears: dark outer fur, rich warm inner ear, and a narrow tan rim.
  const side=x<0?-1:1, ax=Math.abs(x);
  const ear=E(ax,y,.455,.626,.196,.295,side===-1?-.28:.28);
@@ -338,7 +432,7 @@ function brucePalette(x,y,z,front){
   const r=E(x,y,ex,ey,.132,.127,side*.10);
   c=mix(c,[.105,.073,.052],1-sm(.97,1.21,r));
   // Real eye geometry supplies sclera, iris, pupil and glints; base stays a dark socket.
-  const brow=E(x,y,ex,ey+.119,.15,.031,side*.23);
+  const brow=E(x,y,ex,ey+.119+(side<0?.008:0),.15,.031,side*.23+(side<0?.045:-.015));
   c=mix(c,[.12,.084,.060],1-sm(.72,1.23,brow));
   // Charcoal muzzle wrapping around the nose and lower jaw.
   const muzzle=E(x,y,-.008,.015,.26,.141);
@@ -367,6 +461,8 @@ function paintBruce(pos,indices){
    const ab=edge(a,b),bc=edge(b,c),ca=edge(c,a);next.push(a,ab,ca,ab,b,bc,ca,bc,c,ab,bc,ca);
   }faces=next;
  }
+ roundBruceJoints(p,faces);
+ const surface=brucePaintSurfaces(p,faces);
  // Reconstruct front depth from the refined sculpt so markings track the final surface.
  const N=144,minX=-.74,maxX=.70,minY=-1.02,maxY=1.26,depth=new Float32Array(N*N);depth.fill(-10);
  const gx=x=>(x-minX)/(maxX-minX)*(N-1),gy=y=>(y-minY)/(maxY-minY)*(N-1);
@@ -382,9 +478,9 @@ function paintBruce(pos,indices){
  const colors=[];
  for(let i=0;i<p.length;i+=3){const x=p[i],y=p[i+1],z=p[i+2],ix=Math.max(0,Math.min(N-1,Math.round(gx(x)))),iy=Math.max(0,Math.min(N-1,Math.round(gy(y))));
   const front=z>.23&&z>depth[iy*N+ix]-.075;
-  const c=brucePalette(x,y,z,front);colors.push(c[0],c[1],c[2],1);
+  const c=brucePalette(x,y,z,front,surface);colors.push(c[0],c[1],c[2],1);
  }
- return {positions:p,indices:faces,normals,colors};
+ return {positions:p,indices:faces,normals,colors,surface};
 }
 
  async function loadMobile(){
