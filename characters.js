@@ -352,6 +352,90 @@ function plantWalkingFeet(scene, actor, joints) {
   };
 }
 
+// Fixed base clothing: independent of wardrobe and shared by all current actors.
+// The setting is deliberately session-only; each fresh game starts covered.
+let game2CoverageEnabled=true;
+function setGame2Coverage(enabled){
+  game2CoverageEnabled=Boolean(enabled);
+  for(const v of visuals)v.character?.setCoverage?.(game2CoverageEnabled);
+  const button=document.getElementById('new-coverage');
+  if(button){button.setAttribute('aria-pressed',String(!game2CoverageEnabled));button.textContent='New';}
+  const state=document.getElementById('new-coverage-state');
+  if(state)state.textContent=game2CoverageEnabled?'Default clothing: on':'Default clothing: off';
+}
+document.addEventListener('DOMContentLoaded',()=>{
+  const anchor=document.getElementById('refresh-game');
+  if(!anchor||document.getElementById('new-coverage'))return;
+  const button=document.createElement('button');
+  button.id='new-coverage';button.type='button';button.textContent='New';
+  button.style.cssText='display:block;width:100%;padding:15px';
+  const state=document.createElement('small');state.id='new-coverage-state';
+  state.style.cssText='display:block;margin:4px 0;color:#c4dacc';
+  anchor.before(button,state);
+  button.onclick=()=>setGame2Coverage(!game2CoverageEnabled);
+  setGame2Coverage(true);
+},{once:true});
+function fixedBaseClothing(mount,actor,prefix,stature){
+  const overlays=[];
+  let fabric=null;
+  const VK=B.VertexBuffer;
+  const female=actor.metadata?.gender!=='male'; // current named cast are women
+  const height=1.8*stature;
+  try{
+    actor.computeWorldMatrix(true);
+    const inv=actor.getWorldMatrix().clone().invert();
+    for(const source of mount.getChildMeshes()){
+      if(!(source instanceof B.Mesh)||!source.skeleton||!source.getTotalVertices())continue;
+      const materialName=source.material?.name||'';
+      if(/hair|eye|face|teeth|mouth|brow|lash/i.test(materialName)&&!/body|skin/i.test(materialName))continue;
+      const pos=source.getVerticesData(VK.PositionKind),norm=source.getVerticesData(VK.NormalKind),indices=source.getIndices();
+      if(!pos||!norm||!indices?.length)continue;
+      const ji=source.getVerticesData(VK.MatricesIndicesKind),jw=source.getVerticesData(VK.MatricesWeightsKind);
+      const upperBones=new Set(),lowerBones=new Set();
+      source.skeleton.bones.forEach((bone,i)=>{
+        const index=bone.getIndex?.();const k=index>=0?index:i;
+        if(/Spine|Chest|Neck|Shoulder/i.test(bone.name))upperBones.add(k);
+        if(/Pelvis|Spine|Hip|Thigh/i.test(bone.name))lowerBones.add(k);
+      });
+      source.computeWorldMatrix(true);
+      const matrix=source.getWorldMatrix().multiply(inv);
+      const point=new B.Vector3(),x=new Float32Array(pos.length/3),y=new Float32Array(pos.length/3);
+      const upper=new Float32Array(x.length),lower=new Float32Array(x.length);
+      for(let i=0;i<x.length;i++){
+        B.Vector3.TransformCoordinatesFromFloatsToRef(pos[i*3],pos[i*3+1],pos[i*3+2],matrix,point);
+        x[i]=point.x/height;y[i]=point.y/height;
+        if(ji&&jw){
+          for(let k=0;k<4;k++){const j=ji[i*4+k],w=jw[i*4+k];if(upperBones.has(j))upper[i]+=w;if(lowerBones.has(j))lower[i]+=w;}
+        }
+      }
+      const cut=[];
+      for(let t=0;t<indices.length;t+=3){
+        const a=indices[t],b=indices[t+1],d=indices[t+2];
+        const xx=(x[a]+x[b]+x[d])/3,yy=(y[a]+y[b]+y[d])/3;
+        const torso=(upper[a]+upper[b]+upper[d])/3,hips=(lower[a]+lower[b]+lower[d])/3;
+        const shorts=yy>=.33&&yy<=.55&&Math.abs(xx)<.185&&(!ji||!jw||!lowerBones.size||hips>.22);
+        const top=female&&yy>=.565&&yy<=.75&&Math.abs(xx)<.18&&(!ji||!jw||!upperBones.size||torso>.25);
+        if(shorts||top)cut.push(a,b,d);
+      }
+      if(!cut.length)continue;
+      if(!fabric){fabric=new B.PBRMaterial(prefix+'fixed-base-clothing',s);fabric.albedoColor=new B.Color3(.035,.047,.063);fabric.metallic=0;fabric.roughness=.95;fabric.backFaceCulling=false;}
+      const layer=source.clone(prefix+'fixed-base-'+overlays.length,source.parent,true);
+      if(!layer)continue;
+      overlays.push(layer);
+      layer.makeGeometryUnique();
+      const padded=Float32Array.from(pos);
+      const offset=Math.max(.001,source.getBoundingInfo().boundingBox.extendSize.y*.005);
+      for(let k=0;k<padded.length;k++)padded[k]+=norm[k]*offset;
+      layer.setVerticesData(VK.PositionKind,padded,false,3);
+      layer.setIndices(cut,x.length);
+      layer.skeleton=source.skeleton;
+      layer.material=fabric;layer.useVertexColors=false;layer.hasVertexAlpha=false;
+      layer.isPickable=false;layer.setEnabled(game2CoverageEnabled);
+    }
+  }catch(error){console.warn('Fixed base clothing could not be created',prefix,error);for(const layer of overlays)layer.dispose();overlays.length=0;fabric?.dispose();fabric=null;}
+  return {set(on){for(const layer of overlays)layer.setEnabled(on);},dispose(){for(const layer of overlays)layer.dispose();fabric?.dispose();},count:overlays.length};
+}
+
 function instantiateActor(container, actor, prefix, custom, longHair = false, fittedPartner = false, stature = 1, naturalStance = false, relaxedArms = false, groundedWalk = false, expressiveGait = false, plantedWalk = false) {
   const instance = container.instantiateModelsToScene(name => prefix + name, false, {doNotInstantiate: true});
   const mount = new B.TransformNode(prefix + 'mount', s);
@@ -568,7 +652,10 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
   const animateSecondary = secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expressiveGait);
   const joints = new Map((instance.skeletons[0]?.bones || []).map(b => [b.name.replace(prefix, ''), b.getTransformNode()]));
   const footPlant = plantedWalk ? plantWalkingFeet(s, actor, joints) : null;
+  const coverage=fixedBaseClothing(mount,actor,prefix,stature);
   return {
+    setCoverage(on){coverage.set(on);},
+    coverageCount:coverage.count,
     walkSpeed: custom ? 1.17 : 0.66,
     joint(name) { return joints.get(name); },
     openHand(side,weight) { animateSecondary.openHand?.(side,weight); },
@@ -622,6 +709,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     },
     dispose() {
       footPlant?.dispose();
+      coverage.dispose();
       animateSecondary.dispose?.();
       faceMaterial?.dispose(false,false);
       faceTexture?.dispose();
