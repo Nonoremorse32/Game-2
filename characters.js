@@ -1284,13 +1284,14 @@ async function restoreHarleyCandidate() {
 const barbaraRoot=new B.TransformNode('barbara',s);
 barbaraRoot.position.set(0,0,-3.4);barbaraRoot.practicePartner=true;barbaraRoot.setEnabled(false);
 let barbaraToken=0;
-function decodeBarbaraHead(encoded){
-  const packed=Uint8Array.from(atob(encoded.trim()),c=>c.charCodeAt(0)),raw=[];
-  for(let i=0;i<packed.length;){const t=packed[i++];if(t<128){for(let k=0;k<=t;k++)raw.push(packed[i++]);}else{const d=packed[i++]|packed[i++]<<8;if(!d||d>raw.length)throw Error('Barbara mesh decode');for(let k=0;k<t-125;k++)raw.push(raw[raw.length-d]);}}
-  const b=Uint8Array.from(raw),dv=new DataView(b.buffer),count=dv.getUint16(0,true),faces=dv.getUint16(2,true);if(count!==506||faces!==1096||b.length!==5068)throw Error('Barbara mesh length');
-  let crc=-1;for(const val of b){crc^=val;for(let k=0;k<8;k++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}if(((crc^-1)>>>0)!==0x14bc6f8a)throw Error('Barbara mesh checksum');
+async function decodeBarbaraHead(encoded){
+  const packed=Uint8Array.from(atob(encoded.trim()),c=>c.charCodeAt(0));
+  const b=new Uint8Array(await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+  const dv=new DataView(b.buffer),count=dv.getUint16(0,true),faces=dv.getUint16(2,true);
+  if(count!==668||faces!==1449||b.length!==6620)throw Error('Barbara mesh length');
+  let crc=-1;for(const val of b){crc^=val;for(let k=0;k<8;k++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}if(((crc^-1)>>>0)!==0x46d97ef6)throw Error('Barbara mesh checksum');
   const p=new Float32Array(count*3),idx=new Uint32Array(faces*3);
-  for(let i=0;i<count;i++){p[i*3]=(b[4+i*3]/255)*1.55-.75;p[i*3+1]=(b[5+i*3]/255)*1.70-.65;p[i*3+2]=(b[6+i*3]/255)*1.45-.73;}
+  for(let i=0;i<p.length;i++)p[i]=b[4+i]/127.5-1;
   let at=4+count*3,last=0;
   function read(){let v=0,shift=0,k;do{if(at>=b.length||shift>21)throw Error('Barbara mesh index');k=b[at++];v|=(k&127)<<shift;shift+=7;}while(k&128);return v;}
   for(let i=0;i<idx.length;i+=3){last+=read();idx[i]=last;idx[i+1]=last+read();idx[i+2]=last+read();if(Math.max(idx[i],idx[i+1],idx[i+2])>=count)throw Error('Barbara mesh index range');}
@@ -1302,15 +1303,15 @@ function buildBarbaraRig(donor,head){
   const headID=j.skins[0].joints.findIndex(i=>j.nodes[i].name==='Head'),neckID=j.skins[0].joints.findIndex(i=>j.nodes[i].name==='Neck');
   if(headID<0||neckID<0)throw Error('Barbara joints not found');
   for(let i=0;i<n;i++){
-    const x=source[i*3],y=source[i*3+1],z=source[i*3+2],hair=y>.54||(z<-.12&&y>-.16)||(Math.abs(x)>.39&&y>.04)||(y<-.18&&z<-.19);
+    const x=source[i*3],y=source[i*3+1],z=source[i*3+2],hair=y>.49+0.10*Math.max(0,1-Math.abs(x)/.48)||(z<-.075)||(Math.abs(x)>.35&&y<.51)||(y<-.15&&Math.abs(x)>.22);
     // Fit the imported head at the donor's existing neck seam.
-    const scale=.25, neck=Math.max(0,Math.min(1,(-y-.12)/.20)),neckExpand=hair?1:1+neck*.43;
+    const scale=.27, neck=Math.max(0,Math.min(1,(-y-.10)/.24)),neckExpand=hair?1:1+neck*.18;
     p[i*3]=x*scale*neckExpand-.014;p[i*3+1]=y*scale+.623;p[i*3+2]=z*scale*neckExpand-.026;
     // The source is untextured: retain its sculpt and apply a provisional warm palette.
     let rgb=hair?[.34,.105,.041]:[.876,.553,.442];
-    const lens=Math.sqrt(Math.pow((Math.abs(x)-.245)/.235,2)+Math.pow((y-.24)/.19,2));
-    if(!hair&&z>.40&&Math.abs(lens-1)<.17)rgb=[.07,.055,.047];
-    else if(!hair&&z>.43&&Math.abs(x)<.15&&y>-.065&&y<.022)rgb=[.60,.26,.24];
+    const eye=Math.hypot((Math.abs(x)-.19)/.12,(y-.30)/.083);
+    if(!hair&&z>.25&&eye<.98){rgb=eye<.38?[.12,.09,.055]:eye<.58?[.25,.40,.27]:[.94,.89,.82];}
+    else if(!hair&&z>.32&&Math.abs(x)<.13&&y>-.012&&y<.064)rgb=[.63,.30,.27];
     if(hair){const light=.87+.13*Math.sin(x*16+y*9);rgb=rgb.map(v=>v*light);}
     col.set([...rgb,1],i*4);
     const w=hair?0:neck*.74;joint.set([headID,neckID,0,0],i*4);weight.set([1-w,w,0,0],i*4);
@@ -1320,17 +1321,17 @@ function buildBarbaraRig(donor,head){
   for(let i=0;i<norm.length;i+=3){const l=Math.hypot(norm[i],norm[i+1],norm[i+2])||1;norm[i]/=l;norm[i+1]/=l;norm[i+2]/=l;}
   const chunks=[{at:0,bytes:bin}];let end=bin.length;
   function acc(arr,type,componentType,count,bounds=false){end=(end+3)&~3;const bytes=new Uint8Array(arr.buffer,arr.byteOffset,arr.byteLength),v=j.bufferViews.length;j.bufferViews.push({buffer:0,byteOffset:end,byteLength:bytes.length});chunks.push({at:end,bytes});end+=bytes.length;const a={bufferView:v,componentType,count,type};if(bounds){a.min=[Infinity,Infinity,Infinity];a.max=[-Infinity,-Infinity,-Infinity];for(let i=0;i<arr.length;i++) {const k=i%3;a.min[k]=Math.min(a.min[k],arr[i]);a.max[k]=Math.max(a.max[k],arr[i]);}}const k=j.accessors.length;j.accessors.push(a);return k;}
-  const material=j.materials.length;j.materials.push({name:'Barbara head, hair and glasses',doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],roughnessFactor:.82,metallicFactor:0}});
+  const material=j.materials.length;j.materials.push({name:'Barbara head and hair (no glasses)',doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],roughnessFactor:.82,metallicFactor:0}});
   const attributes={POSITION:acc(p,'VEC3',5126,n,true),NORMAL:acc(norm,'VEC3',5126,n),COLOR_0:acc(col,'VEC4',5126,n),JOINTS_0:acc(joint,'VEC4',5123,n),WEIGHTS_0:acc(weight,'VEC4',5126,n)};
   j.meshes[0].primitives=[body,{attributes,indices:acc(idx,'SCALAR',5125,idx.length),material}];
-  j.extras={...j.extras,barbaraPreview:1};const out=new Uint8Array(end);for(const c of chunks)out.set(c.bytes,c.at);j.buffers[0].byteLength=end;return encodeRigGLB(j,out).buffer;
+  j.extras={...j.extras,barbaraPreview:2};const out=new Uint8Array(end);for(const c of chunks)out.set(c.bytes,c.at);j.buffers[0].byteLength=end;return encodeRigGLB(j,out).buffer;
 }
 async function restoreBarbara(donor,owner){
   const token=++barbaraToken;let asset=null,character=null,url=null;
   try{
     const [headResponse,rigResponse]=await Promise.all([fetch('assets/barbara-head-preview.b64'),fetch(harleyRigURL)]);
     if(!headResponse.ok||!rigResponse.ok)throw Error('Barbara asset unavailable');
-    const head=decodeBarbaraHead(await headResponse.text()),rig=await rigResponse.arrayBuffer(),fitted=buildBarbaraRig(donor,head),animated=attachHarleyClips(fitted,rig);
+    const head=await decodeBarbaraHead(await headResponse.text()),rig=await rigResponse.arrayBuffer(),fitted=buildBarbaraRig(donor,head),animated=attachHarleyClips(fitted,rig);
     if(token!==barbaraToken||owner!==activeCharacters||actors.length<3)return;
     url=URL.createObjectURL(new Blob([animated],{type:'model/gltf-binary'}));
     asset=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');
