@@ -547,8 +547,8 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     }
   }
   const face = mount.getChildMeshes().find(mesh =>
-    ['Harley eye animation', 'Harley expression atlas'].includes(mesh.material?.name));
-  const expressionAtlas = face?.material?.name === 'Harley expression atlas';
+    ['Harley eye animation', 'Harley expression atlas', 'Barbara expression atlas'].includes(mesh.material?.name));
+  const expressionAtlas = face?.material?.name?.endsWith('expression atlas') === true;
   const faceMaterial = face?.material.clone(prefix + 'face');
   const faceTexture = faceMaterial?.albedoTexture?.clone();
   if (faceTexture) {
@@ -1418,9 +1418,9 @@ async function decodeBarbaraHead(encoded){
   for(let i=0;i<idx.length;i+=3){last+=read();idx[i]=last;idx[i+1]=last+read();idx[i+2]=last+read();if(Math.max(idx[i],idx[i+1],idx[i+2])>=count)throw Error('Barbara mesh index range');}
   if(at!==b.length)throw Error('Barbara mesh trailing data');return {p,idx};
 }
-function barbaraFaceTexture(){
+function drawBarbaraFace(frame){
   const canvas=document.createElement('canvas');canvas.width=canvas.height=1024;
-  const ctx=canvas.getContext('2d');ctx.fillStyle='#f0c2a8';ctx.fillRect(0,0,1024,1024);
+  const ctx=canvas.getContext('2d');ctx.fillStyle='#efc1aa';ctx.fillRect(0,0,1024,1024);
   const X0=-.43,X1=.41,Y0=-.23,Y1=.66;
   const u=x=>1024*(.06+.88*(x-X0)/(X1-X0)),v=y=>1024*(.06+.88*(Y1-y)/(Y1-Y0));
   const rx=r=>1024*.88*r/(X1-X0),ry=r=>1024*.88*r/(Y1-Y0);
@@ -1435,14 +1435,21 @@ function barbaraFaceTexture(){
     blush(x,.255,.107,.029,'#aa726c38');
     const inner=x-d*.094,outer=x+d*.102;
     const outline=[['M',inner,y-.012],['C',x-d*.095,y+.082,x+d*.072,y+.108,outer,y+.014],['C',x+d*.08,y-.079,x-d*.067,y-.082,inner,y-.012]];
+    if (frame === 1) {
+      shape([['M',inner,y-.017],['C',x-d*.049,y-.036,x+d*.052,y-.029,outer,y+.012],
+        ['C',x+d*.047,y-.040,x-d*.059,y-.045,inner,y-.021]],'#523332');
+      blush(x,y+.016,.100,.034,'#a7665b32');
+    } else {
     shape(outline,'#65413c');
     const white=[['M',inner+d*.009,y-.011],['C',x-d*.080,y+.066,x+d*.061,y+.091,outer-d*.011,y+.009],['C',x+d*.065,y-.063,x-d*.061,y-.065,inner+d*.009,y-.011]];
     shape(white,'#f9eee5');
     ctx.save();ctx.clip();
-    const irisY=y+.002;ellipse(x,irisY,.064,.072,'#284638');ellipse(x,irisY,.054,.063,'#597f61');ellipse(x,irisY,.041,.049,'#8ea76e');
-    for(let k=0;k<40;k++){const t=k*Math.PI/20;ctx.beginPath();ctx.moveTo(u(x+.031*Math.cos(t)),v(irisY+.037*Math.sin(t)));ctx.lineTo(u(x+.053*Math.cos(t)),v(irisY+.061*Math.sin(t)));ctx.strokeStyle=k%2?'#a5b47b80':'#304f4260';ctx.lineWidth=2;ctx.stroke();}
-    ellipse(x,irisY,.028,.039,'#17211c');ellipse(x-.019,irisY+.024,.014,.016,'#fff');ellipse(x+.019,irisY-.022,.007,.008,'#fff');ctx.restore();
+    const eye=x+(frame===2?-.014:frame===3?.014:0);
+    const irisY=y+.002;ellipse(eye,irisY,.064,.072,'#284638');ellipse(eye,irisY,.054,.063,'#597f61');ellipse(eye,irisY,.041,.049,'#8ea76e');
+    for(let k=0;k<40;k++){const t=k*Math.PI/20;ctx.beginPath();ctx.moveTo(u(eye+.031*Math.cos(t)),v(irisY+.037*Math.sin(t)));ctx.lineTo(u(eye+.053*Math.cos(t)),v(irisY+.061*Math.sin(t)));ctx.strokeStyle=k%2?'#a5b47b80':'#304f4260';ctx.lineWidth=2;ctx.stroke();}
+    ellipse(eye,irisY,.028,.039,'#17211c');ellipse(eye-.019,irisY+.024,.014,.016,'#fff');ellipse(eye+.019,irisY-.022,.007,.008,'#fff');ctx.restore();
     shape([['M',inner,y-.001],['C',x-d*.065,y+.087,x+d*.073,y+.109,outer,y+.018],['L',outer+d*.024,y+.045],['C',x+d*.074,y+.073,x-d*.071,y+.070,inner,y-.001]],'#3b2628');
+    }
     shape([['M',x-d*.100,.464],['C',x-d*.047,.505,x+d*.042,.502,x+d*.103,.465],['C',x+d*.037,.484,x-d*.044,.480,x-d*.097,.450]],'#70483b');
     for(let k=0;k<19;k++){const t=k/18,xx=x+d*(-.092+.183*t),yy=.463+.030*Math.sin(Math.PI*t);ctx.beginPath();ctx.moveTo(u(xx),v(yy-.006));ctx.quadraticCurveTo(u(xx+d*.004),v(yy+.007),u(xx+d*.010),v(yy+.012));ctx.lineWidth=1.25;ctx.strokeStyle=k%3?'#4e302c70':'#b5816460';ctx.stroke();}
   }
@@ -1457,7 +1464,18 @@ function barbaraFaceTexture(){
   blush(-.012,.034,.056,.008,'#f2b8abac');
   blush(-.012,-.043,.055,.026,'#ad736b24');
   blush(-.012,-.093,.054,.022,'#ffe1cb45');
-  return Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]),x=>x.charCodeAt(0));
+  for(let i=0;i<28;i++){
+    const x=-.25+(i*37%97)/180,y=.147+(i*29%19)/440;
+    if(Math.abs(x+.018)>.046)ellipse(x,y,.0016+(i%4)*.0004,.0018,'#98624a55');
+  }
+  return canvas;
+}
+function barbaraFaceTexture(){
+  const atlas=document.createElement('canvas');
+  atlas.width=atlas.height=2048;
+  const ctx=atlas.getContext('2d');
+  for(let frame=0;frame<4;frame++)ctx.drawImage(drawBarbaraFace(frame),(frame%2)*1024,Math.floor(frame/2)*1024);
+  return Uint8Array.from(atob(atlas.toDataURL('image/png').split(',')[1]),x=>x.charCodeAt(0));
 }
 // Recover facial relief from the uploaded GLB's front surface, not the decimated preview.
 function refineBarbaraFace(head){
@@ -1493,7 +1511,98 @@ function refineBarbaraFace(head){
     p[i+2]+=dz*edge;
     p[i]-=(x+.016)*.025*edge*gauss(x,y,-.016,-.065,.30,.10);
   }
+  // Fair the cheek and jaw planes while retaining the eyes, nose and lips.
+  const adjacent=Array.from({length:p.length/3},()=>new Set());
+  for(let i=0;i<idx.length;i+=3){
+    const [a,b,c]=idx.slice(i,i+3);
+    adjacent[a].add(b).add(c);
+    adjacent[b].add(a).add(c);
+    adjacent[c].add(a).add(b);
+  }
+  for(let pass=0;pass<5;pass++){
+    const source=p.slice();
+    for(let i=0;i<adjacent.length;i++){
+      const [x,y,z]=source.slice(i*3,i*3+3);
+      const jaw=smooth((.215-y)/.13)*smooth((y+.19)/.10)*smooth((z-.165)/.15);
+      const detail=1-.88*gauss(x,y,-.014,.084,.134,.067);
+      if(jaw<=0||!adjacent[i].size)continue;
+      for(let k=0;k<3;k++){
+        let mean=0;
+        for(const neighbor of adjacent[i])mean+=source[neighbor*3+k];
+        p[i*3+k]+=(mean/adjacent[i].size-source[i*3+k])*.33*jaw*detail;
+      }
+    }
+  }
   return {p:new Float32Array(p),idx:new Uint32Array(idx)};
+}
+function buildBarbaraLocks(j, bin, acc, headID) {
+  const skin=j.skins[0];
+  const inverseAccessor=j.accessors[skin.inverseBindMatrices];
+  const inverseView=j.bufferViews[inverseAccessor.bufferView];
+  const start=(inverseView.byteOffset||0)+(inverseAccessor.byteOffset||0);
+  const inverse=new Float32Array(bin.slice(start,start+inverseAccessor.count*64).buffer);
+  const restHead=[-inverse[headID*16+12],-inverse[headID*16+13],-inverse[headID*16+14]];
+  const jointId=name=>skin.joints.findIndex(index=>j.nodes[index].name===name);
+  const p=[], normal=[], color=[], joints=[], weights=[], indices=[];
+  const linear=c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4;
+  for(const [side,sign] of [['R',-1],['L',1]]){
+    const ids=['Hair','HairMid','HairTip'].map(part=>jointId(part+'.'+side));
+    if(ids.some(i=>i<0))throw Error('Barbara hair joints missing');
+    const anchors=[[sign*.096-.014,.93,-.110],[sign*.134-.014,.728,-.181],[sign*.148-.014,.525,-.182]];
+    anchors.forEach((pos,i)=>{
+      const parent=i?anchors[i-1]:restHead;
+      j.nodes[skin.joints[ids[i]]].translation=pos.map((v,k)=>v-parent[k]);
+      inverse.set(pos.map(v=>-v),ids[i]*16+12);
+    });
+    // Overlapping tapered locks make a single curtain viewed from the back.
+    for(let lock=0;lock<7;lock++){
+      const fraction=(lock+.25)/7;
+      const angle=-.029+fraction*1.53;
+      const outer=Math.sin(angle),back=Math.cos(angle);
+      const length=.44+.075*back+.034*Math.sin(lock*2.25+sign*.41);
+      const base=p.length/3;
+      for(let row=0;row<=19;row++){
+        const t=row/19;
+        const spread=.138+.063*B.Scalar.SmoothStep(0,1,Math.min(1,t/.35))+.023*Math.sin(Math.PI*t)-.032*t*t;
+        const curl=.010*Math.sin(2*Math.PI*t+lock*.58)*t;
+        const x=-.014+sign*(outer*spread+curl);
+        const y=.966-length*t-.025*outer;
+        const z=-.013-back*(.166+.084*Math.sin(t*1.77))-.019*t+curl
+          +.089*outer**4*Math.sin(Math.PI*t);
+        const width=(.030+.005*back)*(.52+.48*B.Scalar.SmoothStep(0,1,Math.min(1,t/.23)))*Math.sqrt(Math.max(.003,1-t*t*t*t));
+        for(let k=0;k<8;k++){
+          const a=k*Math.PI/4;
+          const nx=sign*(outer*Math.cos(a)+back*Math.sin(a));
+          const nz=-back*Math.cos(a)+outer*Math.sin(a);
+          p.push(x+width*nx,y,z+width*nz);
+          normal.push(nx,0,nz);
+          const streak=.85+.18*Math.cos(a*2+lock*.92)+.11*Math.sin(14*t+lock);
+          color.push(linear(.43*streak),linear(.185*streak),linear(.104*streak),1);
+          const moving=B.Scalar.SmoothStep(0,1,Math.min(1,t/.32));
+          const middle=B.Scalar.SmoothStep(0,1,Math.max(0,Math.min(1,(t-.33)/.33)));
+          const tip=B.Scalar.SmoothStep(0,1,Math.max(0,Math.min(1,(t-.65)/.31)));
+          joints.push(headID,...ids);
+          weights.push(1-moving,moving*(1-middle),moving*middle*(1-tip),moving*middle*tip);
+          if(row<19){
+            const b=base+row*8+k,c=base+row*8+(k+1)%8;
+            indices.push(b,c,b+8,c,c+8,b+8);
+          }
+        }
+      }
+    }
+  }
+  skin.inverseBindMatrices=acc(inverse,'MAT4',5126,skin.joints.length);
+  const count=p.length/3;
+  const material=j.materials.length;
+  j.materials.push({name:'Barbara crown-rooted hair',doubleSided:true,
+    pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:.73}});
+  return {material,attributes:{
+    POSITION:acc(Float32Array.from(p),'VEC3',5126,count,true),
+    NORMAL:acc(Float32Array.from(normal),'VEC3',5126,count),
+    COLOR_0:acc(Float32Array.from(color),'VEC4',5126,count),
+    JOINTS_0:acc(Uint16Array.from(joints),'VEC4',5123,count),
+    WEIGHTS_0:acc(Float32Array.from(weights),'VEC4',5126,count)
+  },indices:acc(Uint32Array.from(indices),'SCALAR',5125,indices.length)};
 }
 function buildBarbaraRig(donor,head){
   const {json:j,bin}=readRigGLB(donor),prims=j.meshes[0].primitives,body=prims.find(p=>j.materials[p.material]?.name==='Fitted body skin');if(!body)throw Error('Harley body not found');
@@ -1501,7 +1610,7 @@ function buildBarbaraRig(donor,head){
   const headID=j.skins[0].joints.findIndex(i=>j.nodes[i].name==='Head'),neckID=j.skins[0].joints.findIndex(i=>j.nodes[i].name==='Neck');
   if(headID<0||neckID<0)throw Error('Barbara joints not found');
   for(let i=0;i<n;i++){
-    const x=source[i*3],y=source[i*3+1],z=source[i*3+2],hair=(z<-.12)||(y>.56+.12*Math.max(0,1-Math.abs(x)/.47))||(Math.abs(x)>.38&&y<.58)||(y<-.17&&Math.abs(x)>.23);
+    const x=source[i*3],y=source[i*3+1],z=source[i*3+2],hair=(y>.46&&z<.23)||(y>.56+.12*Math.max(0,1-Math.abs(x)/.47))||(y>.43&&Math.abs(x)>.35);
     // Fit the imported head at the donor's existing neck seam.
     const scale=.40, neck=Math.max(0,Math.min(1,(-y-.17)/.23)),neckExpand=hair?1:1+neck*.15;
     p[i*3]=x*scale*neckExpand-.014;p[i*3+1]=y*scale+.623;p[i*3+2]=z*scale*neckExpand+.003;
@@ -1509,7 +1618,7 @@ function buildBarbaraRig(donor,head){
     const front=!hair&&z>.18&&y>-.23&&y<.66&&x>-.43&&x<.41;
     uv.set([.06+.88*(x+.43)/.84,.06+.88*(.66-y)/.89],i*2);
     let rgb=hair?[.30,.087,.035]:[.94,.76,.66];
-    if(hair){const light=.88+.12*Math.sin(x*25+y*13);rgb=rgb.map(v=>v*light);}
+    if(hair){const light=.95+.16*Math.sin(x*29+y*13);rgb=[.41,.173,.094].map(v=>v*light);}
     const linear=c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4;
     col.set([...rgb.map(linear),1],i*4);
     const w=hair?0:neck*.74;joint.set([headID,neckID,0,0],i*4);weight.set([1-w,w,0,0],i*4);
@@ -1524,18 +1633,21 @@ function buildBarbaraRig(donor,head){
   const image=j.images.length;j.images.push({name:'Barbara facial detail',mimeType:'image/png',bufferView:imageView});
   const sampler=j.samplers.length;j.samplers.push({magFilter:9729,minFilter:9987,wrapS:33071,wrapT:33071});
   const texture=j.textures.length;j.textures.push({source:image,sampler});
-  const material=j.materials.length;j.materials.push({name:'Barbara face',doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],baseColorTexture:{index:texture},roughnessFactor:.76,metallicFactor:0}});
+  const material=j.materials.length;j.materials.push({name:'Barbara expression atlas',doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],baseColorTexture:{index:texture},roughnessFactor:.76,metallicFactor:0}});
   const hairMaterial=j.materials.length;j.materials.push({name:'Barbara hair and neck',doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],roughnessFactor:.82,metallicFactor:0}});
   const faceIndices=[],otherIndices=[];
   for(let i=0;i<idx.length;i+=3){
     const a=idx[i],b=idx[i+1],c=idx[i+2],x=(source[a*3]+source[b*3]+source[c*3])/3,y=(source[a*3+1]+source[b*3+1]+source[c*3+1])/3,z=(source[a*3+2]+source[b*3+2]+source[c*3+2])/3;
     const face=z>.20&&y>-.15&&y<.56&&Math.abs(x+.016)<.355;
-    (face?faceIndices:otherIndices).push(a,b,c);
+    // Keep the original face, collar and crown. The separate locks cover the back.
+    const hanging=y<.405&&(z<-.12||(Math.abs(x)>.304&&y<.20)||(y<-.17&&Math.abs(x)>.192));
+    if(!hanging)(face?faceIndices:otherIndices).push(a,b,c);
   }
   const attributes={POSITION:acc(p,'VEC3',5126,n,true),NORMAL:acc(norm,'VEC3',5126,n),COLOR_0:acc(col,'VEC4',5126,n),TEXCOORD_0:acc(uv,'VEC2',5126,n),JOINTS_0:acc(joint,'VEC4',5123,n),WEIGHTS_0:acc(weight,'VEC4',5126,n)};
   const {COLOR_0,...faceAttributes}=attributes;
-  j.meshes[0].primitives=[body,{attributes:faceAttributes,indices:acc(Uint32Array.from(faceIndices),'SCALAR',5125,faceIndices.length),material},{attributes,indices:acc(Uint32Array.from(otherIndices),'SCALAR',5125,otherIndices.length),material:hairMaterial}];
-  j.extras={...j.extras,barbaraPreview:5};const out=new Uint8Array(end);for(const c of chunks)out.set(c.bytes,c.at);j.buffers[0].byteLength=end;return encodeRigGLB(j,out).buffer;
+  const locks=buildBarbaraLocks(j,bin,acc,headID);
+  j.meshes[0].primitives=[body,{attributes:faceAttributes,indices:acc(Uint32Array.from(faceIndices),'SCALAR',5125,faceIndices.length),material},{attributes,indices:acc(Uint32Array.from(otherIndices),'SCALAR',5125,otherIndices.length),material:hairMaterial},locks];
+  j.extras={...j.extras,barbaraPreview:6};const out=new Uint8Array(end);for(const c of chunks)out.set(c.bytes,c.at);j.buffers[0].byteLength=end;return encodeRigGLB(j,out).buffer;
 }
 async function restoreBarbara(donor,owner){
   const token=++barbaraToken;let asset=null,character=null,url=null;
@@ -1548,10 +1660,10 @@ async function restoreBarbara(donor,owner){
     asset=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');
     if(token!==barbaraToken||owner!==activeCharacters||actors.length<3)return;
     const fit=readRigGLB(fitted).json.extras;
-    character=instantiateActor(asset,barbaraRoot,'barbara-',true,false,true,1,fit.naturalStance===true,fit.relaxedArms||false,fit.groundedWalk===true,fit.expressiveGait===true);
+    character=instantiateActor(asset,barbaraRoot,'barbara-',true,true,true,1,fit.naturalStance===true,fit.relaxedArms||false,fit.groundedWalk===true,fit.expressiveGait===true);
     if(!character.joint('Head')||!character.joint('Hand.R'))throw Error('Barbara rig not bound');
     owner.replaceBarbara(character,asset);character=null;asset=null;
-    statusLine.textContent='Jade (player) + Ivy + Harley + Barbara face v5 ready';
+    statusLine.textContent='Jade (player) + Ivy + Harley + Barbara face and hair ready';
   }catch(e){console.warn('Barbara preview failed',e);if(owner===activeCharacters)statusLine.textContent='Cast ready · Barbara preview failed: '+e.message;}
   finally{character?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
 }
