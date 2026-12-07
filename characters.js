@@ -1518,43 +1518,47 @@ function drawBarbaraFace(frame){
   function blush(x,y,a,b,color){ctx.save();ctx.translate(u(x),v(y));ctx.scale(rx(a),ry(b));const g=ctx.createRadialGradient(0,0,0,0,0,1);g.addColorStop(0,color);g.addColorStop(1,'#ffffff00');ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();}
   for(const [x,d] of [[-.221,-1],[.163,1]]){
     const y=.332;
+    blush(x,.182,.145,.091,'#d7808750');
+    blush(x+d*.038,.205,.092,.044,'#ffe4d05c');
     blush(x,.135,.123,.073,'#dc85865c');
     blush(x+d*.025,.185,.104,.035,'#ffe1c240');
-    blush(x,.412,.115,.05,'#a17a7050');
-    blush(x,.255,.107,.029,'#aa726c38');
-    const inner=x-d*.094,outer=x+d*.102;
-    const outline=[['M',inner,y-.012],['C',x-d*.095,y+.082,x+d*.072,y+.108,outer,y+.014],['C',x+d*.08,y-.079,x-d*.067,y-.082,inner,y-.012]];
+    blush(x,.412,.115,.05,'#b88d8030');
+    blush(x,.255,.107,.029,'#b9827722');
+    const inner=x-d*.101,outer=x+d*.108;
+    const outline=[['M',inner,y-.012],['C',x-d*.095,y+.091,x+d*.079,y+.117,outer,y+.014],['C',x+d*.08,y-.085,x-d*.072,y-.088,inner,y-.012]];
     if (frame === 1) {
       shape([['M',inner,y-.017],['C',x-d*.049,y-.036,x+d*.052,y-.029,outer,y+.012],
         ['C',x+d*.047,y-.040,x-d*.059,y-.045,inner,y-.021]],'#523332');
       blush(x,y+.016,.100,.034,'#a7665b32');
     } else {
     shape(outline,'#65413c');
-    const white=[['M',inner+d*.009,y-.011],['C',x-d*.080,y+.066,x+d*.061,y+.091,outer-d*.011,y+.009],['C',x+d*.065,y-.063,x-d*.061,y-.065,inner+d*.009,y-.011]];
+    const white=[['M',inner+d*.009,y-.011],['C',x-d*.080,y+.075,x+d*.068,y+.100,outer-d*.011,y+.009],['C',x+d*.065,y-.070,x-d*.067,y-.072,inner+d*.009,y-.011]];
     shape(white,'#f9eee5');
     ctx.save();ctx.clip();
     const eye=x+(frame===2?-.014:frame===3?.014:0);
-    const irisY=y+.002;ellipse(eye,irisY,.064,.072,'#284638');ellipse(eye,irisY,.054,.063,'#597f61');ellipse(eye,irisY,.041,.049,'#8ea76e');
+    const irisY=y+.002;ellipse(eye,irisY,.071,.080,'#27483d');ellipse(eye,irisY,.061,.071,'#548567');ellipse(eye,irisY,.046,.055,'#9ab77b');
     for(let k=0;k<40;k++){const t=k*Math.PI/20;ctx.beginPath();ctx.moveTo(u(eye+.031*Math.cos(t)),v(irisY+.037*Math.sin(t)));ctx.lineTo(u(eye+.053*Math.cos(t)),v(irisY+.061*Math.sin(t)));ctx.strokeStyle=k%2?'#a5b47b80':'#304f4260';ctx.lineWidth=2;ctx.stroke();}
-    ellipse(eye,irisY,.028,.039,'#17211c');ellipse(eye-.019,irisY+.024,.014,.016,'#fff');ellipse(eye+.019,irisY-.022,.007,.008,'#fff');ctx.restore();
+    ellipse(eye,irisY,.033,.042,'#17231d');ellipse(eye-.019,irisY+.024,.014,.016,'#fff');ellipse(eye+.019,irisY-.022,.007,.008,'#fff');ctx.restore();
     shape([['M',inner,y-.001],['C',x-d*.065,y+.087,x+d*.073,y+.109,outer,y+.018],['L',outer+d*.024,y+.045],['C',x+d*.074,y+.073,x-d*.071,y+.070,inner,y-.001]],'#3b2628');
+    for(let k=0;k<4;k++){const xx=outer-d*k*.018,yy=y+.018+k*.013;ctx.beginPath();ctx.moveTo(u(xx),v(yy));ctx.quadraticCurveTo(u(xx+d*.014),v(yy+.012),u(xx+d*(.020-k*.002)),v(yy+.025));ctx.strokeStyle='#49302f';ctx.lineWidth=2-k*.22;ctx.lineCap='round';ctx.stroke();}
     }
-    shape([['M',x-d*.100,.464],['C',x-d*.047,.505,x+d*.042,.502,x+d*.103,.465],['C',x+d*.037,.484,x-d*.044,.480,x-d*.097,.450]],'#70483b');
+    shape([['M',x-d*.100,.464],['C',x-d*.047,.505,x+d*.042,.502,x+d*.103,.465],['C',x+d*.037,.484,x-d*.044,.480,x-d*.097,.450]],'#83533e');
     for(let k=0;k<19;k++){const t=k/18,xx=x+d*(-.092+.183*t),yy=.463+.030*Math.sin(Math.PI*t);ctx.beginPath();ctx.moveTo(u(xx),v(yy-.006));ctx.quadraticCurveTo(u(xx+d*.004),v(yy+.007),u(xx+d*.010),v(yy+.012));ctx.lineWidth=1.25;ctx.strokeStyle=k%3?'#4e302c70':'#b5816460';ctx.stroke();}
   }
   blush(-.008,.15,.055,.039,'#e5a09b55');
   blush(-.014,.245,.026,.075,'#ffe3c65c');
   blush(-.049,.175,.022,.050,'#a56e6040');blush(.022,.175,.022,.050,'#a56e6040');
-  for(const x of [-.041,.020])blush(x,.142,.016,.008,'#85534b85');
+  for(const x of [-.038,.017])blush(x,.142,.011,.006,'#85534b58');
   blush(-.013,.165,.024,.014,'#ffdbc17a');
   blush(-.013,.091,.018,.019,'#b57c6938');
-  shape([['M',-.133,.064],['C',-.083,.088,-.050,.091,-.011,.077],['C',.031,.095,.075,.089,.109,.067],['C',.067,.036,.028,.022,-.013,.022],['C',-.060,.022,-.102,.043,-.133,.064]],'#c67b75');
-  shape([['M',-.133,.064],['C',-.058,.054,.040,.051,.109,.067],['C',.038,.036,-.066,.039,-.133,.064]],'#824c49');
+  shape([['M',-.125,.072],['C',-.083,.079,-.051,.097,-.012,.080],['C',.025,.097,.067,.081,.103,.073],['C',.066,.041,.029,.024,-.013,.025],['C',-.058,.025,-.094,.044,-.125,.072]],'#c87e79');
+  shape([['M',-.125,.072],['C',-.061,.052,.035,.051,.103,.073],['C',.038,.043,-.066,.043,-.125,.072]],'#91544f');
+  blush(-.049,.082,.036,.012,'#f2a9a160');blush(.026,.082,.036,.012,'#f2a9a160');
   blush(-.012,.034,.056,.008,'#f2b8abac');
   blush(-.012,-.043,.055,.026,'#ad736b24');
   blush(-.012,-.093,.054,.022,'#ffe1cb45');
-  for(let i=0;i<28;i++){
-    const x=-.25+(i*37%97)/180,y=.147+(i*29%19)/440;
+  for(let i=0;i<44;i++){
+    const side=i%2?1:-1,x=-.014+side*(.055+(i*37%97)/470),y=.163+(i*29%31)/600;
     if(Math.abs(x+.018)>.046)ellipse(x,y,.0016+(i%4)*.0004,.0018,'#98624a55');
   }
   return canvas;
@@ -1570,6 +1574,15 @@ function barbaraFaceTexture(){
  // Recover front facial relief from the actual compressed Barbara asset, not a donor face.
 function refineBarbaraFace(head){
  const raw=head.p,tri=head.idx,N=81,loX=-.43,hiX=.41,loY=-.17,hiY=.56;
+ const originalDepth=Uint8Array.from(atob('Bw4aLSwsNDY3MyUmJCEeSFFXW15fW1tfXFlUTDshIyYqMzo+PTsxHSEnKy4sDhQoLSovNDY2MigoJiMfSVNYXF1bW1tdXVpVTj0jJSkuNzs/PjowISkuMTEwExkrLSsxNDU1LyopJyQhSVNXVllbXFtaV1dVTyIlKC0zOT1APzotKTA0NDUxFyMtLTAyMzQzLCsqKCUiH0lRVlpdXl1bWFJMPyQnKjA0Oj5BPzsrMjY3ODUyGSguLjEyMjMxLCwrKSYjIElSWF1eYF9dWlRNPiYoLTI2Oj9BPzsxODo6ODUyGyovLzExMTIwLSwsKSYkIUtUWl9hY2JgW1ZOQCcpLzM3Oj9BQDo4PDw8OTUxHSovMDExMDEvLS0sKSckIk5Yl52goaCdm1lRQScqLzM4O0BBQDo9Pj47ODUqLCowMTIyMTAvLi0sKickIpKZn6OkpaSjoJuTRScsLzM3PEBBQD0/Pz47NCcaMzEwMTI0MzEwLy0sKSaJkpidoaSmp6alop6Zk4orLzQ3PEBCQEBBQD02KiQZNTc0MjI1NTMxMC0sgouRlpqeoqWmp6elo5+alpGLgzM2PEBCQEFCQDkwKSMaNzk5NzQ1NzUyMXuGjJGUl5ufo6aoqamnpaCcmJWRjYZ8O0BBQEJBPTUsKCIbODk7Ozg2Nzc0gIiOkpSXmZ2ip6utrq2rqKOempeVko6IgD9BQEJAOzErJyIdNjo9PTw4ODiBio+TlpeZm5+mq6+xsrGvrKagnJmXlZOPioJAQEI/OS4qJyMfMzg8PT07OIKLkJSXmZqanKCmq7C0tbSxrKehnJqZmZeUkYuDQEE9Ny0qJyMVLzU7PT49gYqQlZibnJ2cnKCusra4ubi3s66gnJubnJqYlZCKgkA8NC0qJyMUJzQ3PD19iI+VmZyen5+go6itsrW3t7e1s66pop+enp2bmZWPiX06MS0qJyAAIzI1OXOFjpSZnJ+hoqKjpKitsbS1tra0sq2opKKioaGfnJmUj4Z1MCwpJxsAIi8zNoCMk5icn6GjpKSlpqitsbS2t7W0sq2opqWkpKOhn5yZk4t/LywpJhcAISoyNIWQl5ufoqSlpqenqKquub/BwcG/uq+pqKempqSjoZ6blpCGLysoJRcBHyYxeYmTmZ2goqSmpqeoqaqvu8HExMPBu7Gqqainp6alo6GdmZKKeyonJBcBHCUwgI2UmZ6ho6Wmpqeoqauutr7CxMK+t62rqaiop6alo6GempWNgComIRYBHCQ5g46UmZ2goqOkpaanqKqtsri8vr24sqyqqKinpqWko6CdmpWPhCglIRYBHDtDhY6UmZueoKGio6Slpqirr7S4ubi0r6uopqWkpKOioJ+cmZSOhEM8IBUBNTxGhIySlpmbnqChoaGio6WnrbK1trWxraimo6OioqGgnpyalpKNg0c8MxMBMzhpgomPk5ibnZ6goKCfnqCkqq+ys7OvqqWhnp+goKCfnZyYk5CKgmw5My0BLzRtf4aMk5aanqGjo6Ohn52hqa+xsrGuqaCdn6Gjo6OhnpqWk4yGfmozLywoLEtre4KLkJacoKOkpaSjoZ6hqK6wsbCtqKGeoKOlpaSjoJyWkIuCemkwLCknK1Bpd4CIj5edoaOlpqWkop+iqK2wsbCuqKKfoaSlpqWkoZ2Xj4mAd2dOKiclK1NodX6Ij5adoaOlpqaloqCjqa6wsbCuqKOgoqSmpqWkoZ2Wj4h9dGVQKiglLVRndImOj5WboKKkpKSjoaKlq6+xsbGvqqWioaOlpaSioJuVjox9cmNSKyglL1VojZOVlZSanaGio6Khn6WorLCxsrGvrKeln6Gio6KhnpqVk5SRcmNTLSkmR1ZpdpaanJuam56foJ+fpaWqrrCys7KwraqlpZ+foJ+em5mam5mVc2NULysnSldpd4SeoaKioJ6enqKmpaisr7KztLOyr6yopaWhnp2cn6GhoZ+Ac2NUNS0pS1hqeIWgpaanoaSkpKSmqKuusbO0tLSzsa6qp6WkpKSjpaenpKGBdGJVPTApT1lreoWTlqadn6Kjpaapq66xs7S1tbW0s7GtqqimpKKhn5yplJCAdGFXSy4UipGYnIWOmp2goqSlp6mssLO1tLW2tra1tLSyr6uopqSioJ6ak4l/c2JjY11FlJugpamtsLKipKapq66xtLa2tbW2tra1tba1s7CtqqeloqCZj4d9cXV0cWdalp2jqa6ytLe6vbysr7K0tbW0tbW2tra1tLO1tLKwraqnopqUjYR9goB8eHBmmJ+kqa+zt7u+wMPDwq6vsbKztLW1trW0s7Kxr62rqaWhnJeRioiLiYaCe3JlmKCnrLG0uLy/wcPFyMfGsLGztLS1tbW0s7Kwrqypp6KemZSOkJKQjoqDfHRllJylq7CzuL2/wsXHyMrKybGys7S0tLSzsrCvraqopaGcl5OWl5aTkIyGgHZql56kq7C0t7u/wsXHycrMzMvJsrOzs7Oysa+tq6mmo5+al5ubmpiVko6If3RpipGWn6Syuby/wsXHysvMzs3My7GysrKxr66sqaekoZyanZ6dm5mWkYh+dGNaepOZoqaosby/wsXGycvMzc/Pzcyws7SyrqyqqKainpygoJ+enJmUkIqCbFUigYqapamur7K9wcTGyMrMzc7P0M3Lya65uKqopqOgnqGioaCdmpiVkYl7bjQeeo6an6qusrO3vMPGyMnLzc7Oz8/Nysm8vammpKGeoaKjoZ+dm5iTjoh5Zy8AdoSWn6KusK23urzDx8fKy83Ozs7OzcrIvrykoZ+ho6OioJ6cm5eTjoN3VDk3WIKNnKGpsbOzuby/xcbHycvNzc7NzcvJx7+in6CioqGgn52cmZaRi4BtQz8ATWiKk6CkqrO2uLu/wsXHx8jLzM3My8vJx8XAoKOjoZ+enZuZl5WPhHhdRwAA'),c=>c.charCodeAt(0));
+ if(originalDepth.length!==45*49)throw Error('Barbara original relief length');
+ function originalAt(x,y){
+  const u=(x+.43)/.84*44,v=(y+.22)/.91*48;if(u<0||u>=44||v<0||v>=48)return NaN;
+  const X=Math.floor(u),Y=Math.floor(v),fx=u-X,fy=v-Y;
+  const q=[originalDepth[Y*45+X],originalDepth[Y*45+X+1],originalDepth[(Y+1)*45+X],originalDepth[(Y+1)*45+X+1]];
+  if(q.some(z=>z===0))return NaN;
+  return ((q[0]*(1-fx)+q[1]*fx)*(1-fy)+(q[2]*(1-fx)+q[3]*fx)*fy-1)/300-.15;
+ }
  const grid=new Float64Array(N*N);grid.fill(-1);
  const gx=x=>(x-loX)/(hiX-loX)*(N-1),gy=y=>(y-loY)/(hiY-loY)*(N-1);
  const clamp=t=>Math.max(0,Math.min(1,t)),sm=(a,b,t)=>{t=clamp((t-a)/(b-a));return t*t*(3-2*t)};
@@ -1609,10 +1622,10 @@ function refineBarbaraFace(head){
  // The neck is fitted to the same existing donor transform, not a new body.
  const profile=[
   [-.46,.147,.155,-.112],[-.35,.145,.161,-.112],[-.25,.142,.174,-.126],
-  [-.19,.143,.195,-.145],[-.135,.126,.303,-.160],[-.085,.178,.374,-.182],
-  [-.02,.236,.405,-.209],[.08,.292,.422,-.233],[.18,.333,.434,-.251],
-  [.29,.350,.424,-.266],[.40,.358,.433,-.271],[.50,.357,.449,-.266],
-  [.60,.347,.451,-.249],[.69,.320,.413,-.220],[.77,.262,.347,-.177],
+  [-.19,.143,.195,-.145],[-.135,.134,.298,-.160],[-.085,.189,.366,-.182],
+  [-.02,.242,.400,-.209],[.08,.301,.420,-.233],[.18,.344,.432,-.251],
+  [.29,.354,.425,-.266],[.40,.358,.435,-.271],[.50,.354,.444,-.266],
+  [.60,.343,.442,-.249],[.69,.318,.409,-.220],[.77,.262,.347,-.177],
   [.84,.172,.250,-.116],[.90,.071,.137,-.035],[.915,.014,.072,.046]
  ];
  function section(y){
@@ -1636,25 +1649,33 @@ function refineBarbaraFace(head){
    const a=sample(x,y),mirror=sample(2*center-x,y);
    let measured=Number.isFinite(a)?a:Number.isFinite(mirror)?mirror:NaN;
    if(Number.isFinite(a)&&Number.isFinite(mirror))measured=.68*a+.32*mirror;
+   const original=originalAt(x,y);if(Number.isFinite(original)&&original>.24&&original<.63)measured=Number.isFinite(measured)?.55*measured+.45*original:original;
    // No sharp forehead lumps; depth samples taper out well below the hairline.
    if(Number.isFinite(measured)){
     const change=Math.max(-.045,Math.min(.065,measured-z));
-    z+=change*front*local*.83;
+    z+=change*front*local*.70;
    }
    // Restore the facial landmarks from the original atlas coordinates.
-   const nose=.023*gauss(x,y,-.014,.237,.043,.100)+.027*gauss(x,y,-.014,.157,.048,.035);
-   const lip=.010*gauss(x,y,-.014,.061,.091,.022)+.008*gauss(x,y,-.014,.029,.077,.018);
-   let orbit=0,cheek=0;for(const e of [-.221,.163]){
-    orbit-=.013*gauss(x,y,e,.332,.085,.040);
-    orbit+=.008*gauss(x,y,e,.401,.095,.025);
-    cheek+=.016*gauss(x,y,e,.185,.106,.077);
+   const nose=.017*gauss(x,y,-.014,.239,.044,.101)+.023*gauss(x,y,-.014,.163,.042,.034)
+    +.009*(gauss(x,y,-.051,.148,.025,.024)+gauss(x,y,.023,.148,.025,.024))
+    -.006*(gauss(x,y,-.038,.140,.012,.009)+gauss(x,y,.017,.140,.012,.009));
+   const lip=.015*(gauss(x,y,-.047,.081,.036,.019)+gauss(x,y,.021,.081,.036,.019))
+    +.020*gauss(x,y,-.012,.036,.084,.020)-.004*gauss(x,y,-.012,.059,.088,.007)
+    +.004*(gauss(x,y,-.122,.072,.018,.018)+gauss(x,y,.103,.073,.018,.018));
+   let orbit=0,cheek=0;
+   for(const e of [-.221,.163]){
+    const dx=(x-e)/.103,dy=(y-.332)/.077,r=dx*dx+dy*dy;
+    orbit+=.031*Math.pow(Math.max(0,1-r),1.3);
+    orbit-=.008*Math.exp(-(((Math.sqrt(r)-1.08)/.22)**2));
+    orbit+=.008*gauss(x,y,e,.405,.096,.022)+.005*gauss(x,y,e,.258,.096,.020);
+    cheek+=.024*gauss(x,y,e,.180,.112,.079);
    }
    z+=(nose+lip+orbit+cheek)*front*sm(-.12,-.06,y)*(1-sm(.46,.53,y));
   }
   return [x,y,z];
  }
  const p=[],idx=[],faceIdx=[],otherIdx=[],hairIdx=[],hairFlags=[];
- const rows=76,segments=80;
+ const rows=108,segments=112;
  function put(q,hair=false){const i=p.length/3;p.push(...q);hairFlags.push(hair?1:0);return i;}
  function triPut(a,b,c,which){idx.push(a,b,c);which.push(a,b,c);}
  for(let i=0;i<=rows;i++){
@@ -1675,13 +1696,15 @@ function refineBarbaraFace(head){
  }
  // Smooth scalp cap overlaps the skin; original crown-rooted hair locks are retained.
  // A soft, mildly asymmetric hairline keeps Barbara's auburn appearance.
- const hairRows=24,base=p.length/3;
+ const hairRows=34,base=p.length/3;
  for(let i=0;i<=hairRows;i++){
   const t=i/hairRows;
   for(let k=0;k<segments;k++){
    const a=k/segments*Math.PI*2,front=Math.max(0,Math.cos(a));
-   const line=.32+.265*front**1.7+.027*Math.sin(a*2)*front;
-   const y=line+(.906-line)*t,q=point(y,a,false),w=.012*(1-.60*t);
+   const line=.32+.248*front**1.7+.033*Math.sin(a*2)*front+.009*Math.cos(a*5)*front;
+   const y=line+(.906-line)*t,q=point(y,a,false);
+   const flow=a+.17*Math.sin(t*Math.PI)*Math.sin(a),ridge=.5+.5*Math.cos(flow*17),fiber=.5+.5*Math.cos(flow*39+.45*Math.sin(t*6));
+   const w=(.017+.011*ridge+.003*fiber)*sm(0,.09,t)*(1-.72*sm(.72,1,t))+.005;
    put([q[0]+Math.sin(a)*w,y+.012*sm(.75,1,t),q[2]+Math.cos(a)*w],true);
   }
  }
@@ -1713,37 +1736,37 @@ function buildBarbaraLocks(j, bin, acc, headID) {
       inverse.set(pos.map(v=>-v),ids[i]*16+12);
     });
     // Overlapping tapered locks make a single curtain viewed from the back.
-    for(let lock=0;lock<7;lock++){
-      const fraction=(lock+.25)/7;
+    for(let lock=0;lock<10;lock++){
+      const fraction=(lock+.25)/10;
       const angle=-.029+fraction*1.53;
       const outer=Math.sin(angle),back=Math.cos(angle);
-      const length=.44+.075*back+.034*Math.sin(lock*2.25+sign*.41);
+      const length=.44+.075*back+.025*Math.sin(lock*1.65+sign*.41);
       const base=p.length/3;
-      for(let row=0;row<=19;row++){
-        const t=row/19;
-        const spread=.138+.063*B.Scalar.SmoothStep(0,1,Math.min(1,t/.35))+.023*Math.sin(Math.PI*t)-.032*t*t;
+      for(let row=0;row<=25;row++){
+        const t=row/25;
+        const spread=.125+.083*B.Scalar.SmoothStep(0,1,Math.min(1,t/.35))+.027*Math.sin(Math.PI*t)-.025*t*t;
         const curl=.010*Math.sin(2*Math.PI*t+lock*.58)*t;
         const x=-.014+sign*(outer*spread+curl);
-        const y=.966-length*t-.025*outer;
-        const z=-.013-back*(.166+.084*Math.sin(t*1.77))-.019*t+curl
+        const y=.958-length*t-.028*outer;
+        const z=-.006-back*(.147+.102*Math.sin(t*1.77))-.019*t+curl
           +.089*outer**4*Math.sin(Math.PI*t);
-        const width=(.030+.005*back)*(.52+.48*B.Scalar.SmoothStep(0,1,Math.min(1,t/.23)))*Math.sqrt(Math.max(.003,1-t*t*t*t));
-        for(let k=0;k<8;k++){
-          const a=k*Math.PI/4;
+        const width=(.028+.006*back)*(.70+.30*B.Scalar.SmoothStep(0,1,Math.min(1,t/.23)))*Math.sqrt(Math.max(.003,1-t*t*t));
+        for(let k=0;k<12;k++){
+          const a=k*Math.PI/6;
           const nx=sign*(outer*Math.cos(a)+back*Math.sin(a));
           const nz=-back*Math.cos(a)+outer*Math.sin(a);
-          p.push(x+width*nx,y,z+width*nz);
+          const rib=1+.055*Math.cos(a*5+.45*Math.sin(t*5));p.push(x+width*nx*rib,y,z+width*nz*rib);
           normal.push(nx,0,nz);
-          const streak=.85+.18*Math.cos(a*2+lock*.92)+.11*Math.sin(14*t+lock);
-          color.push(linear(.43*streak),linear(.185*streak),linear(.104*streak),1);
+          const streak=.94+.14*Math.cos(a*3+lock*.72)+.055*Math.cos(a*7+.4*Math.sin(t*5))+.055*Math.sin(9*t+lock);
+          color.push(linear(.46*streak),linear(.205*streak),linear(.117*streak),1);
           const moving=B.Scalar.SmoothStep(0,1,Math.min(1,t/.32));
           const middle=B.Scalar.SmoothStep(0,1,Math.max(0,Math.min(1,(t-.33)/.33)));
           const tip=B.Scalar.SmoothStep(0,1,Math.max(0,Math.min(1,(t-.65)/.31)));
           joints.push(headID,...ids);
           weights.push(1-moving,moving*(1-middle),moving*middle*(1-tip),moving*middle*tip);
-          if(row<19){
-            const b=base+row*8+k,c=base+row*8+(k+1)%8;
-            indices.push(b,c,b+8,c,c+8,b+8);
+          if(row<25){
+            const b=base+row*12+k,c=base+row*12+(k+1)%12;
+            indices.push(b,c,b+12,c,c+12,b+12);
           }
         }
       }
@@ -1776,7 +1799,7 @@ function buildBarbaraRig(donor,head){
     const front=!hair&&z>.18&&y>-.23&&y<.66&&x>-.43&&x<.41;
     uv.set([.06+.88*(x+.43)/.84,.06+.88*(.66-y)/.89],i*2);
     let rgb=hair?[.30,.087,.035]:[239/255,193/255,170/255];
-    if(hair){const angle=Math.atan2(x+.016,z-.02),light=.94+.11*Math.sin(angle*26+y*10)+.04*Math.sin(angle*64);rgb=[.41,.173,.094].map(v=>v*light);}
+    if(hair){const angle=Math.atan2(x+.016,z-.02),light=.97+.105*Math.sin(angle*17+y*6)+.035*Math.sin(angle*39+y*7);rgb=[.46,.205,.117].map(v=>v*light);}
     const linear=c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4;
     col.set([...rgb.map(linear),1],i*4);
     const w=hair?0:neck*.74;joint.set([headID,neckID,0,0],i*4);weight.set([1-w,w,0,0],i*4);
@@ -1798,7 +1821,7 @@ function buildBarbaraRig(donor,head){
   const {COLOR_0,...faceAttributes}=attributes;
   const locks=buildBarbaraLocks(j,bin,acc,headID);
   j.meshes[0].primitives=[body,{attributes:faceAttributes,indices:acc(Uint32Array.from(faceIndices),'SCALAR',5125,faceIndices.length),material},{attributes,indices:acc(Uint32Array.from(otherIndices),'SCALAR',5125,otherIndices.length),material:hairMaterial},locks];
-  j.extras={...j.extras,barbaraPreview:7};const out=new Uint8Array(end);for(const c of chunks)out.set(c.bytes,c.at);j.buffers[0].byteLength=end;return encodeRigGLB(j,out).buffer;
+  j.extras={...j.extras,barbaraPreview:8};const out=new Uint8Array(end);for(const c of chunks)out.set(c.bytes,c.at);j.buffers[0].byteLength=end;return encodeRigGLB(j,out).buffer;
 }
 async function restoreBarbara(donor,owner){
   const token=++barbaraToken;let asset=null,character=null,url=null;
@@ -1814,7 +1837,7 @@ async function restoreBarbara(donor,owner){
     character=instantiateActor(asset,barbaraRoot,'barbara-',true,true,true,1,fit.naturalStance===true,fit.relaxedArms||false,fit.groundedWalk===true,fit.expressiveGait===true);
     if(!character.joint('Head')||!character.joint('Hand.R'))throw Error('Barbara rig not bound');
     owner.replaceBarbara(character,asset);character=null;asset=null;
-    statusLine.textContent='Jade (player) + Ivy + Harley + Barbara repaired face and hair ready';
+    statusLine.textContent='Jade (player) + Ivy + Harley + Barbara refined face and hair ready';
   }catch(e){console.warn('Barbara preview failed',e);if(owner===activeCharacters)statusLine.textContent='Cast ready · Barbara preview failed: '+e.message;}
   finally{character?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
 }
