@@ -301,14 +301,18 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
         if (!match || track.animation.targetProperty !== 'rotationQuaternion') continue;
         const [, part, side] = match;
         const direction = side === 'R' ? -1 : 1;
-        const correction = B.Quaternion.FromEulerAngles(
-          part === 'Forearm' ? .045 : 0,
-          part === 'Hand' ? direction * .05 : 0,
-          direction * (part === 'UpperArm' ? -.035 : part === 'Hand' ? .015 : 0)
-        );
         const animation = track.animation.clone();
+        const neutralArms = relaxedArms === 2;
+        const correction = B.Quaternion.FromEulerAngles(
+          part === 'Forearm' ? (neutralArms ? -.025 : .045) : 0,
+          part === 'Hand' ? direction * (neutralArms ? .015 : .05) : 0,
+          direction * (part === 'UpperArm' ? (neutralArms ? -.020 : -.035) : part === 'Hand' ? .015 : 0)
+        );
         animation.setKeys(animation.getKeys().map(key => ({
-          ...key, value: correction.multiply(key.value).normalize()
+          ...key,
+          value: correction.multiply(neutralArms && part !== 'UpperArm'
+            ? B.Quaternion.Slerp(B.Quaternion.Identity(), key.value, part === 'Forearm' ? .46 : .62)
+            : key.value).normalize()
         })));
         track.animation = animation;
       }
@@ -749,6 +753,7 @@ const earlierIvyAssets = new Set([
 ]);
 
 const previousHarleyDefaults = new Set([
+  '4adb2639a974d5a0efbeb4621032ee232b592f25c20fdbc53e2368843eb7da10',
   'be30b68adebcef42725e974beabe31fa01fb1938d3444d70ad85d9defa21cc3e',
   'e4ccd267539245066c3d0293d5dd0fe478428302ef8022e9537b7c8bd5bf7eec',
   '9d88b1fc5f6ff3d8e4f20b99a6a37eb0bc4c20c42fcef4c4329f75cbee34c9ec',
@@ -1145,7 +1150,7 @@ async function loadHarleyCandidate(buffer,persist=true){
     if(!asset.skeletons.length||asset.animationGroups.length<3)throw Error('Candidate animation rig failed to load');
     const fit = readRigGLB(fitted).json.extras;
     const stature = fit?.petiteStature === .945 ? .945 : 1;
-    candidate=instantiateActor(asset,thirdRoot,'third-',true,false,true,stature,fit?.naturalStance === true,fit?.relaxedArms === true);
+    candidate=instantiateActor(asset,thirdRoot,'third-',true,false,true,stature,fit?.naturalStance === true,fit?.relaxedArms || false);
     if(!candidate.joint('Hand.R')||!candidate.joint('Head')||!candidate.joint('HairTip.L'))throw Error('Candidate joints missing');
     owner.replaceThird(candidate,asset);candidate=null;asset=null;
     statusLine.textContent='Jade (player) + Ivy + Harley ready';
