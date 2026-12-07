@@ -302,16 +302,17 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
         const [, part, side] = match;
         const direction = side === 'R' ? -1 : 1;
         const animation = track.animation.clone();
-        const neutralArms = relaxedArms === 2;
+        const neutralArms = relaxedArms >= 2;
+        const straightWrist = relaxedArms === 3 && part === 'Hand';
         const correction = B.Quaternion.FromEulerAngles(
           part === 'Forearm' ? (neutralArms ? -.025 : .045) : 0,
-          part === 'Hand' ? direction * (neutralArms ? .015 : .05) : 0,
-          direction * (part === 'UpperArm' ? (neutralArms ? -.020 : -.035) : part === 'Hand' ? .015 : 0)
+          part === 'Hand' && !straightWrist ? direction * (neutralArms ? .015 : .05) : 0,
+          direction * (part === 'UpperArm' ? (neutralArms ? -.020 : -.035) : part === 'Hand' && !straightWrist ? .015 : 0)
         );
         animation.setKeys(animation.getKeys().map(key => ({
           ...key,
           value: correction.multiply(neutralArms && part !== 'UpperArm'
-            ? B.Quaternion.Slerp(B.Quaternion.Identity(), key.value, part === 'Forearm' ? .46 : .62)
+            ? B.Quaternion.Slerp(B.Quaternion.Identity(), key.value, part === 'Forearm' ? .46 : straightWrist ? .14 : .62)
             : key.value).normalize()
         })));
         track.animation = animation;
@@ -753,6 +754,7 @@ const earlierIvyAssets = new Set([
 ]);
 
 const previousHarleyDefaults = new Set([
+  '140640501a79eaf0b542db34ea9426c2676fe5823e148d0702285893d551cd5b',
   'f4f2081b78f5b6e256b7844e52b4334850301767bfdce62c0c041636018ddce8',
   '70eee1e713d1456b900278638ab6ab4ea06c3cd81267ede453240be73f7f5616',
   '4adb2639a974d5a0efbeb4621032ee232b592f25c20fdbc53e2368843eb7da10',
