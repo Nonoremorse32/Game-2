@@ -18,6 +18,54 @@ const [sourceModel, motion, characterSource, htmlSource, buildSource] = await Pr
   readFile('BUILD_VERSION', 'utf8'),
 ]);
 
+function recolorSkin(j,bin) {
+  const p=j.meshes.flatMap(m=>m.primitives).find(p=>j.materials[p.material]?.name==='Fitted body skin');
+  if(!p)throw Error('Expected Harley body material');
+  const a=j.accessors[p.attributes.COLOR_0],pos=j.accessors[p.attributes.POSITION];
+  if(a.componentType!==5126||a.type!=='VEC4'||pos.componentType!==5126||pos.type!=='VEC3'||a.count!==pos.count)throw Error('Unexpected body color layout');
+  const av=j.bufferViews[a.bufferView],pv=j.bufferViews[pos.bufferView];
+  const ao=(av.byteOffset||0)+(a.byteOffset||0),po=(pv.byteOffset||0)+(pos.byteOffset||0),as=av.byteStride||16,ps=pv.byteStride||12;
+  if(ao+(a.count-1)*as+16>bin.length||po+(pos.count-1)*ps+12>bin.length)throw Error('Invalid accessor bounds');
+  const d=new DataView(bin.buffer,bin.byteOffset,bin.byteLength);
+  const clamp=x=>Math.max(0,Math.min(1,x));
+  const min=[Infinity,Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity,-Infinity];
+  for(let i=0;i<a.count;i++){
+    const pp=po+i*ps,cp=ao+i*as;
+    const x=d.getFloat32(pp,true),y=d.getFloat32(pp+4,true),z=d.getFloat32(pp+8,true);
+    const r=d.getFloat32(cp,true),g=d.getFloat32(cp+4,true),b=d.getFloat32(cp+8,true);
+    if(![x,y,z,r,g,b].every(Number.isFinite))throw Error('Nonfinite vertex data');
+    const broad=.55*Math.sin(12*x+4*y)*Math.cos(7*z-4*y)+.30*Math.sin(17*y+5*z)+.15*Math.cos(23*x-11*z);
+    const fine=Math.sin(95*x+48*y)*Math.sin(79*z-37*y)*.004;
+    const warmth=.012*Math.exp(-(((y+.48)/.095)**2))+.009*broad;
+    const light=.011*broad+fine;
+    const rgb=[clamp(r-.018+warmth+light),clamp(g+.027-.3*warmth+light),clamp(b+.035-.2*warmth+light)];
+    for(let k=0;k<4;k++){
+      if(k<3)d.setFloat32(cp+4*k,rgb[k],true);
+      const v=d.getFloat32(cp+4*k,true);min[k]=Math.min(min[k],v);max[k]=Math.max(max[k],v);
+    }
+  }
+  a.min=min;a.max=max;
+  j.materials[p.material].pbrMetallicRoughness.roughnessFactor=.73;
+  j.extras={...j.extras,skinFinishRevision:1};
+  return {ao,as,count:a.count,min,max};
+}
+
+function finishHarleySkinAsset(source){
+  const jsonSize=source.readUInt32LE(12);
+  if(source.readUInt32LE(0)!==0x46546c67||source.readUInt32LE(16)!==0x4e4f534a||source.readUInt32LE(24+jsonSize)!==0x004e4942)throw Error('Invalid Harley GLB');
+  const j=JSON.parse(source.subarray(20,20+jsonSize).toString('utf8'));
+  if(j.extras?.skinFinishRevision===1)return source;
+  const bin=Buffer.from(source.subarray(28+jsonSize,28+jsonSize+source.readUInt32LE(20+jsonSize)));
+  recolorSkin(j,bin);
+  const raw=Buffer.from(JSON.stringify(j),'utf8'),size=(raw.length+3)&~3;
+  const out=Buffer.alloc(28+size+bin.length);
+  source.copy(out,0,0,12);out.writeUInt32LE(out.length,8);
+  out.writeUInt32LE(size,12);out.writeUInt32LE(0x4e4f534a,16);
+  out.fill(32,20,20+size);raw.copy(out,20);
+  out.writeUInt32LE(bin.length,20+size);out.writeUInt32LE(0x004e4942,24+size);bin.copy(out,28+size);
+  return out;
+}
+
 const model = finishHarley25(sourceModel);
 const version = buildSource.trim();
 if (!/^\.\d{2,}$/.test(version)) throw new Error('Invalid BUILD_VERSION');
@@ -33,7 +81,9 @@ let characters = replaceMarker(characterSource,
 const ivy = await readFile('assets/ivy.glb').catch(e=>{if(e.code==='ENOENT')return null;throw e;});
 const ivyPath = ivy ? 'assets/' + digestName('ivy','glb',ivy) : null;
 if(ivyPath) characters = replaceMarker(characters,"'assets/ivy.glb'",`'${ivyPath}'`);
-const harleyV2 = await readFile('assets/harley-v2.glb');
+const oldHarleyV2 = await readFile('assets/harley-v2.glb');
+const harleyV2 = finishHarleySkinAsset(oldHarleyV2);
+characters = replaceMarker(characters, 'const previousHarleyDefaults = new Set([', `const previousHarleyDefaults = new Set(['${digest(oldHarleyV2)}',`);
 const harleyV2Path = 'assets/' + digestName('harley-v2', 'glb', harleyV2);
 characters = replaceMarker(characters, "'assets/harley-v2.glb'", `'${harleyV2Path}'`);
 const characterPath = digestName('characters', 'js', characters);
