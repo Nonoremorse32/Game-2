@@ -86,6 +86,9 @@ const harleyV2 = finishHarleySkinAsset(oldHarleyV2);
 characters = replaceMarker(characters, 'const previousHarleyDefaults = new Set([', `const previousHarleyDefaults = new Set(['${digest(oldHarleyV2)}',`);
 const harleyV2Path = 'assets/' + digestName('harley-v2', 'glb', harleyV2);
 characters = replaceMarker(characters, "'assets/harley-v2.glb'", `'${harleyV2Path}'`);
+const barbaraHead = await readFile('assets/barbara-head-preview.b64');
+const barbaraHeadPath = 'assets/' + digestName('barbara-head-preview', 'b64', barbaraHead);
+characters = replaceMarker(characters, "'assets/barbara-head-preview.b64'", `'${barbaraHeadPath}'`);
 const characterPath = digestName('characters', 'js', characters);
 const motionPath = digestName('motion', 'js', motion);
 let html = replaceMarker(htmlSource, 'src="characters.js"', `src="${characterPath}"`);
@@ -93,7 +96,7 @@ html = replaceMarker(html, 'src="motion.js"', `src="${motionPath}"`);
 html = replaceMarker(html, '<small id="release"></small>',
   `<small id="release">Build ${version} · Commit ${commit.slice(0, 7)} · Model ${digest(model).slice(0, 8)}</small>`);
 
-const release = { version, commit, modelPath, modelSha256: digest(model), harleyV2Path, harleyV2Sha256: digest(harleyV2), ...(ivyPath ? {ivyPath,ivySha256:digest(ivy)} : {}) };
+const release = { version, commit, barbaraHeadPath, barbaraHeadSha256: digest(barbaraHead), modelPath, modelSha256: digest(model), harleyV2Path, harleyV2Sha256: digest(harleyV2), ...(ivyPath ? {ivyPath,ivySha256:digest(ivy)} : {}) };
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist/assets', { recursive: true });
 await Promise.all([
@@ -107,6 +110,7 @@ await Promise.all([
   writeFile('dist/' + motionPath, motion),
   writeFile('dist/' + modelPath, model),
   writeFile('dist/' + harleyV2Path, harleyV2),
+  writeFile('dist/' + barbaraHeadPath, barbaraHead),
   ...(ivyPath ? [writeFile('dist/' + ivyPath, ivy)] : []),
   writeFile('dist/release.json', JSON.stringify(release, null, 2) + '\n'),
   writeFile('dist/_headers', '/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n'),
