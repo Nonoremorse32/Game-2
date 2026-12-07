@@ -261,7 +261,98 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expre
   return update;
 }
 
-function instantiateActor(container, actor, prefix, custom, longHair = false, fittedPartner = false, stature = 1, naturalStance = false, relaxedArms = false, groundedWalk = false, expressiveGait = false) {
+// Keep the ankle at its ground contact while the actor advances. Solve the
+// two bone chain in world space, then apply the rotations in parent space.
+function plantWalkingFeet(scene, actor, joints) {
+  const legs = ['L', 'R'].map(side => ({
+    thigh: joints.get('Thigh.' + side),
+    shin: joints.get('Shin.' + side),
+    foot: joints.get('Foot.' + side),
+    weight: 0, anchor: null, previous: null, idleHeight: null, saved: []
+  })).filter(leg => leg.thigh && leg.shin && leg.foot);
+  let walking = false;
+  const position = node => {
+    node.computeWorldMatrix(true);
+    return node.getAbsolutePosition().clone();
+  };
+  const restore = () => {
+    for (const leg of legs) {
+      for (const [joint, rotation] of leg.saved) joint.rotationQuaternion = rotation;
+      leg.saved.length = 0;
+    }
+  };
+  function aim(leg, joint, origin, from, to) {
+    const inverse = B.Matrix.Invert(joint.parent.computeWorldMatrix(true));
+    const a = B.Vector3.TransformNormal(from.subtract(origin), inverse).normalize();
+    const b = B.Vector3.TransformNormal(to.subtract(origin), inverse).normalize();
+    const cross = B.Vector3.Cross(a, b);
+    const dot = B.Vector3.Dot(a, b);
+    if (dot < -.995 || joint.rotationQuaternion == null) return;
+    leg.saved.push([joint, joint.rotationQuaternion]);
+    const turn = new B.Quaternion(cross.x, cross.y, cross.z, 1 + dot).normalize();
+    joint.rotationQuaternion = turn.multiply(joint.rotationQuaternion).normalize();
+    joint.computeWorldMatrix(true);
+  }
+  const before = scene.onBeforeAnimationsObservable.add(restore);
+  const after = scene.onAfterAnimationsObservable.add(() => {
+    const root = position(actor);
+    const forward = new B.Vector3(Math.sin(actor.rotation.y), 0, Math.cos(actor.rotation.y));
+    for (const leg of legs) {
+      const foot = position(leg.foot);
+      const height = foot.y - root.y;
+      const relative = foot.subtract(root);
+      const movingBack = leg.previous &&
+        B.Vector3.Dot(relative.subtract(leg.previous), forward) < -.0003;
+      leg.previous = relative;
+      if (!walking) {
+        leg.anchor = null;
+        leg.weight = 0;
+        leg.idleHeight = height;
+        continue;
+      }
+      const floor = leg.idleHeight ?? .11;
+      if (!leg.anchor && movingBack && height < floor + .014) {
+        leg.anchor = foot.clone();
+      }
+      if (!leg.anchor) continue;
+      const error = B.Vector3.Distance(foot, leg.anchor);
+      const release = height > floor + .028 || error > .105;
+      leg.weight += ((release ? 0 : 1) - leg.weight) * .37;
+      if (release && leg.weight < .06) {
+        leg.anchor = null;
+        leg.weight = 0;
+        continue;
+      }
+      const hip = position(leg.thigh);
+      const knee = position(leg.shin);
+      const upper = B.Vector3.Distance(hip, knee);
+      const lower = B.Vector3.Distance(knee, foot);
+      const target = B.Vector3.Lerp(foot, leg.anchor, leg.weight);
+      const travel = target.subtract(hip);
+      const distance = B.Scalar.Clamp(travel.length(), Math.abs(upper - lower) + .002, upper + lower - .002);
+      const direction = travel.normalize();
+      const kneeAlong = (upper * upper - lower * lower + distance * distance) / (2 * distance);
+      const plane = knee.subtract(hip);
+      const bend = plane.subtract(direction.scale(B.Vector3.Dot(plane, direction)));
+      if (bend.lengthSquared() < 1e-8) continue;
+      const desiredKnee = hip.add(direction.scale(kneeAlong)).add(
+        bend.normalize().scale(Math.sqrt(Math.max(0, upper * upper - kneeAlong * kneeAlong))));
+      aim(leg, leg.thigh, hip, knee, desiredKnee);
+      const newKnee = position(leg.shin);
+      aim(leg, leg.shin, newKnee, position(leg.foot), hip.add(direction.scale(distance)));
+    }
+  });
+  return {
+    set active(value) { walking = value; },
+    dispose() {
+      restore();
+      scene.onBeforeAnimationsObservable.remove(before);
+      scene.onAfterAnimationsObservable.remove(after);
+    }
+  };
+}
+
+function instantiateActor(container, actor, prefix, custom, longHair = false, fittedPartner = false, stature = 1, naturalStance = false, relaxedArms = false, groundedWalk = false, expressiveGait = false, plantedWalk = false) {
   const instance = container.instantiateModelsToScene(name => prefix + name, false, {doNotInstantiate: true});
   const mount = new B.TransformNode(prefix + 'mount', s);
   for (const node of instance.rootNodes) node.parent = mount;
@@ -446,7 +537,8 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
                   Foot: .065 * Math.sin(phase + .55) * direction}[part] || 0
               : side === 'R' ? {Thigh: .013, Shin: -.026, Foot: .013}[part] || 0 : 0;
             const roll = part === 'Spine' && mode === 'idle' ? -.025 : 0;
-            const correction = B.Quaternion.FromEulerAngles(pitch, 0, roll);
+            const twist = plantedWalk && part === 'Spine' && mode === 'walk' ? -.042 * Math.sin(phase) : 0;
+            const correction = B.Quaternion.FromEulerAngles(pitch, twist, roll);
             return {...key, value: correction.multiply(key.value).normalize()};
           }));
         } else continue;
@@ -475,6 +567,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
   const playing = new Map();
   const animateSecondary = secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expressiveGait);
   const joints = new Map((instance.skeletons[0]?.bones || []).map(b => [b.name.replace(prefix, ''), b.getTransformNode()]));
+  const footPlant = plantedWalk ? plantWalkingFeet(s, actor, joints) : null;
   return {
     walkSpeed: custom ? 1.17 : 0.66,
     joint(name) { return joints.get(name); },
@@ -484,6 +577,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     impactState(name,side) {return animateSecondary.impactState?.(name,side) || null;},
     kick(name, side, impulse) { return animateSecondary.kick?.(name, side, impulse) || false; },
     pose(state, dt = .05, cadence = 1) {
+      if (footPlant) footPlant.active = state === 'walk';
       animateSecondary(state, dt, cadence);
       if (faceTexture) {
         if (closedFor > 0) {
@@ -527,6 +621,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
       }
     },
     dispose() {
+      footPlant?.dispose();
       animateSecondary.dispose?.();
       faceMaterial?.dispose(false,false);
       faceTexture?.dispose();
@@ -852,6 +947,7 @@ const earlierIvyAssets = new Set([
 ]);
 
 const previousHarleyDefaults = new Set([
+  '3b6b702b12f9fd7097c9b98675f14db61149564f90ac55bc28ad49b7a6c079fd',
   'aca532cbe2e3d2af22ccc6d794652c94db399eb0514b23216528b8888a306942',
   '6f0c58bf49f4957e91cb786ae31d31a9020a8512ba4a4a6e5a135311d006f557',
   'acf94cbd4523443a57c67b778720405b4f47f17aeb36b483b8a8272cbeb1b1a3',
@@ -1271,7 +1367,7 @@ async function loadHarleyCandidate(buffer,persist=true){
     if(!asset.skeletons.length||asset.animationGroups.length<3)throw Error('Candidate animation rig failed to load');
     const fit = readRigGLB(fitted).json.extras;
     const stature = fit?.petiteStature === .945 ? .945 : 1;
-    candidate=instantiateActor(asset,thirdRoot,'third-',true,false,true,stature,fit?.naturalStance === true,fit?.relaxedArms || false,fit?.groundedWalk === true,fit?.expressiveGait === true);
+    candidate=instantiateActor(asset,thirdRoot,'third-',true,false,true,stature,fit?.naturalStance === true,fit?.relaxedArms || false,fit?.groundedWalk === true,fit?.expressiveGait === true,fit?.plantedWalk === true);
     if(!candidate.joint('Hand.R')||!candidate.joint('Head')||!candidate.joint('HairTip.L'))throw Error('Candidate joints missing');
     owner.replaceThird(candidate,asset);candidate=null;asset=null;
     statusLine.textContent='Jade (player) + Ivy + Harley ready';
