@@ -32,6 +32,10 @@ def verify(base_url, public, expected):
         digest = hashlib.sha256(read(urljoin(base_url, expected["harleyV2Path"]))).hexdigest()
         if digest != expected["harleyV2Sha256"]:
             raise ValueError("Preview Harley V2 differs from the fitted asset")
+    if expected.get("barbaraHeadPath"):
+        head_digest = hashlib.sha256(read(urljoin(base_url, expected["barbaraHeadPath"]))).hexdigest()
+        if head_digest != expected["barbaraHeadSha256"]:
+            raise ValueError("Preview Barbara head asset is missing or differs from this build")
     if read(base_url) != (public / "index.html").read_bytes():
         raise ValueError("Preview HTML differs from this build")
     actual = hashlib.sha256(read(urljoin(base_url, expected["modelPath"]))).hexdigest()

@@ -43,7 +43,11 @@ def review(url, output, release):
         expected_status = "Jade (player) + Ivy ready" if release.get("ivyPath") else "Jade ready"
         if release.get("harleyV2Path"):
             expected_status = "Jade (player) + Ivy + Harley ready"
+        if release.get("barbaraHeadPath"):
+            expected_status = "Jade (player) + Ivy + Harley + Barbara ready"
         expect(page.locator("#status")).to_contain_text(expected_status, timeout=45_000)
+        if release.get("barbaraHeadPath"):
+            assert page.evaluate("actors.length === 4 && actors[3] === barbaraRoot && barbaraRoot.isEnabled() && !!visuals[3]?.character"), "Barbara was not spawned"
         expect(page.locator("#view")).to_be_visible()
         expect(page.locator("#release")).to_contain_text("Build " + release["version"])
         expect(page.locator("#release")).to_contain_text(release["commit"][:7])
