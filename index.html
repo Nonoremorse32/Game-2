@@ -13,7 +13,7 @@ body.tv-watching #hud,body.tv-watching #pad,body.tv-watching #run,body.tv-watchi
 #radio-settings button{font-size:12px;padding:8px;margin:3px 2px}
 #radio-settings input{display:inline-block;width:110px;vertical-align:middle;touch-action:pan-x}
 #pause-overlay>div{max-height:100%;overflow:auto;touch-action:pan-y}
-</style></head><body><canvas id="view"></canvas><div id="hud"><b>GAME 2 · Character Lab · Bruce detailed mane</b><div id="status">Loading character…</div><small id="release"></small><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import character GLB<input type="file" id="file" accept=".glb"></label><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="playtap" disabled>Slap</button><script>
+</style></head><body><canvas id="view"></canvas><div id="hud"><b>GAME 2 · Character Lab · Bruce swept hair</b><div id="status">Loading character…</div><small id="release"></small><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import character GLB<input type="file" id="file" accept=".glb"></label><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="playtap" disabled>Slap</button><script>
 const B=BABYLON, canvas=document.getElementById('view'),engine=new B.Engine(canvas,true,{adaptToDeviceRatio:false});let densityLimit = 1.75;
 let sampleSeconds = 0, sampleFrames = 0, fastWindows = 0;
 function resizeGame() {
@@ -179,7 +179,7 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
   const scale=height/(kind==='polished hyena' ? 1.924 : h);node.scaling.scaleInPlace(scale);node.position.set(-(min.x+max.x)*scale/2,-min.y*scale,-(min.z+max.z)*scale/2);
   if(visual){visual.dispose(false,true);idleRig?.manager?.dispose();idleRig=null;}visual=node;node.parent=mount;
   for(const m of node.getChildMeshes())m.isPickable=false;
-  ready=true;root.setEnabled(enabled&&spawn());say('Bruce ready · detailed full mane & happy idle · '+kind);
+  ready=true;root.setEnabled(enabled&&spawn());say('Bruce ready · layered swept mane & happy idle · '+kind);
  }
 
 
@@ -273,7 +273,7 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
   // ONE continuous hair shell. Exact ray intersections on the head's
   // sagittal cross section locate the skull; a smooth radial offset forms hair.
   // Each row shares the same x center and perpendicular cross-section.
-  const hairP=[],hairC=[],hairI=[],hairN=[],rows=84,cols=48,cy=.34,cz=.48,cx=-.025;
+  const hairP=[],hairC=[],hairI=[],hairN=[],rows=76,cols=32,cy=.34,cz=.48,cx=-.025;
   const source=painted.positions,tri=painted.indices;
   const candidates=[];
   for(let i=0;i<tri.length;i+=3){const a=tri[i]*3,b=tri[i+1]*3,c=tri[i+2]*3;
@@ -304,7 +304,7 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
    const t=i/rows,angle=(38+178*t)*Math.PI/180,dy=Math.sin(angle),dz=Math.cos(angle);
    const width=.145*(1-.43*t)*(.55+.45*(1-smooth(.85,1,t)));
    // Height peaks near the forehead and then continuously reduces to zero at the neck.
-   const lift=.183*smooth(0,.13,t)*(1-smooth(.19,1,t));
+   const lift=.105*smooth(0,.09,t)*(1-smooth(.17,1,t));
    directions.push([dy,dz]);widths.push(width);heights.push(lift);
    const row=[],center=rayRadius(cx,dy,dz);
    for(let j=0;j<=cols;j++){const u=j/cols*2-1,r=rayRadius(cx+u*width,dy,dz);row.push(Number.isFinite(r)?r:center);}
@@ -329,7 +329,7 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
    for(let j=0;j<=cols;j++){
     const u=j/cols*2-1;
     // Broad shoulders and a rounded central mass instead of a thin fin.
-    const across=Math.pow(Math.max(0,1-u*u),.66);
+    const across=Math.pow(Math.max(0,1-u*u),.78);
     // Long swept locks with smaller strands following exactly the same flow.
     // Both are shallow relief, not detached tufts or spikes.
     const flow=u+.040*Math.sin(t*4.9)*Math.sin(u*Math.PI)+.013*Math.sin(t*10.2+u*3)*(1-u*u);
@@ -354,7 +354,59 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
   B.VertexData.ComputeNormals(hairP,hairI,hairN);
   const nape=new B.Mesh('Bruce unified curved mohawk',s),hairData=new B.VertexData();
   hairData.positions=hairP;hairData.indices=hairI;hairData.normals=hairN;hairData.colors=hairC;hairData.applyToMesh(nape);
-  nape.parent=head;nape.isPickable=false;nape.useVertexColors=true;nape.material=color('full sculpted charcoal mane','#ffffff',.065);nape.material.specularPower=36;nape.material.backFaceCulling=false;
+  nape.parent=head;nape.isPickable=false;nape.useVertexColors=true;nape.material=color('dense charcoal mane roots','#ffffff',.045);nape.material.specularPower=32;nape.material.backFaceCulling=false;
+  // Reference-inspired hair: actual overlapping, curved, flattened locks that
+  // grow radially from the skull and sweep tangentially toward the nape.
+  // All locks belong to one centered strip, no sideburns or cheek strands.
+  const locksP=[],locksI=[],locksC=[],locksN=[];
+  const lockRings=10,lockSides=12;
+  const sample=(t,u)=>{
+   const q=Math.max(0,Math.min(rows,t*rows)),i=Math.min(rows-1,Math.floor(q)),w=q-i;
+   const v=Math.max(0,Math.min(cols,(u+1)*cols/2)),j=Math.min(cols-1,Math.floor(v)),k=v-j;
+   const r=(1-w)*(radii[i][j]*(1-k)+radii[i][j+1]*k)+w*(radii[i+1][j]*(1-k)+radii[i+1][j+1]*k);
+   const angle=(38+178*t)*Math.PI/180;
+   return {x:cx+u*(widths[i]*(1-w)+widths[i+1]*w),y:cy+r*Math.sin(angle),z:cz+r*Math.cos(angle),ny:Math.sin(angle),nz:Math.cos(angle),ty:Math.cos(angle),tz:-Math.sin(angle)};
+  };
+  const lockReport=[];
+  for(let row=0;row<25;row++){
+   const t=.035+row*.036,baseLength=.185*(1-.68*Math.pow(t,1.15))*(1-smooth(.79,.99,t));
+   for(let lane=-2;lane<=2;lane++){
+    const u=lane*.35+(row%2?.07:-.07),root=sample(t,u);
+    const fullness=1-.20*Math.abs(lane),len=baseLength*fullness*(.94+.06*Math.sin(row*2.1+lane));
+    const span=.043*(1-.50*t)*(1-.10*Math.abs(lane));
+    const sweep=(t<.13?-.16:.58)*len,baseIndex=locksP.length/3;
+    // Roots are slightly buried. Each broad lock rises, bends, then narrows to
+    // a soft swept tip; overlapping rows fill the silhouette instead of
+    // creating widely spaced spikes. The sides stay inside the mane strip.
+    for(let ring=0;ring<=lockRings;ring++){
+     const v=ring/lockRings,out=len*(.96*v+.06*Math.sin(Math.PI*v))-.016;
+     const back=sweep*v*v+.014*Math.sin(Math.PI*v);
+     const centerX=root.x-lane*.008*v,centerY=root.y+root.ny*out+root.ty*back,centerZ=root.z+root.nz*out+root.tz*back;
+     const normalSlope=len*(.96+.06*Math.PI*Math.cos(Math.PI*v)),tangentSlope=2*sweep*v+.014*Math.PI*Math.cos(Math.PI*v);
+     const py=root.ny*normalSlope+root.ty*tangentSlope,pz=root.nz*normalSlope+root.tz*tangentSlope,mag=Math.hypot(py,pz)||1;
+     const vy=-pz/mag,vz=py/mag;
+     const shape=(.73+.40*Math.sin(Math.PI*v))*Math.pow(Math.max(.001,1-v),.59);
+     const rw=span*shape,rd=rw*.49;
+     for(let k=0;k<=lockSides;k++){
+      const angle=k/lockSides*Math.PI*2,cs=Math.cos(angle),sn=Math.sin(angle);
+      const groove=.5+.5*Math.cos(angle*5+.35*Math.sin(v*5+row*.4));
+      const detail=1+.035*groove*Math.sin(Math.PI*v);
+      locksP.push(...headPos(centerX+rw*cs*detail,centerY+rd*sn*vy*detail,centerZ+rd*sn*vz*detail));
+      const rootFade=smooth(0,.30,v),tipFade=smooth(.65,1,v);
+      const gleam=(.45+.55*Math.max(0,sn))*groove*rootFade;
+      const variance=.008*Math.sin(row*2.5+lane*3.7);
+      locksC.push(.068+.065*gleam+.020*tipFade+variance,.076+.078*gleam+.021*tipFade+variance,.087+.103*gleam+.024*tipFade+variance,1);
+      if(ring<lockRings&&k<lockSides){const a=baseIndex+ring*(lockSides+1)+k,b=a+lockSides+1;locksI.push(a,b,a+1,a+1,b,b+1);}
+     }
+    }
+    lockReport.push({t,len,rootX:root.x,rootY:root.y,rootZ:root.z});
+   }
+  }
+  B.VertexData.ComputeNormals(locksP,locksI,locksN);
+  const locksMesh=new B.Mesh('Bruce swept layered mohawk locks',s),locksData=new B.VertexData();
+  locksData.positions=locksP;locksData.indices=locksI;locksData.normals=locksN;locksData.colors=locksC;locksData.applyToMesh(locksMesh);
+  locksMesh.parent=head;locksMesh.isPickable=false;locksMesh.useVertexColors=true;
+  locksMesh.material=color('reference swept charcoal hair','#ffffff',.060);locksMesh.material.backFaceCulling=false;locksMesh.material.specularPower=40;
   // A small happy open mouth and tongue: normally hidden, visible only for short idle bouts.
   const mouthY=-.075,mouthZ=painted.surface.front(0,mouthY,3);
   const mouth=new B.TransformNode('Bruce happy pant',s);mouth.parent=head;mouth.position.set(...headPos(0,mouthY,Number.isFinite(mouthZ)?mouthZ+.003:.824));
