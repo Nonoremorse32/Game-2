@@ -749,6 +749,7 @@ const earlierIvyAssets = new Set([
 ]);
 
 const previousHarleyDefaults = new Set([
+  '5fa4347a38a50a351cbfabf56b50d7e8aace9dfce28275bb6efa446a47c5baad',
   '23936cbee2b47a5eb22dcf114c653579b6c1791914640038c3ccf641cc3566c9',
   '6277c3852c2e88c58560f5d215d50586a0e60fb4289bbd6c4367c039d90eebdc',
   'e6e7b14685b319e411ad81e751cb47fe481951e6e45d2f458e62d38840a21cdf',
