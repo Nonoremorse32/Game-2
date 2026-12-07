@@ -55,9 +55,8 @@ def review(url, output, release):
             }""")
             assert head_parts == [["Blink", "Glance"], ["Blink", "Glance"]], head_parts
             assert page.evaluate(r"""() => {
-              const skeleton = s.skeletons.find(sk => sk.bones.some(b => b.name === 'barbara-Head'));
-              const tips = new Set(skeleton.bones.map((b,i) => /HairTip\.[LR]$/.test(b.name) ? i : -1));
               const sculpt = s.meshes.find(m => m.name.startsWith('barbara-') && m.material?.name === 'Barbara painted sculpt');
+              const tips = new Set(sculpt.skeleton.bones.filter(b => /HairTip\.[LR]$/.test(b.name)).map(b => b.getIndex()));
               const ids = sculpt.getVerticesData(B.VertexBuffer.MatricesIndicesKind);
               const weights = sculpt.getVerticesData(B.VertexBuffer.MatricesWeightsKind);
               return sculpt.morphTargetManager.getTarget(2).name === 'Smile' &&
