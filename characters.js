@@ -261,7 +261,7 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner) {
   return update;
 }
 
-function instantiateActor(container, actor, prefix, custom, longHair = false, fittedPartner = false, stature = 1, naturalStance = false, relaxedArms = false) {
+function instantiateActor(container, actor, prefix, custom, longHair = false, fittedPartner = false, stature = 1, naturalStance = false, relaxedArms = false, groundedWalk = false) {
   const instance = container.instantiateModelsToScene(name => prefix + name, false, {doNotInstantiate: true});
   const mount = new B.TransformNode(prefix + 'mount', s);
   for (const node of instance.rootNodes) node.parent = mount;
@@ -373,6 +373,50 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
           B.Scalar.Clamp(e.x,-.30,.30),e.y*.12,e.z*.10)).normalize()};
       }));
       track.animation=copy;
+    }
+  }
+  if (groundedWalk) {
+    // Keep the lateral shift small and use the actual stride to time it.
+    const walk = clips.get('walk');
+    const thigh = walk?.targetedAnimations.find(track =>
+      track.target.name === prefix + 'Thigh.L' && track.animation.targetProperty === 'rotationQuaternion');
+    const pelvis = walk?.targetedAnimations.find(track =>
+      track.target.name === prefix + 'Pelvis' && track.animation.targetProperty === 'position');
+    if (thigh && pelvis) {
+      const stride = thigh.animation.getKeys();
+      const neutral = idleTracks.get(thigh.target) || B.Quaternion.Identity();
+      const inverse = neutral.conjugate();
+      const positionKeys = pelvis.animation.getKeys();
+      if (positionKeys.length && stride.length >= 2) {
+        const first = stride[0].frame;
+        const last = stride[stride.length - 1].frame;
+        const animation = pelvis.animation.clone();
+        animation.setKeys(positionKeys.map(key => {
+          const value = key.value.clone();
+          const frame = first + (last - first) * (key.frame - positionKeys[0].frame) /
+            Math.max(1, positionKeys[positionKeys.length - 1].frame - positionKeys[0].frame);
+          const pose = stride.reduce((nearest, sample) =>
+            Math.abs(sample.frame - frame) < Math.abs(nearest.frame - frame) ? sample : nearest);
+          const pitch = inverse.multiply(pose.value).toEulerAngles().x;
+          value.x += B.Scalar.Clamp(pitch * .033, -.010, .010);
+          return {...key, value};
+        }));
+        pelvis.animation = animation;
+      }
+    }
+    for (const mode of ['idle', 'walk']) {
+      for (const track of clips.get(mode)?.targetedAnimations || []) {
+        const match = /^(Thigh|Shin)\.([RL])$/.exec(track.target.name.slice(prefix.length));
+        if (!match || track.animation.targetProperty !== 'rotationQuaternion') continue;
+        const [, joint, side] = match;
+        const roll = (side === 'R' ? 1 : -1) * (joint === 'Thigh' ? .020 : -.029);
+        const correction = B.Quaternion.FromEulerAngles(0, 0, roll);
+        const animation = track.animation.clone();
+        animation.setKeys(animation.getKeys().map(key => ({
+          ...key, value: correction.multiply(key.value).normalize()
+        })));
+        track.animation = animation;
+      }
     }
   }
   const face = mount.getChildMeshes().find(mesh => mesh.material?.name === 'Harley eye animation');
@@ -754,6 +798,7 @@ const earlierIvyAssets = new Set([
 ]);
 
 const previousHarleyDefaults = new Set([
+  'acf94cbd4523443a57c67b778720405b4f47f17aeb36b483b8a8272cbeb1b1a3',
   'c2ab3a8e3eebdd560b9203c8001b1ddadecc2688cb06db39020866f7845e2f0b',
   'c929da1fa7b5bfe99d618ccd99cbc497e03f6de22e962105ea24d854fbaeacec',
   '7f25a54bd8e6e5884f83ec2f612e0e7e0279d867c7bc508197cd28a1bce487df',
@@ -1159,7 +1204,7 @@ async function loadHarleyCandidate(buffer,persist=true){
     if(!asset.skeletons.length||asset.animationGroups.length<3)throw Error('Candidate animation rig failed to load');
     const fit = readRigGLB(fitted).json.extras;
     const stature = fit?.petiteStature === .945 ? .945 : 1;
-    candidate=instantiateActor(asset,thirdRoot,'third-',true,false,true,stature,fit?.naturalStance === true,fit?.relaxedArms || false);
+    candidate=instantiateActor(asset,thirdRoot,'third-',true,false,true,stature,fit?.naturalStance === true,fit?.relaxedArms || false,fit?.groundedWalk === true);
     if(!candidate.joint('Hand.R')||!candidate.joint('Head')||!candidate.joint('HairTip.L'))throw Error('Candidate joints missing');
     owner.replaceThird(candidate,asset);candidate=null;asset=null;
     statusLine.textContent='Jade (player) + Ivy + Harley ready';
