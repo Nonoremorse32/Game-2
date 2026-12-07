@@ -13,7 +13,7 @@ body.tv-watching #hud,body.tv-watching #pad,body.tv-watching #run,body.tv-watchi
 #radio-settings button{font-size:12px;padding:8px;margin:3px 2px}
 #radio-settings input{display:inline-block;width:110px;vertical-align:middle;touch-action:pan-x}
 #pause-overlay>div{max-height:100%;overflow:auto;touch-action:pan-y}
-</style></head><body><canvas id="view"></canvas><div id="hud"><b>GAME 2 · Character Lab · Bruce coat & mane</b><div id="status">Loading character…</div><small id="release"></small><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import character GLB<input type="file" id="file" accept=".glb"></label><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="playtap" disabled>Slap</button><script>
+</style></head><body><canvas id="view"></canvas><div id="hud"><b>GAME 2 · Character Lab · Bruce smooth mane</b><div id="status">Loading character…</div><small id="release"></small><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import character GLB<input type="file" id="file" accept=".glb"></label><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="playtap" disabled>Slap</button><script>
 const B=BABYLON, canvas=document.getElementById('view'),engine=new B.Engine(canvas,true,{adaptToDeviceRatio:false});let densityLimit = 1.75;
 let sampleSeconds = 0, sampleFrames = 0, fastWindows = 0;
 function resizeGame() {
@@ -160,7 +160,7 @@ addEventListener('keydown',e=>{if(e.code==='Escape'&&!e.repeat){e.preventDefault
 try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{}
 
 
-/* Bruce: balanced markings, continuous tapered mane, rounded limbs and tail. Locomotion unchanged. */
+/* Bruce: rounded rear hocks, clean face, continuous swept nape hair. Locomotion unchanged. */
 (function(){
  const height=0.96, root=new B.TransformNode('Bruce',s), mount=new B.TransformNode('Bruce motion',s);
  mount.parent=root;root.position.set(-1.75,0,1.55);root.setEnabled(false);
@@ -179,7 +179,7 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
   const scale=height/(kind==='polished hyena' ? 1.924 : h);node.scaling.scaleInPlace(scale);node.position.set(-(min.x+max.x)*scale/2,-min.y*scale,-(min.z+max.z)*scale/2);
   if(visual){visual.dispose(false,true);idleRig?.manager?.dispose();idleRig=null;}visual=node;node.parent=mount;
   for(const m of node.getChildMeshes())m.isPickable=false;
-  ready=true;root.setEnabled(enabled&&spawn());say('Bruce ready · balanced coat & tapered mane · '+kind);
+  ready=true;root.setEnabled(enabled&&spawn());say('Bruce ready · smooth hocks & swept hair · '+kind);
  }
 
 
@@ -191,6 +191,15 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
  function sculptBruce(src,faces){
   const p=src.slice(),n=p.length/3,adj=Array.from({length:n},()=>new Set());
   for(let i=0;i<faces.length;i+=3){const a=faces[i],b=faces[i+1],c=faces[i+2];adj[a].add(b).add(c);adj[b].add(a).add(c);adj[c].add(a).add(b);}
+  // The original mobile mesh has a rear hock outlier at (-.16,-.729,-.625).
+  // Remove the protrusion before smoothing, using the opposite rear leg's
+  // approximately -.51 rear extent as the reference. Preserve paw soles.
+  for(let i=0;i<p.length;i+=3){
+   const y=p[i+1],z=p[i+2];
+   const w=smooth(-.53,-.65,y)*(1-smooth(-.82,-.92,y));
+   const rearLimit=-.517-.018*(1-w);
+   if(y<-.53&&y>-.92&&z<rearLimit)p[i+2]=z+(rearLimit-z)*w;
+  }
   // Gentle Taubin smoothing retains the good paw's silhouette and ear tips.
   for(const factor of [.31,-.26,.24,-.20,.16,-.13]){const old=p.slice();for(let i=0;i<n;i++){
    if(!adj[i].size)continue;const y=old[3*i+1],x=old[3*i],z=old[3*i+2];const weight=(y<-.93?.12:y>.7?.45:1);
@@ -248,31 +257,46 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
    // The eyelid closes over the socket while the eye contracts.
    const lid=ell('Bruce eyelid '+side,head,headPos(x,y,z+.009),[.12,.115,.078],fur,16);lid.setEnabled(false);
    eyes.push({eye,lid,gaze,socket});
-   for(let k=0;k<3;k++){const off=k*.025;tuft('Bruce cheek tuft',head,headPos(side*(.31+off),.075+k*.025,.69-k*.035),headPos(side*(.44+off*.45+(side<0?.009:0)),.035+k*.021+(side>0?.008:0),.64-k*.035),.026,k===0?cream:fur);}
-   for(let k=0;k<3;k++)tuft('Bruce ear base fluff',head,headPos(side*(.31+k*.033),.32+k*.04,.36),headPos(side*(.35+k*.033),.43+k*.04,.38),.019,k%2?fur:cream);
+   // No protruding cheek or ear-base rods. The face's existing sculpt and paint supply soft fur.
   }
   const nose=ell('Bruce rounded nose',head,headPos(-.012,.067,.916),[.123,.081,.066],noseMat,20);
   for(const x of [-.058,.036]){const n=ell('Bruce nostril',head,headPos(x,.059,.971),[.023,.019,.012],nostrilMat,12);n.rotation.z=x<0?-.30:.30;}
-  // A continuous smile with tapered ends and actual curved geometry.
-  const smile=[];for(let i=0;i<=16;i++){const x=-.195+i*.39/16;smile.push(new B.Vector3(...headPos(x,-.068+.50*x*x,.842-.20*x*x)));}
-  const lip=B.MeshBuilder.CreateTube('Bruce smile crease',{path:smile,radiusFunction:i=>.004+.007*Math.sin(i*Math.PI/16),tessellation:6,cap:B.Mesh.CAP_ALL},s);lip.parent=head;lip.material=nostrilMat;lip.isPickable=false;
+  // Retain the painted smile crease; remove the separate tube so no ends can protrude from the muzzle.
   // Preserve the tall crest, then anchor a continuous graduated ridge to
   // the actual rear surface, from crown all the way to the shoulders.
   for(let i=0;i<7;i++){const x=(i%3-1)*.052,z=.76-Math.floor(i/3)*.13,y=.77+(.045*Math.cos(i*2));tuft('Bruce swept mohawk',head,headPos(x,y,z),headPos(x*.65,y+.31+(.045*Math.sin(i*3)),z-.145),.048,i%3===0?maneTip:mane);}
-  for(let i=0;i<13;i++){
-   const y=.81-i*.073,t=i/12,cx=bruceNapeCenter(y),len=.235*(1-t)+.030;
-   for(const side of [-1,0,1]){
-    const x=cx+side*(.044*(1-t)+.018),z=painted.surface.rear(x,y,3);if(!Number.isFinite(z))continue;
-    const parent=y>-.025?head:node,convert=parent===head?headPos:(...v)=>v;
-    const base=convert(x,y,z+.027),tip=convert(cx+side*.028,y+.045*(1-t)-.014*t,z-len*(side===0?1:.75));
-    tuft('Bruce continuous tapering nape',parent,base,tip,.036*(1-t)+.012,side===0&&i%4===0?maneTip:mane);
+  // Replace the individual nape spikes and body spines with one soft
+  // continuous sculpted lock of hair. Longitudinal ridges run down its length
+  // and diminish gradually until they are flush with the neck/body junction.
+  const hairP=[],hairC=[],hairI=[],hairN=[],rows=44,cols=32;
+  const upper=.89,lower=.015;
+  for(let i=0;i<=rows;i++){
+   const t=i/rows,y=upper+(lower-upper)*t,cx=bruceNapeCenter(y);
+   const taper=1-smooth(.65,1,t);
+   const width=(.132*(1-t)+.056*t)*(.40+.60*taper);
+   const rise=(.155*(1-t)+.014*t)*taper;
+   for(let j=0;j<=cols;j++){
+    const u=j/cols*2-1,x=cx+u*width;
+    const base=painted.surface.rear(x,y,3);
+    const fallback=painted.surface.rear(cx,y,4);
+    const rear=Number.isFinite(base)?base:fallback;
+    if(!Number.isFinite(rear))throw Error('Bruce nape hair missing surface at '+i+','+j);
+    const across=Math.pow(Math.max(0,1-u*u),1.1);
+    // Blended channels, not separate pointed geometry.
+    const channel=.5+.5*Math.cos(u*Math.PI*5+.28*Math.sin(t*4.3));
+    const lift=rise*across*(.78+.22*channel);
+    const z=rear+.014-lift;
+    hairP.push(...headPos(x,y,z));
+    const highlight=(.12+.24*channel)*across*taper;
+    hairC.push(.078+.055*highlight,.086+.068*highlight,.10+.083*highlight,1);
+    if(i<rows&&j<cols){const k=i*(cols+1)+j,q=k+cols+1;hairI.push(k,q,k+1,k+1,q,q+1);}
    }
   }
-  for(let i=0;i<8;i++){
-   const z=.05-i*.064,t=i/7,x=bruceSpineCenter(z),y=painted.surface.back(x,z,3);
-   if(!Number.isFinite(y))continue;
-   tuft('Bruce short spine fur',node,[x,y-.019,z],[x,y+.065*(1-t)+.009,z-.042],.025*(1-t)+.009,mane);
-  }
+  B.VertexData.ComputeNormals(hairP,hairI,hairN);
+  const nape=new B.Mesh('Bruce seamless swept nape hair',s),hairData=new B.VertexData();
+  hairData.positions=hairP;hairData.indices=hairI;hairData.normals=hairN;hairData.colors=hairC;hairData.applyToMesh(nape);
+  nape.parent=head;nape.isPickable=false;nape.useVertexColors=true;nape.material=color('soft swept nape','#ffffff',.035);nape.material.backFaceCulling=false;
+  // The existing painted dorsal stripe remains, but no raised hair extends onto the body.
   for(let i=0;i<7;i++){const x=(i%4-1.5)*.075,y=-.20-Math.floor(i/4)*.11;tuft('Bruce chest fur',node,[x,y,.48],[x*.86,y-.13,.49],.039,i%3?cream:fur);}
   // Toe caps and unobtrusive claws on all four feet. Mirrored rear paw pair.
   for(const [cx,cz] of [[-.18,.40],[.15,.43],[-.17,-.34],[.365,-.34]]){
@@ -462,6 +486,13 @@ function paintBruce(pos,indices){
   }faces=next;
  }
  roundBruceJoints(p,faces);
+ // Final rear silhouette guard on the subdivided mesh. Ease the correction
+ // into the neighboring hock and leave the bottom of the paws untouched.
+ for(let i=0;i<p.length;i+=3){
+  const y=p[i+1],z=p[i+2],w=smooth(-.55,-.66,y)*(1-smooth(-.81,-.91,y));
+  const limit=-.514-.025*(1-w);
+  if(w>0&&z<limit)p[i+2]+=w*(limit-z);
+ }
  const surface=brucePaintSurfaces(p,faces);
  // Reconstruct front depth from the refined sculpt so markings track the final surface.
  const N=144,minX=-.74,maxX=.70,minY=-1.02,maxY=1.26,depth=new Float32Array(N*N);depth.fill(-10);
