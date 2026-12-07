@@ -1688,7 +1688,7 @@ function buildBarbaraRig(donor, head) {
 }
 let cachedBarbaraHead;
 function fetchBarbaraHead(){
-  cachedBarbaraHead??=fetch('assets/barbara-head.glb').then(response=>{
+  cachedBarbaraHead??=fetch('assets/barbara-head.glb?v=127').then(response=>{
     if(!response.ok) throw Error('Barbara head asset unavailable');
     return response.arrayBuffer();
   }).catch(error=>{cachedBarbaraHead=null;throw error;});
