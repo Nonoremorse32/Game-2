@@ -355,13 +355,14 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
     local.x=Math.max(leg.x-.29,Math.min(leg.x+.29,local.x));local.z=Math.max(leg.z-.32,Math.min(leg.z+.32,local.z));
     return solveBruceLimb(leg,local,shifts[i],st.roll);
    });
+   // Synchronize the visible paw attachments and skinned body at the same refresh.
+   frameClock+=dt;if(frameClock<1/30)return;frameClock%=1/30;
    for(let i=0;i<4;i++){
-    const q=poses[i],g=pawGroups[i];g.position.set(q.goal.x,q.goal.y,q.goal.z);g.rotation.x=-q.roll;
+    const q=poses[i],g=pawGroups[i];g.position.set(q.goal.x,q.goal.y,q.goal.z);g.rotation.x=q.roll;
     for(const toe of g.getChildren())if(toe.name.includes('toe')||toe.name.includes('claw'))toe.rotation.x=-.06*Math.sin(Math.PI*states[i].progress)*(states[i].progress<1?1:0);
    }
    // CPU skinning uses only this small pet mesh. Cached limb weights and
    // sparse idle deltas avoid a large GPU morph-target stack on mobile.
-   frameClock+=dt;if(frameClock<1/30)return;frameClock=0;
    const idle=Object.values(targets).filter(t=>Math.abs(t.influence)>.0001);
    for(let i=0;i<base.length;i+=3){
     const x=base[i],y=base[i+1],z=base[i+2],bw=bodyWeights[i/3],info=weights[i/3];
