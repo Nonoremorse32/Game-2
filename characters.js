@@ -261,7 +261,7 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner) {
   return update;
 }
 
-function instantiateActor(container, actor, prefix, custom, longHair = false, fittedPartner = false, stature = 1) {
+function instantiateActor(container, actor, prefix, custom, longHair = false, fittedPartner = false, stature = 1, naturalStance = false) {
   const instance = container.instantiateModelsToScene(name => prefix + name, false, {doNotInstantiate: true});
   const mount = new B.TransformNode(prefix + 'mount', s);
   for (const node of instance.rootNodes) node.parent = mount;
@@ -270,14 +270,29 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
   const {min, max} = mount.getHierarchyBoundingVectors();
   const scale = 1.8 * stature / Math.max(.001, max.y - min.y);
   // Keep the fit on the actor mount so the face, hair, limbs and rig scale together.
-  const width = scale * (fittedPartner ? 1.06 : 1);
-  const height = scale * (fittedPartner ? .96 : 1);
-  const depth = scale * (fittedPartner ? 1.035 : 1);
+  const fittedProportions = fittedPartner && !naturalStance;
+  const width = scale * (fittedProportions ? 1.06 : 1);
+  const height = scale * (fittedProportions ? .96 : 1);
+  const depth = scale * (fittedProportions ? 1.035 : 1);
   mount.scaling.set(width, height, depth);
   mount.position.set(-(min.x + max.x) * width / 2, -min.y * height, -(min.z + max.z) * depth / 2);
   mount.parent = actor;
   const clips = new Map(instance.animationGroups.map(group => [group.name.slice(prefix.length).toLowerCase(), group]));
   for (const clip of clips.values()) clip.stop();
+  if (naturalStance) {
+    const correction = B.Quaternion.FromEulerAngles(0, 0, .058);
+    for (const mode of ['idle', 'walk', 'run']) {
+      for (const track of clips.get(mode)?.targetedAnimations || []) {
+        if (track.target.name !== prefix + 'Spine' || track.animation.targetProperty !== 'rotationQuaternion') continue;
+        const animation = track.animation.clone();
+        animation.setKeys(animation.getKeys().map(key => ({
+          ...key, value: correction.multiply(key.value).normalize()
+        })));
+        track.animation = animation;
+      }
+    }
+  }
+
   addCharacterMotions(clips, instance, prefix);
   // Blend exaggerated locomotion rotations toward the rig's neutral pose.
   const idleTracks = new Map((clips.get('idle')?.targetedAnimations || [])
@@ -713,6 +728,7 @@ const earlierIvyAssets = new Set([
 ]);
 
 const previousHarleyDefaults = new Set([
+  '4eba04181bd7eba0896525b3307dbb5e8d36ff13c1b3da839c0277187f92011c',
   '165dd81f2bc3c29eaff2b8d0a8451c08056a421b63b0cef4316a3bf1d35f71e6',
   '99fa16a8d2781ef46413de96b3b9db2866aa993036930f3e65ad198ffa83062e',
   '2d395a5e755eddb1ab2aca719e6c6e6d2f3f862c2744d318f7bea5ee2300333f',
@@ -1095,8 +1111,9 @@ async function loadHarleyCandidate(buffer,persist=true){
     asset=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');
     if(token!==harleyCandidateToken||owner!==activeCharacters)return;
     if(!asset.skeletons.length||asset.animationGroups.length<3)throw Error('Candidate animation rig failed to load');
-    const stature=readRigGLB(fitted).json.extras?.petiteStature===.945 ? .945 : 1;
-    candidate=instantiateActor(asset,thirdRoot,'third-',true,false,true,stature);
+    const fit = readRigGLB(fitted).json.extras;
+    const stature = fit?.petiteStature === .945 ? .945 : 1;
+    candidate=instantiateActor(asset,thirdRoot,'third-',true,false,true,stature,fit?.naturalStance === true);
     if(!candidate.joint('Hand.R')||!candidate.joint('Head')||!candidate.joint('HairTip.L'))throw Error('Candidate joints missing');
     owner.replaceThird(candidate,asset);candidate=null;asset=null;
     statusLine.textContent='Jade (player) + Ivy + Harley ready';
