@@ -256,8 +256,8 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
     ell('Bruce toe',node,[x,-.949,z],[.045,.041,.062],black,10);
     ell('Bruce claw',node,[x,-.968,z+.05],[.014,.015,.027],clawMat,8);
    }
-   ell('Bruce underside paw pad',node,[cx,-.984,cz],[.075,.008,.063],padMat,10);
-   for(let k=0;k<3;k++)ell('Bruce toe pad',node,[cx+(k-1)*.062,-.984,cz+.067],[.026,.007,.024],padMat,8);
+   ell('Bruce underside paw pad',node,[cx,-.981,cz],[.075,.006,.063],padMat,10);
+   for(let k=0;k<3;k++)ell('Bruce toe pad',node,[cx+(k-1)*.062,-.981,cz+.067],[.026,.006,.024],padMat,8);
   }
   // Independent morphs preserve the base geometry and avoid moving the feet.
   const p=painted.positions, manager=new B.MorphTargetManager(s);mesh.morphTargetManager=manager;
@@ -353,7 +353,7 @@ function brucePalette(x,y,z,front){
  }
  // Fine restrained fur variation; keep glossy eye highlights clean.
  const eyeRegion=front&&y>.10&&y<.35&&Math.abs(x)>.10&&Math.abs(x)<.35;
- const t=eyeRegion?0:.013*grain+.009*tuft;
+ const t=eyeRegion?0:.019*grain+.012*tuft;
  return c.map(v=>clamp(v+t));
 }
 
@@ -367,21 +367,21 @@ function paintBruce(pos,indices){
    const ab=edge(a,b),bc=edge(b,c),ca=edge(c,a);next.push(a,ab,ca,ab,b,bc,ca,bc,c,ab,bc,ca);
   }faces=next;
  }
- // Reconstruct front depth from original triangles so markings do not bleed to the rear.
+ // Reconstruct front depth from the refined sculpt so markings track the final surface.
  const N=144,minX=-.74,maxX=.70,minY=-1.02,maxY=1.26,depth=new Float32Array(N*N);depth.fill(-10);
  const gx=x=>(x-minX)/(maxX-minX)*(N-1),gy=y=>(y-minY)/(maxY-minY)*(N-1);
- for(let i=0;i<indices.length;i+=3){
-  const a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3,ax=gx(pos[a]),ay=gy(pos[a+1]),bx=gx(pos[b]),by=gy(pos[b+1]),cx=gx(pos[c]),cy=gy(pos[c+1]);
+ for(let i=0;i<faces.length;i+=3){
+  const a=faces[i]*3,b=faces[i+1]*3,c=faces[i+2]*3,ax=gx(p[a]),ay=gy(p[a+1]),bx=gx(p[b]),by=gy(p[b+1]),cx=gx(p[c]),cy=gy(p[c+1]);
   const den=(by-cy)*(ax-cx)+(cx-bx)*(ay-cy);if(Math.abs(den)<1e-8)continue;
   for(let iy=Math.max(0,Math.floor(Math.min(ay,by,cy)));iy<=Math.min(N-1,Math.ceil(Math.max(ay,by,cy)));iy++)for(let ix=Math.max(0,Math.floor(Math.min(ax,bx,cx)));ix<=Math.min(N-1,Math.ceil(Math.max(ax,bx,cx)));ix++){
    const u=((by-cy)*(ix-cx)+(cx-bx)*(iy-cy))/den,v=((cy-ay)*(ix-cx)+(ax-cx)*(iy-cy))/den,w=1-u-v;
-   if(Math.min(u,v,w)<-.015)continue;const z=u*pos[a+2]+v*pos[b+2]+w*pos[c+2];if(z>depth[iy*N+ix])depth[iy*N+ix]=z;
+   if(Math.min(u,v,w)<-.015)continue;const z=u*p[a+2]+v*p[b+2]+w*p[c+2];if(z>depth[iy*N+ix])depth[iy*N+ix]=z;
   }
  }
  const normals=[];B.VertexData.ComputeNormals(p,faces,normals);
  const colors=[];
  for(let i=0;i<p.length;i+=3){const x=p[i],y=p[i+1],z=p[i+2],ix=Math.max(0,Math.min(N-1,Math.round(gx(x)))),iy=Math.max(0,Math.min(N-1,Math.round(gy(y))));
-  const front=z>.23&&z>depth[iy*N+ix]-.12;
+  const front=z>.23&&z>depth[iy*N+ix]-.075;
   const c=brucePalette(x,y,z,front);colors.push(c[0],c[1],c[2],1);
  }
  return {positions:p,indices:faces,normals,colors};
