@@ -48,6 +48,45 @@ def review(url, output, release):
         expect(page.locator("#status")).to_contain_text(expected_status, timeout=45_000)
         if release.get("barbaraHeadPath"):
             assert page.evaluate("actors.length === 4 && actors[3] === barbaraRoot && barbaraRoot.isEnabled() && !!visuals[3]?.character"), "Barbara was not spawned"
+            head_parts = page.evaluate("""() => {
+              const meshes = s.meshes.filter(m => m.name.startsWith('barbara-'));
+              return meshes.filter(m => m.material?.name === 'Barbara eyes').map(m =>
+                [m.morphTargetManager?.getTarget(0)?.name, m.morphTargetManager?.getTarget(1)?.name]);
+            }""")
+            assert head_parts == [["Blink", "Glance"], ["Blink", "Glance"]], head_parts
+            assert page.evaluate(r"""() => {
+              const skeleton = s.skeletons.find(sk => sk.bones.some(b => b.name === 'barbara-Head'));
+              const tips = new Set(skeleton.bones.map((b,i) => /HairTip\.[LR]$/.test(b.name) ? i : -1));
+              const sculpt = s.meshes.find(m => m.name.startsWith('barbara-') && m.material?.name === 'Barbara painted sculpt');
+              const ids = sculpt.getVerticesData(B.VertexBuffer.MatricesIndicesKind);
+              const weights = sculpt.getVerticesData(B.VertexBuffer.MatricesWeightsKind);
+              return sculpt.morphTargetManager.getTarget(2).name === 'Smile' &&
+                Array.from(weights).some((weight,i) => weight > .2 && tips.has(ids[i]));
+            }"""), "Barbara's smile or independent hair weights failed to load"
+            motion = page.evaluate("""() => {
+              const character = visuals[3].character;
+              const hair = character.joint('HairTip.R');
+              const eye = s.meshes.find(m => m.name.startsWith('barbara-') && m.material?.name === 'Barbara eyes');
+              const blink = eye.morphTargetManager.getTarget(0);
+              let peakBlink = 0;
+              for (let i = 0; i < 120; i++) {
+                character.pose('idle', 1/60);
+                peakBlink = Math.max(peakBlink, blink.influence);
+              }
+              const originalYaw = barbaraRoot.rotation.y;
+              s.onAfterAnimationsObservable.notifyObservers(s);
+              const rest = hair.rotationQuaternion.clone();
+              for (let i = 0; i < 20; i++) {
+                barbaraRoot.rotation.y += .022;
+                character.pose('walk', 1/60);
+                s.onAfterAnimationsObservable.notifyObservers(s);
+              }
+              barbaraRoot.rotation.y = originalYaw;
+              character.pose('idle');
+              return {peakBlink, tipMotion: 1-Math.abs(B.Quaternion.Dot(rest,hair.rotationQuaternion))};
+            }""")
+            assert motion["peakBlink"] > .75 and motion["tipMotion"] > .0001, motion
+            print("Barbara spawned with blink, glance, smile, and weighted hair tips", flush=True)
         expect(page.locator("#view")).to_be_visible()
         expect(page.locator("#release")).to_contain_text("Build " + release["version"])
         expect(page.locator("#release")).to_contain_text(release["commit"][:7])
