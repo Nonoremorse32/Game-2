@@ -1308,24 +1308,34 @@ function barbaraFaceTexture(){
   function blush(x,y,a,b,color){ctx.save();ctx.translate(u(x),v(y));ctx.scale(rx(a),ry(b));const g=ctx.createRadialGradient(0,0,0,0,0,1);g.addColorStop(0,color);g.addColorStop(1,'#ffffff00');ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();}
   for(const [x,d] of [[-.221,-1],[.163,1]]){
     const y=.332;
-    blush(x,.135,.123,.073,'#e7a09a80');
-    blush(x,.412,.115,.05,'#b18c8160');
+    blush(x,.135,.123,.073,'#dc85865c');
+    blush(x+d*.025,.185,.104,.035,'#ffe1c240');
+    blush(x,.412,.115,.05,'#a17a7050');
+    blush(x,.255,.107,.029,'#aa726c38');
     const inner=x-d*.094,outer=x+d*.102;
     const outline=[['M',inner,y-.012],['C',x-d*.095,y+.082,x+d*.072,y+.108,outer,y+.014],['C',x+d*.08,y-.079,x-d*.067,y-.082,inner,y-.012]];
-    shape(outline,'#402927');
+    shape(outline,'#65413c');
     const white=[['M',inner+d*.009,y-.011],['C',x-d*.080,y+.066,x+d*.061,y+.091,outer-d*.011,y+.009],['C',x+d*.065,y-.063,x-d*.061,y-.065,inner+d*.009,y-.011]];
-    shape(white,'#fffdfa');
+    shape(white,'#f9eee5');
     ctx.save();ctx.clip();
-    const irisY=y+.002;ellipse(x,irisY,.064,.072,'#284638');ellipse(x,irisY,.054,.063,'#638b52');ellipse(x,irisY,.041,.049,'#75955f');
+    const irisY=y+.002;ellipse(x,irisY,.064,.072,'#284638');ellipse(x,irisY,.054,.063,'#597f61');ellipse(x,irisY,.041,.049,'#8ea76e');
     for(let k=0;k<40;k++){const t=k*Math.PI/20;ctx.beginPath();ctx.moveTo(u(x+.031*Math.cos(t)),v(irisY+.037*Math.sin(t)));ctx.lineTo(u(x+.053*Math.cos(t)),v(irisY+.061*Math.sin(t)));ctx.strokeStyle=k%2?'#a5b47b80':'#304f4260';ctx.lineWidth=2;ctx.stroke();}
     ellipse(x,irisY,.028,.039,'#17211c');ellipse(x-.019,irisY+.024,.014,.016,'#fff');ellipse(x+.019,irisY-.022,.007,.008,'#fff');ctx.restore();
     shape([['M',inner,y-.001],['C',x-d*.065,y+.087,x+d*.073,y+.109,outer,y+.018],['L',outer+d*.024,y+.045],['C',x+d*.074,y+.073,x-d*.071,y+.070,inner,y-.001]],'#3b2628');
-    shape([['M',x-d*.100,.464],['C',x-d*.047,.505,x+d*.042,.502,x+d*.103,.465],['C',x+d*.037,.484,x-d*.044,.480,x-d*.097,.450]],'#795044');
+    shape([['M',x-d*.100,.464],['C',x-d*.047,.505,x+d*.042,.502,x+d*.103,.465],['C',x+d*.037,.484,x-d*.044,.480,x-d*.097,.450]],'#70483b');
+    for(let k=0;k<19;k++){const t=k/18,xx=x+d*(-.092+.183*t),yy=.463+.030*Math.sin(Math.PI*t);ctx.beginPath();ctx.moveTo(u(xx),v(yy-.006));ctx.quadraticCurveTo(u(xx+d*.004),v(yy+.007),u(xx+d*.010),v(yy+.012));ctx.lineWidth=1.25;ctx.strokeStyle=k%3?'#4e302c70':'#b5816460';ctx.stroke();}
   }
   blush(-.008,.15,.055,.039,'#e5a09b55');
-  shape([['M',-.133,.064],['C',-.083,.088,-.050,.091,-.011,.077],['C',.031,.095,.075,.089,.109,.067],['C',.067,.036,.028,.022,-.013,.022],['C',-.060,.022,-.102,.043,-.133,.064]],'#ce817a');
-  shape([['M',-.133,.064],['C',-.058,.054,.040,.051,.109,.067],['C',.038,.036,-.066,.039,-.133,.064]],'#804442');
+  blush(-.014,.245,.026,.075,'#ffe3c65c');
+  blush(-.049,.175,.022,.050,'#a56e6040');blush(.022,.175,.022,.050,'#a56e6040');
+  for(const x of [-.041,.020])blush(x,.142,.016,.008,'#85534b85');
+  blush(-.013,.165,.024,.014,'#ffdbc17a');
+  blush(-.013,.091,.018,.019,'#b57c6938');
+  shape([['M',-.133,.064],['C',-.083,.088,-.050,.091,-.011,.077],['C',.031,.095,.075,.089,.109,.067],['C',.067,.036,.028,.022,-.013,.022],['C',-.060,.022,-.102,.043,-.133,.064]],'#c67b75');
+  shape([['M',-.133,.064],['C',-.058,.054,.040,.051,.109,.067],['C',.038,.036,-.066,.039,-.133,.064]],'#824c49');
   blush(-.012,.034,.056,.008,'#f2b8abac');
+  blush(-.012,-.043,.055,.026,'#ad736b24');
+  blush(-.012,-.093,.054,.022,'#ffe1cb45');
   return Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]),x=>x.charCodeAt(0));
 }
 // Recover facial relief from the uploaded GLB's front surface, not the decimated preview.
@@ -1349,6 +1359,18 @@ function refineBarbaraFace(head){
     if(dz<.24||Math.abs(dz-z)>.17)continue;
     const mask=smooth((.37-Math.abs(x+.016))/.09)*smooth((y+.16)/.12)*smooth((.57-y)/.08)*smooth((z-.18)/.13);
     p[i+2]=z+(dz-z)*mask;
+  }
+  // Local sculpt offsets after original-source relief. Keep hair, back of head and neck intact.
+  const gauss=(x,y,cx,cy,wx,wy)=>Math.exp(-(((x-cx)/wx)**2+((y-cy)/wy)**2));
+  for(let i=0;i<p.length;i+=3){
+    const x=p[i],y=p[i+1],z=p[i+2];
+    if(z<.20||y<-.15||y>.55||Math.abs(x+.016)>.355)continue;
+    const edge=smooth((.355-Math.abs(x+.016))/.065)*smooth((y+.15)/.06)*smooth((.55-y)/.065)*smooth((z-.20)/.075);
+    let dz=.010*gauss(x,y,-.014,.24,.049,.105)+.009*gauss(x,y,-.014,.16,.046,.036);
+    dz+=.006*gauss(x,y,-.014,.057,.095,.023)+.004*gauss(x,y,-.014,.029,.074,.017);
+    for(const e of [-.221,.163]){dz+=.006*gauss(x,y,e,.387,.089,.023)+.004*gauss(x,y,e,.273,.085,.023)+.009*gauss(x,y,e,.185,.10,.066)-.004*gauss(x,y,e,.332,.063,.040);}
+    p[i+2]+=dz*edge;
+    p[i]-=(x+.016)*.025*edge*gauss(x,y,-.016,-.065,.30,.10);
   }
   return {p:new Float32Array(p),idx:new Uint32Array(idx)};
 }
@@ -1392,7 +1414,7 @@ function buildBarbaraRig(donor,head){
   const attributes={POSITION:acc(p,'VEC3',5126,n,true),NORMAL:acc(norm,'VEC3',5126,n),COLOR_0:acc(col,'VEC4',5126,n),TEXCOORD_0:acc(uv,'VEC2',5126,n),JOINTS_0:acc(joint,'VEC4',5123,n),WEIGHTS_0:acc(weight,'VEC4',5126,n)};
   const {COLOR_0,...faceAttributes}=attributes;
   j.meshes[0].primitives=[body,{attributes:faceAttributes,indices:acc(Uint32Array.from(faceIndices),'SCALAR',5125,faceIndices.length),material},{attributes,indices:acc(Uint32Array.from(otherIndices),'SCALAR',5125,otherIndices.length),material:hairMaterial}];
-  j.extras={...j.extras,barbaraPreview:4};const out=new Uint8Array(end);for(const c of chunks)out.set(c.bytes,c.at);j.buffers[0].byteLength=end;return encodeRigGLB(j,out).buffer;
+  j.extras={...j.extras,barbaraPreview:5};const out=new Uint8Array(end);for(const c of chunks)out.set(c.bytes,c.at);j.buffers[0].byteLength=end;return encodeRigGLB(j,out).buffer;
 }
 async function restoreBarbara(donor,owner){
   const token=++barbaraToken;let asset=null,character=null,url=null;
@@ -1408,7 +1430,7 @@ async function restoreBarbara(donor,owner){
     character=instantiateActor(asset,barbaraRoot,'barbara-',true,false,true,1,fit.naturalStance===true,fit.relaxedArms||false,fit.groundedWalk===true,fit.expressiveGait===true);
     if(!character.joint('Head')||!character.joint('Hand.R'))throw Error('Barbara rig not bound');
     owner.replaceBarbara(character,asset);character=null;asset=null;
-    statusLine.textContent='Jade (player) + Ivy + Harley + Barbara ready';
+    statusLine.textContent='Jade (player) + Ivy + Harley + Barbara face v5 ready';
   }catch(e){console.warn('Barbara preview failed',e);if(owner===activeCharacters)statusLine.textContent='Cast ready · Barbara preview failed: '+e.message;}
   finally{character?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
 }
