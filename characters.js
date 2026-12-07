@@ -1635,7 +1635,7 @@ function buildBarbaraRig(donor, head) {
       let fittedZ=z*.40*(1+w*.19)+.003;
       if(loose) {
         const shoulderClearance=1-smooth(.528,.583,fittedY);
-        fittedZ-=shoulderClearance*Math.max(0,fittedZ+.192);
+        fittedZ-=shoulderClearance*(.82*Math.max(0,fittedZ+.192)+.043);
       }
       positions.set([x*.40*(1+w*.19)-.014,fittedY,fittedZ],k);
       if(loose) {
