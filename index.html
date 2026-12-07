@@ -13,7 +13,7 @@ body.tv-watching #hud,body.tv-watching #pad,body.tv-watching #run,body.tv-watchi
 #radio-settings button{font-size:12px;padding:8px;margin:3px 2px}
 #radio-settings input{display:inline-block;width:110px;vertical-align:middle;touch-action:pan-x}
 #pause-overlay>div{max-height:100%;overflow:auto;touch-action:pan-y}
-</style></head><body><canvas id="view"></canvas><div id="hud"><b>GAME 2 · Character Lab · Bruce walks</b><div id="status">Loading character…</div><small id="release"></small><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import character GLB<input type="file" id="file" accept=".glb"></label><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="playtap" disabled>Slap</button><script>
+</style></head><body><canvas id="view"></canvas><div id="hud"><b>GAME 2 · Character Lab · Bruce natural movement</b><div id="status">Loading character…</div><small id="release"></small><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import character GLB<input type="file" id="file" accept=".glb"></label><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="playtap" disabled>Slap</button><script>
 const B=BABYLON, canvas=document.getElementById('view'),engine=new B.Engine(canvas,true,{adaptToDeviceRatio:false});let densityLimit = 1.75;
 let sampleSeconds = 0, sampleFrames = 0, fastWindows = 0;
 function resizeGame() {
@@ -160,18 +160,18 @@ addEventListener('keydown',e=>{if(e.code==='Escape'&&!e.repeat){e.preventDefault
 try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{}
 
 
-/* Bruce: quadruped joint gait, individual paws and autonomous wandering. Appearance preserved. */
+/* Bruce: planted-foot canine locomotion, weight transfer, secondary motion and exploratory behavior. */
 (function(){
  const height=0.96, root=new B.TransformNode('Bruce',s), mount=new B.TransformNode('Bruce motion',s);
  mount.parent=root;root.position.set(-1.75,0,1.55);root.setEnabled(false);
  const button=document.getElementById('bruce-toggle'),note=document.getElementById('bruce-status'),picker=document.getElementById('bruce-file');
- let enabled=true,ready=false,phase=0,serial=0,visual=null,wanderGoal=null,restTime=1.2,wanderSpeed=.48,blocked=0;
+ let enabled=true,ready=false,phase=0,serial=0,visual=null,wanderGoal=null,restTime=1.2,wanderSpeed=.48,blocked=0,speedNow=0,turnNow=0,inspectTime=0,lookDelay=0,recalling=false;
  const trees=s.meshes.filter(m=>m.name==='trunk').map(m=>m.position.clone());
  const stones=s.meshes.filter(m=>m.name==='path').map(m=>m.position.clone());
  function say(t){note.textContent=t;}
  function floor(x,z){return stones.some(p=>(p.x-x)**2+(p.z-z)**2<.67**2)?.036:0;}
  function legal(x,z){return Math.abs(x)<=14&&Math.abs(z)<=14&&trees.every(p=>(p.x-x)**2+(p.z-z)**2>.65**2)&&actors.every(a=>(a.position.x-x)**2+(a.position.z-z)**2>.75**2);}
- function spawn(){for(const a of [2.35,-2.35,Math.PI,1.5,-1.5,0]){const yaw=player.rotation.y+a,x=player.position.x+Math.sin(yaw)*1.35,z=player.position.z+Math.cos(yaw)*1.35;if(legal(x,z)){root.position.set(x,floor(x,z),z);root.rotation.y=player.rotation.y;wanderGoal=null;restTime=1.2;blocked=0;return true;}}return false;}
+ function spawn(){for(const a of [2.35,-2.35,Math.PI,1.5,-1.5,0]){const yaw=player.rotation.y+a,x=player.position.x+Math.sin(yaw)*1.35,z=player.position.z+Math.cos(yaw)*1.35;if(legal(x,z)){root.position.set(x,floor(x,z),z);root.rotation.y=player.rotation.y;wanderGoal=null;restTime=1.2;blocked=0;speedNow=0;turnNow=0;inspectTime=0;lookDelay=0;recalling=false;idleRig?.gait?.reset();return true;}}return false;}
  function install(node,kind){
   node.computeWorldMatrix(true);for(const m of node.getChildMeshes())m.computeWorldMatrix(true);
   const {min,max}=node.getHierarchyBoundingVectors();
@@ -179,7 +179,7 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
   const scale=height/(kind==='polished hyena' ? 1.924 : h);node.scaling.scaleInPlace(scale);node.position.set(-(min.x+max.x)*scale/2,-min.y*scale,-(min.z+max.z)*scale/2);
   if(visual){visual.dispose(false,true);idleRig?.manager?.dispose();idleRig=null;}visual=node;node.parent=mount;
   for(const m of node.getChildMeshes())m.isPickable=false;
-  ready=true;root.setEnabled(enabled&&spawn());say('Bruce ready · natural four-beat walk & wandering · '+kind);
+  ready=true;root.setEnabled(enabled&&spawn());say('Bruce ready · planted paws & natural wander · '+kind);
  }
 
 
@@ -225,107 +225,169 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
 
  // Quadruped gait in the original sculpt's Y/Z plane. Each limb has its own
  // rest joints; front elbows fold back, rear stifles forward and hocks back.
- const gaitFrames=16,stance=.66,strideHalf=.18,worldCycle=2*strideHalf*(.96/1.924)/stance;
+
  const limbDefs=[
   {name:'front left',x:-.18,z:.40,hip:[-.36,.39],joints:[[-.64,.25],[-.92,.40]],offset:.25,back:false},
   {name:'front right',x:.15,z:.43,hip:[-.34,.36],joints:[[-.64,.29],[-.92,.43]],offset:.75,back:false},
   {name:'rear left',x:-.17,z:-.34,hip:[-.43,-.43],joints:[[-.62,-.25],[-.79,-.43],[-.92,-.34]],offset:0,back:true},
   {name:'rear right',x:.365,z:-.34,hip:[-.43,-.43],joints:[[-.62,-.25],[-.79,-.43],[-.92,-.34]],offset:.50,back:true}
  ];
- function dist2(a,b){return Math.hypot(b[0]-a[0],b[1]-a[1]);}
+ const walkScale=.96/1.924;
+ const approach=(a,b,rate,dt)=>a+(b-a)*(1-Math.exp(-rate*dt));
  function bendJoint(a,b,l1,l2,side){
   const dy=b[0]-a[0],dz=b[1]-a[1],d=Math.hypot(dy,dz)||.00001;
   const D=Math.max(Math.abs(l1-l2)+.0001,Math.min(l1+l2-.0001,d));
   const uy=dy/d,uz=dz/d,along=(l1*l1-l2*l2+D*D)/(2*D),off=Math.sqrt(Math.max(0,l1*l1-along*along));
   return [a[0]+uy*along-uz*off*side,a[1]+uz*along+uy*off*side];
  }
- function legPose(leg,phase){
-  let t=(phase+leg.offset)%1;if(t<0)t+=1;
-  let z,y=0;
-  if(t<stance)z=strideHalf*(1-2*t/stance);
-  else {const u=(t-stance)/(1-stance);z=-strideHalf+2*strideHalf*smooth(0,1,u);y=.115*Math.sin(Math.PI*u)**1.35;}
-  const rest=[leg.hip,...leg.joints],foot=rest.at(-1),goal=[foot[0]+y,foot[1]+z];
+ const dist2=(a,b)=>Math.hypot(b[0]-a[0],b[1]-a[1]);
+ function solveBruceLimb(leg,goal,shift,roll){
+  const rest=[leg.hip,...leg.joints],hip=[leg.hip[0]+shift.y,leg.hip[1]+shift.z],foot=rest.at(-1);
   let chain;
   if(leg.back){
-   const hock=[goal[0]+.13+.035*y,goal[1]-.09-.12*y];
-   const l1=dist2(rest[0],rest[1]),l2=dist2(rest[1],rest[2]);
-   const knee=bendJoint(rest[0],hock,l1,l2,-1);
-   chain=[rest[0],knee,hock,goal];
-  }else{
-   const l1=dist2(rest[0],rest[1]),l2=dist2(rest[1],rest[2]);
-   chain=[rest[0],bendJoint(rest[0],goal,l1,l2,1),goal];
-  }
-  return {chain,rest,y,z};
- }
- // Rigid segment rotation blended at joints. The final paw segment remains
- // horizontal during stance so the claws and pads don't rotate through ground.
- function limbTransform(leg,pose,y,z){
-  const {rest,chain}=pose;
-  if(y<-.885)return [y+pose.y,z+pose.z];
+   const hock=[goal.y+.13,goal.z-.09];
+   chain=[hip,bendJoint(hip,hock,dist2(rest[0],rest[1]),dist2(rest[1],rest[2]),-1),hock,[goal.y,goal.z]];
+  }else chain=[hip,bendJoint(hip,[goal.y,goal.z],dist2(rest[0],rest[1]),dist2(rest[1],rest[2]),1),[goal.y,goal.z]];
   const transforms=[];
   for(let k=0;k<rest.length-1;k++){
    const a=rest[k],b=rest[k+1],c=chain[k],d=chain[k+1];
-   const old=Math.atan2(b[1]-a[1],b[0]-a[0]),next=Math.atan2(d[1]-c[1],d[0]-c[0]),angle=next-old;
-   const dy=y-a[0],dz=z-a[1],co=Math.cos(angle),si=Math.sin(angle);
-   transforms.push([c[0]+dy*co-dz*si,c[1]+dy*si+dz*co]);
+   const angle=Math.atan2(d[1]-c[1],d[0]-c[0])-Math.atan2(b[1]-a[1],b[0]-a[0]);
+   transforms.push({a,c,co:Math.cos(angle),si:Math.sin(angle)});
   }
-  let result=transforms[0];
-  for(let k=1;k<transforms.length;k++){
-   const w=smooth(rest[k][0]+.065,rest[k][0]-.065,y);
-   result=[result[0]+(transforms[k][0]-result[0])*w,result[1]+(transforms[k][1]-result[1])*w];
+  return {rest,chain,transforms,dx:goal.x-leg.x,dy:goal.y-foot[0],dz:goal.z-foot[1],roll,goal};
+ }
+ function limbTransform(leg,pose,x,y,z,shift){
+  let yy=y,zz=z;
+  for(let k=0;k<pose.transforms.length;k++){
+   const {a,c,co,si}=pose.transforms[k],dy=y-a[0],dz=z-a[1];
+   const Y=c[0]+dy*co-dz*si,Z=c[1]+dy*si+dz*co;
+   const w=k===0?1:smooth(pose.rest[k][0]+.065,pose.rest[k][0]-.065,y);
+   yy+=(Y-yy)*w;zz+=(Z-zz)*w;
   }
-  const paw=smooth(-.83,-.91,y);
-  return [result[0]+(y+pose.y-result[0])*paw,result[1]+(z+pose.z-result[1])*paw];
+  const pw=smooth(-.83,-.91,y),f=pose.rest.at(-1),co=Math.cos(pose.roll),si=Math.sin(pose.roll);
+  const py=pose.goal.y+(y-f[0])*co-(z-f[1])*si,pz=pose.goal.z+(y-f[0])*si+(z-f[1])*co;
+  const wx=smooth(leg.hip[0],-.91,y);
+  return [x+shift.x*(1-wx)+pose.dx*wx,yy+(py-yy)*pw,zz+(pz-zz)*pw];
  }
  function gaitVertexWeights(x,y,z){
   if(y>-.23)return null;
-  const front=smooth(-.08,.16,z);
-  const frRight=smooth(-.025,.07,x),rearRight=smooth(.035,.17,x);
+  const front=smooth(-.08,.16,z),frRight=smooth(-.025,.07,x),rearRight=smooth(.035,.17,x);
   const weights=[front*(1-frRight),front*frRight,(1-front)*(1-rearRight),(1-front)*rearRight];
-  // Below the belly, do not blend across the empty space between legs.
-  const hard=smooth(-.53,-.72,y);
-  const winner=weights.indexOf(Math.max(...weights));
+  const hard=smooth(-.53,-.72,y),winner=weights.indexOf(Math.max(...weights));
   for(let i=0;i<4;i++)weights[i]=weights[i]*(1-hard)+(i===winner?hard:0);
-  const limb=smooth(-.23,-.56,y);
-  const outer=smooth(.03,.16,Math.abs(x-.065));
-  const belly=smooth(-.44,-.70,y);
-  const weight=limb*(outer+(1-outer)*belly);
-  return {weights,weight};
+  const limb=smooth(-.23,-.56,y),outer=smooth(.03,.16,Math.abs(x-.065)),belly=smooth(-.44,-.70,y);
+  return {weights,weight:limb*(outer+(1-outer)*belly)};
  }
- function buildBruceGait(mesh,manager,positions,pawGroups){
-  const data=Array.from({length:gaitFrames},(_,i)=>{
-   const poses=limbDefs.map(leg=>legPose(leg,i/gaitFrames)),out=positions.slice();
-   for(let k=0;k<positions.length;k+=3){
-    const x=positions[k],y=positions[k+1],z=positions[k+2],info=gaitVertexWeights(x,y,z);
-    if(!info||info.weight<.0001)continue;
-    let dy=0,dz=0;
-    for(let j=0;j<4;j++)if(info.weights[j]>.0001){
-     const q=limbTransform(limbDefs[j],poses[j],y,z);dy+=(q[0]-y)*info.weights[j];dz+=(q[1]-z)*info.weights[j];
-    }
-    out[k+1]=Math.max(-.996,y+dy*info.weight);out[k+2]=z+dz*info.weight;
-   }
-   const target=new B.MorphTarget('Bruce walk frame '+i,0,s);target.setPositions(out);manager.addTarget(target);
-   return {target,poses};
-  });
-  let phase=0,blend=0,active=[];
-  function update(dt,distance,turn){
-   const moving=distance>.00008||Math.abs(turn)>.002;
-   const desired=moving?1:0;
-   blend+=Math.max(-dt*5,Math.min(dt*7,desired-blend));
-   if(moving)phase=(phase+Math.max(distance,Math.abs(turn)*.11)/worldCycle)%1;
-   else if(blend>.01)phase=(phase+dt*.42)%1;
-   for(const i of active)data[i].target.influence=0;
-   const f=phase*gaitFrames,i=Math.floor(f)%gaitFrames,j=(i+1)%gaitFrames,w=f-Math.floor(f);
-   active=blend>.001?[i,j]:[];
-   if(active.length){data[i].target.influence=(1-w)*blend;data[j].target.influence=w*blend;}
-   for(let k=0;k<4;k++){
-    const A=data[i].poses[k],Bq=data[j].poses[k],leg=limbDefs[k],g=pawGroups[k];
-    g.position.set(leg.x,((1-w)*A.y+w*Bq.y)*blend,leg.z+((1-w)*A.z+w*Bq.z)*blend);
-   }
+ function swingArc(u){return Math.pow(Math.sin(Math.PI*clamp01(u)),1.6);}
+ function buildBruceGait(node,mesh,positions,indices,pawGroups,targets,head,chest){
+  const base=Float32Array.from(positions),out=new Float32Array(base.length),normals=new Float32Array(base.length);
+  const weights=Array.from({length:base.length/3},(_,i)=>gaitVertexWeights(base[3*i],base[3*i+1],base[3*i+2]));
+  const bodyWeights=Array.from({length:base.length/3},(_,i)=>smooth(-.88,-.38,base[3*i+1]));
+  const states=limbDefs.map(()=>({anchor:null,from:null,to:null,progress:1,duration:.25,sole:0,roll:0,prev:0}));
+  let phase=0,blend=0,elapsed=0,lastX=0,lastZ=0,bodyX=0,bodyY=0,bodyPitch=0,headLag=0,turnLag=0,frameClock=0,initialized=false;
+  const V=(x,y,z)=>new B.Vector3(x,y,z);
+  function nominal(i,matrix){
+   const l=limbDefs[i];return B.Vector3.TransformCoordinates(V(l.x,-.92,l.z),matrix);
   }
-  return {update,get blend(){return blend}};
+  function footAt(i,matrix,lead=0,yawLead=0){
+   const l=limbDefs[i],q=nominal(i,matrix),yaw=root.rotation.y+yawLead;
+   q.x+=Math.sin(yaw)*lead;q.z+=Math.cos(yaw)*lead;
+   // Rotating prediction also accounts for each leg's sideways placement.
+   const dx=(l.x-.065)*walkScale,dz=l.z*walkScale,c=Math.cos(yaw),ss=Math.sin(yaw),c0=Math.cos(root.rotation.y),s0=Math.sin(root.rotation.y);
+   q.x+=dx*(c-c0)+dz*(ss-s0);q.z+=-dx*(ss-s0)+dz*(c-c0);
+   q.y=floor(q.x,q.z)+states[i].sole;
+   return q;
+  }
+  function reset(){
+   initialized=false;phase=0;blend=0;bodyX=bodyY=bodyPitch=headLag=turnLag=0;
+   for(const st of states){st.anchor=null;st.from=null;st.to=null;st.progress=1;st.roll=0;st.prev=0;}
+  }
+  function update(dt,distance,turn,pace,look,investigate){
+   const matrix=node.computeWorldMatrix(true),inverse=matrix.clone().invert();
+   if(!initialized){
+    for(let i=0;i<4;i++){const st=states[i],q=nominal(i,matrix);st.sole=q.y-root.position.y;st.anchor=footAt(i,matrix);st.progress=1;st.prev=(phase+limbDefs[i].offset)%1;}
+    lastX=root.position.x;lastZ=root.position.z;initialized=true;
+   }
+   elapsed+=dt;
+   const active=distance>.00008||Math.abs(turn)>.0015||pace>.025;
+   blend=approach(blend,active?1:0,8,dt);
+   const stepSpan=.105+.047*smooth(.12,.62,pace);
+   const cycle=Math.max(.22,stepSpan*2/.67);
+   if(active)phase=(phase+Math.max(distance,Math.abs(turn)*.12)/cycle)%1;
+   let swinging=states.filter(st=>st.progress<1).length;
+   for(let i=0;i<4;i++){
+    const st=states[i],leg=limbDefs[i],q=(phase+leg.offset)%1;
+    const neutral=footAt(i,matrix);
+    if(st.progress>=1){
+     const error=Math.hypot(neutral.x-st.anchor.x,neutral.z-st.anchor.z);
+     const scheduled=active&&q>=.67&&st.prev<.67;
+     const urgent=error>(active?.112:.035);
+     if(swinging<2&&(scheduled||urgent)){
+      const lead=active?stepSpan*Math.max(.15,1-Math.abs(turn/dt)*.16):0;
+      st.from=st.anchor.clone();st.to=footAt(i,matrix,lead,Math.max(-.36,Math.min(.36,turn/dt*.15)));
+      st.duration=active?Math.max(.17,Math.min(.30,.23-.055*pace)):.23;
+      st.progress=0;swinging++;
+     }
+    }
+    if(st.progress<1){
+     st.progress=Math.min(1,st.progress+dt/st.duration);
+     const u=st.progress,w=smooth(0,1,u),lift=(.043+.014*smooth(.2,.65,pace))*swingArc(u);
+     st.anchor=B.Vector3.Lerp(st.from,st.to,w);st.anchor.y+=lift;
+     // Soft toe-off and landing; rotate only while lifted, never on planted ground.
+     st.roll=.21*Math.sin(2*Math.PI*u)*swingArc(u);
+     if(u===1){st.anchor.copyFrom(st.to);st.roll=0;}
+    }else st.roll=0;
+    st.prev=q;
+   }
+   const support=states.map((st,i)=>st.progress>=1?limbDefs[i].x-.065:0);
+   const supportCount=Math.max(1,states.filter(st=>st.progress>=1).length);
+   const lateral=support.reduce((a,b)=>a+b,0)/supportCount;
+   const lean=Math.max(-.055,Math.min(.055,turn/dt*.019));
+   bodyX=approach(bodyX,(lateral*.15+lean)*blend,7,dt);
+   bodyY=approach(bodyY,blend*(-.009+.013*Math.cos(phase*Math.PI*4)),9,dt);
+   bodyPitch=approach(bodyPitch,blend*.028*Math.sin(phase*Math.PI*4+.45),7,dt);
+   headLag=approach(headLag,blend*.015*Math.cos(phase*Math.PI*4-.7),5,dt);
+   turnLag=approach(turnLag,Math.max(-.15,Math.min(.15,look*.23)),6,dt);
+   const shifts=limbDefs.map(l=>({x:bodyX,y:bodyY+(l.back?-.5:.5)*bodyPitch,z:(l.back?-1:1)*.012*blend*Math.sin(phase*2*Math.PI)}));
+   const poses=states.map((st,i)=>{
+    const local=B.Vector3.TransformCoordinates(st.anchor,inverse),leg=limbDefs[i];
+    // Clamp only pathological displacement after teleports. Normal stance is exact.
+    local.x=Math.max(leg.x-.29,Math.min(leg.x+.29,local.x));local.z=Math.max(leg.z-.32,Math.min(leg.z+.32,local.z));
+    return solveBruceLimb(leg,local,shifts[i],st.roll);
+   });
+   for(let i=0;i<4;i++){
+    const q=poses[i],g=pawGroups[i];g.position.set(q.goal.x,q.goal.y,q.goal.z);g.rotation.x=-q.roll;
+    for(const toe of g.getChildren())if(toe.name.includes('toe')||toe.name.includes('claw'))toe.rotation.x=-.06*Math.sin(Math.PI*states[i].progress)*(states[i].progress<1?1:0);
+   }
+   // CPU skinning uses only this small pet mesh. Cached limb weights and
+   // sparse idle deltas avoid a large GPU morph-target stack on mobile.
+   frameClock+=dt;if(frameClock<1/30)return;frameClock=0;
+   const idle=Object.values(targets).filter(t=>Math.abs(t.influence)>.0001);
+   for(let i=0;i<base.length;i+=3){
+    const x=base[i],y=base[i+1],z=base[i+2],bw=bodyWeights[i/3],info=weights[i/3];
+    const body=[x+bodyX*bw,y+(bodyY+bodyPitch*(z-.05))*bw,z+.009*blend*Math.sin(phase*2*Math.PI)*bw*(1-smooth(.2,.6,Math.abs(z)))];
+    let X=body[0],Y=body[1],Z=body[2];
+    if(info&&info.weight>.0001){
+     let lx=0,ly=0,lz=0;
+     for(let k=0;k<4;k++)if(info.weights[k]>.0001){
+      const q=limbTransform(limbDefs[k],poses[k],x,y,z,shifts[k]),w=info.weights[k];lx+=q[0]*w;ly+=q[1]*w;lz+=q[2]*w;
+     }
+     X+=(lx-X)*info.weight;Y+=(ly-Y)*info.weight;Z+=(lz-Z)*info.weight;
+    }
+    for(const t of idle){X+=(t.positions[i]-x)*t.influence;Y+=(t.positions[i+1]-y)*t.influence;Z+=(t.positions[i+2]-z)*t.influence;}
+    // Match the independently modeled eyes, mane and muzzle during head anticipation.
+    const hw=smooth(-.30,-.10,y)*smooth(-.15,.10,z),dy=Y+.12,dz=Z-.36;
+    const bob=headLag*hw,az=turnLag*hw,co=Math.cos(az),si=Math.sin(az);
+    out[i]=X*co+dz*si;out[i+1]=Y+bob;out[i+2]=.36-X*si+dz*co;
+   }
+   mesh.updateVerticesData(B.VertexBuffer.PositionKind,out,false,false);
+   B.VertexData.ComputeNormals(out,indices,normals);
+   mesh.updateVerticesData(B.VertexBuffer.NormalKind,normals,false,false);
+   head.position.set(bodyX,-.12+bodyY+bodyPitch*.31+headLag,.36);head.rotation.y=turnLag;
+   chest.position.set(bodyX,bodyY+bodyPitch*.43,0);
+  }
+  return {update,reset,get blend(){return blend},get phase(){return phase},get turn(){return turnLag}};
  }
-
  function detailBruce(node,mesh,painted){
   const head=new B.TransformNode('Bruce expressive head',s);head.parent=node;head.position.set(0,-.12,.36);
   function color(n,c,gloss=0){const m=mat('Bruce '+n,c);m.specularColor=new B.Color3(gloss,gloss,gloss);m.specularPower=64;return m;}
@@ -541,37 +603,39 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
   const tongue=ell('Bruce little tongue',mouth,[0,-.021,.020],[.045,.034,.016],pink,16);
   mouth.setEnabled(false);
   // The existing painted dorsal stripe remains, but no raised hair extends onto the body.
-  for(let i=0;i<7;i++){const x=(i%4-1.5)*.075,y=-.20-Math.floor(i/4)*.11;tuft('Bruce chest fur',node,[x,y,.48],[x*.86,y-.13,.49],.039,i%3?cream:fur);}
+  const chest=new B.TransformNode('Bruce moving chest',s);chest.parent=node;
+  for(let i=0;i<7;i++){const x=(i%4-1.5)*.075,y=-.20-Math.floor(i/4)*.11;tuft('Bruce chest fur',chest,[x,y,.48],[x*.86,y-.13,.49],.039,i%3?cream:fur);}
   // Toe caps and unobtrusive claws on all four feet. Mirrored rear paw pair.
   const pawGroups=[];
   for(const leg of limbDefs){
-   const cx=leg.x,cz=leg.z,paw=new B.TransformNode('Bruce articulated '+leg.name+' paw',s);paw.parent=node;paw.position.set(cx,0,cz);pawGroups.push(paw);
+   const cx=leg.x,cz=leg.z,paw=new B.TransformNode('Bruce articulated '+leg.name+' paw',s);paw.parent=node;paw.position.set(cx,-.92,cz);pawGroups.push(paw);
    for(let k=0;k<3;k++){const x=cx+(k-1)*.069,z=cz+.083-(k===1?0:.012);
-    ell('Bruce toe',paw,[x-cx,-.949,z-cz],[.045,.041,.062],black,10);
-    ell('Bruce claw',paw,[x-cx,-.968,z+.05-cz],[.014,.015,.027],clawMat,8);
+    ell('Bruce toe',paw,[x-cx,-.029,z-cz],[.045,.041,.062],black,10);
+    ell('Bruce claw',paw,[x-cx,-.048,z+.05-cz],[.014,.015,.027],clawMat,8);
    }
-   ell('Bruce underside paw pad',paw,[0,-.981,0],[.075,.006,.063],padMat,10);
-   for(let k=0;k<3;k++)ell('Bruce toe pad',paw,[(k-1)*.062,-.981,.067],[.026,.006,.024],padMat,8);
+   ell('Bruce underside paw pad',paw,[0,-.061,0],[.075,.006,.063],padMat,10);
+   for(let k=0;k<3;k++)ell('Bruce toe pad',paw,[(k-1)*.062,-.061,.067],[.026,.006,.024],padMat,8);
   }
   // Independent morphs preserve the base geometry and avoid moving the feet.
-  const p=painted.positions, manager=new B.MorphTargetManager(s);mesh.morphTargetManager=manager;
-  const targets={};function target(name,fn){const out=p.slice();for(let i=0;i<p.length;i+=3){const q=fn(p[i],p[i+1],p[i+2]);out[i]=q[0];out[i+1]=q[1];out[i+2]=q[2];}const t=new B.MorphTarget('Bruce '+name,0,s);t.setPositions(out);manager.addTarget(t);targets[name]=t;}
+  const p=painted.positions,manager=null;
+  const targets={};function target(name,fn){const out=Float32Array.from(p);for(let i=0;i<p.length;i+=3){const q=fn(p[i],p[i+1],p[i+2]);out[i]=q[0];out[i+1]=q[1];out[i+2]=q[2];}targets[name]={positions:out,influence:0};}
   function headPose(x,y,z,az,ax){const w=smooth(-.30,-.10,y)*smooth(-.15,.10,z),dy=y+.12,dz=z-.36;let xx=x*Math.cos(az)-dy*Math.sin(az),yy=x*Math.sin(az)+dy*Math.cos(az);let y2=yy*Math.cos(ax)-dz*Math.sin(ax),z2=yy*Math.sin(ax)+dz*Math.cos(ax);return [x+(xx-x)*w,y+(y2-dy)*w,z+(z2-dz)*w];}
   target('curious left',(x,y,z)=>headPose(x,y,z,.10,0));target('curious right',(x,y,z)=>headPose(x,y,z,-.10,0));target('sniff',(x,y,z)=>headPose(x,y,z,0,.105));
   for(const side of [-1,1])target('ear '+side,(x,y,z)=>{const w=smooth(.29,.57,side*x)*smooth(.32,.75,y);return [x+side*.045*w,y-.035*w,z-.035*w];});
   target('tail left',(x,y,z)=>{const w=smooth(-.43,-.90,z)*smooth(-.55,-.28,y);return [x+.23*w,y+.025*w,z+.035*w];});
   target('tail right',(x,y,z)=>{const w=smooth(-.43,-.90,z)*smooth(-.55,-.28,y);return [x-.23*w,y+.025*w,z+.035*w];});
-  const gait=buildBruceGait(mesh,manager,p,pawGroups);
+  const gait=buildBruceGait(node,mesh,p,painted.indices,pawGroups,targets,head,chest);
   return {head,eyes,brows,mouth,mouthDark,tongue,targets,manager,gait};
  }
- function animateBruceIdle(dt,moving,d){
+ function animateBruceIdle(dt,moving,d,inspect=0,turn=0){
   if(!idleRig)return;clockBruce+=dt;
   if(clockBruce>=blinkAt){blinkStart=clockBruce;blinkAt=clockBruce+2.8+2.7*(.5+.5*Math.sin(clockBruce*1.37));}
   const t=clockBruce-blinkStart,blink=t<0||t>.22?0:Math.sin(Math.PI*t/.22);
   const curious=moving?0:Math.sin(clockBruce*.72)*(.35+.65*Math.pow(Math.max(0,Math.sin(clockBruce*.28)),4));
-  const sniff=moving?0:.72*Math.pow(Math.max(0,Math.sin(clockBruce*.47-1)),14);
-  const earL=Math.pow(Math.max(0,Math.sin(clockBruce*1.83)),22),earR=Math.pow(Math.max(0,Math.sin(clockBruce*1.43+1)),25);
-  const wag=Math.sin(clockBruce*(d<2.1?4.8:2.4))*(moving?.50:.80);
+  const sniff=moving?0:Math.max(inspect,.72*Math.pow(Math.max(0,Math.sin(clockBruce*.47-1)),14));
+  const gaitWave=idleRig.gait?.phase||0,gaitBlend=idleRig.gait?.blend||0;
+  const earL=Math.max(.28*gaitBlend*(.5+.5*Math.sin(gaitWave*4*Math.PI-.7)),Math.pow(Math.max(0,Math.sin(clockBruce*1.83)),22)),earR=Math.max(.28*gaitBlend*(.5+.5*Math.sin(gaitWave*4*Math.PI-1.05)),Math.pow(Math.max(0,Math.sin(clockBruce*1.43+1)),25));
+  const wag=Math.max(-1,Math.min(1,Math.sin(clockBruce*(d<2.1?4.8:2.4))*(moving?.46:.80)-turn*.16));
   const {targets,head,eyes,brows,mouth,mouthDark,tongue}=idleRig;
   targets['curious left'].influence=Math.max(0,curious);targets['curious right'].influence=Math.max(0,-curious);targets.sniff.influence=sniff;
   targets['ear -1'].influence=earL;targets['ear 1'].influence=earR;
@@ -814,7 +878,7 @@ function paintBruce(pos,indices){
   for(let i=0;i<indices.length;i+=3){const t=indices[i+1];indices[i+1]=indices[i+2];indices[i+2]=t;}
   const painted=paintBruce(pos,indices);
   const node=new B.TransformNode('Bruce painted sculpt',s),mesh=new B.Mesh('Bruce repaired mesh',s),data=new B.VertexData();
-  data.positions=painted.positions;data.indices=painted.indices;data.normals=painted.normals;data.colors=painted.colors;data.applyToMesh(mesh);
+  data.positions=painted.positions;data.indices=painted.indices;data.normals=painted.normals;data.colors=painted.colors;data.applyToMesh(mesh,true);
   mesh.material=mat('Bruce detailed coat','#ffffff');mesh.material.backFaceCulling=false;mesh.material.specularColor=new B.Color3(.045,.035,.025);mesh.useVertexColors=true;mesh.parent=node;const nextRig=detailBruce(node,mesh,painted);install(node,'polished hyena');idleRig=nextRig;
  }
  button.onclick=()=>{enabled=!enabled;button.textContent='Bruce: '+(enabled?'ON':'OFF');button.setAttribute('aria-pressed',String(enabled));root.setEnabled(enabled&&ready&&spawn());};
@@ -832,44 +896,50 @@ function paintBruce(pos,indices){
    const x=p.x+Math.sin(angle)*radius,z=p.z+Math.cos(angle)*radius;
    if(!legal(x,z)||Math.hypot(x-r.x,z-r.z)<.85)continue;
    let clear=true;for(let k=1;k<=6;k++){const t=k/6;if(!legal(r.x+(x-r.x)*t,r.z+(z-r.z)*t)){clear=false;break;}}
-   if(clear){wanderGoal={x,z};wanderSpeed=.40+Math.random()*.16;return;}
+   if(clear){wanderGoal={x,z};wanderSpeed=Math.random()<.18?.65:.34+Math.random()*.22;lookDelay=.16+Math.random()*.28;return;}
   }
   wanderGoal=null;restTime=1.0;
  }
  s.onBeforeRenderObservable.add(()=>{
   if(!ready||!enabled||paused)return;
   const dt=Math.min(.05,engine.getDeltaTime()/1000),p=player.position,r=root.position;
+  if(dt<=0)return;
   const d=Math.hypot(p.x-r.x,p.z-r.z);
   if(!root.isEnabled()||d>12){root.setEnabled(spawn());return;}
-  let distance=0,turn=0;
-  const recall=d>5.4;
-  if(recall){
-   restTime=0;const dx=r.x-p.x,dz=r.z-p.z,len=Math.hypot(dx,dz)||1;
-   wanderGoal={x:p.x+dx/len*1.65,z:p.z+dz/len*1.65};wanderSpeed=.68;
-  }else if(!wanderGoal){restTime-=dt;if(restTime<=0)chooseWander();}
+  let distance=0,turn=0,look=0,desiredSpeed=0,desiredTurn=0;
+  if(d>5.4)recalling=true;else if(d<2.3)recalling=false;
+  if(recalling){
+   restTime=0;inspectTime=0;lookDelay=0;const dx=r.x-p.x,dz=r.z-p.z,len=Math.hypot(dx,dz)||1;
+   wanderGoal={x:p.x+dx/len*1.65,z:p.z+dz/len*1.65};wanderSpeed=.69;
+  }else if(!wanderGoal){
+   restTime-=dt;inspectTime=Math.max(0,inspectTime-dt);
+   if(restTime<=0&&speedNow<.05)chooseWander();
+  }
   if(wanderGoal){
    const dx=wanderGoal.x-r.x,dz=wanderGoal.z-r.z,len=Math.hypot(dx,dz);
-   if(len<.16){wanderGoal=null;restTime=1.1+Math.random()*2.7;blocked=0;}
-   else{
-    const target=Math.atan2(dx,dz),delta=Math.atan2(Math.sin(target-root.rotation.y),Math.cos(target-root.rotation.y));
-    turn=Math.max(-dt*3.4,Math.min(dt*3.4,delta));root.rotation.y+=turn;
-    const speed=wanderSpeed*Math.min(1,len/.30)*Math.max(0,Math.cos(delta));
-    const step=Math.min(len,speed*dt),sx=Math.sin(root.rotation.y)*step,sz=Math.cos(root.rotation.y)*step;
-    if(Math.abs(delta)<1.0&&step>.00001){
-     for(const [x,z] of [[r.x+sx,r.z+sz],[r.x+sx,r.z],[r.x,r.z+sz]]){
-      if(!legal(x,z))continue;distance=Math.hypot(x-r.x,z-r.z);if(distance<.00001)continue;
-      r.set(x,floor(x,z),z);break;
-     }
-     if(distance<.00001){blocked+=dt;if(blocked>.35){wanderGoal=null;restTime=.15;blocked=0;}}
-     else blocked=0;
-    }
+   const target=Math.atan2(dx,dz),delta=Math.atan2(Math.sin(target-root.rotation.y),Math.cos(target-root.rotation.y));
+   look=delta;
+   lookDelay=Math.max(0,lookDelay-dt);
+   if(len<.16&&speedNow<.09){wanderGoal=null;restTime=1.0+Math.random()*3.5;inspectTime=Math.random()<.62?restTime*.82:0;blocked=0;}
+   else if(lookDelay<=0){
+    desiredTurn=Math.max(-2.55,Math.min(2.55,delta*3.3));
+    desiredSpeed=Math.min(wanderSpeed,Math.sqrt(Math.max(0,len-.105)*1.35))*Math.max(0,Math.cos(delta))* (1-.28*smooth(.4,1.5,Math.abs(delta)));
    }
   }
-  const moved=distance>.00008||Math.abs(turn)>.002;
-  idleRig?.gait?.update(dt,distance,turn);
-  animateBruceIdle(dt,moved,d);
-  phase+=dt*(moved?6:2);
-  mount.position.y=0;mount.scaling.y=1+(moved?.0015:.005)*Math.sin(phase);
+  speedNow=approach(speedNow,desiredSpeed,desiredSpeed>speedNow?3.9:5.8,dt);
+  turnNow=approach(turnNow,desiredTurn,6.0,dt);turn=turnNow*dt;root.rotation.y+=turn;
+  const step=speedNow*dt,sx=Math.sin(root.rotation.y)*step,sz=Math.cos(root.rotation.y)*step;
+  if(step>.00001){
+   for(const [x,z] of [[r.x+sx,r.z+sz],[r.x+sx,r.z],[r.x,r.z+sz]]){
+    if(!legal(x,z))continue;distance=Math.hypot(x-r.x,z-r.z);if(distance<.00001)continue;r.set(x,floor(x,z),z);break;
+   }
+   if(distance<.00001){blocked+=dt;speedNow*=.6;if(blocked>.4){wanderGoal=null;restTime=.3;inspectTime=0;blocked=0;}}
+   else blocked=0;
+  }
+  const moved=distance>.00008||Math.abs(turn)>.002||speedNow>.03;
+  animateBruceIdle(dt,moved,d,inspectTime>0?.78*(.65+.35*Math.sin(inspectTime*5)**2):0,turnNow);
+  mount.position.y=0;mount.scaling.setAll(1);
+  idleRig?.gait?.update(dt,distance,turn,speedNow,look,inspectTime);
  });
  loadMobile().catch(e=>{say('Bruce load error: '+e.message);console.warn(e);});
  window.game2Bruce={root,get ready(){return ready},height};
