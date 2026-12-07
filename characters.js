@@ -454,16 +454,24 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
       }
     }
   }
-  const face = mount.getChildMeshes().find(mesh => mesh.material?.name === 'Harley eye animation');
+  const face = mount.getChildMeshes().find(mesh =>
+    ['Harley eye animation', 'Harley expression atlas'].includes(mesh.material?.name));
+  const expressionAtlas = face?.material?.name === 'Harley expression atlas';
   const faceMaterial = face?.material.clone(prefix + 'face');
   const faceTexture = faceMaterial?.albedoTexture?.clone();
   if (faceTexture) {
     // Keep the UV transform active in the face shader for both atlas frames.
-    faceTexture.uScale = .999;
+    faceTexture.uScale = expressionAtlas ? .5 : .999;
+    if (expressionAtlas) faceTexture.vScale = .5;
     faceMaterial.albedoTexture = faceTexture;
     face.material = faceMaterial;
   }
   let blinkIn = prefix === 'player-' ? 2.8 : 3.7, closedFor = 0, secondBlink = false;
+  let glanceIn = 1.7, glanceFor = 0, glanceFrame = 0;
+  function displayFace(frame) {
+    faceTexture.uOffset = expressionAtlas ? (frame % 2) * .5 : 0;
+    faceTexture.vOffset = expressionAtlas ? Math.floor(frame / 2) * .5 : frame * .5;
+  }
   const playing = new Map();
   const animateSecondary = secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expressiveGait);
   const joints = new Map((instance.skeletons[0]?.bones || []).map(b => [b.name.replace(prefix, ''), b.getTransformNode()]));
@@ -480,15 +488,26 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
       if (faceTexture) {
         if (closedFor > 0) {
           closedFor -= dt;
-          if (closedFor <= 0) faceTexture.vOffset = 0;
+          if (closedFor <= 0) displayFace(glanceFrame);
         } else {
           blinkIn -= dt;
           if (blinkIn <= 0) {
             closedFor = .11;
             secondBlink = !secondBlink && Math.random() < .16;
             blinkIn = secondBlink ? .14 : 2.7 + Math.random()*2.2;
-            faceTexture.vOffset = .5;
+            displayFace(1);
           }
+        }
+        if (expressionAtlas) {
+          if (glanceFor > 0) {
+            glanceFor -= dt;
+            if (glanceFor <= 0 || state !== 'idle') glanceFor = glanceFrame = 0;
+          } else if (state === 'idle' && (glanceIn -= dt) <= 0) {
+            glanceFrame = Math.random() < .5 ? 2 : 3;
+            glanceFor = .22 + Math.random() * .22;
+            glanceIn = 1.8 + Math.random() * 2.5;
+          }
+          if (closedFor <= 0) displayFace(glanceFrame);
         }
       }
       const next = clips.get(state) || clips.get('idle') || instance.animationGroups[0];
@@ -833,6 +852,7 @@ const earlierIvyAssets = new Set([
 ]);
 
 const previousHarleyDefaults = new Set([
+  'aca532cbe2e3d2af22ccc6d794652c94db399eb0514b23216528b8888a306942',
   '6f0c58bf49f4957e91cb786ae31d31a9020a8512ba4a4a6e5a135311d006f557',
   'acf94cbd4523443a57c67b778720405b4f47f17aeb36b483b8a8272cbeb1b1a3',
   'c2ab3a8e3eebdd560b9203c8001b1ddadecc2688cb06db39020866f7845e2f0b',
