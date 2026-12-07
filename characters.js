@@ -1299,18 +1299,18 @@ async function decodeBarbaraHead(encoded){
 }
 function barbaraFaceTexture(){
   const canvas=document.createElement('canvas');canvas.width=canvas.height=1024;
-  const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,1024,1024);
+  const ctx=canvas.getContext('2d');ctx.fillStyle='#f0c2a8';ctx.fillRect(0,0,1024,1024);
   const X0=-.43,X1=.41,Y0=-.23,Y1=.66;
   const u=x=>1024*(.06+.88*(x-X0)/(X1-X0)),v=y=>1024*(.06+.88*(Y1-y)/(Y1-Y0));
   const rx=r=>1024*.88*r/(X1-X0),ry=r=>1024*.88*r/(Y1-Y0);
   function ellipse(x,y,a,b,color){ctx.beginPath();ctx.ellipse(u(x),v(y),rx(a),ry(b),0,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();}
   function shape(points,color){ctx.beginPath();for(const [op,...p] of points){if(op==='M')ctx.moveTo(u(p[0]),v(p[1]));else if(op==='L')ctx.lineTo(u(p[0]),v(p[1]));else ctx.bezierCurveTo(u(p[0]),v(p[1]),u(p[2]),v(p[3]),u(p[4]),v(p[5]));}ctx.closePath();ctx.fillStyle=color;ctx.fill();}
   function blush(x,y,a,b,color){ctx.save();ctx.translate(u(x),v(y));ctx.scale(rx(a),ry(b));const g=ctx.createRadialGradient(0,0,0,0,0,1);g.addColorStop(0,color);g.addColorStop(1,'#ffffff00');ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();}
-  for(const [x,d] of [[-.203,-1],[.185,1]]){
-    const y=.335;
+  for(const [x,d] of [[-.221,-1],[.163,1]]){
+    const y=.332;
     blush(x,.135,.123,.073,'#e7a09a80');
     blush(x,.412,.115,.05,'#b18c8160');
-    const inner=x-d*.103,outer=x+d*.115;
+    const inner=x-d*.094,outer=x+d*.102;
     const outline=[['M',inner,y-.012],['C',x-d*.095,y+.082,x+d*.072,y+.108,outer,y+.014],['C',x+d*.08,y-.079,x-d*.067,y-.082,inner,y-.012]];
     shape(outline,'#402927');
     const white=[['M',inner+d*.009,y-.011],['C',x-d*.080,y+.066,x+d*.061,y+.091,outer-d*.011,y+.009],['C',x+d*.065,y-.063,x-d*.061,y-.065,inner+d*.009,y-.011]];
@@ -1322,25 +1322,49 @@ function barbaraFaceTexture(){
     shape([['M',inner,y-.001],['C',x-d*.065,y+.087,x+d*.073,y+.109,outer,y+.018],['L',outer+d*.024,y+.045],['C',x+d*.074,y+.073,x-d*.071,y+.070,inner,y-.001]],'#3b2628');
     shape([['M',x-d*.100,.464],['C',x-d*.047,.505,x+d*.042,.502,x+d*.103,.465],['C',x+d*.037,.484,x-d*.044,.480,x-d*.097,.450]],'#795044');
   }
-  blush(-.008,.105,.075,.05,'#e5a09b75');
-  shape([['M',-.133,.001],['C',-.083,.025,-.050,.028,-.011,.014],['C',.031,.032,.075,.026,.109,.004],['C',.067,-.027,.028,-.041,-.013,-.041],['C',-.060,-.041,-.102,-.020,-.133,.001]],'#ce817a');
-  shape([['M',-.133,.001],['C',-.058,-.009,.040,-.012,.109,.004],['C',.038,-.027,-.066,-.024,-.133,.001]],'#804442');
-  blush(-.012,-.029,.056,.008,'#f2b8abac');
+  blush(-.008,.15,.055,.039,'#e5a09b55');
+  shape([['M',-.133,.064],['C',-.083,.088,-.050,.091,-.011,.077],['C',.031,.095,.075,.089,.109,.067],['C',.067,.036,.028,.022,-.013,.022],['C',-.060,.022,-.102,.043,-.133,.064]],'#ce817a');
+  shape([['M',-.133,.064],['C',-.058,.054,.040,.051,.109,.067],['C',.038,.036,-.066,.039,-.133,.064]],'#804442');
+  blush(-.012,.034,.056,.008,'#f2b8abac');
   return Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]),x=>x.charCodeAt(0));
+}
+// Recover facial relief from the uploaded GLB's front surface, not the decimated preview.
+function refineBarbaraFace(head){
+  const depth=Uint8Array.from(atob('Bw4aLSwsNDY3MyUmJCEeSFFXW15fW1tfXFlUTDshIyYqMzo+PTsxHSEnKy4sDhQoLSovNDY2MigoJiMfSVNYXF1bW1tdXVpVTj0jJSkuNzs/PjowISkuMTEwExkrLSsxNDU1LyopJyQhSVNXVllbXFtaV1dVTyIlKC0zOT1APzotKTA0NDUxFyMtLTAyMzQzLCsqKCUiH0lRVlpdXl1bWFJMPyQnKjA0Oj5BPzsrMjY3ODUyGSguLjEyMjMxLCwrKSYjIElSWF1eYF9dWlRNPiYoLTI2Oj9BPzsxODo6ODUyGyovLzExMTIwLSwsKSYkIUtUWl9hY2JgW1ZOQCcpLzM3Oj9BQDo4PDw8OTUxHSovMDExMDEvLS0sKSckIk5Yl52goaCdm1lRQScqLzM4O0BBQDo9Pj47ODUqLCowMTIyMTAvLi0sKickIpKZn6OkpaSjoJuTRScsLzM3PEBBQD0/Pz47NCcaMzEwMTI0MzEwLy0sKSaJkpidoaSmp6alop6Zk4orLzQ3PEBCQEBBQD02KiQZNTc0MjI1NTMxMC0sgouRlpqeoqWmp6elo5+alpGLgzM2PEBCQEFCQDkwKSMaNzk5NzQ1NzUyMXuGjJGUl5ufo6aoqamnpaCcmJWRjYZ8O0BBQEJBPTUsKCIbODk7Ozg2Nzc0gIiOkpSXmZ2ip6utrq2rqKOempeVko6IgD9BQEJAOzErJyIdNjo9PTw4ODiBio+TlpeZm5+mq6+xsrGvrKagnJmXlZOPioJAQEI/OS4qJyMfMzg8PT07OIKLkJSXmZqanKCmq7C0tbSxrKehnJqZmZeUkYuDQEE9Ny0qJyMVLzU7PT49gYqQlZibnJ2cnKCusra4ubi3s66gnJubnJqYlZCKgkA8NC0qJyMUJzQ3PD19iI+VmZyen5+go6itsrW3t7e1s66pop+enp2bmZWPiX06MS0qJyAAIzI1OXOFjpSZnJ+hoqKjpKitsbS1tra0sq2opKKioaGfnJmUj4Z1MCwpJxsAIi8zNoCMk5icn6GjpKSlpqitsbS2t7W0sq2opqWkpKOhn5yZk4t/LywpJhcAISoyNIWQl5ufoqSlpqenqKquub/BwcG/uq+pqKempqSjoZ6blpCGLysoJRcBHyYxeYmTmZ2goqSmpqeoqaqvu8HExMPBu7Gqqainp6alo6GdmZKKeyonJBcBHCUwgI2UmZ6ho6Wmpqeoqauutr7CxMK+t62rqaiop6alo6GempWNgComIRYBHCQ5g46UmZ2goqOkpaanqKqtsri8vr24sqyqqKinpqWko6CdmpWPhCglIRYBHDtDhY6UmZueoKGio6Slpqirr7S4ubi0r6uopqWkpKOioJ+cmZSOhEM8IBUBNTxGhIySlpmbnqChoaGio6WnrbK1trWxraimo6OioqGgnpyalpKNg0c8MxMBMzhpgomPk5ibnZ6goKCfnqCkqq+ys7OvqqWhnp+goKCfnZyYk5CKgmw5My0BLzRtf4aMk5aanqGjo6Ohn52hqa+xsrGuqaCdn6Gjo6OhnpqWk4yGfmozLywoLEtre4KLkJacoKOkpaSjoZ6hqK6wsbCtqKGeoKOlpaSjoJyWkIuCemkwLCknK1Bpd4CIj5edoaOlpqWkop+iqK2wsbCuqKKfoaSlpqWkoZ2Xj4mAd2dOKiclK1NodX6Ij5adoaOlpqaloqCjqa6wsbCuqKOgoqSmpqWkoZ2Wj4h9dGVQKiglLVRndImOj5WboKKkpKSjoaKlq6+xsbGvqqWioaOlpaSioJuVjox9cmNSKyglL1VojZOVlZSanaGio6Khn6WorLCxsrGvrKeln6Gio6KhnpqVk5SRcmNTLSkmR1ZpdpaanJuam56foJ+fpaWqrrCys7KwraqlpZ+foJ+em5mam5mVc2NULysnSldpd4SeoaKioJ6enqKmpaisr7KztLOyr6yopaWhnp2cn6GhoZ+Ac2NUNS0pS1hqeIWgpaanoaSkpKSmqKuusbO0tLSzsa6qp6WkpKSjpaenpKGBdGJVPTApT1lreoWTlqadn6Kjpaapq66xs7S1tbW0s7GtqqimpKKhn5yplJCAdGFXSy4UipGYnIWOmp2goqSlp6mssLO1tLW2tra1tLSyr6uopqSioJ6ak4l/c2JjY11FlJugpamtsLKipKapq66xtLa2tbW2tra1tba1s7CtqqeloqCZj4d9cXV0cWdalp2jqa6ytLe6vbysr7K0tbW0tbW2tra1tLO1tLKwraqnopqUjYR9goB8eHBmmJ+kqa+zt7u+wMPDwq6vsbKztLW1trW0s7Kxr62rqaWhnJeRioiLiYaCe3JlmKCnrLG0uLy/wcPFyMfGsLGztLS1tbW0s7Kwrqypp6KemZSOkJKQjoqDfHRllJylq7CzuL2/wsXHyMrKybGys7S0tLSzsrCvraqopaGcl5OWl5aTkIyGgHZql56kq7C0t7u/wsXHycrMzMvJsrOzs7Oysa+tq6mmo5+al5ubmpiVko6If3RpipGWn6Syuby/wsXHysvMzs3My7GysrKxr66sqaekoZyanZ6dm5mWkYh+dGNaepOZoqaosby/wsXGycvMzc/Pzcyws7SyrqyqqKainpygoJ+enJmUkIqCbFUigYqapamur7K9wcTGyMrMzc7P0M3Lya65uKqopqOgnqGioaCdmpiVkYl7bjQeeo6an6qusrO3vMPGyMnLzc7Oz8/Nysm8vammpKGeoaKjoZ+dm5iTjoh5Zy8AdoSWn6KusK23urzDx8fKy83Ozs7OzcrIvrykoZ+ho6OioJ6cm5eTjoN3VDk3WIKNnKGpsbOzuby/xcbHycvNzc7NzcvJx7+in6CioqGgn52cmZaRi4BtQz8ATWiKk6CkqrO2uLu/wsXHx8jLzM3My8vJx8XAoKOjoZ+enZuZl5WPhHhdRwAA'),c=>c.charCodeAt(0));
+  if(depth.length!==45*49)throw Error('Barbara facial relief data');
+  let p=Array.from(head.p),idx=Array.from(head.idx);
+  for(let pass=0;pass<2;pass++){
+    const cache=new Map(),tri=[];
+    function mid(a,b){const key=Math.min(a,b)+':'+Math.max(a,b);if(cache.has(key))return cache.get(key);const k=p.length/3;for(let i=0;i<3;i++)p.push((p[a*3+i]+p[b*3+i])*.5);cache.set(key,k);return k;}
+    for(let i=0;i<idx.length;i+=3){const a=idx[i],b=idx[i+1],c=idx[i+2],ab=mid(a,b),bc=mid(b,c),ca=mid(c,a);tri.push(a,ab,ca,ab,b,bc,ca,bc,c,ab,bc,ca);}
+    idx=tri;
+  }
+  const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
+  for(let i=0;i<p.length;i+=3){
+    const x=p[i],y=p[i+1],z=p[i+2],u=(x+.43)/.84*44,v=(y+.22)/.91*48;
+    if(u<0||u>=44||v<0||v>=48||z<.18)continue;
+    const X=Math.floor(u),Y=Math.floor(v),fx=u-X,fy=v-Y,qs=[depth[Y*45+X],depth[Y*45+X+1],depth[(Y+1)*45+X],depth[(Y+1)*45+X+1]];
+    if(qs.some(q=>q===0))continue;
+    const dz=((qs[0]*(1-fx)+qs[1]*fx)*(1-fy)+(qs[2]*(1-fx)+qs[3]*fx)*fy-1)/300-.15;
+    if(dz<.24||Math.abs(dz-z)>.17)continue;
+    const mask=smooth((.37-Math.abs(x+.016))/.09)*smooth((y+.16)/.12)*smooth((.57-y)/.08)*smooth((z-.18)/.13);
+    p[i+2]=z+(dz-z)*mask;
+  }
+  return {p:new Float32Array(p),idx:new Uint32Array(idx)};
 }
 function buildBarbaraRig(donor,head){
   const {json:j,bin}=readRigGLB(donor),prims=j.meshes[0].primitives,body=prims.find(p=>j.materials[p.material]?.name==='Fitted body skin');if(!body)throw Error('Harley body not found');
-  const {p:source,idx}=head,n=source.length/3,p=new Float32Array(source.length),norm=new Float32Array(source.length),col=new Float32Array(n*4),uv=new Float32Array(n*2),joint=new Uint16Array(n*4),weight=new Float32Array(n*4);
+  const {p:source,idx}=refineBarbaraFace(head),n=source.length/3,p=new Float32Array(source.length),norm=new Float32Array(source.length),col=new Float32Array(n*4),uv=new Float32Array(n*2),joint=new Uint16Array(n*4),weight=new Float32Array(n*4);
   const headID=j.skins[0].joints.findIndex(i=>j.nodes[i].name==='Head'),neckID=j.skins[0].joints.findIndex(i=>j.nodes[i].name==='Neck');
   if(headID<0||neckID<0)throw Error('Barbara joints not found');
   for(let i=0;i<n;i++){
     const x=source[i*3],y=source[i*3+1],z=source[i*3+2],hair=(z<-.12)||(y>.56+.12*Math.max(0,1-Math.abs(x)/.47))||(Math.abs(x)>.38&&y<.58)||(y<-.17&&Math.abs(x)>.23);
     // Fit the imported head at the donor's existing neck seam.
-    const scale=.25, neck=Math.max(0,Math.min(1,(-y-.17)/.23)),neckExpand=hair?1:1+neck*.15;
-    p[i*3]=x*scale*neckExpand-.014;p[i*3+1]=y*scale+.623;p[i*3+2]=z*scale*neckExpand-.026;
+    const scale=.40, neck=Math.max(0,Math.min(1,(-y-.17)/.23)),neckExpand=hair?1:1+neck*.15;
+    p[i*3]=x*scale*neckExpand-.014;p[i*3+1]=y*scale+.623;p[i*3+2]=z*scale*neckExpand+.003;
     // Project a continuous face texture rather than sampling eyes on sparse vertices.
     const front=!hair&&z>.18&&y>-.23&&y<.66&&x>-.43&&x<.41;
-    uv.set(front?[.06+.88*(x+.43)/.84,.06+.88*(.66-y)/.89]:[.005,.005],i*2);
+    uv.set([.06+.88*(x+.43)/.84,.06+.88*(.66-y)/.89],i*2);
     let rgb=hair?[.30,.087,.035]:[.94,.76,.66];
     if(hair){const light=.88+.12*Math.sin(x*25+y*13);rgb=rgb.map(v=>v*light);}
     const linear=c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4;
@@ -1357,10 +1381,18 @@ function buildBarbaraRig(donor,head){
   const image=j.images.length;j.images.push({name:'Barbara facial detail',mimeType:'image/png',bufferView:imageView});
   const sampler=j.samplers.length;j.samplers.push({magFilter:9729,minFilter:9987,wrapS:33071,wrapT:33071});
   const texture=j.textures.length;j.textures.push({source:image,sampler});
-  const material=j.materials.length;j.materials.push({name:'Barbara detailed face and hair (no glasses)',doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],baseColorTexture:{index:texture},roughnessFactor:.76,metallicFactor:0}});
+  const material=j.materials.length;j.materials.push({name:'Barbara face',doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],baseColorTexture:{index:texture},roughnessFactor:.76,metallicFactor:0}});
+  const hairMaterial=j.materials.length;j.materials.push({name:'Barbara hair and neck',doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],roughnessFactor:.82,metallicFactor:0}});
+  const faceIndices=[],otherIndices=[];
+  for(let i=0;i<idx.length;i+=3){
+    const a=idx[i],b=idx[i+1],c=idx[i+2],x=(source[a*3]+source[b*3]+source[c*3])/3,y=(source[a*3+1]+source[b*3+1]+source[c*3+1])/3,z=(source[a*3+2]+source[b*3+2]+source[c*3+2])/3;
+    const face=z>.20&&y>-.15&&y<.56&&Math.abs(x+.016)<.355;
+    (face?faceIndices:otherIndices).push(a,b,c);
+  }
   const attributes={POSITION:acc(p,'VEC3',5126,n,true),NORMAL:acc(norm,'VEC3',5126,n),COLOR_0:acc(col,'VEC4',5126,n),TEXCOORD_0:acc(uv,'VEC2',5126,n),JOINTS_0:acc(joint,'VEC4',5123,n),WEIGHTS_0:acc(weight,'VEC4',5126,n)};
-  j.meshes[0].primitives=[body,{attributes,indices:acc(idx,'SCALAR',5125,idx.length),material}];
-  j.extras={...j.extras,barbaraPreview:3};const out=new Uint8Array(end);for(const c of chunks)out.set(c.bytes,c.at);j.buffers[0].byteLength=end;return encodeRigGLB(j,out).buffer;
+  const {COLOR_0,...faceAttributes}=attributes;
+  j.meshes[0].primitives=[body,{attributes:faceAttributes,indices:acc(Uint32Array.from(faceIndices),'SCALAR',5125,faceIndices.length),material},{attributes,indices:acc(Uint32Array.from(otherIndices),'SCALAR',5125,otherIndices.length),material:hairMaterial}];
+  j.extras={...j.extras,barbaraPreview:4};const out=new Uint8Array(end);for(const c of chunks)out.set(c.bytes,c.at);j.buffers[0].byteLength=end;return encodeRigGLB(j,out).buffer;
 }
 async function restoreBarbara(donor,owner){
   const token=++barbaraToken;let asset=null,character=null,url=null;
