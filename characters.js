@@ -261,7 +261,7 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner) {
   return update;
 }
 
-function instantiateActor(container, actor, prefix, custom, longHair = false, fittedPartner = false, stature = 1, naturalStance = false) {
+function instantiateActor(container, actor, prefix, custom, longHair = false, fittedPartner = false, stature = 1, naturalStance = false, relaxedArms = false) {
   const instance = container.instantiateModelsToScene(name => prefix + name, false, {doNotInstantiate: true});
   const mount = new B.TransformNode(prefix + 'mount', s);
   for (const node of instance.rootNodes) node.parent = mount;
@@ -293,6 +293,27 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     }
   }
 
+  if (relaxedArms) {
+    for (const mode of ['idle', 'walk', 'run']) {
+      for (const track of clips.get(mode)?.targetedAnimations || []) {
+        const joint = track.target.name.slice(prefix.length);
+        const match = /^(UpperArm|Forearm|Hand)\.([RL])$/.exec(joint);
+        if (!match || track.animation.targetProperty !== 'rotationQuaternion') continue;
+        const [, part, side] = match;
+        const direction = side === 'R' ? -1 : 1;
+        const correction = B.Quaternion.FromEulerAngles(
+          part === 'Forearm' ? .045 : 0,
+          part === 'Hand' ? direction * .05 : 0,
+          direction * (part === 'UpperArm' ? -.035 : part === 'Hand' ? .015 : 0)
+        );
+        const animation = track.animation.clone();
+        animation.setKeys(animation.getKeys().map(key => ({
+          ...key, value: correction.multiply(key.value).normalize()
+        })));
+        track.animation = animation;
+      }
+    }
+  }
   addCharacterMotions(clips, instance, prefix);
   // Blend exaggerated locomotion rotations toward the rig's neutral pose.
   const idleTracks = new Map((clips.get('idle')?.targetedAnimations || [])
@@ -728,6 +749,7 @@ const earlierIvyAssets = new Set([
 ]);
 
 const previousHarleyDefaults = new Set([
+  '23936cbee2b47a5eb22dcf114c653579b6c1791914640038c3ccf641cc3566c9',
   '6277c3852c2e88c58560f5d215d50586a0e60fb4289bbd6c4367c039d90eebdc',
   'e6e7b14685b319e411ad81e751cb47fe481951e6e45d2f458e62d38840a21cdf',
   '7204904c1ec0b63c4d8c133cfbd7c2bc78a7bff0f1907da1528c036492e19b05',
@@ -1118,7 +1140,7 @@ async function loadHarleyCandidate(buffer,persist=true){
     if(!asset.skeletons.length||asset.animationGroups.length<3)throw Error('Candidate animation rig failed to load');
     const fit = readRigGLB(fitted).json.extras;
     const stature = fit?.petiteStature === .945 ? .945 : 1;
-    candidate=instantiateActor(asset,thirdRoot,'third-',true,false,true,stature,fit?.naturalStance === true);
+    candidate=instantiateActor(asset,thirdRoot,'third-',true,false,true,stature,fit?.naturalStance === true,fit?.relaxedArms === true);
     if(!candidate.joint('Hand.R')||!candidate.joint('Head')||!candidate.joint('HairTip.L'))throw Error('Candidate joints missing');
     owner.replaceThird(candidate,asset);candidate=null;asset=null;
     statusLine.textContent='Jade (player) + Ivy + Harley ready';
