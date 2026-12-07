@@ -1797,7 +1797,10 @@ function originalBarbaraSculpt(buffer){
  for(let i=0;i<A.count;i++)for(let k=0;k<3;k++){const q=read(A,i,k,4);if(!Number.isFinite(q))throw Error('Non-finite original vertex');raw[3*i+k]=q;bounds[k*2]=Math.min(bounds[k*2],q);bounds[k*2+1]=Math.max(bounds[k*2+1],q);}
  if(bounds[3]-bounds[2]<1.5||bounds[3]-bounds[2]>2.2||bounds[1]-bounds[0]<.72||bounds[5]-bounds[4]<.65||Math.abs(bounds[3]-.96)>.16)throw Error('Expected a normalized Barbara head-and-shoulders bust, not a full-body model');
  const p=[],idx=[],faceIndices=[],otherIndices=[],hairIndices=[],hairFlags=[],map=new Map(),seen=new Set();
- const hairAt=(x,y,z)=>y>.64||y>.46&&z<.25||y>.36&&Math.abs(x)>.34||z<-.17&&y>-.36;
+ // Trace the original #11 sculpt's swept fringe rather than painting a generic cap.
+ const fringe=[[-.48,.44],[-.40,.44],[-.29,.48],[-.17,.55],[-.06,.64],[.06,.71],[.16,.63],[.26,.52],[.38,.46],[.49,.43]];
+ function hairline(x){let i=0;while(i<fringe.length-2&&x>fringe[i+1][0])i++;const a=fringe[i],b=fringe[i+1],t=Math.max(0,Math.min(1,(x-a[0])/(b[0]-a[0])));return a[1]+(b[1]-a[1])*t;}
+ const hairAt=(x,y,z)=>y>hairline(x)||(y>.36&&z<.06)||(y>-.50&&z<-.135)||(y<.24&&Math.abs(x+.016)>.21&&z<.085)||(y<-.13&&Math.abs(x+.016)>.145&&z<.095);
  function add(k){if(map.has(k))return map.get(k);const i=p.length/3,x=raw[3*k],y=raw[3*k+1],z=raw[3*k+2];p.push(x,y,z);hairFlags.push(hairAt(x,y,z)?1:0);map.set(k,i);return i;}
  for(let t=0;t+2<I.count;t+=3){
   const ids=[0,1,2].map(k=>read(I,t+k,0,I.componentType===5125?4:2));
@@ -1805,12 +1808,12 @@ function originalBarbaraSculpt(buffer){
   const [a,b,c]=ids.map(i=>i*3);
   const x=(raw[a]+raw[b]+raw[c])/3,y=(raw[a+1]+raw[b+1]+raw[c+1])/3,z=(raw[a+2]+raw[b+2]+raw[c+2])/3;
   // Neck seam cut; retain the actual hanging rear hair, not bust shoulders.
-  if(!(y>-.32||(z<-.235&&y>-.53&&Math.abs(x+.015)<.24)))continue;
+  if(!(y>-.32||(y>-.51&&hairAt(x,y,z))))continue;
   const key=ids.slice().sort((a,b)=>a-b).join(':');if(seen.has(key))continue;
   const ux=raw[b]-raw[a],uy=raw[b+1]-raw[a+1],uz=raw[b+2]-raw[a+2],vx=raw[c]-raw[a],vy=raw[c+1]-raw[a+1],vz=raw[c+2]-raw[a+2];
   if(Math.hypot(uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx)<1e-9)continue;
   seen.add(key);const tri=ids.map(add);idx.push(...tri);
-  const hair=hairAt(x,y,z),face=!hair&&z>.18&&y>-.20&&y<.66&&Math.abs(x+.016)<.43;
+  const hair=hairAt(x,y,z),face=!hair&&z>.19&&y>-.145&&y<.57&&Math.abs(x+.016)<.39;
   (hair?hairIndices:face?faceIndices:otherIndices).push(...tri);
  }
  if(p.length<9000||faceIndices.length<300)throw Error('Original head extraction incomplete');
@@ -1853,7 +1856,7 @@ function buildBarbaraRig(donor,head,original=false){
   const {COLOR_0,...faceAttributes}=attributes;
   const locks=original?null:buildBarbaraLocks(j,bin,acc,headID);
   j.meshes[0].primitives=[body,{attributes:faceAttributes,indices:acc(Uint32Array.from(faceIndices),'SCALAR',5125,faceIndices.length),material},{attributes,indices:acc(Uint32Array.from(otherIndices),'SCALAR',5125,otherIndices.length),material:hairMaterial},...(locks?[locks]:[])];
-  j.extras={...j.extras,barbaraPreview:9,barbaraOriginal:original,barbaraSourceVertices:sculpt.sourceVertices||0};const out=new Uint8Array(end);for(const c of chunks)out.set(c.bytes,c.at);j.buffers[0].byteLength=end;return encodeRigGLB(j,out).buffer;
+  j.extras={...j.extras,barbaraPreview:10,barbaraOriginal:original,barbaraSourceVertices:sculpt.sourceVertices||0};const out=new Uint8Array(end);for(const c of chunks)out.set(c.bytes,c.at);j.buffers[0].byteLength=end;return encodeRigGLB(j,out).buffer;
 }
 let barbaraDonor=null;
 async function restoreBarbara(donor,owner,originalOverride=null){
@@ -1873,7 +1876,7 @@ async function restoreBarbara(donor,owner,originalOverride=null){
     character=instantiateActor(asset,barbaraRoot,'barbara-',true,true,true,1,fit.naturalStance===true,fit.relaxedArms||false,fit.groundedWalk===true,fit.expressiveGait===true);
     if(!character.joint('Head')||!character.joint('Hand.R'))throw Error('Barbara rig not bound');
     owner.replaceBarbara(character,asset);character=null;asset=null;
-    statusLine.textContent=original?'Barbara original sculpt ready · '+fit.barbaraSourceVertices+' source vertices':'Jade (player) + Ivy + Harley + Barbara refined face and hair ready';
+    statusLine.textContent=original?'Barbara ORIGINAL #11 sculpt ready · '+fit.barbaraSourceVertices+' source vertices':'Jade (player) + Ivy + Harley + Barbara refined face and hair ready';
     return true;
   }catch(e){console.warn('Barbara preview failed',e);if(owner===activeCharacters)statusLine.textContent='Cast ready · Barbara preview failed: '+e.message;return false;}
   finally{character?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
