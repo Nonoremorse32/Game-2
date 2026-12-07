@@ -2,7 +2,7 @@ let activeCharacters;
 let requestId = 0;
 const statusLine = document.getElementById('status');
 
-function secondaryMotion(instance, actor, prefix, longHair, fittedPartner) {
+function secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expressiveGait = false) {
   const joints = new Map((instance.skeletons[0]?.bones || []).map(bone => [
     bone.name.replace(prefix, ''), bone.getTransformNode()
   ]));
@@ -76,7 +76,7 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner) {
   const relaxedFingers = fingers.map(([name, node]) => {
     const [, digit, segment, side] = /^(\w+)([123])\.([RL])$/.exec(name);
     return {node, sign: side === 'L' ? -1 : 1, rest: fingerRest.get(name),
-      curl: relaxedCurl[digit][Number(segment)-1] * (fittedPartner ? .66 : 1)};
+      curl: relaxedCurl[digit][Number(segment)-1] * (expressiveGait ? 1.36 : fittedPartner ? .66 : 1)};
   });
   const previous = actor.position.clone();
   const lastVelocity = B.Vector3.Zero();
@@ -261,7 +261,7 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner) {
   return update;
 }
 
-function instantiateActor(container, actor, prefix, custom, longHair = false, fittedPartner = false, stature = 1, naturalStance = false, relaxedArms = false, groundedWalk = false) {
+function instantiateActor(container, actor, prefix, custom, longHair = false, fittedPartner = false, stature = 1, naturalStance = false, relaxedArms = false, groundedWalk = false, expressiveGait = false) {
   const instance = container.instantiateModelsToScene(name => prefix + name, false, {doNotInstantiate: true});
   const mount = new B.TransformNode(prefix + 'mount', s);
   for (const node of instance.rootNodes) node.parent = mount;
@@ -419,6 +419,41 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
       }
     }
   }
+  if (expressiveGait) {
+    for (const mode of ['idle', 'walk']) {
+      for (const track of clips.get(mode)?.targetedAnimations || []) {
+        const name = track.target.name.slice(prefix.length);
+        const animation = track.animation.clone();
+        const keys = animation.getKeys();
+        if (!keys.length) continue;
+        const span = Math.max(1, keys[keys.length - 1].frame - keys[0].frame);
+        if (name === 'Pelvis' && animation.targetProperty === 'position' && mode === 'idle') {
+          animation.setKeys(keys.map(key => {
+            const value = key.value.clone();
+            value.x += .010;
+            return {...key, value};
+          }));
+        } else if (animation.targetProperty === 'rotationQuaternion') {
+          const match = /^(Thigh|Shin|Foot|UpperArm|Forearm)\.([RL])$/.exec(name);
+          if (!match && name !== 'Spine') continue;
+          const [, part, side] = match || ['', 'Spine', 'L'];
+          const direction = side === 'L' ? 1 : -1;
+          animation.setKeys(keys.map(key => {
+            const phase = 2 * Math.PI * (key.frame - keys[0].frame) / span;
+            const stride = Math.sin(phase) * direction;
+            const pitch = mode === 'walk'
+              ? {UpperArm: -.073 * stride, Forearm: -.027 * Math.sin(phase - .38) * direction,
+                  Foot: .065 * Math.sin(phase + .55) * direction}[part] || 0
+              : side === 'R' ? {Thigh: .013, Shin: -.026, Foot: .013}[part] || 0 : 0;
+            const roll = part === 'Spine' && mode === 'idle' ? -.025 : 0;
+            const correction = B.Quaternion.FromEulerAngles(pitch, 0, roll);
+            return {...key, value: correction.multiply(key.value).normalize()};
+          }));
+        } else continue;
+        track.animation = animation;
+      }
+    }
+  }
   const face = mount.getChildMeshes().find(mesh => mesh.material?.name === 'Harley eye animation');
   const faceMaterial = face?.material.clone(prefix + 'face');
   const faceTexture = faceMaterial?.albedoTexture?.clone();
@@ -430,7 +465,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
   }
   let blinkIn = prefix === 'player-' ? 2.8 : 3.7, closedFor = 0, secondBlink = false;
   const playing = new Map();
-  const animateSecondary = secondaryMotion(instance, actor, prefix, longHair, fittedPartner);
+  const animateSecondary = secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expressiveGait);
   const joints = new Map((instance.skeletons[0]?.bones || []).map(b => [b.name.replace(prefix, ''), b.getTransformNode()]));
   return {
     walkSpeed: custom ? 1.17 : 0.66,
@@ -798,6 +833,7 @@ const earlierIvyAssets = new Set([
 ]);
 
 const previousHarleyDefaults = new Set([
+  '6f0c58bf49f4957e91cb786ae31d31a9020a8512ba4a4a6e5a135311d006f557',
   'acf94cbd4523443a57c67b778720405b4f47f17aeb36b483b8a8272cbeb1b1a3',
   'c2ab3a8e3eebdd560b9203c8001b1ddadecc2688cb06db39020866f7845e2f0b',
   'c929da1fa7b5bfe99d618ccd99cbc497e03f6de22e962105ea24d854fbaeacec',
@@ -1204,7 +1240,7 @@ async function loadHarleyCandidate(buffer,persist=true){
     if(!asset.skeletons.length||asset.animationGroups.length<3)throw Error('Candidate animation rig failed to load');
     const fit = readRigGLB(fitted).json.extras;
     const stature = fit?.petiteStature === .945 ? .945 : 1;
-    candidate=instantiateActor(asset,thirdRoot,'third-',true,false,true,stature,fit?.naturalStance === true,fit?.relaxedArms || false,fit?.groundedWalk === true);
+    candidate=instantiateActor(asset,thirdRoot,'third-',true,false,true,stature,fit?.naturalStance === true,fit?.relaxedArms || false,fit?.groundedWalk === true,fit?.expressiveGait === true);
     if(!candidate.joint('Hand.R')||!candidate.joint('Head')||!candidate.joint('HairTip.L'))throw Error('Candidate joints missing');
     owner.replaceThird(candidate,asset);candidate=null;asset=null;
     statusLine.textContent='Jade (player) + Ivy + Harley ready';
