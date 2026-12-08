@@ -430,194 +430,182 @@ function plantWalkingFeet(scene, actor, joints) {
 // cloning a body mesh or reusing its index buffer. Interpolate skin weights at
 // the garment's cut edges so the new vertices follow the same rig.
 function makeHarleyCostume(mount,prefix){
-  const VK=B.VertexBuffer, layers=[], materials=[];
+  // Independently tessellated sewing panels. The source body is a fitting
+  // surface only; none of its faces or index ranges become garment faces.
+  const VK=B.VertexBuffer,layers=[],materials=[],cuffs=[];
   const candidates=mount.getChildMeshes().filter(m=>m instanceof B.Mesh&&m.skeleton&&m.getTotalVertices()>100);
   const source=candidates.find(m=>/fitted body skin/i.test(m.material?.name||''))||
     candidates.filter(m=>!/hair|face|eye|mouth|teeth/i.test(m.material?.name||'')).sort((a,b)=>b.getTotalVertices()-a.getTotalVertices())[0];
   if(!source)throw Error('Harley costume fitting surface missing');
-  const p=source.getVerticesData(VK.PositionKind),n=source.getVerticesData(VK.NormalKind);
-  const j=source.getVerticesData(VK.MatricesIndicesKind),w=source.getVerticesData(VK.MatricesWeightsKind),idx=source.getIndices();
-  if(!p||!n||!j||!w||!idx)throw Error('Harley costume fitting attributes missing');
-  const names=new Map(source.skeleton.bones.map((b,i)=>[b.getIndex()>=0?b.getIndex():i,b.name]));
-  const sample=i=>({p:Array.from(p.slice(i*3,i*3+3)),n:Array.from(n.slice(i*3,i*3+3)),weights:new Map(Array.from({length:4},(_,k)=>[j[i*4+k],w[i*4+k]]).filter(e=>e[1]>0))});
-  function mix(a,b,t){
-    const weights=new Map();
-    for(const [k,v] of a.weights)weights.set(k,(weights.get(k)||0)+v*(1-t));
-    for(const [k,v] of b.weights)weights.set(k,(weights.get(k)||0)+v*t);
-    return {p:a.p.map((v,k)=>v+(b.p[k]-v)*t),n:a.n.map((v,k)=>v+(b.n[k]-v)*t),weights};
-  }
-  function clip(poly,plane){
-    const out=[];
-    for(let i=0;i<poly.length;i++){
-      const a=poly[i],b=poly[(i+1)%poly.length],da=plane(a.p),db=plane(b.p);
-      if(da>=0)out.push(a);
-      if((da>=0)!==(db>=0))out.push(mix(a,b,da/(da-db)));
-    }
-    return out;
-  }
-  // New red/blue swimwear collection; no legacy underwear patterns.
+  const p=source.getVerticesData(VK.PositionKind),j=source.getVerticesData(VK.MatricesIndicesKind),w=source.getVerticesData(VK.MatricesWeightsKind);
+  if(!p||!j||!w)throw Error('Harley costume fitting attributes missing');
+  const bones=source.skeleton.bones,names=new Map(bones.map((b,i)=>[b.getIndex()>=0?b.getIndex():i,b.name]));
   const red=[.60,.012,.027],blue=[.015,.105,.53],redTrim=[.76,.028,.043],blueTrim=[.028,.18,.70];
-  const clamp01=v=>Math.max(0,Math.min(1,v));
-  const front=z=>clamp01((z+.015)/.075);
-  const side=x=>Math.abs(x+.008);
-  // Swimwear sewing pattern: curved leg openings, shallow waistband,
-  // two shaped front panels, narrow back band and continuous straps.
-  const bandBottom=(x,z)=>.244+.008*(1-front(z));
-  const cupTop=(x,z)=>{
-    const a=side(x),t=clamp01(1-Math.abs(a-.105)/.105);
-    return .310+front(z)*(.125*Math.pow(t,.82))+(1-front(z))*.022;
-  };
-  const strapCenter=y=>.105+.033*clamp01((y-.40)/.14);
-  const topShape=v=>{
-    const [x,y,z]=v;
-    const cup=Math.min(y-bandBottom(x,z),cupTop(x,z)-y);
-    const strap=Math.min(y-.270,.565-y,.019-Math.abs(side(x)-strapCenter(y)));
-    const backBand=Math.min(y-.244,.305-y);
-    return Math.max(cup,strap,backBand);
-  };
-  const waist=(x,z)=>.038+.064*clamp01(side(x)/.18);
-  const legEdge=(x,z)=>{
-    const a=side(x),f=front(z);
-    const rise=clamp01((a-.028)/.135);
-    // Shorter sewn front panel, continuous through the center, with leg
-    // openings rising to the hip band rather than trailing down either leg.
-    const curved=Math.pow(rise,.85);
-    return -.160+(.225+.010*f)*curved;
-  };
-  const specs=[
-    {name:'bikini-top',slot:'base-top',allowed:/Spine|Chest|Neck|UpperArm/,
-      cut:[topShape],color:(x,y,z)=>{
-        const isBlue=x<-.008;
-        const edge=y<bandBottom(x,z)+.009||Math.abs(y-cupTop(x,z))<.008;
-        if(y>cupTop(x,z))return red;
-        return isBlue?(edge?blueTrim:blue):(edge?redTrim:red);
-      }},
-    {name:'bikini-bottom',slot:'base-bottom',allowed:/Pelvis|Spine|HipSoft|Thigh/,
-      cut:[v=>v[1]-legEdge(v[0],v[2]),v=>waist(v[0],v[2])-v[1]],color:(x,y,z)=>{
-        const isBlue=x<-.045;
-        const edge=y>waist(x,z)-.009||y<legEdge(x,z)+.009;
-        return isBlue?(edge?blueTrim:blue):(edge?redTrim:red);
-      }}
-  ];
-  for(const spec of specs){
-    const positions=[],normals=[],colors=[],joints=[],weights=[],indices=[],keys=new Map();
-    const mat=new B.PBRMaterial(prefix+'harlequin-costume-'+spec.name,s);
-    mat.albedoColor=new B.Color3(1,1,1);mat.metallic=0;mat.roughness=.75;mat.backFaceCulling=false;
-    materials.push(mat);
-    function add(v){
-      const length=Math.hypot(...v.n)||1,normal=v.n.map(a=>a/length);
-      const point=v.p.map((a,k)=>a+normal[k]*.0075);
-      const key=v.p.map(a=>Math.round(a*1e4)).join(':');
-      if(keys.has(key))return keys.get(key);
-      const id=positions.length/3;keys.set(key,id);positions.push(...point);normals.push(...normal);
-      colors.push(...spec.color(...v.p),1);
-      const ranked=[...v.weights].sort((a,b)=>b[1]-a[1]).slice(0,4),total=ranked.reduce((sum,e)=>sum+e[1],0)||1;
-      for(let k=0;k<4;k++){joints.push(ranked[k]?.[0]||0);weights.push((ranked[k]?.[1]||0)/total)}
+  const tau=2*Math.PI,cx=-.008,cz=-.015,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  const rows=[];
+  for(let i=0;i<p.length/3;i++){
+    const x=p[i*3],y=p[i*3+1],z=p[i*3+2],weights=new Map();
+    for(let k=0;k<4;k++)if(w[4*i+k]>0)weights.set(j[4*i+k],(weights.get(j[4*i+k])||0)+w[4*i+k]);
+    const weightFor=rx=>[...weights].reduce((s,[k,v])=>s+(rx.test(names.get(k)||'')?v:0),0);
+    rows.push({x,y,z,weights,arm:weightFor(/UpperArm|Forearm|Hand|Finger/),torso:weightFor(/Spine|Chest|Neck|Pelvis/),hips:weightFor(/Pelvis|HipSoft|Spine|Thigh/),r:Math.hypot(x-cx,z-cz),theta:Math.atan2(x-cx,z-cz)});
+  }
+  function blendWeights(samples){
+    const result=new Map();
+    for(const [v,f] of samples)for(const [k,value] of v.weights)result.set(k,(result.get(k)||0)+f*value);
+    return result;
+  }
+  const angleDist=(a,b)=>Math.abs(Math.atan2(Math.sin(a-b),Math.cos(a-b)));
+  function nearest(pool,score,count=5){
+    const best=[];
+    for(const v of pool){const d=score(v);if(!Number.isFinite(d))continue;
+      if(best.length===count&&d>=best[count-1][0])continue;
+      let k=0;while(k<best.length&&best[k][0]<d)k++;
+      best.splice(k,0,[d,v]);if(best.length>count)best.pop();
+    }
+    if(!best.length)throw Error('Swimwear fit sample missing');
+    const factors=best.map(([d,v])=>[v,1/(.000015+d)]),total=factors.reduce((s,e)=>s+e[1],0);
+    return factors.map(([v,f])=>[v,f/total]);
+  }
+  const topPool=rows.filter(v=>v.y>.19&&v.y<.60&&v.torso>.24&&v.arm<.55&&Math.abs(v.x-cx)<.23);
+  const hipPool=rows.filter(v=>v.y>-.23&&v.y<.18&&v.hips>.42&&Math.abs(v.x-cx)<.25);
+  if(topPool.length<100||hipPool.length<100)throw Error('Insufficient garment fitting samples');
+  function fitRing(theta,y,pool,extra=0){
+    const samples=nearest(pool,v=>((v.y-y)*1.7)**2+(angleDist(v.theta,theta)*.13)**2);
+    const radius=samples.reduce((s,[v,f])=>s+v.r*f,0)+.009+extra;
+    return {p:[cx+radius*Math.sin(theta),y,cz+radius*Math.cos(theta)],n:[Math.sin(theta),0,Math.cos(theta)],weights:blendWeights(samples)};
+  }
+  function fitShoulder(x,y,z){
+    const samples=nearest(topPool,v=>((v.x-x)*1.7)**2+((v.y-y)*1.2)**2+((v.z-z)*1.1)**2);
+    const center=[0,0,0];
+    for(const [v,f] of samples){center[0]+=v.x*f;center[1]+=v.y*f;center[2]+=v.z*f;}
+    const direction=new B.Vector3(0,Math.max(0,y-.44)*5,Math.sign(z-cz)*.65).normalize();
+    return {p:[x,center[1]+direction.y*.010,center[2]+direction.z*.010],n:[direction.x,direction.y,direction.z],weights:blendWeights(samples)};
+  }
+  function makeBuilder(){
+    const P=[],N=[],C=[],J=[],W=[],I=[],edges=new Map();
+    function add(v,color){
+      const id=P.length/3;P.push(...v.p);N.push(...v.n);C.push(...color,1);
+      const ranked=[...v.weights].sort((a,b)=>b[1]-a[1]).slice(0,4),total=ranked.reduce((s,e)=>s+e[1],0)||1;
+      for(let k=0;k<4;k++){J.push(ranked[k]?.[0]||0);W.push((ranked[k]?.[1]||0)/total);}
       return id;
     }
-    const isTop=spec.slot==='base-top';
-    function emit(poly){
-      const bounds=isTop?[v=>v[0]+.205,v=>.194-v[0]]:[v=>v[0]+.245,v=>.23-v[0]];
-      for(const plane of [...spec.cut,...bounds]){
-        poly=clip(poly,plane);if(poly.length<3)return;
+    function tri(a,b,c){I.push(a,b,c);for(const [u,v] of [[a,b],[b,c],[c,a]]){const k=u<v?u+':'+v:v+':'+u;const e=edges.get(k);if(e)e.count++;else edges.set(k,{u,v,count:1});}}
+    function grid(nu,nv,closed,fn){
+      const g=[];for(let v=0;v<=nv;v++){const row=[];for(let u=0;u<(closed?nu:nu+1);u++){const q=fn(u/nu,v/nv);row.push(add(q,q.color));}g.push(row);}
+      for(let v=0;v<nv;v++)for(let u=0;u<nu;u++){const k=closed?(u+1)%nu:u+1,a=g[v][u],b=g[v][k],c=g[v+1][u],d=g[v+1][k];tri(a,b,c);tri(b,d,c);}
+      return g;
+    }
+    function finish(name,slot){
+      const count=P.length/3;
+      if(count<100)throw Error('Empty swimwear panel '+name);
+      // Close fabric with a lining and physically raised hems. Use the
+      // fitted outward direction to avoid an inward-facing winding.
+      const seam=new Set();for(const {u,v,count} of edges.values())if(count===1){seam.add(u);seam.add(v);}
+      const faceNormals=[];B.VertexData.ComputeNormals(P,I,faceNormals);
+      for(let i=0;i<count;i++){
+        const nx=N[i*3],ny=N[i*3+1],nz=N[i*3+2];
+        const f=new B.Vector3(faceNormals[i*3]||0,faceNormals[i*3+1]||0,faceNormals[i*3+2]||0);
+        if(B.Vector3.Dot(f,new B.Vector3(nx,ny,nz))<0)f.scaleInPlace(-1);
+        if(f.lengthSquared()>.001){f.normalize();N[i*3]=f.x;N[i*3+1]=f.y;N[i*3+2]=f.z;}
+        if(seam.has(i))for(let k=0;k<3;k++)P[3*i+k]+=N[3*i+k]*.0018;
       }
-      const a=add(poly[0]);for(let k=1;k+1<poly.length;k++){const b=add(poly[k]),d=add(poly[k+1]);if(a!==b&&a!==d&&b!==d)indices.push(a,b,d)}
-    }
-    for(let i=0;i<idx.length;i+=3){
-      const tri=[sample(idx[i]),sample(idx[i+1]),sample(idx[i+2])];
-      const y=tri.map(v=>v.p[1]);
-      if(Math.max(...y)<(isTop?.225:-.18)||Math.min(...y)>(isTop?.58:.12))continue;
-      // Keep shoulder and side fabric connected through the transition
-      // between torso and arm weights. Only discard unambiguously distal limbs.
-      const region=tri.reduce((sum,v)=>sum+[...v.weights].reduce((z,[k,a])=>z+(spec.allowed.test(names.get(k)||'')?a:0),0),0)/3;
-      if(region<.10)continue;
-      if(isTop&&tri.every(v=>[...v.weights].reduce((sum,[k,a])=>sum+(/Forearm|Hand/.test(names.get(k)||'')?a:0),0)>.80))continue;
-      // Subdivide each candidate triangle before clipping so narrow straps
-      // and curved hems cannot disappear between widely spaced vertices.
-      const [a,b,d]=tri,ab=mix(a,b,.5),bd=mix(b,d,.5),da=mix(d,a,.5);
-      for(const t of [[a,ab,da],[ab,b,bd],[da,bd,d],[ab,bd,da]])emit(t);
-    }
-    if(indices.length<300){mat.dispose();throw Error('Empty Harley '+spec.name+' garment');}
-    // Sew a thin closed fabric shell: duplicate the surface inward, reverse
-    // lining triangles, and bridge only open boundary edges. Both layers
-    // carry identical skin weights, keeping thickness stable in motion.
-    const outerCount=positions.length/3, outerIndices=indices.slice(), boundary=new Map();
-    for(let i=0;i<outerIndices.length;i+=3)for(let k=0;k<3;k++){
-      const a=outerIndices[i+k],b=outerIndices[i+(k+1)%3],key=a<b?a+':'+b:b+':'+a;
-      const old=boundary.get(key);if(old)old.count++;else boundary.set(key,{a,b,count:1});
-    }
-    // Relax the fabric itself to bridge small underlying surface details.
-    // Hold the cut edges fixed; blend connected interior vertices only.
-    const neighbors=Array.from({length:outerCount},()=>new Set()),fixed=new Set();
-    for(const {a,b,count} of boundary.values()){
-      neighbors[a].add(b);neighbors[b].add(a);
-      if(count===1){fixed.add(a);fixed.add(b);}
-    }
-    const original=positions.slice();
-    for(let pass=0;pass<5;pass++){
-      const next=positions.slice();
-      for(let i=0;i<outerCount;i++){
-        if(fixed.has(i)||neighbors[i].size<3)continue;
-        const mean=[0,0,0];
-        for(const k of neighbors[i])for(let a=0;a<3;a++)mean[a]+=positions[k*3+a]/neighbors[i].size;
-        const d=mean.map((v,a)=>v-positions[i*3+a]),nn=normals.slice(i*3,i*3+3);
-        const offset=d.reduce((sum,v,a)=>sum+v*nn[a],0);
-        for(let a=0;a<3;a++)next[i*3+a]=original[i*3+a]+Math.max(-.003,Math.min(.003,(positions[i*3+a]-original[i*3+a])+nn[a]*offset*.65));
+      const outer=I.slice();
+      for(let i=0;i<count;i++){
+        for(let k=0;k<3;k++){P.push(P[3*i+k]-N[3*i+k]*(seam.has(i)?.0048:.003));N.push(-N[3*i+k]);}
+        for(let k=0;k<4;k++){C.push(C[4*i+k]);J.push(J[4*i+k]);W.push(W[4*i+k]);}
       }
-      for(let i=0;i<positions.length;i++)positions[i]=next[i];
+      for(let i=0;i<outer.length;i+=3)I.push(outer[i]+count,outer[i+2]+count,outer[i+1]+count);
+      for(const {u,v,count:n} of edges.values())if(n===1)I.push(v,u,u+count,v,u+count,v+count);
+      const mesh=new B.Mesh(prefix+'garment-'+name,s),mat=new B.PBRMaterial(prefix+'harlequin-costume-'+name,s);
+      mat.albedoColor=new B.Color3(1,1,1);mat.metallic=0;mat.roughness=.75;mat.backFaceCulling=false;
+      mesh.parent=source.parent;mesh.position.copyFrom(source.position);mesh.scaling.copyFrom(source.scaling);
+      if(source.rotationQuaternion)mesh.rotationQuaternion=source.rotationQuaternion.clone();else mesh.rotation.copyFrom(source.rotation);
+      const data=new B.VertexData();data.positions=P;data.normals=N;data.colors=C;data.indices=I;data.matricesIndices=J;data.matricesWeights=W;data.applyToMesh(mesh);
+      mesh.skeleton=source.skeleton;mesh.numBoneInfluencers=4;mesh.material=mat;mesh.useVertexColors=true;mesh.hasVertexAlpha=false;mesh.isPickable=false;mesh.alwaysSelectAsActiveMesh=true;
+      mesh.metadata={wardrobeItem:{id:'harley-'+name,slot,fitProfile:'harley-swim-v5',fabricThickness:.003,layer:0,transferable:true,collectible:true,category:'swimwear',futureLoot:true},tailoredPanels:true};
+      mesh.setEnabled(true);layers.push(mesh);materials.push(mat);
+      console.info('Harley tailored swimwear 173',{name,vertices:P.length/3,triangles:I.length/3,hemVertices:seam.size});
     }
-    B.VertexData.ComputeNormals(positions,indices,normals);
-    // Raised sewn edging is part of the geometry, not a painted line.
-    const hem=new Set();
-    for(const {a,b,count} of boundary.values())if(count===1){hem.add(a);hem.add(b);}
-    for(const i of hem)for(let k=0;k<3;k++)positions[i*3+k]+=normals[i*3+k]*.0022;
-    for(let i=0;i<outerCount;i++){
-      for(let k=0;k<3;k++){positions.push(positions[i*3+k]-normals[i*3+k]*(hem.has(i)?.0052:.0030));normals.push(-normals[i*3+k]);}
-      for(let k=0;k<4;k++){colors.push(colors[i*4+k]);joints.push(joints[i*4+k]);weights.push(weights[i*4+k]);}
-    }
-    for(let i=0;i<outerIndices.length;i+=3)indices.push(outerIndices[i]+outerCount,outerIndices[i+2]+outerCount,outerIndices[i+1]+outerCount);
-    for(const {a,b,count} of boundary.values())if(count===1)indices.push(b,a,a+outerCount,b,a+outerCount,b+outerCount);
-    const mesh=new B.Mesh(prefix+'garment-'+spec.name,s);
-    mesh.metadata={...mesh.metadata,wardrobeItem:{id:'harley-'+spec.name,slot:spec.slot,fitProfile:'harley-swim-v4',fabricThickness:.0030,layer:0,transferable:true,collectible:true,category:'swimwear',futureLoot:true}};
-    mesh.parent=source.parent;mesh.position.copyFrom(source.position);mesh.scaling.copyFrom(source.scaling);
-    if(source.rotationQuaternion)mesh.rotationQuaternion=source.rotationQuaternion.clone();else mesh.rotation.copyFrom(source.rotation);
-    const data=new B.VertexData();data.positions=positions;data.normals=normals;data.colors=colors;data.indices=indices;data.matricesIndices=joints;data.matricesWeights=weights;data.applyToMesh(mesh);
-    mesh.skeleton=source.skeleton;mesh.numBoneInfluencers=4;mesh.material=mat;mesh.useVertexColors=true;mesh.hasVertexAlpha=false;mesh.isPickable=false;mesh.alwaysSelectAsActiveMesh=true;mesh.setEnabled(true);
-    layers.push(mesh);
-    console.info('Harley swimwear 172',{name:spec.name,vertices:positions.length/3,triangles:indices.length/3,outerCount,hemVertices:hem.size,thickness:.0030});
+    return {grid,finish,add,tri};
   }
-  // Restore the upper-arm sweatbands. Fit hollow solid cuffs along
-  // the shoulder-to-elbow bone axis, not the wrist or hand transform.
-  const cuffs=[];
-  for(const side of ['R','L']){
-    const bone=source.skeleton.bones.find(b=>b.name.endsWith('UpperArm.'+side));
-    const next=source.skeleton.bones.find(b=>b.name.endsWith('Forearm.'+side));
-    const arm=bone?.getTransformNode(),elbow=next?.getTransformNode();
-    if(!arm||!elbow)continue;
-    const axis=elbow.position.clone();
-    if(axis.length()<.01)continue;
-    const direction=axis.normalizeToNew(),up=B.Vector3.Up();
-    const cross=B.Vector3.Cross(up,direction),dot=B.Scalar.Clamp(B.Vector3.Dot(up,direction),-1,1);
-    const pos=[],normal=[],indices=[];
-    const segments=32,outer=.052,inner=.043,half=.022;
-    for(let ring=0;ring<4;ring++)for(let i=0;i<segments;i++){
-      const t=2*Math.PI*i/segments,r=ring<2?outer:inner,y=ring%2?half:-half;
-      pos.push(r*Math.cos(t),y,r*Math.sin(t));
-    }
-    for(let i=0;i<segments;i++){
-      const k=(i+1)%segments;
-      for(const [r1,r2] of [[0,1],[1,3],[3,2],[2,0]]){
-        const a=r1*segments+i,b=r1*segments+k,c=r2*segments+i,d=r2*segments+k;
-        indices.push(a,b,c,b,d,c);
+  const top=makeBuilder(),bottom=makeBuilder();
+  const topLower=t=>.242+.010*(1-Math.max(0,Math.cos(t)));
+  const topUpper=t=>{
+    const front=Math.max(0,Math.cos(t)),cup=Math.max(0,1-Math.abs(Math.abs(Math.sin(t))-.57)/.57);
+    return .300+.125*Math.pow(cup,.8)*Math.pow(front,.5);
+  };
+  const topColor=(t,v)=>Math.sin(t)<0?(v<.075||v>.925?blueTrim:blue):(v<.075||v>.925?redTrim:red);
+  top.grid(100,16,true,(u,v)=>{const t=tau*u,y=topLower(t)+(topUpper(t)-topLower(t))*v;return {...fitRing(t,y,topPool),color:topColor(t,v)};});
+  // Straps are continuous ribbons with overlapping sewn attachment ends.
+  for(const sign of [-1,1]){
+    const start=sign*.62,end=sign*2.55;
+    const f=fitRing(start,topUpper(start)-.020,topPool,.002),r=fitRing(end,topUpper(end)-.020,topPool,.002);
+    const shoulder=fitShoulder(cx+sign*.119,.532,-.040);
+    top.grid(5,32,false,(u,v)=>{
+      const width=(u-.5)*.023,theta=start+(end-start)*v;
+      let q;
+      if(v<.12){q=fitRing(start,topUpper(start)-.020+v*.15,topPool,.003);q.p[0]+=width;}
+      else if(v>.88){q=fitRing(end,topUpper(end)-.020+(1-v)*.15,topPool,.003);q.p[0]+=width;}
+      else{
+        const t=(v-.12)/.76,frontHalf=t<.5,h=frontHalf?t*2:(1-t)*2;
+        const anchor=frontHalf?f:r,e=h*h*(3-2*h);
+        const y=anchor.p[1]+(shoulder.p[1]-anchor.p[1])*e;
+        const z=anchor.p[2]+(shoulder.p[2]-anchor.p[2])*e;
+        q=fitShoulder(anchor.p[0]+(shoulder.p[0]-anchor.p[0])*e+width,y,z);
       }
+      return {...q,color:sign<0?blueTrim:redTrim};
+    });
+  }
+  top.finish('bikini-top','base-top');
+  // Continuous waistband and front/rear panels with genuine curved leg
+  // openings. The lower center is joined by a separate sewn gusset strip.
+  const waist=t=>.055+.043*Math.abs(Math.sin(t));
+  const lower=t=>-.123+(.190+.012*Math.max(0,Math.cos(t)))*Math.pow(Math.abs(Math.sin(t)),.82);
+  const bottomColor=(t,v)=>Math.sin(t)<-.24?(v<.07||v>.93?blueTrim:blue):(v<.07||v>.93?redTrim:red);
+  const ring=bottom.grid(100,20,true,(u,v)=>{
+    const t=tau*u,y=lower(t)+(waist(t)-lower(t))*v;
+    return {...fitRing(t,y,hipPool),color:bottomColor(t,v)};
+  });
+  const frontEdge=ring[0],backEdge=ring[0],frontIds=[98,99,0,1,2],backIds=[52,51,50,49,48];
+  // Bridge the center front and rear edges, leaving both leg openings open.
+  for(let i=0;i<4;i++){const a=frontEdge[frontIds[i]],b=frontEdge[frontIds[i+1]],c=backEdge[backIds[i]],d=backEdge[backIds[i+1]];bottom.tri(a,b,c);bottom.tri(b,d,c);}
+  bottom.finish('bikini-bottom','base-bottom');
+  // Fit each arm band in its own bone's local coordinates using actual
+  // weighted arm surface samples; the circumference follows the rig.
+  source.computeWorldMatrix(true);
+  for(const side of ['R','L']){
+    const bone=bones.find(b=>b.name.endsWith('UpperArm.'+side)),next=bones.find(b=>b.name.endsWith('Forearm.'+side));
+    const arm=bone?.getTransformNode(),elbow=next?.getTransformNode();if(!arm||!elbow)continue;
+    arm.computeWorldMatrix(true);elbow.computeWorldMatrix(true);
+    const inv=arm.getWorldMatrix().clone().invert(),matrix=source.getWorldMatrix().multiply(inv);
+    const axis=B.Vector3.TransformCoordinates(elbow.getAbsolutePosition(),inv),length=axis.length();if(length<.05)continue;
+    const dir=axis.scale(1/length),helper=Math.abs(dir.y)>.9?B.Vector3.Right():B.Vector3.Up();
+    const e1=B.Vector3.Cross(dir,helper).normalize(),e2=B.Vector3.Cross(dir,e1).normalize();
+    const center=length*.46,half=Math.min(.025,length*.12),samples=[];
+    const id=bone.getIndex()>=0?bone.getIndex():bones.indexOf(bone);
+    for(const v of rows){
+      if((v.weights.get(id)||0)<.54)continue;
+      const q=B.Vector3.TransformCoordinates(new B.Vector3(v.x,v.y,v.z),matrix),a=B.Vector3.Dot(q,dir);
+      if(Math.abs(a-center)>half+.040)continue;
+      samples.push({a,x:B.Vector3.Dot(q,e1),z:B.Vector3.Dot(q,e2)});
     }
-    B.VertexData.ComputeNormals(pos,indices,normal);
+    if(samples.length<12)continue;
+    const median=arr=>{const sorted=arr.slice().sort((a,b)=>a-b);return sorted[Math.floor(sorted.length/2)];};
+    const ox=median(samples.map(v=>v.x)),oz=median(samples.map(v=>v.z));
+    for(const v of samples){v.t=Math.atan2(v.z-oz,v.x-ox);v.r=Math.hypot(v.x-ox,v.z-oz);}
+    const P=[],N=[],I=[],segments=40;
+    for(let ring=0;ring<4;ring++)for(let i=0;i<segments;i++){
+      const t=tau*i/segments,a=center+(ring%2?half:-half);
+      const fit=samples.slice().sort((u,v)=>angleDist(u.t,t)**2+((u.a-a)/.09)**2-angleDist(v.t,t)**2-((v.a-a)/.09)**2).slice(0,7);
+      const radius=clamp(median(fit.map(v=>v.r)),.020,.085)+(ring<2?.006:.001);
+      const q=dir.scale(a).add(e1.scale(ox+radius*Math.cos(t))).add(e2.scale(oz+radius*Math.sin(t)));
+      P.push(q.x,q.y,q.z);
+    }
+    for(let i=0;i<segments;i++){const k=(i+1)%segments;for(const [r1,r2] of [[0,1],[1,3],[3,2],[2,0]]){const a=r1*segments+i,b=r1*segments+k,c=r2*segments+i,d=r2*segments+k;I.push(a,b,c,b,d,c);}}
+    B.VertexData.ComputeNormals(P,I,N);
     const cuff=new B.Mesh(prefix+'upper-arm-band-'+side,s),data=new B.VertexData();
-    data.positions=pos;data.normals=normal;data.indices=indices;data.applyToMesh(cuff);
-    cuff.parent=arm;cuff.position.copyFrom(axis.scale(.48));
-    cuff.rotationQuaternion=cross.lengthSquared()>.000001?B.Quaternion.RotationAxis(cross.normalize(),Math.acos(dot)):dot<0?B.Quaternion.RotationAxis(B.Vector3.Right(),Math.PI):B.Quaternion.Identity();
-    const mat=new B.PBRMaterial(prefix+'arm-band-'+side,s);
-    mat.albedoColor=new B.Color3(...(side==='R'?blue:red));mat.roughness=.82;mat.backFaceCulling=false;
+    data.positions=P;data.normals=N;data.indices=I;data.applyToMesh(cuff);cuff.parent=arm;
+    const mat=new B.PBRMaterial(prefix+'arm-band-'+side,s);mat.albedoColor=new B.Color3(...(side==='R'?blue:red));mat.roughness=.82;mat.backFaceCulling=false;
     cuff.material=mat;cuff.isPickable=false;cuffs.push(cuff);materials.push(mat);
   }
   return {set(){for(const mesh of [...layers,...cuffs])mesh.setEnabled(true)},dispose(){for(const mesh of [...layers,...cuffs])mesh.dispose();for(const mat of materials)mat.dispose()},count:layers.length};
