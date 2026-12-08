@@ -58,10 +58,10 @@ def review(url, output, release):
               const character = visuals[3].character;
               const sculpt = s.meshes.find(m => m.name.startsWith('barbara-') && m.material?.name === 'Barbara loose hair');
               const targets = sculpt.metadata.barbaraTargets.slice(3);
-              if(s.meshes.filter(m=>m.name.startsWith('barbara-')&&m.material?.name==='Barbara loose hair').length!==6) throw Error('Expected six independent loose locks');
+              if(s.meshes.filter(m=>m.name.startsWith('barbara-')&&m.material?.name==='Barbara loose hair').length!==7) throw Error('Expected seven independent loose locks');
               const oldPosition=barbaraRoot.position.clone(), oldRotation=barbaraRoot.rotation.y;
               const original=s.activeCamera;
-              const camera=new B.ArcRotateCamera('barbara-review',0,1.48,1.34,B.Vector3.Zero(),s);
+              const camera=new B.ArcRotateCamera('barbara-review',0,1.48,1.57,B.Vector3.Zero(),s);
               camera.minZ=.06;
               s.activeCamera=camera;
               const visible=actors.map(actor=>actor.isEnabled());
@@ -76,7 +76,7 @@ def review(url, output, release):
                 const head=character.joint('Head');
                 head.computeWorldMatrix(true);
                 camera.target.copyFrom(head.getAbsolutePosition());
-                camera.target.y+=.12;
+                camera.target.y-=.035;
                 camera.alpha=angle-barbaraRoot.rotation.y;
                 s.render();
                 const W=canvas.width,H=canvas.height;
