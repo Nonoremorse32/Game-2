@@ -2041,7 +2041,7 @@ function smoothHarleyTorso(buffer){
     for(const v of members[i])for(let k=0;k<4;k++)if(rx.test(names[J.get(v,k)]||''))sum+=W.get(v,k)/members[i].length;
     return smooth((sum-.15)/.55);
   };
-  const bakedPosterior=[152,153,154,155,156,157,162,176,184,185,186].includes(j.extras?.posteriorFairingRevision);
+  const bakedPosterior=[152,153,154,155,156,157,162,176,184,185,186,187].includes(j.extras?.posteriorFairingRevision);
   if(j.extras?.posteriorFairingRevision>=156&&J&&W&&wa.componentType===5126){
     const jv=j.bufferViews[ja.bufferView],jb=(jv.byteOffset||0)+(ja.byteOffset||0),js=jv.byteStride||4*({5121:1,5123:2,5125:4}[ja.componentType]||0);
     const jw=(i,k,v)=>{const sz={5121:1,5123:2,5125:4}[ja.componentType];const p=jb+i*js+k*sz;if(sz===1)dv.setUint8(p,v);else if(sz===2)dv.setUint16(p,v,true);else if(sz===4)dv.setUint32(p,v,true)};
@@ -2055,27 +2055,36 @@ function smoothHarleyTorso(buffer){
       for(const v of members[i])for(let k=0;k<4;k++){jw(v,k,ranked[k]?.[0]||0);W.set(v,k,(ranked[k]?.[1]||0)/total)}
     }
   }
-  // 186: smooth existing skin-weight transitions at bending joints.
-  // No new joint influences: keep the rig and garment fitting compatible.
+  // 187: welded groups receive identical normalized joint weights.
+  // Pin attachment rims and avoid cross-limb influences.
   if(j.extras?.posteriorFairingRevision>=186&&J&&W&&wa.componentType===5126){
     const totals=unique.map((_,i)=>{
-      const sum=new Map();for(const v of members[i])for(let k=0;k<4;k++){const id=J.get(v,k);sum.set(id,(sum.get(id)||0)+W.get(v,k)/members[i].length);}return sum;
+      const sum=new Map();for(const v of members[i])for(let k=0;k<4;k++){const id=J.get(v,k),w=W.get(v,k);if(w>0)sum.set(id,(sum.get(id)||0)+w/members[i].length);}return sum;
     });
-    let count=0;
-    for(let i=0;i<unique.length;i++){
+    const edges=new Map(),rim=new Set();
+    for(const f of faces)for(let k=0;k<3;k++){const a=f[k],b=f[(k+1)%3],key=a<b?a+':'+b:b+':'+a;edges.set(key,(edges.get(key)||0)+1);}
+    for(const [key,count] of edges)if(count===1)for(const i of key.split(':'))rim.add(Number(i));
+    const jv=j.bufferViews[ja.bufferView],jb=(jv.byteOffset||0)+(ja.byteOffset||0),sz={5121:1,5123:2,5125:4}[ja.componentType],js=jv.byteStride||4*sz;
+    function writeJoint(i,k,id){const p=jb+i*js+k*sz;if(sz===1)dv.setUint8(p,id);else if(sz===2)dv.setUint16(p,id,true);else if(sz===4)dv.setUint32(p,id,true);}
+    let count=0,welded=0,maxWeightError=0;
+    if(sz)for(let i=0;i<unique.length;i++){
       const [x,y]=unique[i],a=Math.abs(x+.008);
-      const strength=.32*Math.max(band(y,-.65,-.42,.045)*influence(i,/^(Thigh|Shin)/),band(y,.20,.37,.05)*influence(i,/^(UpperArm|Forearm)/),band(y,-.07,.17,.05)*influence(i,/^(Forearm|Hand)/)*smooth((a-.23)/.06),band(y,-.92,-.72,.045)*influence(i,/^(Shin|Foot)/));
-      if(strength<.015||neighbors[i].size<3)continue;
+      const knee=band(y,-.65,-.42,.045)*influence(i,/^(Thigh|Shin)/),elbow=band(y,.20,.37,.05)*influence(i,/^(UpperArm|Forearm)/),wrist=band(y,-.07,.17,.05)*influence(i,/^(Forearm|Hand)/)*smooth((a-.23)/.06),ankle=band(y,-.92,-.72,.045)*influence(i,/^(Shin|Foot)/);
+      const strength=.25*Math.max(knee,elbow,wrist,ankle);
+      if(strength<.015||neighbors[i].size<3||rim.has(i)||[...neighbors[i]].some(k=>rim.has(k)))continue;
       const avg=new Map();let ns=0;
       for(const k of neighbors[i]){if((x+.008)*(unique[k][0]+.008)<0||Math.hypot(...unique[k].map((v,d)=>v-unique[i][d]))>.045)continue;ns++;for(const [id,w] of totals[k])avg.set(id,(avg.get(id)||0)+w);}
       if(ns<2)continue;
+      const ranked=[...totals[i]].map(([id,w])=>[id,w*(1-strength)+(avg.get(id)||0)/ns*strength]).filter(e=>e[1]>1e-6).sort((a,b)=>b[1]-a[1]).slice(0,4);
+      const total=ranked.reduce((s,e)=>s+e[1],0);if(total<.5)continue;
       for(const v of members[i]){
-        const out=Array.from({length:4},(_,k)=>{const id=J.get(v,k),w=W.get(v,k);return w>0?w*(1-strength)+(avg.get(id)||0)/ns*strength:0;});
-        const total=out.reduce((a,b)=>a+b,0);if(total<.5)continue;
-        for(let k=0;k<4;k++)W.set(v,k,out[k]/total);count++;
+        for(let k=0;k<4;k++){writeJoint(v,k,ranked[k]?.[0]||0);W.set(v,k,(ranked[k]?.[1]||0)/total);}
+        maxWeightError=Math.max(maxWeightError,Math.abs(1-Array.from({length:4},(_,k)=>W.get(v,k)).reduce((a,b)=>a+b,0)));count++;
       }
+      if(members[i].length>1)welded++;
     }
-    console.info('Harley joint deformation 186',{vertices:count});
+    if(maxWeightError>1e-5)throw Error('Joint weight normalization failed');
+    console.info('Harley joint deformation 187',{vertices:count,welded,pinnedRim:rim.size,maxWeightError});
   }
   const posteriorProtection=unique.map(([x,y,z])=>bakedPosterior?band(y,j.extras?.posteriorFairingRevision>=155?-.40:-.28,.24,.055)*smooth((-.015-z)/.035):0);
   const hipMask=unique.map(([x,y,z],i)=>{
