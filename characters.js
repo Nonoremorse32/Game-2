@@ -1726,7 +1726,24 @@ function buildBarbaraRig(donor, head) {
     }
     const indices=copyAccessor(part.indices);
     if(!eye) {
-      const triangles=indices.a.componentType===5125 ? new Uint32Array(indices.data.buffer) : new Uint16Array(indices.data.buffer);
+      const Index=indices.a.componentType===5125 ? Uint32Array : Uint16Array;
+      const sourceTriangles=new Index(indices.data.buffer);
+      const kept=[];
+      // The scan has long, open ribbons below the nape. They span the old
+      // bust cut and stretch across the shoulders as the hair poses diverge.
+      for(let i=0;i<sourceTriangles.length;i+=3) {
+        const [a,b,c]=sourceTriangles.subarray(i,i+3);
+        const low=Math.min(positions[3*a+1],positions[3*b+1],positions[3*c+1])<-.043;
+        const length=(u,v,pose)=>Math.hypot(
+          positions[u*3]-positions[v*3]+(pose ? pose[u*3]-pose[v*3] : 0),
+          positions[u*3+1]-positions[v*3+1]+(pose ? pose[u*3+1]-pose[v*3+1] : 0),
+          positions[u*3+2]-positions[v*3+2]+(pose ? pose[u*3+2]-pose[v*3+2] : 0));
+        if(low && [null,...poses].some(pose=>Math.max(length(a,b,pose),length(a,c,pose),length(b,c,pose))>.057)) continue;
+        kept.push(a,b,c);
+      }
+      const triangles=Index.from(kept);
+      indices.data=new Uint8Array(triangles.buffer);
+      indices.a={...indices.a,count:triangles.length};
       const updated=new Float32Array(positions.length);
       const base=new Float32Array(normals.data.buffer);
       B.VertexData.ComputeNormals(positions,triangles,updated);
