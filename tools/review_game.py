@@ -56,15 +56,18 @@ def review(url, output, release):
             assert head_parts == [["Blink", "Glance"], ["Blink", "Glance"]], head_parts
             assert page.evaluate(r"""() => {
               const sculpt = s.meshes.find(m => m.name.startsWith('barbara-') && m.material?.name === 'Barbara painted sculpt');
-              const tips = new Set(sculpt.skeleton.bones.filter(b => /HairTip\.[LR]$/.test(b.name)).map(b => b.getIndex()));
-              const ids = sculpt.getVerticesData(B.VertexBuffer.MatricesIndicesKind);
-              const weights = sculpt.getVerticesData(B.VertexBuffer.MatricesWeightsKind);
+              const locks = s.meshes.find(m => m.name.startsWith('barbara-') && m.material?.name === 'Barbara loose locks');
+              const tips = new Set(locks.skeleton.bones.filter(b => /HairTip\.(R|L|InnerR|Center|InnerL)$/.test(b.name)).map(b => b.getIndex()));
+              const ids = locks.getVerticesData(B.VertexBuffer.MatricesIndicesKind);
+              const weights = locks.getVerticesData(B.VertexBuffer.MatricesWeightsKind);
+              const activeTips = new Set(Array.from(weights,(weight,i) => weight > .2 && tips.has(ids[i]) ? ids[i] : -1));
               return sculpt.morphTargetManager.getTarget(2).name === 'Smile' &&
-                Array.from(weights).some((weight,i) => weight > .2 && tips.has(ids[i]));
+                tips.size === 5 && [...tips].every(id => activeTips.has(id));
             }"""), "Barbara's smile or independent hair weights failed to load"
             motion = page.evaluate("""() => {
               const character = visuals[3].character;
               const hair = character.joint('HairTip.R');
+              const center = character.joint('HairTip.Center');
               const root = character.joint('Hair.R');
               const head = character.joint('Head');
               const offset = () => B.Vector3.Distance(root.getAbsolutePosition(), head.getAbsolutePosition());
@@ -78,6 +81,7 @@ def review(url, output, release):
               const originalYaw = barbaraRoot.rotation.y;
               s.onAfterAnimationsObservable.notifyObservers(s);
               const rest = hair.rotationQuaternion.clone();
+              const centerRest = center.rotationQuaternion.clone();
               const rootOffset = offset();
               let anchorDrift = 0;
               for (let i = 0; i < 20; i++) {
@@ -88,9 +92,11 @@ def review(url, output, release):
               }
               barbaraRoot.rotation.y = originalYaw;
               character.pose('idle');
-              return {peakBlink, anchorDrift, tipMotion: 1-Math.abs(B.Quaternion.Dot(rest,hair.rotationQuaternion))};
+              const tipMotion = 1-Math.abs(B.Quaternion.Dot(rest,hair.rotationQuaternion));
+              const centerMotion = 1-Math.abs(B.Quaternion.Dot(centerRest,center.rotationQuaternion));
+              return {peakBlink, anchorDrift, tipMotion, centerMotion};
             }""")
-            assert motion["peakBlink"] > .75 and motion["tipMotion"] > .0001 and motion["anchorDrift"] < .005, motion
+            assert motion["peakBlink"] > .75 and motion["tipMotion"] > .0001 and motion["centerMotion"] > .00005 and abs(motion["centerMotion"]-motion["tipMotion"]) > .00001 and motion["anchorDrift"] < .005, motion
             print("Barbara spawned with blink, glance, smile, and weighted hair tips", flush=True)
         expect(page.locator("#view")).to_be_visible()
         expect(page.locator("#release")).to_contain_text("Build " + release["version"])
