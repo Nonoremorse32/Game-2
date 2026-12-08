@@ -2,7 +2,7 @@
 // Fit local quadratic patches on connected geometry, with feathered boundaries.
 export function fairHarleyPosterior(input) {
  const b=Buffer.from(input),l=b.readUInt32LE(12),j=JSON.parse(b.subarray(20,20+l).toString('utf8'));
- if(j.extras?.posteriorFairingRevision===162)return b;
+ if(j.extras?.posteriorFairingRevision===184)return b;
  if(j.extras?.sculptRevision!==37)throw Error('Unexpected Harley sculpt revision');
  const bin=Buffer.from(b.subarray(28+l)),original=Buffer.from(bin),d=new DataView(bin.buffer,bin.byteOffset,bin.byteLength);
  const p=j.meshes[0].primitives.find(p=>j.materials[p.material]?.name==='Fitted body skin');
@@ -308,12 +308,90 @@ export function fairHarleyPosterior(input) {
  const legMoved=legTargets.filter(i=>len(sub(q[i],legBase[i]))>1e-6),legKnown=new Set(moved);
  for(const i of legMoved)if(!legKnown.has(i))moved.push(i);
  console.log(JSON.stringify({rearLegFairing176:{moved:legMoved.length,before:legBefore,after:q===legBase?legBefore:legAfter,unsafeFaces:legUnsafe,accepted:q!==legBase}}));
+ // Five regional sculpt passes, in model coordinates. The skeleton,
+ // materials, vertex colors, UVs and clothing design remain untouched.
+ const sculptNames=['proportions','shoulderTransition','abdomen','waistHipTransition','thighs'];
+ const sculptReport=[];
+ const gauss=(x,c,r)=>Math.exp(-(((x-c)/r)**2));
+ for(let region=0;region<5;region++){
+   const start=q.map(v=>v.slice()),nn=normals(start);
+   const mask=start.map(([x,y,z],i)=>{
+     const a=Math.abs(x+.008);
+     const trunk=jointWeight(i,/^(Pelvis|Spine|Chest)/);
+     const shoulder=jointWeight(i,/^(Spine|Chest|Neck|Shoulder|UpperArm)/);
+     const thigh=jointWeight(i,/^(Thigh)/);
+     if(region===0)return Math.max(.72*shoulder*band(y,.30,.535,.055)*band(a,.085,.285,.05),.65*trunk*band(y,-.02,.36,.07)*smooth((a-.07)/.07),.55*thigh*band(y,-.46,-.19,.06));
+     if(region===1)return shoulder*band(y,.29,.55,.045)*band(a,.065,.30,.055);
+     if(region===2)return trunk*band(y,.025,.25,.04)*band(a,.00,.145,.035)*smooth((nn[i][2]-.10)/.60);
+     if(region===3)return trunk*band(y,-.065,.235,.045)*band(a,.085,.235,.035)*smooth((Math.abs(nn[i][0])-.15)/.55);
+     return thigh*band(y,-.52,-.20,.045)*smooth((a-.035)/.035);
+   });
+   const selected=mask.map((w,i)=>w>.018?i:-1).filter(i=>i>=0);
+   for(const i of selected){
+     const seen=new Set([i]),queue=[i],ns=[];
+     for(let a=0;a<queue.length;a++)for(const k of adj[queue[a]]){
+       if(seen.has(k))continue;seen.add(k);
+       if(len(sub(start[k],start[i]))>(region===4?.039:.048))continue;
+       if(region===4&&(start[i][0]+.008)*(start[k][0]+.008)<0)continue;
+       queue.push(k);if(dot(nn[i],nn[k])>.30)ns.push(k);
+     }
+     near.set(i,ns);
+   }
+   const error=v=>{const n=normals(v);return Math.sqrt(selected.reduce((s,i)=>s+mask[i]*residual(i,v,n)**2,0)/Math.max(1,selected.reduce((s,i)=>s+mask[i],0)))};
+   const before=error(q),cap=[.006,.008,.006,.007,.008][region];
+   for(let pass=0;pass<6;pass++){
+     const n=normals(q),next=q.map(v=>v.slice());
+     for(const i of selected){
+       const delta=clamp(residual(i,q,n),-.005,.005)*mask[i]*.80;
+       const d=sub(plus(q[i],mul(n[i],delta)),start[i]);
+       next[i]=plus(start[i],mul(d,Math.min(1,cap*mask[i]/Math.max(len(d),1e-15))));
+     }
+     q=next;
+   }
+   // Broad, modest silhouette refinements rather than sharp grooves or
+   // exaggerated local features. Taper to zero at the mask boundaries.
+   for(const i of selected){
+     const [x,y,z]=start[i],a=Math.abs(x+.008),sign=x<-.008?-1:1,w=mask[i];
+     let delta=[0,0,0];
+     if(region===0){
+       // Balance shoulder and upper-leg width without changing limb lengths.
+       delta[0]=sign*w*(.004*gauss(y,.42,.10)-.0025*gauss(y,-.32,.14));
+     }else if(region===1){
+       // Round the shoulder cap and soften its transition into the upper arm.
+       delta=mul(nn[i],w*.0035*gauss(a,.175,.067)*gauss(y,.435,.095));
+     }else if(region===2){
+       // Soft abdominal wall curvature, no painted lines or deep grooves.
+       delta=mul(nn[i],w*(.0038*gauss(y,.115,.071)-.0015*gauss(y,.225,.042)));
+     }else if(region===3){
+       // Blend the flank into the waist using a broad continuous contour.
+       delta[0]=sign*w*(.0032*gauss(y,.11,.10)-.0012*gauss(y,.22,.06));
+     }else{
+       // Maintain a gentle quadriceps/hamstring envelope and taper at knee.
+       delta=mul(nn[i],w*.0028*gauss(y,-.32,.12)*(.65+.35*Math.abs(nn[i][2])));
+     }
+     const d=sub(plus(q[i],delta),start[i]);
+     q[i]=plus(start[i],mul(d,Math.min(1,cap*w/Math.max(len(d),1e-15))));
+   }
+   const bad=f=>{const a=faceCross(start,f),b=faceCross(q,f);return len(a)>1e-10&&(dot(a,b)<.40*dot(a,a)||len(b)<.40*len(a))};
+   for(let pass=0;pass<16;pass++){
+     const unsafe=new Set();
+     for(const f of faces)if(f.some(i=>mask[i]>.018)&&bad(f))for(const i of f)if(mask[i]>.018)unsafe.add(i);
+     if(!unsafe.size)break;
+     for(const i of unsafe)q[i]=plus(start[i],mul(sub(q[i],start[i]),.35));
+   }
+   const unsafeFaces=faces.filter(f=>f.some(i=>mask[i]>.018)&&bad(f)).length,after=error(q);
+   if(unsafeFaces||!Number.isFinite(after)||after>before*1.10+1e-8)q=start;
+   const changed=selected.filter(i=>len(sub(q[i],start[i]))>1e-6),known=new Set(moved);
+   for(const i of changed)if(!known.has(i))moved.push(i);
+   sculptReport.push({region:sculptNames[region],selected:selected.length,moved:changed.length,before,after:q===start?before:after,unsafeFaces,accepted:q!==start});
+ }
+ console.log(JSON.stringify({bodySculpt184:sculptReport}));
  const n=normals(q),affected=new Set(moved);for(let i of moved)for(let k of adj[i])affected.add(k);
  // Only geometry is edited; derive lighting normals from the final triangles.
  for(let i of moved)for(let v of members[i])for(let k=0;k<3;k++)P.set(v,k,q[i][k]);
  for(let i of affected)for(let v of members[i]){let old=[N.get(v,0),N.get(v,1),N.get(v,2)];if(dot(old,n0[i])>.4)for(let k=0;k<3;k++)N.set(v,k,n[i][k]);}
  P.a.min=[Infinity,Infinity,Infinity];P.a.max=[-Infinity,-Infinity,-Infinity];for(let i=0;i<P.a.count;i++)for(let k=0;k<3;k++){let v=P.get(i,k);P.a.min[k]=Math.min(P.a.min[k],v);P.a.max[k]=Math.max(P.a.max[k],v)}
  const ranges=[P,N].map(a=>[a.off,a.off+(a.a.count-1)*a.st+a.w*a.sz]);for(let i=0;i<bin.length;i++)if(bin[i]!==original[i]&&!ranges.some(([a,b])=>i>=a&&i<b))throw Error('Non geometry bytes changed');
- j.extras.posteriorFairingRevision=176;const raw=Buffer.from(JSON.stringify(j),'utf8'),jl=(raw.length+3)&~3,out=Buffer.alloc(28+jl+bin.length);b.copy(out,0,0,12);out.writeUInt32LE(out.length,8);out.writeUInt32LE(jl,12);out.writeUInt32LE(0x4e4f534a,16);out.fill(32,20,20+jl);raw.copy(out,20);out.writeUInt32LE(bin.length,20+jl);out.writeUInt32LE(0x004e4942,24+jl);bin.copy(out,28+jl);
+ j.extras.posteriorFairingRevision=184;const raw=Buffer.from(JSON.stringify(j),'utf8'),jl=(raw.length+3)&~3,out=Buffer.alloc(28+jl+bin.length);b.copy(out,0,0,12);out.writeUInt32LE(out.length,8);out.writeUInt32LE(jl,12);out.writeUInt32LE(0x4e4f534a,16);out.fill(32,20,20+jl);raw.copy(out,20);out.writeUInt32LE(bin.length,20+jl);out.writeUInt32LE(0x004e4942,24+jl);bin.copy(out,28+jl);
  console.log(JSON.stringify({posteriorFairing152:{moved:moved.length,before,after,rms,max,flippedOrCollapsedFaces:bad,otherBinaryDataUnchanged:true}}));return out;
 }
