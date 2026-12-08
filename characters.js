@@ -1509,39 +1509,63 @@ function smoothHarleyTorso(buffer){
     faces.push(f);
     for(let k=0;k<3;k++){neighbors[f[k]].add(f[(k+1)%3]);neighbors[f[k]].add(f[(k+2)%3]);}
   }
-  // Retain the previous surface pass and add subtle, feathered cleanup
-  // around ordinary body joints. Keep the fingers, face, hair and central
-  // lower torso untouched by the additional geometry pass.
+  // Regional surface fairing. The mesh and its existing rig stay independent.
+  // Joint influence gates keep neighbouring limbs and fine details separate.
   const band=(v,lo,hi,fade)=>smooth((v-lo)/fade)*smooth((hi-v)/fade);
   const baseMask=unique.map(([x,y])=>smooth((y-.20)/.07)*smooth((.49-y)/.07)*smooth((.19-Math.abs(x-.009))/.055));
-  const extraMask=unique.map(([x,y,z])=>{
-    const side=Math.abs(x-.009);
-    const shoulder=band(y,.39,.54,.05)*band(side,.10,.245,.045);
-    const upperArm=band(y,.19,.43,.07)*band(side,.16,.30,.05);
-    const elbow=band(y,.10,.28,.055)*band(side,.18,.34,.055);
-    const forearm=band(y,-.10,.19,.07)*band(side,.205,.42,.07);
-    const wrist=band(y,-.15,-.035,.04)*band(side,.27,.43,.045);
-    const outerWaist=band(y,.055,.20,.045)*band(side,.09,.195,.04);
-    const knee=band(y,-.51,-.28,.075)*band(side,.075,.24,.045);
-    return .55*Math.max(shoulder,upperArm,elbow,forearm,wrist,outerWaist,knee);
+  const ja=j.accessors[p.attributes.JOINTS_0],wa=j.accessors[p.attributes.WEIGHTS_0];
+  const J=ja&&reader(ja,4),W=wa&&reader(wa,4);
+  const names=j.skins?.[0]?.joints.map(i=>j.nodes[i].name)||[];
+  const influence=(i,rx)=>{
+    if(!J||!W)return 0;
+    let sum=0;
+    for(const v of members[i])for(let k=0;k<4;k++)if(rx.test(names[J.get(v,k)]||''))sum+=W.get(v,k)/members[i].length;
+    return smooth((sum-.15)/.55);
+  };
+  const hipMask=unique.map(([x,y,z],i)=>{
+    const side=Math.abs(x+.008);
+    return influence(i,/^(Pelvis|Thigh|HipSoft)/)*band(y,-.21,.21,.075)*smooth((-.035-z)/.075)*smooth((side-.014)/.038);
   });
-  const mask=baseMask.map((v,i)=>Math.max(v,extraMask[i]));
+  const extraMask=unique.map(([x,y,z],i)=>{
+    const side=Math.abs(x+.008);
+    const neck=band(y,.46,.543,.025)*influence(i,/^(Neck|Spine)/);
+    const shoulder=band(y,.34,.525,.065)*influence(i,/^UpperArm/);
+    const elbow=band(y,.21,.36,.055)*influence(i,/^(UpperArm|Forearm)/);
+    const wrist=band(y,.025,.17,.04)*influence(i,/^(Forearm|Hand)/);
+    const hip=band(y,-.29,.17,.07)*influence(i,/^(Pelvis|Thigh|HipSoft)/)*smooth((side-.035)/.08);
+    const knee=band(y,-.68,-.27,.075)*influence(i,/^(Shin|Thigh)/);
+    const ankle=band(y,-.91,-.70,.05)*influence(i,/^(Shin|Foot)/);
+    return .82*Math.max(neck,shoulder,elbow,wrist,hip,knee,ankle);
+  });
+  const mask=baseMask.map((v,i)=>Math.max(v,extraMask[i],hipMask[i]));
   let cur=unique.map(v=>v.slice());
-  for(const strength of [.31,-.29,.31,-.29]){
-    const next=cur.map(v=>v.slice());
-    for(let i=0;i<cur.length;i++){
-      if(!mask[i]||neighbors[i].size<3)continue;
-      const avg=[0,0,0];
-      for(const k of neighbors[i])for(let d=0;d<3;d++)avg[d]+=cur[k][d]/neighbors[i].size;
-      for(let d=0;d<3;d++)next[i][d]+=strength*mask[i]*(avg[d]-cur[i][d]);
+  function relax(weights,strengths){
+    for(const strength of strengths){
+      const next=cur.map(v=>v.slice());
+      for(let i=0;i<cur.length;i++){
+        if(!weights[i]||neighbors[i].size<3)continue;
+        const avg=[0,0,0];let total=0;
+        for(const k of neighbors[i]){
+          const d=Math.hypot(...unique[k].map((x,a)=>x-unique[i][a]));
+          const w=1/Math.max(.0015,d);
+          for(let q=0;q<3;q++)avg[q]+=cur[k][q]*w;
+          total+=w;
+        }
+        for(let d=0;d<3;d++)next[i][d]+=strength*weights[i]*(avg[d]/total-cur[i][d]);
+      }
+      cur=next;
     }
-    cur=next;
   }
+  // The original torso pass remains conservative; additional passes use
+  // alternating expansion/contraction to retain overall body volume.
+  relax(baseMask,[.31,-.29,.31,-.29]);
+  relax(extraMask,[.49,-.36,.49,-.36,.45,-.34,.35]);
+  relax(hipMask,[.62,-.43,.62,-.43,.60,-.40,.55,-.38,.50,-.35,.45,.35]);
   const moved=new Set();
   for(let i=0;i<cur.length;i++){
     const delta=cur[i].map((x,k)=>x-unique[i][k]),len=Math.hypot(...delta);
     if(len<1e-7){cur[i]=unique[i];continue;}
-    const maxDelta=baseMask[i]>.001?.003:.0015;
+    const maxDelta=Math.max(baseMask[i]>.001?.003:0,.005*extraMask[i],.011*hipMask[i]);
     cur[i]=unique[i].map((x,k)=>x+delta[k]*Math.min(1,maxDelta/len));moved.add(i);
     for(const v of members[i])for(let k=0;k<3;k++)P.set(v,k,cur[i][k]);
   }
@@ -1558,13 +1582,13 @@ function smoothHarleyTorso(buffer){
     for(const v of members[i]){
       const old=[N.get(v,0),N.get(v,1),N.get(v,2)];
       if(old.reduce((s,x,k)=>s+x*target[k],0)<.4)continue;
-      const w=.50*mask[i],blend=old.map((x,k)=>x*(1-w)+target[k]*w),l=Math.hypot(...blend)||1;
+      const w=Math.min(.90,.50*baseMask[i]+.70*extraMask[i]+.85*hipMask[i]),blend=old.map((x,k)=>x*(1-w)+target[k]*w),l=Math.hypot(...blend)||1;
       for(let k=0;k<3;k++)N.set(v,k,blend[k]/l);
     }
   }
   a.min=[Infinity,Infinity,Infinity];a.max=[-Infinity,-Infinity,-Infinity];
   for(let i=0;i<a.count;i++)for(let k=0;k<3;k++){const x=P.get(i,k);a.min[k]=Math.min(a.min[k],x);a.max[k]=Math.max(a.max[k],x);}
-  console.info('Harley light body surface cleanup',{vertices:moved.size});
+  console.info('Harley regional surface cleanup 151',{vertices:moved.size});
   return encodeRigGLB(j,bin).buffer;
 }
 let harleyCandidateToken=0;
