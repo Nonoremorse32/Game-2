@@ -156,6 +156,21 @@ def review(url, output, release):
                 if os.environ.get("BARBARA_REVIEW_ONLY"):
                     print(f"BARBARA_FRAME {name} {image}", flush=True)
             print("Barbara's hair swept through a turn and settled after a run", flush=True)
+            optics=page.evaluate("""() => {
+              const character=visuals[3].character;
+              const meshes=s.meshes.filter(m=>m.name.startsWith('barbara-')&&/^Barbara glasses (frame|lenses)$/.test(m.material?.name||''));
+              const lens=meshes.find(m=>m.material.name==='Barbara glasses lenses');
+              const frame=meshes.find(m=>m.material.name==='Barbara glasses frame');
+              const shown=meshes.length===2&&meshes.every(m=>m.isEnabled());
+              character.setMaskWorn(true);
+              const hidden=meshes.every(m=>!m.isEnabled());
+              character.setMaskWorn(false);
+              const restored=meshes.every(m=>m.isEnabled());
+              return {shown,hidden,restored,count:character.glassesCount,alpha:lens?.material.alpha,frame:frame?.getTotalVertices(),lens:lens?.getTotalVertices()};
+            }""")
+            assert optics["shown"] and optics["hidden"] and optics["restored"] and optics["count"]==2 and optics["frame"]>0 and optics["lens"]>0 and 0<optics["alpha"]<.15, optics
+            print("Barbara glasses: transparent lenses, fitted frame and mask visibility passed", flush=True)
+
             if os.environ.get("BARBARA_REVIEW_ONLY"):
                 browser.close()
                 return

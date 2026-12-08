@@ -654,6 +654,15 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
       const box=mesh.getBoundingInfo().boundingBox;
       return {mesh,center:(box.minimum.y+box.maximum.y)*.5,rest:mesh.position.y};
     }) : [];
+
+  const barbaraGlasses=prefix==='barbara-'?mount.getChildMeshes()
+    .filter(mesh=>/^Barbara glasses (frame|lenses)$/.test(mesh.material?.name||'')):[];
+  for(const mesh of barbaraGlasses)mesh.isPickable=false;
+  let maskWorn=false;
+  function setMaskWorn(on){
+    maskWorn=Boolean(on);
+    for(const mesh of barbaraGlasses)mesh.setEnabled(!maskWorn);
+  }
   let blinkProgress=0;
   const playing = new Map();
   const animateSecondary = secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expressiveGait);
@@ -662,6 +671,9 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
   const coverage=fixedBaseClothing(mount,actor,prefix,stature);
   return {
     setCoverage(on){coverage.set(on);},
+    setMaskWorn(on){setMaskWorn(on);},
+    get maskWorn(){return maskWorn;},
+    get glassesCount(){return barbaraGlasses.length;},
     coverageCount:coverage.count,
     walkSpeed: custom ? 1.17 : 0.66,
     joint(name) { return joints.get(name); },
@@ -671,6 +683,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     impactState(name,side) {return animateSecondary.impactState?.(name,side) || null;},
     kick(name, side, impulse) { return animateSecondary.kick?.(name, side, impulse) || false; },
     pose(state, dt = .05, cadence = 1) {
+      if(barbaraGlasses.length && typeof actor.metadata?.maskWorn==='boolean' && actor.metadata.maskWorn!==maskWorn)setMaskWorn(actor.metadata.maskWorn);
       if (footPlant) footPlant.active = state === 'walk';
       animateSecondary(state, dt, cadence);
       if (faceTexture) {
@@ -1733,6 +1746,135 @@ function buildBarbaraRig(donor, head) {
       }else fixedParts.push(result);
     }
   }
+
+  // Optical accessory: outlines and arm centerlines measured from the supplied
+  // single-mesh glasses sculpt (model 13). Rebuild the opaque lens fill as
+  // separate clear optical surfaces, retaining its flat-top, tapered shape.
+  const glassesFrame=j.materials.push({name:'Barbara glasses frame',doubleSided:true,
+    pbrMetallicRoughness:{baseColorFactor:[.025,.030,.042,1],metallicFactor:0,roughnessFactor:.34}})-1;
+  const glassesLens=j.materials.push({name:'Barbara glasses lenses',doubleSided:true,alphaMode:'BLEND',
+    pbrMetallicRoughness:{baseColorFactor:[.94,.97,1,.065],metallicFactor:0,roughnessFactor:.14}})-1;
+  const outlines=[
+    [[-.099,-.025,.758],[-.09,.055,.758],[-.09,.141,.781],[-.091,.242,.868],[-.116,.349,.814],[-.238,.353,.806],[-.332,.355,.806],[-.414,.357,.777],[-.49,.358,.759],[-.566,.357,.751],[-.647,.354,.735],[-.74,.349,.719],[-.843,.328,.688],[-.914,.258,.683],[-.941,.162,.655],[-.956,.068,.696],[-.949,-.025,.672],[-.938,-.114,.727],[-.926,-.206,.735],[-.905,-.302,.743],[-.838,-.373,.762],[-.733,-.388,.778],[-.643,-.394,.806],[-.564,-.398,.821],[-.49,-.399,.837],[-.416,-.398,.845],[-.337,-.395,.862],[-.257,-.374,.862],[-.207,-.308,.821],[-.173,-.237,.771],[-.146,-.168,.752],[-.121,-.098,.751]],
+    [[.911,-.025,.672],[.917,.064,.701],[.903,.154,.649],[.879,.249,.688],[.817,.322,.696],[.719,.347,.719],[.627,.353,.735],[.546,.357,.751],[.47,.358,.766],[.394,.358,.775],[.312,.356,.790],[.217,.353,.802],[.096,.349,.802],[.09,.229,.814],[.09,.132,.821],[.09,.051,.825],[.09,-.025,.806],[.091,-.1,.763],[.109,-.174,.760],[.138,-.247,.782],[.174,-.321,.829],[.231,-.383,.861],[.316,-.396,.857],[.396,-.399,.847],[.47,-.399,.829],[.544,-.397,.806],[.623,-.393,.806],[.711,-.386,.782],[.812,-.367,.751],[.87,-.292,.735],[.888,-.198,.727],[.899,-.11,.719]]
+  ];
+  const arms=[
+    [[-.924,.083,.60],[-.939,.031,.45],[-.955,.016,.30],[-.967,-.015,.15],[-.971,-.049,0],[-.979,-.05,-.15],[-.971,-.08,-.30],[-.959,-.128,-.45],[-.939,-.187,-.60],[-.9,-.279,-.75],[-.845,-.35,-.90]],
+    [[.884,.083,.60],[.904,.057,.45],[.916,-.004,.30],[.924,-.008,.15],[.931,-.046,0],[.939,-.072,-.15],[.931,-.09,-.30],[.916,-.143,-.45],[.9,-.193,-.60],[.861,-.279,-.75],[.805,-.348,-.90]]
+  ];
+  const frame={p:[],i:[]},lens={p:[],i:[]},scalp=parts[0].pos;
+  const fitX=x=>x*.41-.035,fitY=y=>y*.40+.325;
+  const faceZ=(x,y)=>{
+    let max=-1;
+    for(let k=0;k<scalp.length;k+=3){
+      if(Math.abs(scalp[k]-x)<.027&&Math.abs(scalp[k+1]-y)<.027)
+        max=Math.max(max,scalp[k+2]);
+    }
+    return max;
+  };
+  // Wrap the outer rims toward the temples; lift only where needed for the
+  // existing nose, brows and cheek surface, not uniformly away from the face.
+  const opticalZ=(x,y,z=.80)=>Math.max(
+    .468-.147*Math.pow(Math.min(1,Math.abs(x+.035)/.395),1.85)+.105*(z-.80),
+    faceZ(x,y)+.029);
+  const fit=(p)=>{const x=fitX(p[0]),y=fitY(p[1]);return [x,y,opticalZ(x,y,p[2])];};
+  const put=(target,p)=>{target.p.push(...p);return target.p.length/3-1;};
+  const quads=(target,start,rows,cols,loopRows)=>{
+    for(let i=0;i<(loopRows?rows:rows-1);i++)for(let k=0;k<cols;k++){
+      const a=start+i*cols+k,b=start+((i+1)%rows)*cols+k,c=start+i*cols+(k+1)%cols,d=start+((i+1)%rows)*cols+(k+1)%cols;
+      target.i.push(a,b,c,b,d,c);
+    }
+  };
+  const tube=(path,ry,rz)=>{
+    const start=frame.p.length/3,N=10;
+    for(let i=0;i<path.length;i++){
+      const a=path[Math.max(0,i-1)],b=path[Math.min(path.length-1,i+1)];
+      const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],len=Math.hypot(dx,dy,dz)||1;
+      const t=[dx/len,dy/len,dz/len],u0=[0,1,0],dot=t[1];
+      const u=u0.map((v,k)=>v-dot*t[k]),un=Math.hypot(...u)||1;
+      for(let k=0;k<3;k++)u[k]/=un;
+      const v=[u[1]*t[2]-u[2]*t[1],u[2]*t[0]-u[0]*t[2],u[0]*t[1]-u[1]*t[0]];
+      const taper=i===path.length-1?.52:1;
+      for(let q=0;q<N;q++){const a=q*2*Math.PI/N;
+        put(frame,path[i].map((p,k)=>p+taper*(u[k]*ry*Math.cos(a)+v[k]*rz*Math.sin(a))));
+      }
+    }
+    quads(frame,start,path.length,N,false);
+    for(const [i,reverse] of [[0,true],[path.length-1,false]]){
+      const c=put(frame,path[i]);
+      for(let k=0;k<N;k++){
+        const a=start+i*N+k,b=start+i*N+(k+1)%N;
+        frame.i.push(c,reverse?b:a,reverse?a:b);
+      }
+    }
+  };
+  for(let side=0;side<2;side++){
+    const center=[fitX(side===0?-.49:.47),fitY(-.025)],outer=outlines[side].map(fit);
+    const inner=outer.map(p=>{
+      const x=center[0]+(p[0]-center[0])*.83,y=center[1]+(p[1]-center[1])*.80;
+      return [x,y,opticalZ(x,y)];
+    });
+    const start=frame.p.length/3,N=10;
+    for(let i=0;i<outer.length;i++){
+      const a=outer[i],b=inner[i];
+      for(let q=0;q<N;q++){
+        const phi=2*Math.PI*q/N,c=Math.cos(phi),s=Math.sin(phi);
+        put(frame,[(a[0]+b[0])*.5+(a[0]-b[0])*.5*c,
+          (a[1]+b[1])*.5+(a[1]-b[1])*.5*c,
+          (a[2]+b[2])*.5+(a[2]-b[2])*.5*c+.019*s]);
+      }
+    }
+    quads(frame,start,outer.length,N,true);
+    // One thin transparent surface per lens, curved to the rim, no duplicate
+    // front/back fill that would unnecessarily darken the eyes.
+    const M=inner.length,lc=put(lens,[...center,opticalZ(...center)-.004]),steps=5,ls=lens.p.length/3;
+    for(let r=1;r<=steps;r++)for(const p of inner){
+      const a=r/steps,x=center[0]+(p[0]-center[0])*a,y=center[1]+(p[1]-center[1])*a;
+      const z=r===steps?p[2]-.004:opticalZ(x,y)-.004;
+      put(lens,[x,y,z]);
+    }
+    for(let k=0;k<M;k++)lens.i.push(lc,ls+k,ls+(k+1)%M);
+    for(let r=0;r<steps-1;r++)for(let k=0;k<M;k++){
+      const a=ls+r*M+k,b=ls+r*M+(k+1)%M,c=a+M,d=b+M;
+      lens.i.push(a,c,b,b,c,d);
+    }
+    const hinge=outer[side===0?14:2].slice();
+    hinge[0]=hinge[0]*.94+center[0]*.06;
+    const path=[hinge,...arms[side].map(p=>[fitX(p[0]),fitY(p[1])+.020,.30+(p[2]-.60)*.40])];
+    tube(path,.022,.014);
+  }
+  // Curved nose bridge retains the uploaded pair's broad upper connector.
+  const bridge=[];
+  for(let k=0;k<=8;k++){
+    const a=k/8,x=fitX(-.15+.30*a),y=fitY(.185+.07*Math.sin(Math.PI*a));
+    bridge.push([x,y,opticalZ(x,y,.86)+.004]);
+  }
+  tube(bridge,.033,.018);
+  // Export both optical surfaces as rigid children of the animated Head joint.
+  function opticalPart(geometry,mat){
+    const pos=Float32Array.from(geometry.p),normal=new Float32Array(pos.length);
+    for(let k=0;k<geometry.i.length;k+=3){
+      const a=geometry.i[k]*3,b=geometry.i[k+1]*3,c=geometry.i[k+2]*3;
+      const x=pos[b]-pos[a],y=pos[b+1]-pos[a+1],z=pos[b+2]-pos[a+2];
+      const X=pos[c]-pos[a],Y=pos[c+1]-pos[a+1],Z=pos[c+2]-pos[a+2];
+      const n=[y*Z-z*Y,z*X-x*Z,x*Y-y*X];
+      for(const p of [a,b,c])for(let d=0;d<3;d++)normal[p+d]+=n[d];
+    }
+    const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+    for(let k=0;k<pos.length;k+=3){
+      const l=Math.hypot(normal[k],normal[k+1],normal[k+2])||1;
+      for(let d=0;d<3;d++){
+        normal[k+d]/=l;
+        pos[k+d]=pos[k+d]*.34+[-.006,.643,-.031][d]-bind[d];
+        min[d]=Math.min(min[d],pos[k+d]);max[d]=Math.max(max[d],pos[k+d]);
+      }
+    }
+    const indices=Uint16Array.from(geometry.i),count=pos.length/3;
+    return {material:mat,indices:addAccessor(new Uint8Array(indices.buffer),{type:'SCALAR',componentType:5123,count:indices.length}),
+      attributes:{POSITION:addAccessor(new Uint8Array(pos.buffer),{type:'VEC3',componentType:5126,count,min,max}),
+        NORMAL:addAccessor(new Uint8Array(normal.buffer),{type:'VEC3',componentType:5126,count})}};
+  }
+  fixedParts.push(opticalPart(frame,glassesFrame),opticalPart(lens,glassesLens));
   if(!hairPart||!neckPart) throw Error('Barbara hair or neck surface missing');
   j.meshes[0].primitives=[barbaraBody,hairPart,neckPart];
   delete j.meshes[0].weights;
