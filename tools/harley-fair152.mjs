@@ -2,7 +2,7 @@
 // Fit local quadratic patches on connected geometry, with feathered boundaries.
 export function fairHarleyPosterior(input) {
  const b=Buffer.from(input),l=b.readUInt32LE(12),j=JSON.parse(b.subarray(20,20+l).toString('utf8'));
- if(j.extras?.posteriorFairingRevision===156)return b;
+ if(j.extras?.posteriorFairingRevision===157)return b;
  if(j.extras?.sculptRevision!==37)throw Error('Unexpected Harley sculpt revision');
  const bin=Buffer.from(b.subarray(28+l)),original=Buffer.from(bin),d=new DataView(bin.buffer,bin.byteOffset,bin.byteLength);
  const p=j.meshes[0].primitives.find(p=>j.materials[p.material]?.name==='Fitted body skin');
@@ -181,12 +181,53 @@ export function fairHarleyPosterior(input) {
  const movedSet=new Set(moved);
  for(const i of paired.keys())if(!movedSet.has(i))moved.push(i);
  console.log(JSON.stringify({shoulderRim156:{boundaryEdges:rim.length,matchedVertices:paired.size,rejected:seamBad}}));
+ // Local outlier removal on the rear hip surface. Keep the established contour
+ // and use a connected quadratic fit; never average across the center seam.
+ const detailBase=q.map(v=>v.slice()), detailNormals=normals(detailBase);
+ const detailWeights=detailBase.map(([x,y,z],i)=>{
+   const side=Math.abs(x+.008),right=x<-.008?1:.60;
+   return right*jointWeight(i,/^(Pelvis|Thigh|HipSoft)/)*band(y,-.36,.18,.065)*smooth((-.025-z)/.055)*smooth((side-.025)/.03)*smooth((.25-side)/.04);
+ });
+ const detailTargets=detailWeights.map((w,i)=>w>.02?i:-1).filter(i=>i>=0);
+ for(const i of detailTargets){
+   const seen=new Set([i]),queue=[i],ns=[];
+   for(let a=0;a<queue.length;a++)for(const k of adj[queue[a]]){
+     if(seen.has(k))continue;seen.add(k);
+     if((detailBase[k][0]+.008)*(detailBase[i][0]+.008)<0||len(sub(detailBase[k],detailBase[i]))>R)continue;
+     queue.push(k);if(dot(detailNormals[i],detailNormals[k])>.30)ns.push(k);
+   }
+   near.set(i,ns);
+ }
+ const detailError=v=>{const n=normals(v);return Math.sqrt(detailTargets.reduce((s,i)=>s+detailWeights[i]*residual(i,v,n)**2,0)/Math.max(1,detailTargets.reduce((s,i)=>s+detailWeights[i],0)))};
+ const detailBefore=detailError(q);
+ for(let pass=0;pass<8;pass++){
+   const n=normals(q),next=q.map(v=>v.slice());
+   for(const i of detailTargets){
+     const w=detailWeights[i],r=residual(i,q,n);
+     const delta=clamp(r,-.005,.005)*w*.82;
+     const d=sub(plus(q[i],mul(n[i],delta)),detailBase[i]);
+     next[i]=plus(detailBase[i],mul(d,Math.min(1,.008*w/Math.max(len(d),1e-15))));
+   }
+   q=next;
+ }
+ const detailBad=f=>{const a=faceCross(detailBase,f),b=faceCross(q,f);return len(a)>1e-10&&(dot(a,b)<.35*dot(a,a)||len(b)<.35*len(a))};
+ for(let pass=0;pass<12;pass++){
+   const unsafe=new Set();
+   for(const f of faces)if(f.some(i=>detailWeights[i]>.02)&&detailBad(f))for(const i of f)if(detailWeights[i]>.02)unsafe.add(i);
+   if(!unsafe.size)break;
+   for(const i of unsafe)q[i]=plus(detailBase[i],mul(sub(q[i],detailBase[i]),.4));
+ }
+ const detailUnsafe=faces.filter(f=>f.some(i=>detailWeights[i]>.02)&&detailBad(f)).length,detailAfter=detailError(q);
+ if(detailUnsafe||!Number.isFinite(detailAfter)||detailAfter>detailBefore)q=detailBase;
+ const detailMoved=detailTargets.filter(i=>len(sub(q[i],detailBase[i]))>1e-6),known=new Set(moved);
+ for(const i of detailMoved)if(!known.has(i))moved.push(i);
+ console.log(JSON.stringify({localSurface157:{moved:detailMoved.length,before:detailBefore,after:q===detailBase?detailBefore:detailAfter,unsafeFaces:detailUnsafe,accepted:q!==detailBase}}));
  const n=normals(q),affected=new Set(moved);for(let i of moved)for(let k of adj[i])affected.add(k);
  // Only geometry is edited; derive lighting normals from the final triangles.
  for(let i of moved)for(let v of members[i])for(let k=0;k<3;k++)P.set(v,k,q[i][k]);
  for(let i of affected)for(let v of members[i]){let old=[N.get(v,0),N.get(v,1),N.get(v,2)];if(dot(old,n0[i])>.4)for(let k=0;k<3;k++)N.set(v,k,n[i][k]);}
  P.a.min=[Infinity,Infinity,Infinity];P.a.max=[-Infinity,-Infinity,-Infinity];for(let i=0;i<P.a.count;i++)for(let k=0;k<3;k++){let v=P.get(i,k);P.a.min[k]=Math.min(P.a.min[k],v);P.a.max[k]=Math.max(P.a.max[k],v)}
  const ranges=[P,N].map(a=>[a.off,a.off+(a.a.count-1)*a.st+a.w*a.sz]);for(let i=0;i<bin.length;i++)if(bin[i]!==original[i]&&!ranges.some(([a,b])=>i>=a&&i<b))throw Error('Non geometry bytes changed');
- j.extras.posteriorFairingRevision=156;const raw=Buffer.from(JSON.stringify(j),'utf8'),jl=(raw.length+3)&~3,out=Buffer.alloc(28+jl+bin.length);b.copy(out,0,0,12);out.writeUInt32LE(out.length,8);out.writeUInt32LE(jl,12);out.writeUInt32LE(0x4e4f534a,16);out.fill(32,20,20+jl);raw.copy(out,20);out.writeUInt32LE(bin.length,20+jl);out.writeUInt32LE(0x004e4942,24+jl);bin.copy(out,28+jl);
+ j.extras.posteriorFairingRevision=157;const raw=Buffer.from(JSON.stringify(j),'utf8'),jl=(raw.length+3)&~3,out=Buffer.alloc(28+jl+bin.length);b.copy(out,0,0,12);out.writeUInt32LE(out.length,8);out.writeUInt32LE(jl,12);out.writeUInt32LE(0x4e4f534a,16);out.fill(32,20,20+jl);raw.copy(out,20);out.writeUInt32LE(bin.length,20+jl);out.writeUInt32LE(0x004e4942,24+jl);bin.copy(out,28+jl);
  console.log(JSON.stringify({posteriorFairing152:{moved:moved.length,before,after,rms,max,flippedOrCollapsedFaces:bad,otherBinaryDataUnchanged:true}}));return out;
 }
