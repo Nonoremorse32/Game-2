@@ -471,12 +471,12 @@ function fixedBaseClothing(mount,actor,prefix,stature){
         const lower=harley
           ? yy>=.33&&yy<=.55&&ax<.185
           : yy>=.285&&yy<=.57&&ax<.20;
-        const upper=harley
+        const upperCut=harley
           ? female&&((yy>=.565&&yy<=.75&&ax<.18)
             ||(yy>.72&&yy<.833&&ax>.090&&ax<.123))
           : yy>=.535&&yy<=.815&&ax<.20;
         const shorts=lower&&(harley||!ji||!jw||!lowerBones.size||hips>.22);
-        const top=upper&&(harley||!ji||!jw||!upperBones.size||torso>.25);
+        const top=upperCut&&(harley||!ji||!jw||!upperBones.size||torso>.25);
         if(shorts||top)cut.push(a,b,d);
       }
       if(!cut.length)continue;
@@ -527,7 +527,7 @@ function fixedBaseClothing(mount,actor,prefix,stature){
         layer.setVerticesData(VK.ColorKind,colors,false,4);
       }
       layer.isPickable=false;layer.setEnabled(true);
-      if(harley)console.info('Harley outfit 164',{source:source.name,triangles:cut.length/3,enabled:layer.isEnabled(),subMeshes:layer.subMeshes.length});
+      if(harley)console.info('Harley outfit 165',{source:source.name,triangles:cut.length/3,enabled:layer.isEnabled(),subMeshes:layer.subMeshes.length});
     }
   }catch(error){console.warn('Fixed base clothing could not be created',prefix,error);for(const layer of overlays)layer.dispose();overlays.length=0;fabric?.dispose();fabric=null;}
   return {set(){for(const layer of overlays)layer.setEnabled(true);},dispose(){for(const layer of overlays)layer.dispose();fabric?.dispose();},count:overlays.length};
