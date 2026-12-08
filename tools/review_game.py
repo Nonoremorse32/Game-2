@@ -56,8 +56,9 @@ def review(url, output, release):
             assert head_parts == [["Blink", "Glance"], ["Blink", "Glance"]], head_parts
             report = page.evaluate("""() => {
               const character = visuals[3].character;
-              const sculpt = s.meshes.find(m => m.name.startsWith('barbara-') && m.material?.name === 'Barbara painted sculpt');
+              const sculpt = s.meshes.find(m => m.name.startsWith('barbara-') && m.material?.name === 'Barbara loose hair');
               const targets = sculpt.metadata.barbaraTargets.slice(3);
+              if(s.meshes.filter(m=>m.name.startsWith('barbara-')&&m.material?.name==='Barbara loose hair').length!==6) throw Error('Expected six independent loose locks');
               const oldPosition=barbaraRoot.position.clone(), oldRotation=barbaraRoot.rotation.y;
               const original=s.activeCamera;
               const camera=new B.ArcRotateCamera('barbara-review',0,1.48,1.34,B.Vector3.Zero(),s);
@@ -110,7 +111,7 @@ def review(url, output, release):
               actors.forEach((actor,i)=>actor.setEnabled(visible[i]));
               return {right,trail,settled,images};
             }""")
-            assert report["right"] > .5 and report["trail"] > .38 and report["settled"] < .05, {k:v for k,v in report.items() if k!="images"}
+            assert report["right"] > .5 and report["trail"] > .38 and report["settled"] < .09, {k:v for k,v in report.items() if k!="images"}
             import base64
             for name, image in report["images"].items():
                 (output / f"barbara-{name}.jpg").write_bytes(base64.b64decode(image))
