@@ -426,7 +426,86 @@ function plantWalkingFeet(scene, actor, joints) {
 }
 
 // Default outfits replace the old shared underwear layer.
+// Independent sewn costume meshes, built from fitted surface samples rather than
+// cloning a body mesh or reusing its index buffer. Interpolate skin weights at
+// the garment's cut edges so the new vertices follow the same rig.
+function makeHarleyCostume(mount,prefix){
+  const VK=B.VertexBuffer, layers=[], materials=[];
+  const candidates=mount.getChildMeshes().filter(m=>m instanceof B.Mesh&&m.skeleton&&m.getTotalVertices()>100);
+  const source=candidates.find(m=>/fitted body skin/i.test(m.material?.name||''))||
+    candidates.filter(m=>!/hair|face|eye|mouth|teeth/i.test(m.material?.name||'')).sort((a,b)=>b.getTotalVertices()-a.getTotalVertices())[0];
+  if(!source)throw Error('Harley costume fitting surface missing');
+  const p=source.getVerticesData(VK.PositionKind),n=source.getVerticesData(VK.NormalKind);
+  const j=source.getVerticesData(VK.MatricesIndicesKind),w=source.getVerticesData(VK.MatricesWeightsKind),idx=source.getIndices();
+  if(!p||!n||!j||!w||!idx)throw Error('Harley costume fitting attributes missing');
+  const names=new Map(source.skeleton.bones.map((b,i)=>[b.getIndex()>=0?b.getIndex():i,b.name]));
+  const sample=i=>({p:Array.from(p.slice(i*3,i*3+3)),n:Array.from(n.slice(i*3,i*3+3)),weights:new Map(Array.from({length:4},(_,k)=>[j[i*4+k],w[i*4+k]]).filter(e=>e[1]>0))});
+  function mix(a,b,t){
+    const weights=new Map();
+    for(const [k,v] of a.weights)weights.set(k,(weights.get(k)||0)+v*(1-t));
+    for(const [k,v] of b.weights)weights.set(k,(weights.get(k)||0)+v*t);
+    return {p:a.p.map((v,k)=>v+(b.p[k]-v)*t),n:a.n.map((v,k)=>v+(b.n[k]-v)*t),weights};
+  }
+  function clip(poly,plane){
+    const out=[];
+    for(let i=0;i<poly.length;i++){
+      const a=poly[i],b=poly[(i+1)%poly.length],da=plane(a.p),db=plane(b.p);
+      if(da>=0)out.push(a);
+      if((da>=0)!==(db>=0))out.push(mix(a,b,da/(da-db)));
+    }
+    return out;
+  }
+  const red=[.52,.016,.034],dark=[.018,.021,.032],trim=[.72,.031,.045];
+  const specs=[
+    {name:'bodice',lo:.18,hi:.47,allowed:/Spine|Chest|Neck|UpperArm/,color:(x,y,z)=>{
+      const edge=y<.191||y>.458;
+      return edge?trim:x<-.008?red:dark;
+    }},
+    {name:'shorts',lo:-.27,hi:.125,allowed:/Pelvis|Spine|HipSoft|Thigh/,color:(x,y,z)=>{
+      const a=Math.abs(x+.008);
+      const diamond=Math.abs((a-.115)/.029)+Math.abs((y-.035)/.04);
+      return y>.111||y<-.255?dark:a<.048||diamond<1?red:dark;
+    }}
+  ];
+  for(const spec of specs){
+    const positions=[],normals=[],colors=[],joints=[],weights=[],indices=[],keys=new Map();
+    const mat=new B.PBRMaterial(prefix+'harlequin-costume-'+spec.name,s);
+    mat.albedoColor=new B.Color3(1,1,1);mat.metallic=0;mat.roughness=.75;mat.backFaceCulling=false;
+    materials.push(mat);
+    function add(v){
+      const length=Math.hypot(...v.n)||1,normal=v.n.map(a=>a/length);
+      const point=v.p.map((a,k)=>a+normal[k]*.006);
+      const key=point.map(a=>Math.round(a*1e6)).join(':');
+      if(keys.has(key))return keys.get(key);
+      const id=positions.length/3;keys.set(key,id);positions.push(...point);normals.push(...normal);
+      colors.push(...spec.color(...v.p),1);
+      const ranked=[...v.weights].sort((a,b)=>b[1]-a[1]).slice(0,4),total=ranked.reduce((sum,e)=>sum+e[1],0)||1;
+      for(let k=0;k<4;k++){joints.push(ranked[k]?.[0]||0);weights.push((ranked[k]?.[1]||0)/total)}
+      return id;
+    }
+    for(let i=0;i<idx.length;i+=3){
+      let poly=[sample(idx[i]),sample(idx[i+1]),sample(idx[i+2])];
+      const region=poly.reduce((sum,v)=>sum+[...v.weights].reduce((z,[k,a])=>z+(spec.allowed.test(names.get(k)||'')?a:0),0),0)/3;
+      if(region<.25)continue;
+      for(const plane of [v=>v[1]-spec.lo,v=>spec.hi-v[1],v=>v[0]+.245,v=>.23-v[0]]){
+        poly=clip(poly,plane);if(poly.length<3)break;
+      }
+      if(poly.length<3)continue;
+      const a=add(poly[0]);for(let k=1;k+1<poly.length;k++){const b=add(poly[k]),d=add(poly[k+1]);if(a!==b&&a!==d&&b!==d)indices.push(a,b,d)}
+    }
+    if(indices.length<300){mat.dispose();throw Error('Empty Harley '+spec.name+' garment');}
+    const mesh=new B.Mesh(prefix+'garment-'+spec.name,s);
+    mesh.parent=source.parent;mesh.position.copyFrom(source.position);mesh.scaling.copyFrom(source.scaling);
+    if(source.rotationQuaternion)mesh.rotationQuaternion=source.rotationQuaternion.clone();else mesh.rotation.copyFrom(source.rotation);
+    const data=new B.VertexData();data.positions=positions;data.normals=normals;data.colors=colors;data.indices=indices;data.matricesIndices=joints;data.matricesWeights=weights;data.applyToMesh(mesh);
+    mesh.skeleton=source.skeleton;mesh.numBoneInfluencers=4;mesh.material=mat;mesh.useVertexColors=true;mesh.hasVertexAlpha=false;mesh.isPickable=false;mesh.alwaysSelectAsActiveMesh=true;mesh.setEnabled(true);
+    layers.push(mesh);
+    console.info('Harley garment 166',{name:spec.name,vertices:positions.length/3,triangles:indices.length/3});
+  }
+  return {set(){for(const mesh of layers)mesh.setEnabled(true)},dispose(){for(const mesh of layers)mesh.dispose();for(const mat of materials)mat.dispose()},count:layers.length};
+}
 function fixedBaseClothing(mount,actor,prefix,stature){
+  if(prefix==='third-')return makeHarleyCostume(mount,prefix);
   const overlays=[];
   let fabric=null;
   const VK=B.VertexBuffer;
@@ -468,14 +547,14 @@ function fixedBaseClothing(mount,actor,prefix,stature){
         const ax=Math.abs(xx), zz=(z[a]+z[b]+z[d])/3;
         // The supplied sculpt is a single fused, thigh-cropped character.
         // Refit the costume silhouette onto Harley's existing full rig.
-        const lower=harley
+        const lowerCut=harley
           ? yy>=.33&&yy<=.55&&ax<.185
           : yy>=.285&&yy<=.57&&ax<.20;
         const upperCut=harley
           ? female&&((yy>=.565&&yy<=.75&&ax<.18)
             ||(yy>.72&&yy<.833&&ax>.090&&ax<.123))
           : yy>=.535&&yy<=.815&&ax<.20;
-        const shorts=lower&&(harley||!ji||!jw||!lowerBones.size||hips>.22);
+        const shorts=lowerCut&&(harley||!ji||!jw||!lowerBones.size||hips>.22);
         const top=upperCut&&(harley||!ji||!jw||!upperBones.size||torso>.25);
         if(shorts||top)cut.push(a,b,d);
       }

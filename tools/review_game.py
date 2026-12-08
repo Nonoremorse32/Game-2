@@ -48,12 +48,12 @@ def review(url, output, release):
         expect(page.locator("#status")).to_contain_text(expected_status, timeout=45_000)
         if release.get("harleyV2Path"):
             outfit = page.evaluate("""() => {
-              const layers=s.meshes.filter(m=>m.name.startsWith('third-fixed-base-')&&m.material?.name==='third-harlequin-costume');
+              const layers=s.meshes.filter(m=>m.name.startsWith('third-garment-')&&m.material?.name.startsWith('third-harlequin-costume-'));
               return {count:layers.length,enabled:layers.every(m=>m.isEnabled()&&m.isVisible&&m.visibility>0),
                 triangles:layers.reduce((n,m)=>n+(m.getIndices()?.length||0)/3,0),
                 skinned:layers.every(m=>!!m.skeleton), reported:visuals[2]?.character?.coverageCount};
             }""")
-            assert outfit["count"]>0 and outfit["enabled"] and outfit["triangles"]>100 and outfit["skinned"] and outfit["reported"]==outfit["count"], outfit
+            assert outfit["count"]==2 and outfit["enabled"] and outfit["triangles"]>100 and outfit["skinned"] and outfit["reported"]==outfit["count"], outfit
             print("Harley outfit render geometry:", outfit, flush=True)
         if release.get("barbaraHeadPath"):
             assert page.evaluate("actors.length === 4 && actors[3] === barbaraRoot && barbaraRoot.isEnabled() && !!visuals[3]?.character"), "Barbara was not spawned"
