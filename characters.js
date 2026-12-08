@@ -1669,7 +1669,7 @@ function buildBarbaraRig(donor, head) {
     const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
     for(let i=0;i<a.count;i++){
       const k=i*3,[x,y,z]=positions.subarray(k,k+3);
-      positions.set([x*.40-.014-bind[0],y*.40+.623-bind[1],z*.40+.003-bind[2]],k);
+      positions.set([x*.375-.014-bind[0],y*.375+.616-bind[1],z*.375+.003-bind[2]],k);
       if(loose) {
         const q=Math.max(0,Math.min(1,(.48-y)/.89));
         const bend=q*q*(3-2*q);
@@ -1692,7 +1692,7 @@ function buildBarbaraRig(donor, head) {
       if(source===undefined&&!pose) return {POSITION:zero};
       const morph=pose ? {data:new Uint8Array(pose.buffer),a:{type:'VEC3',componentType:5126,count:a.count}} : copyAccessor(source);
       const delta=new Float32Array(morph.data.buffer);
-      if(!pose) for(let i=0;i<delta.length;i++) delta[i]*=.40;
+      if(!pose) for(let i=0;i<delta.length;i++) delta[i]*=.375;
       const bounds=[Infinity,Infinity,Infinity], max=[-Infinity,-Infinity,-Infinity];
       for(let i=0;i<delta.length;i++){
         const k=i%3;
