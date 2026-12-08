@@ -185,8 +185,8 @@ def review(url, output, release):
                 browser.close()
                 return
         expect(page.locator("#view")).to_be_visible()
-        expect(page.locator("#release")).to_contain_text("Build " + release["version"])
-        expect(page.locator("#release")).to_contain_text(release["commit"][:7])
+        expect(page.locator("#release")).to_have_text(release["version"])
+        expect(page.locator("#release")).to_have_attribute("data-commit", release["commit"])
         page.evaluate("""() => {
           player.rotation.y = cam.alpha - Math.PI / 2;
           npc.position.set(0, 0, 1.9);

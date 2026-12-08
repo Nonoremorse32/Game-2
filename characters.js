@@ -1556,7 +1556,7 @@ function smoothHarleyTorso(buffer){
     for(const v of members[i])for(let k=0;k<4;k++)if(rx.test(names[J.get(v,k)]||''))sum+=W.get(v,k)/members[i].length;
     return smooth((sum-.15)/.55);
   };
-  const bakedPosterior=[152,153].includes(j.extras?.posteriorFairingRevision);
+  const bakedPosterior=[152,153,154].includes(j.extras?.posteriorFairingRevision);
   const posteriorProtection=unique.map(([x,y,z])=>bakedPosterior?band(y,-.28,.24,.055)*smooth((-.015-z)/.035):0);
   const hipMask=unique.map(([x,y,z],i)=>{
     if(bakedPosterior)return 0;

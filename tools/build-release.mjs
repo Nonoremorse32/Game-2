@@ -94,8 +94,8 @@ const characterPath = digestName('characters', 'js', characters);
 const motionPath = digestName('motion', 'js', motion);
 let html = replaceMarker(htmlSource, 'src="characters.js"', `src="${characterPath}"`);
 html = replaceMarker(html, 'src="motion.js"', `src="${motionPath}"`);
-html = replaceMarker(html, '<small id="release"></small>',
-  `<small id="release">Build ${version} · Commit ${commit.slice(0, 7)} · Model ${digest(model).slice(0, 8)} · Barbara ${digest(barbaraHead).slice(0, 8)}</small>`);
+html = replaceMarker(html, '<button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button>',
+  `<button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud" data-commit="${commit}" data-model="${digest(model)}" data-barbara="${digest(barbaraHead)}">${version}</button>`);
 
 const release = { version, commit, barbaraHeadPath, barbaraHeadSha256: digest(barbaraHead), modelPath, modelSha256: digest(model), harleyV2Path, harleyV2Sha256: digest(harleyV2), ...(ivyPath ? {ivyPath,ivySha256:digest(ivy)} : {}) };
 await rm('dist', { recursive: true, force: true });
