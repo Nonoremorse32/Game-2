@@ -1482,6 +1482,74 @@ function paintHarleyV2(buffer){
   console.info('Harley V2 paint',{faceCount,hairCount,texture:1024});return encodeRigGLB(j,out).buffer;
 }
 
+// Mild volume-preserving upper torso surface cleanup, applied only to
+// Harley's display copy; the donor asset, skinning and animation stay intact.
+function smoothHarleyTorso(buffer){
+  const {json:j,bin:source}=readRigGLB(buffer);
+  const p=j.meshes?.[0]?.primitives.find(p=>j.materials?.[p.material]?.name==='Fitted body skin');
+  if(!p||p.indices===undefined)return buffer;
+  const a=j.accessors[p.attributes.POSITION],n=j.accessors[p.attributes.NORMAL],ix=j.accessors[p.indices];
+  if(!a||!n||a.componentType!==5126||n.componentType!==5126||a.count!==n.count||a.sparse||n.sparse||ix.sparse)return buffer;
+  const bin=source.slice(),dv=new DataView(bin.buffer);
+  function reader(a,width){
+    const v=j.bufferViews[a.bufferView],sz={5121:1,5123:2,5125:4,5126:4}[a.componentType],base=(v.byteOffset||0)+(a.byteOffset||0),stride=v.byteStride||width*sz;
+    return {get(i,k=0){const q=base+i*stride+k*sz;return a.componentType===5126?dv.getFloat32(q,true):a.componentType===5125?dv.getUint32(q,true):a.componentType===5123?dv.getUint16(q,true):dv.getUint8(q);},set(i,k,x){dv.setFloat32(base+i*stride+k*sz,x,true);}};
+  }
+  const P=reader(a,3),N=reader(n,3),I=reader(ix,1),smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
+  const map=new Map(),unique=[],members=[],ids=new Uint32Array(a.count);
+  for(let i=0;i<a.count;i++){
+    const v=[P.get(i,0),P.get(i,1),P.get(i,2)],key=v.map(x=>Math.round(x*1e6)).join(':');
+    if(!map.has(key)){map.set(key,unique.length);unique.push(v);members.push([]);}
+    ids[i]=map.get(key);members[ids[i]].push(i);
+  }
+  const neighbors=unique.map(()=>new Set()),faces=[];
+  for(let i=0;i+2<ix.count;i+=3){
+    const f=[ids[I.get(i)],ids[I.get(i+1)],ids[I.get(i+2)]];
+    if(new Set(f).size!==3)continue;
+    faces.push(f);
+    for(let k=0;k<3;k++){neighbors[f[k]].add(f[(k+1)%3]);neighbors[f[k]].add(f[(k+2)%3]);}
+  }
+  const mask=unique.map(([x,y])=>smooth((y-.20)/.07)*smooth((.49-y)/.07)*smooth((.19-Math.abs(x-.009))/.055));
+  let cur=unique.map(v=>v.slice());
+  for(const strength of [.31,-.29,.31,-.29]){
+    const next=cur.map(v=>v.slice());
+    for(let i=0;i<cur.length;i++){
+      if(!mask[i]||neighbors[i].size<3)continue;
+      const avg=[0,0,0];
+      for(const k of neighbors[i])for(let d=0;d<3;d++)avg[d]+=cur[k][d]/neighbors[i].size;
+      for(let d=0;d<3;d++)next[i][d]+=strength*mask[i]*(avg[d]-cur[i][d]);
+    }
+    cur=next;
+  }
+  const moved=new Set();
+  for(let i=0;i<cur.length;i++){
+    const delta=cur[i].map((x,k)=>x-unique[i][k]),len=Math.hypot(...delta);
+    if(len<1e-7){cur[i]=unique[i];continue;}
+    cur[i]=unique[i].map((x,k)=>x+delta[k]*Math.min(1,.003/len));moved.add(i);
+    for(const v of members[i])for(let k=0;k<3;k++)P.set(v,k,cur[i][k]);
+  }
+  const normal=unique.map(()=>[0,0,0]),affected=new Set(moved);
+  for(const i of moved)for(const k of neighbors[i])affected.add(k);
+  for(const [i,k,l] of faces){
+    const u=cur[k].map((x,d)=>x-cur[i][d]),v=cur[l].map((x,d)=>x-cur[i][d]);
+    const f=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+    for(const q of [i,k,l])if(affected.has(q))for(let d=0;d<3;d++)normal[q][d]+=f[d];
+  }
+  for(const i of affected){
+    const m=Math.hypot(...normal[i]);if(m<1e-10)continue;
+    const target=normal[i].map(x=>x/m);
+    for(const v of members[i]){
+      const old=[N.get(v,0),N.get(v,1),N.get(v,2)];
+      if(old.reduce((s,x,k)=>s+x*target[k],0)<.4)continue;
+      const w=.50*mask[i],blend=old.map((x,k)=>x*(1-w)+target[k]*w),l=Math.hypot(...blend)||1;
+      for(let k=0;k<3;k++)N.set(v,k,blend[k]/l);
+    }
+  }
+  a.min=[Infinity,Infinity,Infinity];a.max=[-Infinity,-Infinity,-Infinity];
+  for(let i=0;i<a.count;i++)for(let k=0;k<3;k++){const x=P.get(i,k);a.min[k]=Math.min(a.min[k],x);a.max[k]=Math.max(a.max[k],x);}
+  console.info('Harley upper torso surface cleanup',{vertices:moved.size});
+  return encodeRigGLB(j,bin).buffer;
+}
 let harleyCandidateToken=0;
 async function loadHarleyCandidate(buffer,persist=true){
   if(!activeCharacters?.replaceThird||!harleyRigURL)throw Error('Wait for the game to finish loading');
@@ -1490,7 +1558,7 @@ async function loadHarleyCandidate(buffer,persist=true){
   try{
     statusLine.textContent='Fitting Harley V2 locally…';
     const response=await fetch(harleyRigURL);if(!response.ok)throw Error('Animation template unavailable');
-    const rig=await response.arrayBuffer(),fitted=await currentHarleySculpt(buffer,rig),animated=attachHarleyClips(refinePartnerRig(fitted,'harley-v2'),rig);
+    const rig=await response.arrayBuffer(),fitted=await currentHarleySculpt(buffer,rig),animated=attachHarleyClips(refinePartnerRig(smoothHarleyTorso(fitted),'harley-v2'),rig);
     if(token!==harleyCandidateToken||owner!==activeCharacters)return;
     url=URL.createObjectURL(new Blob([animated],{type:'model/gltf-binary'}));
     asset=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');
