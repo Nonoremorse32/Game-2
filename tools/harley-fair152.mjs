@@ -2,7 +2,7 @@
 // Fit local quadratic patches on connected geometry, with feathered boundaries.
 export function fairHarleyPosterior(input) {
  const b=Buffer.from(input),l=b.readUInt32LE(12),j=JSON.parse(b.subarray(20,20+l).toString('utf8'));
- if(j.extras?.posteriorFairingRevision===184)return b;
+ if(j.extras?.posteriorFairingRevision===185)return b;
  if(j.extras?.sculptRevision!==37)throw Error('Unexpected Harley sculpt revision');
  const bin=Buffer.from(b.subarray(28+l)),original=Buffer.from(bin),d=new DataView(bin.buffer,bin.byteOffset,bin.byteLength);
  const p=j.meshes[0].primitives.find(p=>j.materials[p.material]?.name==='Fitted body skin');
@@ -386,12 +386,77 @@ export function fairHarleyPosterior(input) {
    sculptReport.push({region:sculptNames[region],selected:selected.length,moved:changed.length,before,after:q===start?before:after,unsafeFaces,accepted:q!==start});
  }
  console.log(JSON.stringify({bodySculpt184:sculptReport}));
+ // Second-pass geometry repair for regions rejected by the roughness gate.
+ // Separate surface fairing from silhouette changes; line search each
+ // candidate against the original regional curvature and face quality.
+ const polishReport=[];
+ for(const region of [1,3,4]){
+   const start=q.map(v=>v.slice()),n0p=normals(start);
+   const masks=start.map(([x,y,z],i)=>{
+     const a=Math.abs(x+.008);
+     if(region===1)return jointWeight(i,/^(Spine|Chest|Neck|Shoulder|UpperArm)/)*band(y,.29,.55,.05)*band(a,.065,.30,.055);
+     if(region===3)return jointWeight(i,/^(Pelvis|Spine|Chest)/)*band(y,-.065,.235,.045)*band(a,.085,.235,.035)*smooth((Math.abs(n0p[i][0])-.15)/.55);
+     return jointWeight(i,/^Thigh/)*band(y,-.52,-.20,.045)*smooth((a-.035)/.035);
+   });
+   const selected=masks.map((w,i)=>w>.018?i:-1).filter(i=>i>=0);
+   for(const i of selected){
+     const seen=new Set([i]),queue=[i],ns=[];
+     for(let a=0;a<queue.length;a++)for(const k of adj[queue[a]]){
+       if(seen.has(k))continue;seen.add(k);
+       if(len(sub(start[k],start[i]))>R)continue;
+       if(region===4&&(start[k][0]+.008)*(start[i][0]+.008)<0)continue;
+       queue.push(k);if(dot(n0p[i],n0p[k])>.35)ns.push(k);
+     }
+     near.set(i,ns);
+   }
+   const metric=v=>{const n=normals(v);return Math.sqrt(selected.reduce((s,i)=>s+masks[i]*residual(i,v,n)**2,0)/Math.max(1,selected.reduce((s,i)=>s+masks[i],0)))};
+   const touched=faces.filter(f=>f.some(i=>masks[i]>.018));
+   const safe=v=>!touched.some(f=>{const a=faceCross(start,f),b=faceCross(v,f);return len(a)>1e-10&&(dot(a,b)<.4*dot(a,a)||len(b)<.4*len(a));});
+   const before=metric(start);let best=before,accepted=0;
+   // Prefer a verified reduction in physical surface irregularity.
+   for(let pass=0;pass<10;pass++){
+     const n=normals(q),current=q;
+     const steps=selected.map(i=>mul(n[i],clamp(residual(i,current,n),-.003,.003)*masks[i]));
+     let improved=false;
+     for(const gain of [.8,.4,.2,.1]){
+       const trial=current.map(v=>v.slice());
+       for(let k=0;k<selected.length;k++){
+         const i=selected[k],d=sub(plus(current[i],mul(steps[k],gain)),start[i]),cap=.005*masks[i];
+         trial[i]=plus(start[i],mul(d,Math.min(1,cap/Math.max(len(d),1e-15))));
+       }
+       if(!safe(trial))continue;
+       const err=metric(trial);
+       if(Number.isFinite(err)&&err<best-1e-9){q=trial;best=err;accepted++;improved=true;break;}
+     }
+     if(!improved)break;
+   }
+   // Try a very broad shape correction only after the fairing is stable.
+   // Scale it back if it reintroduces folds or surface irregularities.
+   const fair=q;let shapeGain=0;
+   for(const gain of [1,.5,.25,.125]){
+     const trial=fair.map(v=>v.slice());
+     for(const i of selected){
+       const [x,y]=start[i],a=Math.abs(x+.008),sign=x<-.008?-1:1,w=masks[i];
+       let d=region===1?mul(n0p[i],.0016*w*gauss(a,.175,.08)*gauss(y,.435,.10)):
+         region===3?[sign*.0013*w*gauss(y,.11,.12),0,0]:
+         mul(n0p[i],.0012*w*gauss(y,-.34,.15));
+       trial[i]=plus(fair[i],mul(d,gain));
+     }
+     if(!safe(trial))continue;
+     const err=metric(trial);
+     if(Number.isFinite(err)&&err<=before*1.015+1e-9){q=trial;best=err;shapeGain=gain;break;}
+   }
+   const changed=selected.filter(i=>len(sub(q[i],start[i]))>1e-6),known=new Set(moved);
+   for(const i of changed)if(!known.has(i))moved.push(i);
+   polishReport.push({region:sculptNames[region],selected:selected.length,moved:changed.length,before,after:best,fairingPasses:accepted,shapeGain,safe:safe(q)});
+ }
+ console.log(JSON.stringify({bodyPolish185:polishReport}));
  const n=normals(q),affected=new Set(moved);for(let i of moved)for(let k of adj[i])affected.add(k);
  // Only geometry is edited; derive lighting normals from the final triangles.
  for(let i of moved)for(let v of members[i])for(let k=0;k<3;k++)P.set(v,k,q[i][k]);
  for(let i of affected)for(let v of members[i]){let old=[N.get(v,0),N.get(v,1),N.get(v,2)];if(dot(old,n0[i])>.4)for(let k=0;k<3;k++)N.set(v,k,n[i][k]);}
  P.a.min=[Infinity,Infinity,Infinity];P.a.max=[-Infinity,-Infinity,-Infinity];for(let i=0;i<P.a.count;i++)for(let k=0;k<3;k++){let v=P.get(i,k);P.a.min[k]=Math.min(P.a.min[k],v);P.a.max[k]=Math.max(P.a.max[k],v)}
  const ranges=[P,N].map(a=>[a.off,a.off+(a.a.count-1)*a.st+a.w*a.sz]);for(let i=0;i<bin.length;i++)if(bin[i]!==original[i]&&!ranges.some(([a,b])=>i>=a&&i<b))throw Error('Non geometry bytes changed');
- j.extras.posteriorFairingRevision=184;const raw=Buffer.from(JSON.stringify(j),'utf8'),jl=(raw.length+3)&~3,out=Buffer.alloc(28+jl+bin.length);b.copy(out,0,0,12);out.writeUInt32LE(out.length,8);out.writeUInt32LE(jl,12);out.writeUInt32LE(0x4e4f534a,16);out.fill(32,20,20+jl);raw.copy(out,20);out.writeUInt32LE(bin.length,20+jl);out.writeUInt32LE(0x004e4942,24+jl);bin.copy(out,28+jl);
+ j.extras.posteriorFairingRevision=185;const raw=Buffer.from(JSON.stringify(j),'utf8'),jl=(raw.length+3)&~3,out=Buffer.alloc(28+jl+bin.length);b.copy(out,0,0,12);out.writeUInt32LE(out.length,8);out.writeUInt32LE(jl,12);out.writeUInt32LE(0x4e4f534a,16);out.fill(32,20,20+jl);raw.copy(out,20);out.writeUInt32LE(bin.length,20+jl);out.writeUInt32LE(0x004e4942,24+jl);bin.copy(out,28+jl);
  console.log(JSON.stringify({posteriorFairing152:{moved:moved.length,before,after,rms,max,flippedOrCollapsedFaces:bad,otherBinaryDataUnchanged:true}}));return out;
 }
