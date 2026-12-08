@@ -8,7 +8,7 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expre
   ]));
   // Hair follows the head, with a fixed root and independent angular inertia.
   const head = joints.get('Head');
-  const hair = (prefix === 'barbara-' ? [] : ['R','L']).map(side => {
+  const hair = ['R','L'].map(side => {
     const node = joints.get('Hair.' + side);
     if (!head || !node) return null;
     head.computeWorldMatrix(true);
@@ -436,79 +436,6 @@ function fixedBaseClothing(mount,actor,prefix,stature){
   return {set(on){for(const layer of overlays)layer.setEnabled(on);},dispose(){for(const layer of overlays)layer.dispose();fabric?.dispose();},count:overlays.length};
 }
 
-function prepareBarbaraVertexPoses(meshes) {
-  const positions=B.VertexBuffer.PositionKind;
-  const surfaces=[];
-  for(const mesh of meshes) {
-    if(!['Barbara painted sculpt','Barbara eyes','Barbara loose hair'].includes(mesh.material?.name)) continue;
-    const manager=mesh.morphTargetManager;
-    if(!manager) continue;
-    const base=Float32Array.from(mesh.getVerticesData(positions));
-    const targets=Array.from({length:manager.numTargets},(_,i)=>{
-      const source=manager.getTarget(i), vertices=source.getPositions();
-      const deltas=new Float32Array(base.length);
-      if(vertices) for(let k=0;k<base.length;k++) deltas[k]=vertices[k]-base[k];
-      return {name:source.name,influence:0,deltas};
-    });
-    mesh.morphTargetManager=null;
-    mesh.makeGeometryUnique();
-    mesh.setVerticesData(positions,base.slice(),true,3);
-    mesh.metadata={...mesh.metadata,barbaraTargets:targets};
-    surfaces.push({mesh,base,targets,buffer:base.slice(),last:targets.map(()=>0)});
-  }
-  return ()=>{
-    for(const {mesh,base,targets,buffer,last} of surfaces) {
-      if(!targets.some((target,i)=>Math.abs(target.influence-last[i])>.0008)) continue;
-      buffer.set(base);
-      for(let i=0;i<targets.length;i++){
-        const {influence,deltas}=targets[i];
-        last[i]=influence;
-        if(!influence) continue;
-        for(let k=0;k<buffer.length;k++) buffer[k]+=influence*deltas[k];
-      }
-      mesh.updateVerticesData(positions,buffer,false,false);
-    }
-  };
-}
-function barbaraHairMotion(meshes, actor) {
-  const locks=meshes.filter(mesh=>mesh.material?.name==='Barbara loose hair')
-    .map(mesh=>({poses:mesh.metadata.barbaraTargets,sweep:0,trail:0}));
-  if(!locks.length) return null;
-  let yaw=actor.rotation.y, turn=0, lift=0, forward=0, phase=0;
-  const position=actor.position.clone();
-  return (state,dt)=>{
-    if(dt<=0) return;
-    const heading=actor.rotation.y;
-    const delta=heading-yaw;
-    const step=actor.position.subtract(position);
-    position.copyFrom(actor.position);
-    yaw=heading;
-    if(step.lengthSquared()>.49) {
-      turn=lift=forward=0;
-      for(const lock of locks){lock.sweep=lock.trail=0;for(const pose of lock.poses)pose.influence=0;}
-      return;
-    }
-    const turnRate=Math.atan2(Math.sin(delta),Math.cos(delta))/dt;
-    const speed=(step.x*Math.sin(heading)+step.z*Math.cos(heading))/dt;
-    const desiredSpeed=state==='run' ? .65 : state==='walk' ? .36 : 0;
-    phase=(phase+dt*(state==='run'?11:state==='walk'?6:2))%(2*Math.PI);
-    const swing=(.06+.24*desiredSpeed)*Math.sin(phase);
-    const follow=(value,target,rate)=>target+(value-target)*Math.exp(-rate*dt);
-    forward=follow(forward,Math.max(desiredSpeed,Math.abs(speed)*.25),8);
-    turn=follow(turn,B.Scalar.Clamp(-turnRate*.48+swing,-1,1),8.5);
-    lift=follow(lift,Math.min(.78,forward),forward>lift?8:3.6);
-    for(const [index,lock] of locks.entries()){
-      const center=.55+.20*Math.abs(index-(locks.length-1)/2);
-      lock.sweep=follow(lock.sweep,turn,5+4*center);
-      lock.trail=follow(lock.trail,lift,4+3*center);
-      lock.poses[0].influence=Math.max(0,-lock.sweep);
-      lock.poses[1].influence=Math.max(0,lock.sweep);
-      lock.poses[2].influence=lock.trail*(1-.5*Math.abs(lock.sweep));
-    }
-  };
-}
-
-
 function instantiateActor(container, actor, prefix, custom, longHair = false, fittedPartner = false, stature = 1, naturalStance = false, relaxedArms = false, groundedWalk = false, expressiveGait = false, plantedWalk = false) {
   const instance = container.instantiateModelsToScene(name => prefix + name, false, {doNotInstantiate: true});
   const mount = new B.TransformNode(prefix + 'mount', s);
@@ -703,8 +630,6 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
       }
     }
   }
-  const applyBarbaraPoses = prefix === 'barbara-' ? prepareBarbaraVertexPoses(mount.getChildMeshes()) : null;
-  const updateBarbaraHair = prefix === 'barbara-' ? barbaraHairMotion(mount.getChildMeshes(),actor) : null;
   const face = mount.getChildMeshes().find(mesh =>
     ['Harley eye animation', 'Harley expression atlas'].includes(mesh.material?.name));
   const expressionAtlas = face?.material?.name?.endsWith('expression atlas') === true;
@@ -741,8 +666,6 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     pose(state, dt = .05, cadence = 1) {
       if (footPlant) footPlant.active = state === 'walk';
       animateSecondary(state, dt, cadence);
-      updateBarbaraHair?.(state, dt);
-      applyBarbaraPoses?.();
       if (faceTexture) {
         if (closedFor > 0) {
           closedFor -= dt;
@@ -1622,65 +1545,103 @@ function buildBarbaraRig(donor, head) {
   const eyesMaterial=j.materials.push({
     name:'Barbara eyes',pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:.51}
   })-1;
-  const looseMaterial=j.materials.push({name:'Barbara loose hair',
+  const looseMaterial=j.materials.push({name:'Barbara loose hair',doubleSided:true,
     pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:.72}})-1;
-  const targetNames=['HairSweepLeft','HairSweepRight','HairTrail'];
-  const parts=sculpt.json.meshes.flatMap(mesh=>mesh.primitives.map(part=>({mesh,part}))).map(({mesh,part})=>{
-    const {a,data}=copyAccessor(part.attributes.POSITION);
-    const positions=new Float32Array(data.buffer);
-    const normals=copyAccessor(part.attributes.NORMAL);
-    const paint=copyAccessor(part.attributes.COLOR_0);
-    const eye=mesh.name === 'Left eye' || mesh.name === 'Right eye';
-    const loose=mesh.name === 'Barbara scalp and sculpt';
-    const colors=new Float32Array(paint.data.buffer);
-    const stride=paint.a.type === 'VEC4' ? 4 : 3;
-    const poses=loose ? [new Float32Array(a.count*3),new Float32Array(a.count*3),new Float32Array(a.count*3)] : [];
-    const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
-    for(let i=0;i<a.count;i++){
-      const k=i*3,[x,y,z]=positions.subarray(k,k+3);
-      positions.set([x*.34-.006-bind[0],y*.34+.643-bind[1],z*.34-.019-bind[2]],k);
-      if(loose) {
-        // Keep the scalp, hairline, face and neck fixed in head-joint space.
-        // Only the auburn surface behind the ears can bend below its roots.
-        const smoothWeight = t => {
-          const q=Math.max(0,Math.min(1,t));
-          return q*q*(3-2*q);
-        };
-        const c=i*stride;
-        const auburn=smoothWeight((colors[c]-2.1*colors[c+2]-.12)/.16)
-          *smoothWeight((.16-colors[c+1])/.09);
-        const behindEar=smoothWeight((.12-z)/.27);
-        const bend=smoothWeight((.16-y)/.70)*behindEar*auburn;
-        poses[0].set([-.046*bend,.011*bend,-.023*bend],k);
-        poses[1].set([.046*bend,.011*bend,-.023*bend],k);
-        poses[2].set([Math.sign(x)*.013*bend,.031*bend,-.043*bend],k);
-      }
-      for(let axis=0;axis<3;axis++){
-        min[axis]=Math.min(min[axis],positions[k+axis]);
-        max[axis]=Math.max(max[axis],positions[k+axis]);
-      }
-    }
-    const indices=copyAccessor(part.indices);
-    const targets=poses.map(pose=>{
-      const morph={data:new Uint8Array(pose.buffer),a:{type:'VEC3',componentType:5126,count:a.count}};
-      const delta=pose;
-      const bounds=[Infinity,Infinity,Infinity], max=[-Infinity,-Infinity,-Infinity];
-      for(let i=0;i<delta.length;i++){
-        const k=i%3;
-        bounds[k]=Math.min(bounds[k],delta[i]); max[k]=Math.max(max[k],delta[i]);
-      }
-      return {POSITION:addAccessor(morph.data,{...morph.a,min:bounds,max})};
+  // Refit the donor's Ivy-compatible three-joint chains to the brunette sculpt.
+  // Only Barbara's independent hair primitive uses these adjusted bind matrices.
+  const skin=j.skins[0];
+  const headIndex=j.nodes.indexOf(headNode);
+  const headJoint=skin.joints.indexOf(headIndex);
+  const matrixAccessor=j.accessors[skin.inverseBindMatrices];
+  const matrixView=j.bufferViews[matrixAccessor.bufferView];
+  const matrixStart=(matrixView.byteOffset||0)+(matrixAccessor.byteOffset||0);
+  const matrices=bin.slice(matrixStart,matrixStart+matrixAccessor.count*64);
+  const inverse=new Float32Array(matrices.buffer);
+  const sides=['R','L'].map((side,index)=>{
+    const sign=index===0?-1:1;
+    let parent=bind;
+    return [
+      ['Hair',sign*.37,.44,-.25],
+      ['HairMid',sign*.41,.05,-.38],
+      ['HairTip',sign*.38,-.34,-.43]
+    ].map(([name,x,y,z])=>{
+      const nodeIndex=j.nodes.findIndex(n=>n.name===name+'.'+side);
+      const joint=skin.joints.indexOf(nodeIndex);
+      if(joint<0) throw Error('Barbara hair chain is incomplete');
+      const world=[x*.34-.006,y*.34+.643,z*.34-.019];
+      j.nodes[nodeIndex].translation=world.map((value,axis)=>value-parent[axis]);
+      inverse.set(world.map(value=>-value),joint*16+12);
+      parent=world;
+      return joint;
     });
-    return {material:loose?looseMaterial:eye?eyesMaterial:material,...(loose?{targets}:{}),indices:addAccessor(indices.data,indices.a),attributes:{
-      POSITION:addAccessor(data,{...a,min,max}),
-      NORMAL:addAccessor(normals.data,normals.a),
-      COLOR_0:addAccessor(paint.data,paint.a)
-    }};
   });
-  j.meshes[0].primitives=[body];
+  skin.inverseBindMatrices=addAccessor(matrices,matrixAccessor);
+  const smooth=t=>{
+    const q=Math.max(0,Math.min(1,t));
+    return q*q*(3-2*q);
+  };
+  const fixedParts=[];
+  let hairPart;
+  for(const mesh of sculpt.json.meshes){
+    for(const part of mesh.primitives){
+      const {a,data}=copyAccessor(part.attributes.POSITION);
+      const positions=new Float32Array(data.buffer);
+      const normals=copyAccessor(part.attributes.NORMAL);
+      const paint=copyAccessor(part.attributes.COLOR_0);
+      const eye=mesh.name === 'Left eye' || mesh.name === 'Right eye';
+      const loose=mesh.name === 'Barbara loose sculpted hair';
+      const joints=loose?new Uint16Array(a.count*4):null;
+      const weights=loose?new Float32Array(a.count*4):null;
+      const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+      for(let i=0;i<a.count;i++){
+        const k=i*3,[x,y,z]=positions.subarray(k,k+3);
+        positions.set([x*.34-.006,y*.34+.643,z*.34-.019],k);
+        if(loose){
+          // Anchor the crown and fringe to the head. Below the ears, hand off
+          // progressively to the mid and tip joints, blending across the back.
+          const flow=smooth((.245-y)/.29)*smooth((.17-z)/.28);
+          const tip=smooth((.10-y)/.49);
+          const right=smooth((.19-x)/.38);
+          const middle=smooth((.39-y)/.34);
+          const coefficients=[(1-middle),middle*(1-tip),middle*tip];
+          const influences=[[headJoint,1-flow]];
+          for(let segment=0;segment<3;segment++){
+            influences.push([sides[0][segment],flow*right*coefficients[segment]]);
+            influences.push([sides[1][segment],flow*(1-right)*coefficients[segment]]);
+          }
+          const strongest=influences.sort((left,right)=>right[1]-left[1]).slice(0,4);
+          const total=strongest.reduce((sum,[,weight])=>sum+weight,0);
+          for(const [slot,[joint,weight]] of strongest.entries()){
+            joints[i*4+slot]=joint;
+            weights[i*4+slot]=weight/total;
+          }
+        }else{
+          positions[k]-=bind[0];positions[k+1]-=bind[1];positions[k+2]-=bind[2];
+        }
+        for(let axis=0;axis<3;axis++){
+          min[axis]=Math.min(min[axis],positions[k+axis]);
+          max[axis]=Math.max(max[axis],positions[k+axis]);
+        }
+      }
+      const indices=copyAccessor(part.indices);
+      const result={material:loose?looseMaterial:eye?eyesMaterial:material,indices:addAccessor(indices.data,indices.a),attributes:{
+        POSITION:addAccessor(data,{...a,min,max}),
+        NORMAL:addAccessor(normals.data,normals.a),
+        COLOR_0:addAccessor(paint.data,paint.a)
+      }};
+      if(loose){
+        result.attributes.JOINTS_0=addAccessor(new Uint8Array(joints.buffer),{componentType:5123,type:'VEC4',count:a.count});
+        result.attributes.WEIGHTS_0=addAccessor(new Uint8Array(weights.buffer),{componentType:5126,type:'VEC4',count:a.count});
+        if(hairPart) throw Error('Expected one separate Barbara hair surface');
+        hairPart=result;
+      }else fixedParts.push(result);
+    }
+  }
+  if(!hairPart) throw Error('Barbara hair surface missing');
+  j.meshes[0].primitives=[body,hairPart];
   delete j.meshes[0].weights;
-  for(const [index,part] of parts.entries()){
-    const mesh=j.meshes.push({primitives:[part],...(part.targets?{weights:targetNames.map(()=>0),extras:{targetNames}}:{})})-1;
+  for(const [index,part] of fixedParts.entries()){
+    const mesh=j.meshes.push({primitives:[part]})-1;
     const node=j.nodes.push({name:'BarbaraHeadPart'+index,mesh})-1;
     (headNode.children??=[]).push(node);
   }

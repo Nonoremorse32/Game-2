@@ -50,20 +50,32 @@ def review(url, output, release):
             assert page.evaluate("actors.length === 4 && actors[3] === barbaraRoot && barbaraRoot.isEnabled() && !!visuals[3]?.character"), "Barbara was not spawned"
             report = page.evaluate("""() => {
               const character = visuals[3].character;
-              const sculpt = s.meshes.find(m => m.name.startsWith('barbara-') && m.material?.name === 'Barbara loose hair');
-              const targets = sculpt.metadata.barbaraTargets;
-              if(targets.length!==3 || !targets.every(target=>target.deltas.some(delta=>Math.abs(delta)>.005)))
-                throw Error('Expected three effective hair poses');
-              const positions=sculpt.getVerticesData(B.VertexBuffer.PositionKind);
-              let crownVertices=0;
+              const hair = s.meshes.find(m => m.name.startsWith('barbara-') && m.material?.name === 'Barbara loose hair');
+              const face = s.meshes.find(m => m.name.startsWith('barbara-') && m.material?.name === 'Barbara painted sculpt');
+              if(!hair?.skeleton || !face || face.skeleton) throw Error('Expected separately rigged hair and a rigid face');
+              const positions=hair.getVerticesData(B.VertexBuffer.PositionKind);
+              const weights=hair.getVerticesData(B.VertexBuffer.MatricesWeightsKind);
+              const joints=hair.getVerticesData(B.VertexBuffer.MatricesIndicesKind);
+              const headBone=hair.skeleton.bones.find(bone=>bone.name.replace('barbara-','')==='Head');
+              const headJoint=headBone?.getIndex();
+              if(!(headJoint>=0)) throw Error('Head skin joint index missing');
+              let crownVertices=0, freeVertices=0;
               const highest=positions.reduce((max,y,i)=>i%3===1?Math.max(max,y):max,-Infinity);
-              for(let i=0;i<positions.length;i+=3){
-                if(positions[i+1]<highest-.16) continue;
-                crownVertices++;
-                if(targets.some(target=>Math.hypot(...target.deltas.subarray(i,i+3))>1e-6))
-                  throw Error('Hair motion displaced the crown');
+              for(let i=0;i<positions.length/3;i++){
+                let headWeight=0;
+                for(let slot=0;slot<4;slot++) if(joints[i*4+slot]===headJoint) headWeight+=weights[i*4+slot];
+                if(positions[i*3+1]>highest-.015){
+                  crownVertices++;
+                  if(headWeight<.999) throw Error('Crown should be fixed to Barbara’s head: '+JSON.stringify({headJoint,headWeight,highest,y:positions[i*3+1],joints:Array.from(joints.slice(i*4,i*4+4))}));
+                }else if(headWeight<.05) freeVertices++;
               }
-              if(!crownVertices) throw Error('Crown check did not cover any vertices');
+              if(!crownVertices || !freeVertices) throw Error('Expected fixed roots and free lengths');
+              const tip=character.joint('HairTip.L');
+              const middle=character.joint('HairMid.L');
+              if(!tip || !middle) throw Error('Ivy-style hair chain is missing');
+              function rotationDelta(node,rest){
+                return 2*Math.acos(Math.min(1,Math.abs(B.Quaternion.Dot(node.rotationQuaternion,rest))));
+              }
               const oldPosition=barbaraRoot.position.clone(), oldRotation=barbaraRoot.rotation.y;
               const original=s.activeCamera;
               const camera=new B.ArcRotateCamera('barbara-review',0,1.48,1.57,B.Vector3.Zero(),s);
@@ -91,32 +103,40 @@ def review(url, output, release):
               }
               for(let i=0;i<100;i++) character.pose('idle',1/60);
               frame('front-rest',Math.PI/2);
+              const rest=tip.rotationQuaternion.clone(), midRest=middle.rotationQuaternion.clone();
+              frame('profile-rest',.18);
               frame('back-rest',-Math.PI/2);
               const visual=visuals[3];
               const turnHeading=barbaraRoot.rotation.y+Math.PI*.68;
               let right=0;
               for(let i=0;i<24;i++){
                 walk(barbaraRoot,visual,Math.sin(turnHeading),Math.cos(turnHeading),1.17,1/60);
-                right=Math.max(right,targets[0].influence,targets[1].influence);
+                s.onAfterAnimationsObservable.notifyObservers(s);
+                right=Math.max(right,rotationDelta(tip,rest));
               }
               frame('back-turn',-Math.PI/2);
-              for(let i=0;i<42;i++) walk(barbaraRoot,visual,Math.sin(turnHeading),Math.cos(turnHeading),2.45,1/60);
-              const trail=targets[2].influence;
+              let trail=0, bend=0;
+              for(let i=0;i<42;i++){
+                walk(barbaraRoot,visual,Math.sin(turnHeading),Math.cos(turnHeading),2.45,1/60);
+                s.onAfterAnimationsObservable.notifyObservers(s);
+                trail=Math.max(trail,rotationDelta(tip,rest));
+                bend=Math.max(bend,rotationDelta(middle,midRest));
+              }
               frame('profile-running',.18);
               for(let i=0;i<13;i++) walk(barbaraRoot,visual,0,0,0,1/60);
               frame('profile-after-stop',.18);
               for(let i=0;i<72;i++) walk(barbaraRoot,visual,0,0,0,1/60);
               frame('profile-settled',.18);
-              const settled=targets[2].influence;
+              const settled=rotationDelta(tip,rest);
               barbaraRoot.position.copyFrom(oldPosition);
               barbaraRoot.rotation.y=oldRotation;
               character.pose('idle');
               s.activeCamera=original;
               camera.dispose();
               actors.forEach((actor,i)=>actor.setEnabled(visible[i]));
-              return {right,trail,settled,images};
+              return {right,trail,bend,settled,images};
             }""")
-            assert report["right"] > .5 and report["trail"] > .38 and report["settled"] < .09, {k:v for k,v in report.items() if k!="images"}
+            assert report["right"] > .03 and report["trail"] > .04 and report["bend"] > .02 and report["settled"] < .06, {k:v for k,v in report.items() if k!="images"}
             import base64
             for name, image in report["images"].items():
                 (output / f"barbara-{name}.jpg").write_bytes(base64.b64decode(image))
