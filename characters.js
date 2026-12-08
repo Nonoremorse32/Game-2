@@ -731,7 +731,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
           const a=track.animation.clone();a.setKeys(values.map((value,i)=>({frame:frame(i),value})));track.animation=a;
         }
         const phaseOf=i=>i===samples?0:i/samples;
-        const bob=p=>-.050-.008*Math.cos(2*TAU*p);
+        const bob=p=>-.024-.008*Math.cos(2*TAU*p);
         replaceTrack(pelvis,Array.from({length:samples+1},(_,i)=>{const p=phaseOf(i),v=base.clone();v.x+=.008*Math.sin(TAU*p);v.y+=bob(p);return v}));
         function orient(name,pitch,twist=0,roll=0){
           const q=neutralTracks.get(name+':rotationQuaternion')||B.Quaternion.Identity();
@@ -749,9 +749,20 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
             const z=l.forward+(onGround?half-2*half*p/stance:swingZ(u));
             const lift=onGround?0:.112*Math.sin(Math.PI*u)**2;
             const down=l.down+bob(p0)-lift,distance=clamp(Math.hypot(down,z),Math.abs(l.l1-l.l2)+.006,l.l1+l.l2-.008);
-            const theta=Math.atan2(z,down),knee=theta+Math.acos(clamp((l.l1*l.l1+distance*distance-l.l2*l.l2)/(2*l.l1*distance),-1,1));
-            const fd=distance*Math.cos(theta),fz=distance*Math.sin(theta);
-            const lower=Math.atan2(fz-l.l1*Math.sin(knee),fd-l.l1*Math.cos(knee));
+            const theta=Math.atan2(z,down);
+            const geometricFlex=Math.acos(clamp((distance*distance-l.l1*l.l1-l.l2*l.l2)/(2*l.l1*l.l2),-1,1));
+            // Explicit gait-phase knee articulation: extend at heel strike,
+            // absorb weight, straighten in midstance, then flex in swing.
+            const t=onGround?p/stance:u;
+            const pulse=(x,lo,hi)=>x<=lo||x>=hi?0:Math.sin(Math.PI*(x-lo)/(hi-lo))**2;
+            const phaseFlex=onGround
+              ? .105+.24*pulse(t,0,.48)+.17*pulse(t,.70,1)
+              : .105+1.02*pulse(t,0,1);
+            const weight=onGround?.66:.82;
+            const flex=clamp(geometricFlex*(1-weight)+phaseFlex*weight,.075,1.27);
+            // Keep the leg aimed at the existing foot path when bending the knee.
+            const knee=theta+Math.atan2(l.l2*Math.sin(flex),l.l1+l.l2*Math.cos(flex));
+            const lower=knee-flex;
             const a=l.a0-knee,b=l.b0-lower-a,toe=onGround?0:.10*Math.sin(TAU*u)*Math.sin(Math.PI*u)**2;
             const arm=.32*Math.cos(TAU*p),elbow=-.16-.13*Math.cos(TAU*p-.55);
             const qx=v=>B.Quaternion.FromEulerAngles(v,0,0);
@@ -764,7 +775,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
         const spine=rot('Spine');
         if(spine)replaceTrack(spine,Array.from({length:samples+1},(_,i)=>{const p=phaseOf(i);return orient('Spine',.015*Math.cos(2*TAU*p),-.055*Math.sin(TAU*p),.014*Math.sin(TAU*p))}));
         naturalWalkSpeed=2*half*depth/(stance*cycleSeconds);
-        console.info('Harley walk 159',{cycleSeconds,referenceSpeed:naturalWalkSpeed,samples});
+        console.info('Harley walk 160',{cycleSeconds,referenceSpeed:naturalWalkSpeed,samples,kneeArticulation:'stance-flex and swing-flex'});
       }
     }
   }
