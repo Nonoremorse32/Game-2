@@ -1606,7 +1606,7 @@ function buildBarbaraRig(donor, head) {
     name:'Barbara painted sculpt',
     pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:.70}
   })-1;
-  const neckMaterial=j.materials.push({name:'Barbara neck junction',pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:.70}})-1;
+  const neckMaterial=j.materials.push({name:'Barbara neck junction',doubleSided:true,pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:.70}})-1;
   const eyesMaterial=j.materials.push({
     name:'Barbara eyes',pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:.51}
   })-1;
@@ -1666,7 +1666,40 @@ function buildBarbaraRig(donor, head) {
     for(let q=0;q<3;q++){n[q]/=len;c[q]/=count;}
     for(const [side,vs] of group.entries())for(const k of vs){parts[side].n.set(n,k);parts[side].c.set(c,k);if(side===1)pinned.add(k/3);}
   }
+
+  // The split asset's upper loose rim is not perfectly coincident with the
+  // scalp. Fit it into the fixed hair with a tiny concealed overlap. Keep
+  // a continuous pinned root band rather than pinning only matching vertices.
+  const looseRootPositions=parts[1].pos.slice();
+  const rootDistances=new Float32Array(looseRootPositions.length/3).fill(1);
+  for(let k=0;k<looseRootPositions.length;k+=3){
+    const x=looseRootPositions[k],y=looseRootPositions[k+1],z=looseRootPositions[k+2];
+    if(y<.185)continue;
+    let best=Infinity,at=-1;
+    for(let q=0;q<parts[0].pos.length;q+=3){
+      const c=parts[0].c;
+      if(c[q]>.67||c[q+1]>.29||c[q+2]>.17)continue;
+      const d=(x-parts[0].pos[q])**2+(y-parts[0].pos[q+1])**2+(z-parts[0].pos[q+2])**2;
+      if(d<best){best=d;at=q;}
+    }
+    if(at<0)continue;
+    const d=Math.sqrt(best);
+    rootDistances[k/3]=d;
+    if(d>.085)continue;
+    const t=smooth((y-.205)/.075)*smooth((.085-d)/.040);
+    const n=parts[0].n.subarray(at,at+3);
+    for(let q=0;q<3;q++){
+      const target=parts[0].pos[at+q]-n[q]*.008;
+      looseRootPositions[k+q]+=(target-looseRootPositions[k+q])*t;
+      parts[1].n[k+q]+=(n[q]-parts[1].n[k+q])*t;
+      parts[1].c[k+q]+=(parts[0].c[at+q]-parts[1].c[k+q])*t;
+    }
+    const len=Math.hypot(...parts[1].n.subarray(k,k+3))||1;
+    for(let q=0;q<3;q++)parts[1].n[k+q]/=len;
+    if(y>.245&&d<.085)pinned.add(k/3);
+  }
   for(const m of parts){seamData.set(m.p.attributes.NORMAL,m.normal);seamData.set(m.p.attributes.COLOR_0,m.paint);}
+
   const bodyNormals=donorAttribute('NORMAL',Float32Array);
   const fixedParts=[];
   let hairPart,neckPart;
@@ -1674,6 +1707,7 @@ function buildBarbaraRig(donor, head) {
     for(const part of mesh.primitives){
       const {a,data}=copyAccessor(part.attributes.POSITION);
       const positions=new Float32Array(data.buffer);
+      if(mesh.name==='Barbara loose sculpted hair')positions.set(looseRootPositions);
       const normals=seamData.get(part.attributes.NORMAL)||copyAccessor(part.attributes.NORMAL);
       const paint=seamData.get(part.attributes.COLOR_0)||copyAccessor(part.attributes.COLOR_0);
       const eye=mesh.name === 'Left eye' || mesh.name === 'Right eye';
@@ -1688,7 +1722,7 @@ function buildBarbaraRig(donor, head) {
         if(loose){
           // Anchor the crown and fringe to the head. Below the ears, hand off
           // progressively to the mid and tip joints, blending across the back.
-          const flow=pinned.has(i)?0:smooth((.245-y)/.29)*smooth((.17-z)/.28);
+          const flow=pinned.has(i)?0:smooth((.205-y)/.26)*smooth((.17-z)/.28)*smooth((rootDistances[i]-.012)/.045);
           const tip=smooth((.10-y)/.49);
           const right=smooth((.19-x)/.38);
           const middle=smooth((.39-y)/.34);
@@ -1707,23 +1741,40 @@ function buildBarbaraRig(donor, head) {
         }else if(neck){
           const height=positions[k+1];
           const offset=i*4;
-          if(height<.547){
-            // Copy the donor rim's skinning so the junction stays flush as the body moves.
-            let best=Infinity,closest=neckline[0];
-            for(const index of neckline){
-              const distance=(bodyPosition[index*3]-positions[k])**2+(bodyPosition[index*3+1]-height)**2+(bodyPosition[index*3+2]-positions[k+2])**2;
-              if(distance<best){best=distance;closest=index;}
-            }
-            positions.set(bodyPosition.subarray(closest*3,closest*3+3),k);
-            new Float32Array(normals.data.buffer).set(bodyNormals.subarray(closest*3,closest*3+3),k);
-            new Float32Array(paint.data.buffer).set(bodyColors.subarray(closest*colorWidth,closest*colorWidth+3),k);
-            joints.set(bodyJoints.subarray(closest*4,closest*4+4),offset);
-            weights.set(bodyWeights.subarray(closest*4,closest*4+4),offset);
-          }else{
-            const upper=smooth((height-.553)/.032);
-            joints.set([neckJoint,headJoint,headJoint,headJoint],offset);
-            weights.set([1-upper,upper,0,0],offset);
+          // Blend the bottom neck rings into the donor's actual neckline,
+          // preserving ring order and transferring the donor skin weights.
+          // The upper end stays rigidly attached to the head.
+          const lower=1-smooth((height-.540)/.052);
+          const upper=smooth((height-.553)/.043);
+          let closest=neckline[0],best=Infinity;
+          for(const index of neckline){
+            const bx=bodyPosition[index*3],by=bodyPosition[index*3+1],bz=bodyPosition[index*3+2];
+            const distance=(bx-positions[k])**2+(bz-positions[k+2])**2+.35*(by-height)**2;
+            if(distance<best){best=distance;closest=index;}
           }
+          // Only the bottom rim is fully seated. The next rings receive
+          // progressively less correction so the neck cannot pinch into a ledge.
+          const blend=lower*.92;
+          const ns=new Float32Array(normals.data.buffer),cs=new Float32Array(paint.data.buffer);
+          for(let d=0;d<3;d++){
+            positions[k+d]+=(bodyPosition[closest*3+d]-positions[k+d])*blend;
+            ns[k+d]+=(bodyNormals[closest*3+d]-ns[k+d])*lower;
+            cs[k+d]+=(bodyColors[closest*colorWidth+d]-cs[k+d])*lower;
+          }
+          if(height<.544){
+            // Embed the rim very slightly inside the donor skin to prevent
+            // a lit slit from opening during a turn.
+            positions[k+1]-=.005*(1-smooth((height-.540)/.004));
+          }
+          const nl=Math.hypot(...ns.subarray(k,k+3))||1;
+          for(let d=0;d<3;d++)ns[k+d]/=nl;
+          const jointWeights=new Map();
+          const add=(joint,w)=>jointWeights.set(joint,(jointWeights.get(joint)||0)+w);
+          add(neckJoint,(1-lower)*(1-upper));add(headJoint,(1-lower)*upper);
+          for(let slot=0;slot<4;slot++)add(bodyJoints[closest*4+slot],lower*bodyWeights[closest*4+slot]);
+          const ranked=[...jointWeights.entries()].sort((a,b)=>b[1]-a[1]).slice(0,4),total=ranked.reduce((s,p)=>s+p[1],0)||1;
+          for(const [slot,[joint,w]] of ranked.entries()){joints[offset+slot]=joint;weights[offset+slot]=w/total;}
+
         }else{
           positions[k]-=bind[0];positions[k+1]-=bind[1];positions[k+2]-=bind[2];
         }
@@ -1941,7 +1992,10 @@ function buildBarbaraRig(donor, head) {
   // existing scalp surface and the lower edge separates into soft lock tips.
   for(const e of earShapes){
     const sign=e.sign,px=v=>-.035+sign*v;
-    function surface(y,z){
+    const surfaceCache=new Map();
+    function rawSurface(y,z){
+      const key=Math.round(y*200)+':'+Math.round(z*200);
+      if(surfaceCache.has(key))return surfaceCache.get(key);
       let max=-1,near=-1;
       for(let k=0;k<scalp.length;k+=3){
         const dy=Math.abs(scalp[k+1]-y),dz=Math.abs(scalp[k+2]-z);
@@ -1951,8 +2005,10 @@ function buildBarbaraRig(donor, head) {
           if(dy<.027&&dz<.035)max=Math.max(max,x);
         }
       }
-      return max>0?max:near>0?near:.395;
+      const result=max>0?max:near>0?near:.395;
+      surfaceCache.set(key,result);return result;
     }
+    function surface(y,z){return (rawSurface(y,z)*4+rawSurface(y+.018,z)+rawSurface(y-.018,z)+rawSurface(y,z+.018)+rawSurface(y,z-.018))/8;}
     // [height, rear edge, front edge, fullness]. Starts inside the original
     // sculpt, broadens across the bare corner, then reveals the lower ear.
     const sections=[
@@ -1989,22 +2045,22 @@ function buildBarbaraRig(donor, head) {
           const z=rear+(front-rear)*u+.010*Math.sin(t*Math.PI)*Math.sin(u*Math.PI*2);
           const y=cy+(layer===0?.020:.012)*Math.pow(t,4)*(1-Math.cos(u*Math.PI*5+1.1))+.008*Math.sin(u*Math.PI)*Math.sin(t*Math.PI);
           const head=surface(y,z);
-          const blend=smooth(t/.30);
+          const blend=smooth(t/.43);
           // Front/back are rounded together, with the back face buried in
           // the old hair or temple; no flat floating strip or visible roots.
           const edge= Math.max(head+.006,full-.063);
-          const root=head-.012;
+          const root=head-.016;
           const bulk=edge+(full-edge)*rim;
-          const desired=outer>=0?bulk+.023*rim+.009*wave*rim:Math.min(head-.012,edge-.030*rim);
+          const desired=outer>=0?bulk+.019*rim+.006*wave*rim:Math.min(head-.016,edge-.030*rim);
           let x=root+(desired-root)*blend;
           if(layer===1){
-            const thickness=.015*rim*Math.sin(Math.PI*t)**.60;
-            x=outer>=0?root+(bulk+.025*rim+.009*wave*rim-root)*blend+thickness:
+            const thickness=.008*rim*Math.sin(Math.PI*t)**.60;
+            x=outer>=0?root+(bulk+.020*rim+.006*wave*rim-root)*blend+thickness:
               root+(bulk+.010*rim-root)*blend-thickness*.35;
           }
           put(g,[px(x),y,z]);
-          const base=colorAt(u),groove=1+.065*wave+.035*Math.cos(u*Math.PI*11+t*2);
-          const shade=(outer>=0?1:.86)*groove*(1-.04*t);
+          const base=colorAt(u),groove=1+smooth(t/.28)*(.048*wave+.025*Math.cos(u*Math.PI*11+t*2));
+          const shade=(outer>=0?1:.93)*groove*(1-.02*t);
           g.colors.push(...base.map(c=>Math.max(0,Math.min(1,c*shade))));
         }
       }
@@ -2014,6 +2070,24 @@ function buildBarbaraRig(donor, head) {
         for(let k=0;k<N;k++)for(let j=0;j<3;j++){p[j]+=g.p[(row*N+k)*3+j]/N;c[j]+=g.colors[(row*N+k)*3+j]/N;}
         const center=put(g,p);g.colors.push(...c);
         for(let k=0;k<N;k++){const a=row*N+k,b=row*N+(k+1)%N;g.i.push(center,rev?b:a,rev?a:b);}
+      }
+      // Carry original sculpt normals and paint through the overlap to
+      // avoid a hard shading line where the new sweep emerges.
+      g.rootNormals=new Float32Array(g.p.length);
+      g.rootMix=new Float32Array(g.p.length/3);
+      for(let i=0;i<=Math.ceil(R*.35);i++)for(let k=0;k<N;k++){
+        const q=(i*N+k)*3,x=g.p[q],y=g.p[q+1],z=g.p[q+2];
+        let at=-1,best=Infinity;
+        for(let v=0;v<scalp.length;v+=3){
+          const c=parts[0].c;
+          if(c[v]>.67||c[v+1]>.29||c[v+2]>.17)continue;
+          const d=(x-scalp[v])**2+(y-scalp[v+1])**2+(z-scalp[v+2])**2;
+          if(d<best){best=d;at=v;}
+        }
+        if(at<0)continue;
+        const mix=(1-smooth(i/(R*.35)))*smooth((.095-Math.sqrt(best))/.065);
+        g.rootMix[q/3]=mix;
+        for(let d=0;d<3;d++){g.rootNormals[q+d]=parts[0].n[at+d];g.colors[q+d]+=(parts[0].c[at+d]-g.colors[q+d])*mix;}
       }
       sideLocks.push(g);
     }
@@ -2030,7 +2104,12 @@ function buildBarbaraRig(donor, head) {
     }
     const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
     for(let k=0;k<pos.length;k+=3){
-      const l=Math.hypot(normal[k],normal[k+1],normal[k+2])||1;
+      let l=Math.hypot(normal[k],normal[k+1],normal[k+2])||1;
+      if(geometry.rootMix){
+        const t=geometry.rootMix[k/3]||0;
+        for(let d=0;d<3;d++)normal[k+d]=normal[k+d]/l*(1-t)+geometry.rootNormals[k+d]*t;
+        l=Math.hypot(normal[k],normal[k+1],normal[k+2])||1;
+      }
       for(let d=0;d<3;d++){
         normal[k+d]/=l;
         pos[k+d]=pos[k+d]*.34+[-.006,.643,-.031][d]-bind[d];
