@@ -2,7 +2,7 @@
 // Fit local quadratic patches on connected geometry, with feathered boundaries.
 export function fairHarleyPosterior(input) {
  const b=Buffer.from(input),l=b.readUInt32LE(12),j=JSON.parse(b.subarray(20,20+l).toString('utf8'));
- if(j.extras?.posteriorFairingRevision===152)return b;
+ if(j.extras?.posteriorFairingRevision===153)return b;
  if(j.extras?.sculptRevision!==37)throw Error('Unexpected Harley sculpt revision');
  const bin=Buffer.from(b.subarray(28+l)),original=Buffer.from(bin),d=new DataView(bin.buffer,bin.byteOffset,bin.byteLength);
  const p=j.meshes[0].primitives.find(p=>j.materials[p.material]?.name==='Fitted body skin');
@@ -27,12 +27,38 @@ export function fairHarleyPosterior(input) {
  for(let t=0;t<12;t++){let unsafe=new Set();for(let f of faces){if(!f.some(i=>weights[i]>.005))continue;let a=faceCross(pts,f),c=faceCross(q,f);if(len(a)>1e-10&&(dot(a,c)<.20*dot(a,a)||len(c)<.25*len(a)))for(let i of f)if(weights[i]>.005)unsafe.add(i)}bad=unsafe.size;if(!bad)break;for(let i of unsafe)q[i]=plus(pts[i],mul(sub(q[i],pts[i]),.45))}
  if(bad)throw Error('Geometry quality gate failed: '+bad);
  const after=rough(q),moved=targets.filter(i=>len(sub(q[i],pts[i]))>1e-6),max=Math.max(...moved.map(i=>len(sub(q[i],pts[i])))),rms=Math.sqrt(moved.reduce((s,i)=>s+len(sub(q[i],pts[i]))**2,0)/moved.length);if(!(after<before*.94&&moved.length>250&&max<=.0181))throw Error(JSON.stringify({before,after,moved:moved.length,max}));
+ // Restore a shallow center contour through actual vertex displacement only.
+ const preCrease=q.map(v=>v.slice()), crease=new Map();
+ for(let i=0;i<q.length;i++){
+   const [x,y,z]=preCrease[i], side=Math.abs(x+.008);
+   const w=(1-smooth(side/.021))*band(y,-.205,.145,.065)*smooth((-.045-z)/.045)*smooth((-n0[i][2]+.25)/.50);
+   if(w>.005){crease.set(i,.005*w);q[i][2]+=.005*w;}
+ }
+ // Reject any local face inversion or excessive compression before export.
+ for(let pass=0;pass<12;pass++){
+   const unsafe=new Set();
+   for(const face of faces){
+     if(!face.some(i=>crease.has(i)))continue;
+     const a=faceCross(preCrease,face),b=faceCross(q,face);
+     if(len(a)>1e-10&&(dot(a,b)<.35*dot(a,a)||len(b)<.35*len(a)))
+       for(const i of face)if(crease.has(i))unsafe.add(i);
+   }
+   if(!unsafe.size)break;
+   for(const i of unsafe)q[i][2]=preCrease[i][2]+.4*(q[i][2]-preCrease[i][2]);
+ }
+ for(const face of faces){
+   if(!face.some(i=>crease.has(i)))continue;
+   const a=faceCross(preCrease,face),b=faceCross(q,face);
+   if(len(a)>1e-10&&(dot(a,b)<.35*dot(a,a)||len(b)<.35*len(a)))throw Error('Center contour quality gate failed');
+ }
+ for(const i of crease.keys())if(len(sub(q[i],preCrease[i]))>1e-6&&!moved.includes(i))moved.push(i);
+ console.log(JSON.stringify({centerContour153:{vertices:crease.size,maxDepth:.005}}));
  const n=normals(q),affected=new Set(moved);for(let i of moved)for(let k of adj[i])affected.add(k);
  // Only geometry is edited; derive lighting normals from the final triangles.
  for(let i of moved)for(let v of members[i])for(let k=0;k<3;k++)P.set(v,k,q[i][k]);
  for(let i of affected)for(let v of members[i]){let old=[N.get(v,0),N.get(v,1),N.get(v,2)];if(dot(old,n0[i])>.4)for(let k=0;k<3;k++)N.set(v,k,n[i][k]);}
  P.a.min=[Infinity,Infinity,Infinity];P.a.max=[-Infinity,-Infinity,-Infinity];for(let i=0;i<P.a.count;i++)for(let k=0;k<3;k++){let v=P.get(i,k);P.a.min[k]=Math.min(P.a.min[k],v);P.a.max[k]=Math.max(P.a.max[k],v)}
  const ranges=[P,N].map(a=>[a.off,a.off+(a.a.count-1)*a.st+a.w*a.sz]);for(let i=0;i<bin.length;i++)if(bin[i]!==original[i]&&!ranges.some(([a,b])=>i>=a&&i<b))throw Error('Non geometry bytes changed');
- j.extras.posteriorFairingRevision=152;const raw=Buffer.from(JSON.stringify(j),'utf8'),jl=(raw.length+3)&~3,out=Buffer.alloc(28+jl+bin.length);b.copy(out,0,0,12);out.writeUInt32LE(out.length,8);out.writeUInt32LE(jl,12);out.writeUInt32LE(0x4e4f534a,16);out.fill(32,20,20+jl);raw.copy(out,20);out.writeUInt32LE(bin.length,20+jl);out.writeUInt32LE(0x004e4942,24+jl);bin.copy(out,28+jl);
+ j.extras.posteriorFairingRevision=153;const raw=Buffer.from(JSON.stringify(j),'utf8'),jl=(raw.length+3)&~3,out=Buffer.alloc(28+jl+bin.length);b.copy(out,0,0,12);out.writeUInt32LE(out.length,8);out.writeUInt32LE(jl,12);out.writeUInt32LE(0x4e4f534a,16);out.fill(32,20,20+jl);raw.copy(out,20);out.writeUInt32LE(bin.length,20+jl);out.writeUInt32LE(0x004e4942,24+jl);bin.copy(out,28+jl);
  console.log(JSON.stringify({posteriorFairing152:{moved:moved.length,before,after,rms,max,flippedOrCollapsedFaces:bad,otherBinaryDataUnchanged:true}}));return out;
 }

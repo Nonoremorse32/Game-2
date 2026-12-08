@@ -64,6 +64,7 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expre
     }).filter(Boolean));
   if (!springs.length && !hair.length) { s.onAfterAnimationsObservable.remove(hairObserver); return () => {}; }
 
+  const hipPair = springs.filter(spring => spring.name === 'HipSoft').sort((a,b)=>a.rest.x-b.rest.x);
   const chestCenter = spring => B.Vector3.TransformCoordinates(spring.rest,
     spring.node.parent?.computeWorldMatrix(true) || B.Matrix.Identity());
   const fingers = [...joints].filter(([name, node]) =>
@@ -188,6 +189,8 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expre
         -vertical * .20 + impact * 3.15 + gait * .75,
         -forward * .15 + gait * .64];
       const {displacement, velocity, stiffness, damping, limit, gain} = spring;
+      // Subtle lateral secondary motion; each joint retains its own phase and velocity.
+      if(spring.name==='HipSoft')force[0]*=1.18;
       for (let i = 0; i < substeps; i++) {
         velocity.x += (force[0] * gain - stiffness * displacement.x - damping * velocity.x) * step;
         velocity.y += (force[1] * gain - stiffness * displacement.y - damping * velocity.y) * step;
@@ -221,6 +224,37 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expre
           spring.restScale.y * (1 + .045 * spring.compression),
           spring.restScale.z * (1 - .28 * spring.compression));
         spring.node.position.z -= .024 * spring.compression;
+      }
+    }
+    // Conservative local-space contact constraint for the paired hip joints.
+    // Preserve the rest separation, reject inward crossing and dissipate closing velocity.
+    if(hipPair.length===2){
+      const [left,right]=hipPair;
+      if(left.node.parent===right.node.parent){
+        const restGap=right.rest.x-left.rest.x;
+        if(restGap>0){
+          for(const h of hipPair){
+            const offset=h.node.position.x-h.rest.x;
+            const bounded=B.Scalar.Clamp(offset,-.025,.025);
+            if(offset!==bounded){
+              h.displacement.x+=bounded-offset;
+              h.node.position.x=h.rest.x+bounded;
+              if(Math.sign(h.velocity.x+h.impactVelocity.x)===Math.sign(offset)){
+                h.velocity.x=0;h.impactVelocity.x=0;
+              }
+            }
+          }
+          const penetration=Math.max(0,restGap-.002-(right.node.position.x-left.node.position.x));
+          if(penetration>0){
+            const correction=penetration*.5;
+            left.displacement.x-=correction;right.displacement.x+=correction;
+            left.node.position.x-=correction;right.node.position.x+=correction;
+            const closing=left.velocity.x+left.impactVelocity.x-right.velocity.x-right.impactVelocity.x;
+            if(closing>0){
+              left.velocity.x-=closing*.5;right.velocity.x+=closing*.5;
+            }
+          }
+        }
       }
     }
     for (const {node, sign, rest, curl} of relaxedFingers) {
@@ -1522,7 +1556,7 @@ function smoothHarleyTorso(buffer){
     for(const v of members[i])for(let k=0;k<4;k++)if(rx.test(names[J.get(v,k)]||''))sum+=W.get(v,k)/members[i].length;
     return smooth((sum-.15)/.55);
   };
-  const bakedPosterior=j.extras?.posteriorFairingRevision===152;
+  const bakedPosterior=[152,153].includes(j.extras?.posteriorFairingRevision);
   const posteriorProtection=unique.map(([x,y,z])=>bakedPosterior?band(y,-.28,.24,.055)*smooth((-.015-z)/.035):0);
   const hipMask=unique.map(([x,y,z],i)=>{
     if(bakedPosterior)return 0;
