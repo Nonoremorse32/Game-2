@@ -170,6 +170,13 @@ def review(url, output, release):
             }""")
             assert optics["shown"] and optics["hidden"] and optics["restored"] and optics["count"]==2 and optics["frame"]>0 and optics["lens"]>0 and 0<optics["alpha"]<.15, optics
             print("Barbara glasses: transparent lenses, fitted frame and mask visibility passed", flush=True)
+            ear_report=page.evaluate("""() => {
+              const ears=s.meshes.filter(m=>m.name.startsWith('barbara-')&&m.material?.name==='Barbara sculpted ear');
+              return ears.map(m=>({vertices:m.getTotalVertices(),enabled:m.isEnabled(),height:m.getBoundingInfo().boundingBox.extendSize.y*2,paint:!!m.getVerticesData(B.VertexBuffer.ColorKind)}));
+            }""")
+            assert len(ear_report)==2 and all(e["vertices"]>800 and e["enabled"] and e["height"]>.08 and e["paint"] for e in ear_report), ear_report
+            print("Barbara: two detailed painted ears attached to head", flush=True)
+
 
             if os.environ.get("BARBARA_REVIEW_ONLY"):
                 browser.close()
