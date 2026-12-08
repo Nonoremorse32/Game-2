@@ -522,9 +522,9 @@ function makeHarleyCostume(mount,prefix){
       if(source.rotationQuaternion)mesh.rotationQuaternion=source.rotationQuaternion.clone();else mesh.rotation.copyFrom(source.rotation);
       const data=new B.VertexData();data.positions=P;data.normals=N;data.colors=C;data.indices=I;data.matricesIndices=J;data.matricesWeights=W;data.applyToMesh(mesh);
       mesh.skeleton=source.skeleton;mesh.numBoneInfluencers=4;mesh.material=mat;mesh.useVertexColors=true;mesh.hasVertexAlpha=false;mesh.isPickable=false;mesh.alwaysSelectAsActiveMesh=true;
-      mesh.metadata={wardrobeItem:{id:'harley-'+name,slot,fitProfile:'harley-swim-v10',fabricThickness:.003,layer:0,transferable:true,collectible:true,category:'swimwear',futureLoot:true},tailoredPanels:true};
+      mesh.metadata={wardrobeItem:{id:'harley-'+name,slot,fitProfile:'harley-swim-v11',fabricThickness:.003,layer:0,transferable:true,collectible:true,category:'swimwear',futureLoot:true},tailoredPanels:true};
       mesh.setEnabled(true);layers.push(mesh);materials.push(mat);
-      console.info('Harley tailored swimwear 178',{name,vertices:P.length/3,triangles:I.length/3,hemVertices:seam.size});
+      console.info('Harley tailored swimwear 179',{name,vertices:P.length/3,triangles:I.length/3,hemVertices:seam.size});
     }
     return {grid,finish,add,tri};
   }
@@ -560,25 +560,41 @@ function makeHarleyCostume(mount,prefix){
   // Continuous waistband and front/rear panels with genuine curved leg
   // openings. The lower center is joined by a separate sewn gusset strip.
   // Restore the .173 tailored shape with a localized sideways adjustment.
-  const waist=t=>.055+.043*Math.abs(Math.sin(t));
-  const lower=t=>-.123+(.190+.012*Math.max(0,Math.cos(t)))*Math.pow(Math.abs(Math.sin(t)),.82);
+  // New sewn lower panel: fit the lining to the body's surface instead
+  // of stretching a free-hanging rectangular bridge between the hems.
+  const waist=t=>.055+.053*Math.abs(Math.sin(t));
+  const lower=t=>-.112+.172*Math.pow(Math.abs(Math.sin(t)),.88);
   const bottomColor=(t,v)=>Math.sin(t)<-.24?(v<.07||v>.93?blueTrim:blue):(v<.07||v>.93?redTrim:red);
   const ring=bottom.grid(100,20,true,(u,v)=>{
     const t=tau*u,y=lower(t)+(waist(t)-lower(t))*v;
-    const q=fitRing(t,y,hipPool);
-    // Move fabric sideways in the middle of the front/rear panels, not
-    // downward. Fade into the existing waist and both leg opening seams.
-    const side=Math.sin(t),panel=Math.exp(-((side+.19)**2)/.045);
-    const centerFade=Math.sin(Math.PI*v);
-    q.p[0]-=.012*panel*centerFade;
-    return {...q,color:bottomColor(t,v)};
+    return {...fitRing(t,y,hipPool),color:bottomColor(t,v)};
   });
-  const frontEdge=ring[0],backEdge=ring[0];
-  // Small, narrow attachment shifted one segment toward the blue leg.
-  // Do not add rows or extend the bottom seam below its original height.
-  const frontIds=[97,98,99,0,1],backIds=[53,52,51,50,49];
-  for(let i=0;i<frontIds.length-1;i++){
-    const a=frontEdge[frontIds[i]],b=frontEdge[frontIds[i+1]],c=backEdge[backIds[i]],d=backEdge[backIds[i+1]];
+  const frontIds=[96,97,98,99,0,1,2],backIds=[54,53,52,51,50,49,48];
+  const front=frontIds.map(i=>fitRing(tau*i/100,lower(tau*i/100),hipPool));
+  const rear=backIds.map(i=>fitRing(tau*i/100,lower(tau*i/100),hipPool));
+  const under=hipPool.filter(v=>v.y<-.065&&Math.abs(v.x-cx)<.10);
+  const patch=[frontIds.map(i=>ring[0][i])];
+  for(let row=1;row<12;row++){
+    const t=row/12,fade=Math.sin(Math.PI*t),ids=[];
+    for(let i=0;i<front.length;i++){
+      const f=front[i],r=rear[i],u=i/(front.length-1);
+      const p=f.p.map((a,k)=>a+(r.p[k]-a)*t);
+      // Rounded side profile, slightly fuller toward blue, no vertical
+      // extrusion at the free edges.
+      p[0]=cx+(p[0]-cx)*(1-.14*fade)-.007*fade;
+      if(under.length>12){
+        const fit=nearest(under,v=>((v.x-p[0])*1.6)**2+(v.z-p[2])**2,7);
+        const surfaceY=fit.reduce((sum,[v,w])=>sum+v.y*w,0)-.007;
+        p[1]+=(clamp(surfaceY,p[1]-.035,p[1]+.018)-p[1])*fade;
+      }
+      const weights=blendWeights([[f,1-t],[r,t]]);
+      ids.push(bottom.add({p,n:[0,-1,0],weights},u<.57?blue:red));
+    }
+    patch.push(ids);
+  }
+  patch.push(backIds.map(i=>ring[0][i]));
+  for(let row=0;row<patch.length-1;row++)for(let i=0;i<front.length-1;i++){
+    const a=patch[row][i],b=patch[row][i+1],c=patch[row+1][i],d=patch[row+1][i+1];
     bottom.tri(a,b,c);bottom.tri(b,d,c);
   }
   bottom.finish('bikini-bottom','base-bottom');
