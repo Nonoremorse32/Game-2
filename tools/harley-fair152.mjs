@@ -2,7 +2,7 @@
 // Fit local quadratic patches on connected geometry, with feathered boundaries.
 export function fairHarleyPosterior(input) {
  const b=Buffer.from(input),l=b.readUInt32LE(12),j=JSON.parse(b.subarray(20,20+l).toString('utf8'));
- if(j.extras?.posteriorFairingRevision===185)return b;
+ if(j.extras?.posteriorFairingRevision===186)return b;
  if(j.extras?.sculptRevision!==37)throw Error('Unexpected Harley sculpt revision');
  const bin=Buffer.from(b.subarray(28+l)),original=Buffer.from(bin),d=new DataView(bin.buffer,bin.byteOffset,bin.byteLength);
  const p=j.meshes[0].primitives.find(p=>j.materials[p.material]?.name==='Fitted body skin');
@@ -451,12 +451,102 @@ export function fairHarleyPosterior(input) {
    polishReport.push({region:sculptNames[region],selected:selected.length,moved:changed.length,before,after:best,fairingPasses:accepted,shapeGain,safe:safe(q)});
  }
  console.log(JSON.stringify({bodyPolish185:polishReport}));
+ // Anatomy 6-9: connected-mesh sculpting, preserving joint centers.
+ const anatomy186=[];
+ for(const region of ['knees','calves','back','wrists']){
+   const start=q.map(v=>v.slice()),nn=normals(start);
+   const mask=start.map(([x,y,z],i)=>{
+     const a=Math.abs(x+.008);
+     if(region==='knees')return jointWeight(i,/^(Thigh|Shin)/)*band(y,-.65,-.41,.055);
+     if(region==='calves')return jointWeight(i,/^(Shin|Foot)/)*band(y,-.91,-.56,.06);
+     if(region==='back')return jointWeight(i,/^(Spine|Chest|Neck)/)*band(y,.02,.49,.06)*smooth((-nn[i][2]-.12)/.55)*band(a,0,.23,.04);
+     return jointWeight(i,/^(Forearm|Hand)/)*smooth((a-.22)/.07)*band(y,-.30,.20,.055);
+   });
+   const selected=mask.map((w,i)=>w>.02?i:-1).filter(i=>i>=0);
+   for(const i of selected){
+     const seen=new Set([i]),queue=[i],ns=[],radius=region==='wrists'?.027:.048;
+     for(let a=0;a<queue.length;a++)for(const k of adj[queue[a]]){
+       if(seen.has(k))continue;seen.add(k);
+       if(len(sub(start[k],start[i]))>radius)continue;
+       if(region!=='back'&&(start[k][0]+.008)*(start[i][0]+.008)<0)continue;
+       queue.push(k);if(dot(nn[i],nn[k])>.38)ns.push(k);
+     }
+     near.set(i,ns);
+   }
+   const metric=v=>{const n=normals(v);return Math.sqrt(selected.reduce((s,i)=>s+mask[i]*residual(i,v,n)**2,0)/Math.max(1,selected.reduce((s,i)=>s+mask[i],0)))};
+   const touched=faces.filter(f=>f.some(i=>mask[i]>.02));
+   const safe=v=>!touched.some(f=>{const a=faceCross(start,f),b=faceCross(v,f);return len(a)>1e-10&&(dot(a,b)<.45*dot(a,a)||len(b)<.45*len(a))});
+   const before=metric(start);let best=before,passes=0,shape=0;
+   for(let pass=0;pass<8;pass++){
+     const n=normals(q),current=q,steps=selected.map(i=>mul(n[i],clamp(residual(i,current,n),-.003,.003)*mask[i]));
+     let improved=false;
+     for(const gain of [.8,.4,.2]){
+       const trial=current.map(v=>v.slice());
+       for(let k=0;k<selected.length;k++){
+         const i=selected[k],d=sub(plus(current[i],mul(steps[k],gain)),start[i]),cap=(region==='wrists'?.003:.006)*mask[i];
+         trial[i]=plus(start[i],mul(d,Math.min(1,cap/Math.max(len(d),1e-15))));
+       }
+       if(!safe(trial))continue;const err=metric(trial);
+       if(Number.isFinite(err)&&err<best-1e-9){q=trial;best=err;passes++;improved=true;break;}
+     }
+     if(!improved)break;
+   }
+   const fair=q;
+   for(const gain of [1,.5,.25,.125]){
+     const trial=fair.map(v=>v.slice());
+     for(const i of selected){
+       const [x,y,z]=start[i],a=Math.abs(x+.008),n=nn[i],w=mask[i];
+       let d=0;
+       if(region==='knees')d=.0022*gauss(y,-.53,.045)*Math.max(0,n[2])-.0009*gauss(y,-.56,.035)*Math.max(0,-n[2]);
+       if(region==='calves')d=.0028*gauss(y,-.66,.09)*(.6+.4*Math.max(0,-n[2]))-.0010*gauss(y,-.83,.055);
+       if(region==='back')d=.0018*gauss(y,.35,.075)*gauss(a,.105,.045)-.0009*gauss(a,0,.028)*gauss(y,.21,.13);
+       if(region==='wrists')d=.0011*gauss(y,.045,.11)*Math.abs(n[2]);
+       trial[i]=plus(fair[i],mul(n,d*w*gain));
+     }
+     if(!safe(trial))continue;const err=metric(trial);
+     if(Number.isFinite(err)&&err<=before*1.02+1e-9){q=trial;best=err;shape=gain;break;}
+   }
+   const changed=selected.filter(i=>len(sub(q[i],start[i]))>1e-6),known=new Set(moved);
+   for(const i of changed)if(!known.has(i))moved.push(i);
+   anatomy186.push({region,selected:selected.length,moved:changed.length,before,after:best,passes,shape,safe:safe(q)});
+ }
+ // Replacement hand meshes are separate primitives. Fair each connected
+ // mesh independently, retaining fingertip shape and finger separation.
+ const handReport=[],handRanges=[];
+ for(const prim of j.meshes[0].primitives){
+   if(prim===p||!prim.attributes.JOINTS_0||!prim.attributes.WEIGHTS_0||!prim.attributes.NORMAL||prim.indices===undefined)continue;
+   const hp=A(prim.attributes.POSITION),hn=A(prim.attributes.NORMAL),hj=A(prim.attributes.JOINTS_0),hw=A(prim.attributes.WEIGHTS_0),hi=A(prim.indices);
+   const active=Array.from({length:hp.a.count},(_,i)=>Array.from({length:4},(_,k)=>/^(Hand|Thumb|Index|Middle|Ring|Little|Forearm)/.test(names[hj.get(i,k)]||'')?hw.get(i,k):0).reduce((a,b)=>a+b,0));
+   if(active.filter(v=>v>.65).length<hp.a.count*.75)continue;
+   const pts=Array.from({length:hp.a.count},(_,i)=>[hp.get(i,0),hp.get(i,1),hp.get(i,2)]),map=new Map(),unique=[],groups=[],ids=[];
+   for(let i=0;i<pts.length;i++){const key=pts[i].map(v=>Math.round(v*1e6)).join(':');if(!map.has(key)){map.set(key,unique.length);unique.push(pts[i]);groups.push([]);}ids[i]=map.get(key);groups[ids[i]].push(i);}
+   const ff=[],adj=unique.map(()=>new Set());
+   for(let k=0;k<hi.a.count;k+=3){const f=[ids[hi.get(k)],ids[hi.get(k+1)],ids[hi.get(k+2)]];if(new Set(f).size!==3)continue;ff.push(f);for(let t=0;t<3;t++){adj[f[t]].add(f[(t+1)%3]);adj[f[t]].add(f[(t+2)%3]);}}
+   function hnrm(v){const n=v.map(()=>[0,0,0]);for(const f of ff){const a=faceCross(v,f);for(const i of f)n[i]=plus(n[i],a);}return n.map(unit)}
+   const n=hnrm(unique);let cur=unique.map(v=>v.slice());
+   const w=groups.map(g=>g.reduce((s,i)=>s+active[i],0)/g.length);
+   for(const gain of [.30,-.27,.30,-.27,.24]){
+     const next=cur.map(v=>v.slice());
+     for(let i=0;i<cur.length;i++){if(w[i]<.65||adj[i].size<3)continue;const near=[...adj[i]].filter(k=>dot(n[i],n[k])>.45);if(near.length<3)continue;
+       const avg=mul(near.reduce((s,k)=>plus(s,cur[k]),[0,0,0]),1/near.length),d=sub(plus(cur[i],mul(n[i],dot(sub(avg,cur[i]),n[i])*gain)),unique[i]);next[i]=plus(unique[i],mul(d,Math.min(1,.0018/Math.max(len(d),1e-15))));
+     }
+     cur=next;
+   }
+   const unsafe=ff.some(f=>{const a=faceCross(unique,f),b=faceCross(cur,f);return len(a)>1e-11&&(dot(a,b)<.45*dot(a,a)||len(b)<.45*len(a));});
+   if(unsafe){handReport.push({accepted:false,moved:0});continue;}
+   const normals=hnrm(cur);let count=0;
+   for(let i=0;i<cur.length;i++)if(len(sub(cur[i],unique[i]))>1e-6){count++;for(const v of groups[i])for(let k=0;k<3;k++)hp.set(v,k,cur[i][k]);}
+   for(let i=0;i<cur.length;i++)if(len(sub(cur[i],unique[i]))>1e-6||[...adj[i]].some(k=>len(sub(cur[k],unique[k]))>1e-6))for(const v of groups[i]){const old=[hn.get(v,0),hn.get(v,1),hn.get(v,2)];if(dot(old,n[i])>.4)for(let k=0;k<3;k++)hn.set(v,k,normals[i][k]);}
+   hp.a.min=[Infinity,Infinity,Infinity];hp.a.max=[-Infinity,-Infinity,-Infinity];for(let i=0;i<hp.a.count;i++)for(let k=0;k<3;k++){const v=hp.get(i,k);hp.a.min[k]=Math.min(hp.a.min[k],v);hp.a.max[k]=Math.max(hp.a.max[k],v);}
+   handRanges.push(hp,hn);handReport.push({accepted:true,moved:count});
+ }
+ console.log(JSON.stringify({anatomy186,handReport}));
  const n=normals(q),affected=new Set(moved);for(let i of moved)for(let k of adj[i])affected.add(k);
  // Only geometry is edited; derive lighting normals from the final triangles.
  for(let i of moved)for(let v of members[i])for(let k=0;k<3;k++)P.set(v,k,q[i][k]);
  for(let i of affected)for(let v of members[i]){let old=[N.get(v,0),N.get(v,1),N.get(v,2)];if(dot(old,n0[i])>.4)for(let k=0;k<3;k++)N.set(v,k,n[i][k]);}
  P.a.min=[Infinity,Infinity,Infinity];P.a.max=[-Infinity,-Infinity,-Infinity];for(let i=0;i<P.a.count;i++)for(let k=0;k<3;k++){let v=P.get(i,k);P.a.min[k]=Math.min(P.a.min[k],v);P.a.max[k]=Math.max(P.a.max[k],v)}
- const ranges=[P,N].map(a=>[a.off,a.off+(a.a.count-1)*a.st+a.w*a.sz]);for(let i=0;i<bin.length;i++)if(bin[i]!==original[i]&&!ranges.some(([a,b])=>i>=a&&i<b))throw Error('Non geometry bytes changed');
- j.extras.posteriorFairingRevision=185;const raw=Buffer.from(JSON.stringify(j),'utf8'),jl=(raw.length+3)&~3,out=Buffer.alloc(28+jl+bin.length);b.copy(out,0,0,12);out.writeUInt32LE(out.length,8);out.writeUInt32LE(jl,12);out.writeUInt32LE(0x4e4f534a,16);out.fill(32,20,20+jl);raw.copy(out,20);out.writeUInt32LE(bin.length,20+jl);out.writeUInt32LE(0x004e4942,24+jl);bin.copy(out,28+jl);
+ const ranges=[P,N,...handRanges].map(a=>[a.off,a.off+(a.a.count-1)*a.st+a.w*a.sz]);for(let i=0;i<bin.length;i++)if(bin[i]!==original[i]&&!ranges.some(([a,b])=>i>=a&&i<b))throw Error('Non geometry bytes changed');
+ j.extras.posteriorFairingRevision=186;const raw=Buffer.from(JSON.stringify(j),'utf8'),jl=(raw.length+3)&~3,out=Buffer.alloc(28+jl+bin.length);b.copy(out,0,0,12);out.writeUInt32LE(out.length,8);out.writeUInt32LE(jl,12);out.writeUInt32LE(0x4e4f534a,16);out.fill(32,20,20+jl);raw.copy(out,20);out.writeUInt32LE(bin.length,20+jl);out.writeUInt32LE(0x004e4942,24+jl);bin.copy(out,28+jl);
  console.log(JSON.stringify({posteriorFairing152:{moved:moved.length,before,after,rms,max,flippedOrCollapsedFaces:bad,otherBinaryDataUnchanged:true}}));return out;
 }
