@@ -522,9 +522,9 @@ function makeHarleyCostume(mount,prefix){
       if(source.rotationQuaternion)mesh.rotationQuaternion=source.rotationQuaternion.clone();else mesh.rotation.copyFrom(source.rotation);
       const data=new B.VertexData();data.positions=P;data.normals=N;data.colors=C;data.indices=I;data.matricesIndices=J;data.matricesWeights=W;data.applyToMesh(mesh);
       mesh.skeleton=source.skeleton;mesh.numBoneInfluencers=4;mesh.material=mat;mesh.useVertexColors=true;mesh.hasVertexAlpha=false;mesh.isPickable=false;mesh.alwaysSelectAsActiveMesh=true;
-      mesh.metadata={wardrobeItem:{id:'harley-'+name,slot,fitProfile:'harley-swim-v8',fabricThickness:.003,layer:0,transferable:true,collectible:true,category:'swimwear',futureLoot:true},tailoredPanels:true};
+      mesh.metadata={wardrobeItem:{id:'harley-'+name,slot,fitProfile:'harley-swim-v9',fabricThickness:.003,layer:0,transferable:true,collectible:true,category:'swimwear',futureLoot:true},tailoredPanels:true};
       mesh.setEnabled(true);layers.push(mesh);materials.push(mat);
-      console.info('Harley tailored swimwear 176',{name,vertices:P.length/3,triangles:I.length/3,hemVertices:seam.size});
+      console.info('Harley tailored swimwear 177',{name,vertices:P.length/3,triangles:I.length/3,hemVertices:seam.size});
     }
     return {grid,finish,add,tri};
   }
@@ -563,7 +563,7 @@ function makeHarleyCostume(mount,prefix){
   // Slightly widen the blue-side fabric panel, with a rounded transition
   // into the elastic leg opening. Keep the red-side fit unchanged.
   const lower=t=>{
-    const x=Math.sin(t),a=Math.abs(x),blueBias=x<0?.065*Math.exp(-((a-.18)**2)/.07):0;
+    const x=Math.sin(t),a=Math.abs(x),blueBias=x<0?.083*Math.exp(-((a-.20)**2)/.085):0;
     const rise=Math.pow(Math.max(0,a-blueBias),.82);
     return -.105+(.153+.010*Math.max(0,Math.cos(t)))*rise;
   };
@@ -572,7 +572,7 @@ function makeHarleyCostume(mount,prefix){
     const t=tau*u,y=lower(t)+(waist(t)-lower(t))*v;
     return {...fitRing(t,y,hipPool),color:bottomColor(t,v)};
   });
-  const frontEdge=ring[0],backEdge=ring[0],frontIds=[94,95,96,97,98,99,0,1,2,3],backIds=[56,55,54,53,52,51,50,49,48,47];
+  const frontEdge=ring[0],backEdge=ring[0],frontIds=[93,94,95,96,97,98,99,0,1,2,3],backIds=[57,56,55,54,53,52,51,50,49,48,47];
   // Smooth the sewn gusset across several rows instead of one dangling
   // rectangular bridge. Share the panel edge vertices at both ends.
   const bridge=[frontIds.map(i=>frontEdge[i])];
@@ -583,10 +583,15 @@ function makeHarleyCostume(mount,prefix){
       const f=fitRing(ft,lower(ft),hipPool),b=fitRing(bt,lower(bt),hipPool);
       const blend=(a,b)=>a+(b-a)*t;
       const q={p:f.p.map((a,k)=>blend(a,b.p[k])),n:[0,-1,0],weights:blendWeights([[f,1-t],[b,t]])};
-      // Keep lining outside the fitting surface; a raised bridge can
-      // intersect the body and expose a narrow gap. Preserve the smooth taper.
-      q.p[1]-=Math.sin(Math.PI*t)*.006;
-      ids.push(bottom.add(q,q.p[0]<cx-.015?blue:red));
+      // Keep the blue edge broad through the middle of the sewn panel.
+      // The extra width fades at both attachments, leaving their seams intact.
+      const across=i/(frontIds.length-1),fade=Math.sin(Math.PI*t)**2;
+      const blueEdge=(1-across)**2;
+      q.p[0]-=.012*blueEdge*fade;
+      // Use a shallow, nearly level cloth profile rather than an inward
+      // curve; retain a small outward clearance without a dangling flap.
+      q.p[1]-=.004*fade;
+      ids.push(bottom.add(q,across<.56?blue:red));
     }
     bridge.push(ids);
   }
