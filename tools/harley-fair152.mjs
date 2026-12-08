@@ -2,7 +2,7 @@
 // Fit local quadratic patches on connected geometry, with feathered boundaries.
 export function fairHarleyPosterior(input) {
  const b=Buffer.from(input),l=b.readUInt32LE(12),j=JSON.parse(b.subarray(20,20+l).toString('utf8'));
- if(j.extras?.posteriorFairingRevision===157)return b;
+ if(j.extras?.posteriorFairingRevision===162)return b;
  if(j.extras?.sculptRevision!==37)throw Error('Unexpected Harley sculpt revision');
  const bin=Buffer.from(b.subarray(28+l)),original=Buffer.from(bin),d=new DataView(bin.buffer,bin.byteOffset,bin.byteLength);
  const p=j.meshes[0].primitives.find(p=>j.materials[p.material]?.name==='Fitted body skin');
@@ -222,12 +222,62 @@ export function fairHarleyPosterior(input) {
  const detailMoved=detailTargets.filter(i=>len(sub(q[i],detailBase[i]))>1e-6),known=new Set(moved);
  for(const i of detailMoved)if(!known.has(i))moved.push(i);
  console.log(JSON.stringify({localSurface157:{moved:detailMoved.length,before:detailBefore,after:q===detailBase?detailBefore:detailAfter,unsafeFaces:detailUnsafe,accepted:q!==detailBase}}));
+ // Small anatomical surface refinements, retaining toe silhouettes and joint positions.
+ const anatomyBase=q.map(v=>v.slice()), anatomyNormals=normals(anatomyBase);
+ const masks=anatomyBase.map(([x,y,z],i)=>{
+   const side=Math.abs(x+.008);
+   const feet=jointWeight(i,/^(Foot|Toe)/)*band(y,-1.08,-.76,.035)*(.55+.45*smooth((anatomyNormals[i][1]+.3)/.8));
+   const collar=jointWeight(i,/^(Spine|Neck|Chest|UpperArm)/)*band(y,.405,.535,.025)*band(side,.025,.175,.035)*smooth((z+.025)/.055);
+   const ribs=jointWeight(i,/^(Spine|Chest)/)*band(y,.12,.285,.035)*band(side,.09,.20,.04)*smooth((z+.035)/.055);
+   return [feet,collar,ribs];
+ });
+ const anatomyWeight=masks.map(w=>Math.max(...w)), anatomyTargets=anatomyWeight.map((w,i)=>w>.015?i:-1).filter(i=>i>=0);
+ for(const i of anatomyTargets){
+   const seen=new Set([i]),queue=[i],ns=[];
+   const radius=masks[i][0]>.015?.024:R;
+   for(let a=0;a<queue.length;a++)for(const k of adj[queue[a]]){
+     if(seen.has(k))continue;seen.add(k);
+     if(len(sub(anatomyBase[k],anatomyBase[i]))>radius)continue;
+     queue.push(k);if(dot(anatomyNormals[i],anatomyNormals[k])>.45)ns.push(k);
+   }
+   near.set(i,ns);
+ }
+ for(let pass=0;pass<4;pass++){
+   const n=normals(q),next=q.map(v=>v.slice());
+   for(const i of anatomyTargets){
+     const w=anatomyWeight[i],r=residual(i,q,n);
+     const d=sub(plus(q[i],mul(n[i],clamp(r,-.003,.003)*w*.65)),anatomyBase[i]);
+     next[i]=plus(anatomyBase[i],mul(d,Math.min(1,.0035*w/Math.max(len(d),1e-15))));
+   }
+   q=next;
+ }
+ // Low-relief collarbone and rib-cage contours, entirely in vertex positions.
+ for(const i of anatomyTargets){
+   const [x,y,z]=anatomyBase[i],side=Math.abs(x+.008),[,collar,ribs]=masks[i];
+   const clavicleY=.475-.13*(side-.06);
+   const ridge=Math.exp(-(((y-clavicleY)/.013)**2));
+   const ribY=.20+.12*(side-.12),ribWave=Math.exp(-(((y-ribY)/.018)**2))+.50*Math.exp(-(((y-ribY+.034)/.015)**2));
+   const amount=.0028*collar*ridge+.0013*ribs*ribWave;
+   q[i]=plus(q[i],mul(anatomyNormals[i],amount));
+ }
+ const anatomyBad=f=>{const a=faceCross(anatomyBase,f),b=faceCross(q,f);return len(a)>1e-10&&(dot(a,b)<.40*dot(a,a)||len(b)<.40*len(a))};
+ for(let pass=0;pass<14;pass++){
+   const unsafe=new Set();
+   for(const f of faces)if(f.some(i=>anatomyWeight[i]>.015)&&anatomyBad(f))for(const i of f)if(anatomyWeight[i]>.015)unsafe.add(i);
+   if(!unsafe.size)break;
+   for(const i of unsafe)q[i]=plus(anatomyBase[i],mul(sub(q[i],anatomyBase[i]),.35));
+ }
+ const anatomyUnsafe=faces.filter(f=>f.some(i=>anatomyWeight[i]>.015)&&anatomyBad(f)).length;
+ if(anatomyUnsafe)q=anatomyBase;
+ const anatomyMoved=anatomyTargets.filter(i=>len(sub(q[i],anatomyBase[i]))>1e-6),existing=new Set(moved);
+ for(const i of anatomyMoved)if(!existing.has(i))moved.push(i);
+ console.log(JSON.stringify({anatomy162:{feet:anatomyMoved.filter(i=>masks[i][0]>.015).length,collar:anatomyMoved.filter(i=>masks[i][1]>.015).length,ribs:anatomyMoved.filter(i=>masks[i][2]>.015).length,unsafeFaces:anatomyUnsafe,accepted:q!==anatomyBase}}));
  const n=normals(q),affected=new Set(moved);for(let i of moved)for(let k of adj[i])affected.add(k);
  // Only geometry is edited; derive lighting normals from the final triangles.
  for(let i of moved)for(let v of members[i])for(let k=0;k<3;k++)P.set(v,k,q[i][k]);
  for(let i of affected)for(let v of members[i]){let old=[N.get(v,0),N.get(v,1),N.get(v,2)];if(dot(old,n0[i])>.4)for(let k=0;k<3;k++)N.set(v,k,n[i][k]);}
  P.a.min=[Infinity,Infinity,Infinity];P.a.max=[-Infinity,-Infinity,-Infinity];for(let i=0;i<P.a.count;i++)for(let k=0;k<3;k++){let v=P.get(i,k);P.a.min[k]=Math.min(P.a.min[k],v);P.a.max[k]=Math.max(P.a.max[k],v)}
  const ranges=[P,N].map(a=>[a.off,a.off+(a.a.count-1)*a.st+a.w*a.sz]);for(let i=0;i<bin.length;i++)if(bin[i]!==original[i]&&!ranges.some(([a,b])=>i>=a&&i<b))throw Error('Non geometry bytes changed');
- j.extras.posteriorFairingRevision=157;const raw=Buffer.from(JSON.stringify(j),'utf8'),jl=(raw.length+3)&~3,out=Buffer.alloc(28+jl+bin.length);b.copy(out,0,0,12);out.writeUInt32LE(out.length,8);out.writeUInt32LE(jl,12);out.writeUInt32LE(0x4e4f534a,16);out.fill(32,20,20+jl);raw.copy(out,20);out.writeUInt32LE(bin.length,20+jl);out.writeUInt32LE(0x004e4942,24+jl);bin.copy(out,28+jl);
+ j.extras.posteriorFairingRevision=162;const raw=Buffer.from(JSON.stringify(j),'utf8'),jl=(raw.length+3)&~3,out=Buffer.alloc(28+jl+bin.length);b.copy(out,0,0,12);out.writeUInt32LE(out.length,8);out.writeUInt32LE(jl,12);out.writeUInt32LE(0x4e4f534a,16);out.fill(32,20,20+jl);raw.copy(out,20);out.writeUInt32LE(bin.length,20+jl);out.writeUInt32LE(0x004e4942,24+jl);bin.copy(out,28+jl);
  console.log(JSON.stringify({posteriorFairing152:{moved:moved.length,before,after,rms,max,flippedOrCollapsedFaces:bad,otherBinaryDataUnchanged:true}}));return out;
 }

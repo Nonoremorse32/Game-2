@@ -1671,7 +1671,7 @@ function smoothHarleyTorso(buffer){
     for(const v of members[i])for(let k=0;k<4;k++)if(rx.test(names[J.get(v,k)]||''))sum+=W.get(v,k)/members[i].length;
     return smooth((sum-.15)/.55);
   };
-  const bakedPosterior=[152,153,154,155,156,157].includes(j.extras?.posteriorFairingRevision);
+  const bakedPosterior=[152,153,154,155,156,157,162].includes(j.extras?.posteriorFairingRevision);
   if(j.extras?.posteriorFairingRevision>=156&&J&&W&&wa.componentType===5126){
     const jv=j.bufferViews[ja.bufferView],jb=(jv.byteOffset||0)+(ja.byteOffset||0),js=jv.byteStride||4*({5121:1,5123:2,5125:4}[ja.componentType]||0);
     const jw=(i,k,v)=>{const sz={5121:1,5123:2,5125:4}[ja.componentType];const p=jb+i*js+k*sz;if(sz===1)dv.setUint8(p,v);else if(sz===2)dv.setUint16(p,v,true);else if(sz===4)dv.setUint32(p,v,true)};
