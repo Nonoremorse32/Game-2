@@ -1702,6 +1702,50 @@ function buildBarbaraRig(donor, head) {
     const l=Math.hypot(...p.n.subarray(k,k+3))||1;
     for(let d=0;d<3;d++)p.n[k+d]/=l;
   }
+  // The rear cut has identical boundary positions and pigment on both
+  // halves, but the imported rim normals can point down into the cut.
+  // Replace that dark shading with the surrounding exterior hair's paint
+  // and lighting, feathered over a narrow band on both sides. No geometry,
+  // indices, bind weights, materials or other character parts are altered.
+  const rearJoin=[];
+  for(const group of groups.values()){
+    if(!group[0].length||!group[1].length)continue;
+    const k=group[0][0],p=parts[0].pos;
+    if(p[k+2]<-.13&&p[k+1]>.24&&p[k+1]<.35)rearJoin.push([p[k],p[k+1],p[k+2]]);
+  }
+  const rearSamples=[];
+  for(const m of parts)for(let k=0;k<m.pos.length;k+=3){
+    const [x,y,z]=m.pos.subarray(k,k+3);
+    if(z>=-.13||y<.20||y>.40)continue;
+    const rx=x+.035,rz=z+.10,rl=Math.hypot(rx,rz)||1;
+    if((m.n[k]*rx+m.n[k+2]*rz)/rl<.78||Math.abs(m.n[k+1])>.48)continue;
+    if(rearJoin.some(p=>(x-p[0])**2+(y-p[1])**2+(z-p[2])**2<.024**2))continue;
+    rearSamples.push({x,y,z,n:Array.from(m.n.subarray(k,k+3)),c:Array.from(m.c.subarray(k,k+3))});
+  }
+  for(const m of parts)for(let k=0;k<m.pos.length;k+=3){
+    const [x,y,z]=m.pos.subarray(k,k+3);
+    if(z>=-.13||y<.22||y>.38)continue;
+    let d2=.050**2;
+    for(const p of rearJoin)d2=Math.min(d2,(x-p[0])**2+(y-p[1])**2+(z-p[2])**2);
+    if(d2>=.050**2)continue;
+    const n=[0,0,0],c=[0,0,0];let total=0;
+    for(const p of rearSamples){
+      const d=(x-p.x)**2+(y-p.y)**2+(z-p.z)**2;
+      if(d>.085**2)continue;
+      const w=1/(d+.00012);
+      for(let q=0;q<3;q++){n[q]+=p.n[q]*w;c[q]+=p.c[q]*w;}
+      total+=w;
+    }
+    if(!total)continue;
+    const mix=1-smooth(Math.sqrt(d2)/.050);
+    const nl=Math.hypot(...n)||1;
+    for(let q=0;q<3;q++){
+      m.n[k+q]+=(n[q]/nl-m.n[k+q])*mix;
+      m.c[k+q]+=(c[q]/total-m.c[k+q])*mix;
+    }
+    const l=Math.hypot(...m.n.subarray(k,k+3))||1;
+    for(let q=0;q<3;q++)m.n[k+q]/=l;
+  }
   for(const m of parts){seamData.set(m.p.attributes.NORMAL,m.normal);seamData.set(m.p.attributes.COLOR_0,m.paint);}
   const bodyNormals=donorAttribute('NORMAL',Float32Array);
   const fixedParts=[];
