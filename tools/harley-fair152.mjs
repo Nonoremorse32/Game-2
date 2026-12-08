@@ -272,12 +272,48 @@ export function fairHarleyPosterior(input) {
  const anatomyMoved=anatomyTargets.filter(i=>len(sub(q[i],anatomyBase[i]))>1e-6),existing=new Set(moved);
  for(const i of anatomyMoved)if(!existing.has(i))moved.push(i);
  console.log(JSON.stringify({anatomy162:{feet:anatomyMoved.filter(i=>masks[i][0]>.015).length,collar:anatomyMoved.filter(i=>masks[i][1]>.015).length,ribs:anatomyMoved.filter(i=>masks[i][2]>.015).length,unsafeFaces:anatomyUnsafe,accepted:q!==anatomyBase}}));
+ // Rear-leg wrinkle fairing: move welded vertices, not textures or
+ // lighting. Preserve the silhouette and the natural knee articulation.
+ const legBase=q.map(v=>v.slice()),legNormals=normals(legBase);
+ const legMask=legBase.map(([x,y,z],i)=>jointWeight(i,/^(Thigh|Shin)/)*band(y,-.91,-.19,.065)*smooth((-legNormals[i][2]-.10)/.55));
+ const legTargets=legMask.map((w,i)=>w>.025?i:-1).filter(i=>i>=0);
+ for(const i of legTargets){
+   const seen=new Set([i]),queue=[i],ns=[];
+   for(let a=0;a<queue.length;a++)for(const k of adj[queue[a]]){
+     if(seen.has(k))continue;seen.add(k);
+     if((legBase[k][0]+.008)*(legBase[i][0]+.008)<0||len(sub(legBase[k],legBase[i]))>.032)continue;
+     queue.push(k);if(dot(legNormals[i],legNormals[k])>.45)ns.push(k);
+   }
+   near.set(i,ns);
+ }
+ const legError=v=>{const n=normals(v);return Math.sqrt(legTargets.reduce((s,i)=>s+legMask[i]*residual(i,v,n)**2,0)/Math.max(1,legTargets.reduce((s,i)=>s+legMask[i],0)))};
+ const legBefore=legError(q);
+ for(let pass=0;pass<8;pass++){
+   const n=normals(q),next=q.map(v=>v.slice());
+   for(const i of legTargets){
+     const w=legMask[i],d=sub(plus(q[i],mul(n[i],clamp(residual(i,q,n),-.004,.004)*w*.80)),legBase[i]);
+     next[i]=plus(legBase[i],mul(d,Math.min(1,.007*w/Math.max(len(d),1e-15))));
+   }
+   q=next;
+ }
+ const legBad=f=>{const a=faceCross(legBase,f),b=faceCross(q,f);return len(a)>1e-10&&(dot(a,b)<.40*dot(a,a)||len(b)<.40*len(a))};
+ for(let pass=0;pass<14;pass++){
+   const unsafe=new Set();
+   for(const f of faces)if(f.some(i=>legMask[i]>.025)&&legBad(f))for(const i of f)if(legMask[i]>.025)unsafe.add(i);
+   if(!unsafe.size)break;
+   for(const i of unsafe)q[i]=plus(legBase[i],mul(sub(q[i],legBase[i]),.35));
+ }
+ const legUnsafe=faces.filter(f=>f.some(i=>legMask[i]>.025)&&legBad(f)).length,legAfter=legError(q);
+ if(legUnsafe||!Number.isFinite(legAfter)||legAfter>=legBefore)q=legBase;
+ const legMoved=legTargets.filter(i=>len(sub(q[i],legBase[i]))>1e-6),legKnown=new Set(moved);
+ for(const i of legMoved)if(!legKnown.has(i))moved.push(i);
+ console.log(JSON.stringify({rearLegFairing176:{moved:legMoved.length,before:legBefore,after:q===legBase?legBefore:legAfter,unsafeFaces:legUnsafe,accepted:q!==legBase}}));
  const n=normals(q),affected=new Set(moved);for(let i of moved)for(let k of adj[i])affected.add(k);
  // Only geometry is edited; derive lighting normals from the final triangles.
  for(let i of moved)for(let v of members[i])for(let k=0;k<3;k++)P.set(v,k,q[i][k]);
  for(let i of affected)for(let v of members[i]){let old=[N.get(v,0),N.get(v,1),N.get(v,2)];if(dot(old,n0[i])>.4)for(let k=0;k<3;k++)N.set(v,k,n[i][k]);}
  P.a.min=[Infinity,Infinity,Infinity];P.a.max=[-Infinity,-Infinity,-Infinity];for(let i=0;i<P.a.count;i++)for(let k=0;k<3;k++){let v=P.get(i,k);P.a.min[k]=Math.min(P.a.min[k],v);P.a.max[k]=Math.max(P.a.max[k],v)}
  const ranges=[P,N].map(a=>[a.off,a.off+(a.a.count-1)*a.st+a.w*a.sz]);for(let i=0;i<bin.length;i++)if(bin[i]!==original[i]&&!ranges.some(([a,b])=>i>=a&&i<b))throw Error('Non geometry bytes changed');
- j.extras.posteriorFairingRevision=162;const raw=Buffer.from(JSON.stringify(j),'utf8'),jl=(raw.length+3)&~3,out=Buffer.alloc(28+jl+bin.length);b.copy(out,0,0,12);out.writeUInt32LE(out.length,8);out.writeUInt32LE(jl,12);out.writeUInt32LE(0x4e4f534a,16);out.fill(32,20,20+jl);raw.copy(out,20);out.writeUInt32LE(bin.length,20+jl);out.writeUInt32LE(0x004e4942,24+jl);bin.copy(out,28+jl);
+ j.extras.posteriorFairingRevision=176;const raw=Buffer.from(JSON.stringify(j),'utf8'),jl=(raw.length+3)&~3,out=Buffer.alloc(28+jl+bin.length);b.copy(out,0,0,12);out.writeUInt32LE(out.length,8);out.writeUInt32LE(jl,12);out.writeUInt32LE(0x4e4f534a,16);out.fill(32,20,20+jl);raw.copy(out,20);out.writeUInt32LE(bin.length,20+jl);out.writeUInt32LE(0x004e4942,24+jl);bin.copy(out,28+jl);
  console.log(JSON.stringify({posteriorFairing152:{moved:moved.length,before,after,rms,max,flippedOrCollapsedFaces:bad,otherBinaryDataUnchanged:true}}));return out;
 }

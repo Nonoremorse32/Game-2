@@ -522,9 +522,9 @@ function makeHarleyCostume(mount,prefix){
       if(source.rotationQuaternion)mesh.rotationQuaternion=source.rotationQuaternion.clone();else mesh.rotation.copyFrom(source.rotation);
       const data=new B.VertexData();data.positions=P;data.normals=N;data.colors=C;data.indices=I;data.matricesIndices=J;data.matricesWeights=W;data.applyToMesh(mesh);
       mesh.skeleton=source.skeleton;mesh.numBoneInfluencers=4;mesh.material=mat;mesh.useVertexColors=true;mesh.hasVertexAlpha=false;mesh.isPickable=false;mesh.alwaysSelectAsActiveMesh=true;
-      mesh.metadata={wardrobeItem:{id:'harley-'+name,slot,fitProfile:'harley-swim-v7',fabricThickness:.003,layer:0,transferable:true,collectible:true,category:'swimwear',futureLoot:true},tailoredPanels:true};
+      mesh.metadata={wardrobeItem:{id:'harley-'+name,slot,fitProfile:'harley-swim-v8',fabricThickness:.003,layer:0,transferable:true,collectible:true,category:'swimwear',futureLoot:true},tailoredPanels:true};
       mesh.setEnabled(true);layers.push(mesh);materials.push(mat);
-      console.info('Harley tailored swimwear 175',{name,vertices:P.length/3,triangles:I.length/3,hemVertices:seam.size});
+      console.info('Harley tailored swimwear 176',{name,vertices:P.length/3,triangles:I.length/3,hemVertices:seam.size});
     }
     return {grid,finish,add,tri};
   }
@@ -572,7 +572,7 @@ function makeHarleyCostume(mount,prefix){
     const t=tau*u,y=lower(t)+(waist(t)-lower(t))*v;
     return {...fitRing(t,y,hipPool),color:bottomColor(t,v)};
   });
-  const frontEdge=ring[0],backEdge=ring[0],frontIds=[96,97,98,99,0,1,2,3],backIds=[54,53,52,51,50,49,48,47];
+  const frontEdge=ring[0],backEdge=ring[0],frontIds=[94,95,96,97,98,99,0,1,2,3],backIds=[56,55,54,53,52,51,50,49,48,47];
   // Smooth the sewn gusset across several rows instead of one dangling
   // rectangular bridge. Share the panel edge vertices at both ends.
   const bridge=[frontIds.map(i=>frontEdge[i])];
@@ -583,8 +583,10 @@ function makeHarleyCostume(mount,prefix){
       const f=fitRing(ft,lower(ft),hipPool),b=fitRing(bt,lower(bt),hipPool);
       const blend=(a,b)=>a+(b-a)*t;
       const q={p:f.p.map((a,k)=>blend(a,b.p[k])),n:[0,-1,0],weights:blendWeights([[f,1-t],[b,t]])};
-      q.p[1]+=Math.sin(Math.PI*t)*.018;
-      ids.push(bottom.add(q,i<3?blue:red));
+      // Keep lining outside the fitting surface; a raised bridge can
+      // intersect the body and expose a narrow gap. Preserve the smooth taper.
+      q.p[1]-=Math.sin(Math.PI*t)*.006;
+      ids.push(bottom.add(q,q.p[0]<cx-.015?blue:red));
     }
     bridge.push(ids);
   }
@@ -1978,7 +1980,7 @@ function smoothHarleyTorso(buffer){
     for(const v of members[i])for(let k=0;k<4;k++)if(rx.test(names[J.get(v,k)]||''))sum+=W.get(v,k)/members[i].length;
     return smooth((sum-.15)/.55);
   };
-  const bakedPosterior=[152,153,154,155,156,157,162].includes(j.extras?.posteriorFairingRevision);
+  const bakedPosterior=[152,153,154,155,156,157,162,176].includes(j.extras?.posteriorFairingRevision);
   if(j.extras?.posteriorFairingRevision>=156&&J&&W&&wa.componentType===5126){
     const jv=j.bufferViews[ja.bufferView],jb=(jv.byteOffset||0)+(ja.byteOffset||0),js=jv.byteStride||4*({5121:1,5123:2,5125:4}[ja.componentType]||0);
     const jw=(i,k,v)=>{const sz={5121:1,5123:2,5125:4}[ja.componentType];const p=jb+i*js+k*sz;if(sz===1)dv.setUint8(p,v);else if(sz===2)dv.setUint16(p,v,true);else if(sz===4)dv.setUint32(p,v,true)};
