@@ -1598,7 +1598,7 @@ function buildBarbaraRig(donor, head) {
     name:'Barbara eyes',pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:.51}
   })-1;
   const looseMaterial=j.materials.push({name:'Barbara loose hair',doubleSided:true,
-    pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:.72}})-1;
+    pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:.70}})-1;
   // Refit the donor's Ivy-compatible three-joint chains to the brunette sculpt.
   // Only Barbara's independent hair primitive uses these adjusted bind matrices.
   const skin=j.skins[0];
@@ -1634,14 +1634,35 @@ function buildBarbaraRig(donor, head) {
     const q=Math.max(0,Math.min(1,t));
     return q*q*(3-2*q);
   };
+  // Match shading and bind weights at the cut between fixed and moving hair.
+  const seamData=new Map(),pinned=new Set(),groups=new Map();
+  const parts=['Barbara scalp and sculpt','Barbara loose sculpted hair'].map(name=>{
+    const p=sculpt.json.meshes.find(m=>m.name===name).primitives[0];
+    const pos=new Float32Array(copyAccessor(p.attributes.POSITION).data.buffer),normal=copyAccessor(p.attributes.NORMAL),paint=copyAccessor(p.attributes.COLOR_0);
+    return {p,pos,normal,paint,n:new Float32Array(normal.data.buffer),c:new Float32Array(paint.data.buffer)};
+  });
+  for(const [side,m] of parts.entries())for(let k=0;k<m.pos.length;k+=3){
+    const key=[0,1,2].map(q=>Math.round(m.pos[k+q]*100000)).join(':');
+    if(!groups.has(key))groups.set(key,[[],[]]);groups.get(key)[side].push(k);
+  }
+  for(const group of groups.values()){
+    if(!group[0].length||!group[1].length)continue;
+    const n=[0,0,0],c=[0,0,0];let count=0;
+    for(const [side,vs] of group.entries())for(const k of vs){const m=parts[side];for(let q=0;q<3;q++){n[q]+=m.n[k+q];c[q]+=m.c[k+q];}count++;}
+    let len=Math.hypot(...n);if(len<.1){n.splice(0,3,...parts[0].n.subarray(group[0][0],group[0][0]+3));len=Math.hypot(...n)||1;}
+    for(let q=0;q<3;q++){n[q]/=len;c[q]/=count;}
+    for(const [side,vs] of group.entries())for(const k of vs){parts[side].n.set(n,k);parts[side].c.set(c,k);if(side===1)pinned.add(k/3);}
+  }
+  for(const m of parts){seamData.set(m.p.attributes.NORMAL,m.normal);seamData.set(m.p.attributes.COLOR_0,m.paint);}
+  const bodyNormals=donorAttribute('NORMAL',Float32Array);
   const fixedParts=[];
   let hairPart,neckPart;
   for(const mesh of sculpt.json.meshes){
     for(const part of mesh.primitives){
       const {a,data}=copyAccessor(part.attributes.POSITION);
       const positions=new Float32Array(data.buffer);
-      const normals=copyAccessor(part.attributes.NORMAL);
-      const paint=copyAccessor(part.attributes.COLOR_0);
+      const normals=seamData.get(part.attributes.NORMAL)||copyAccessor(part.attributes.NORMAL);
+      const paint=seamData.get(part.attributes.COLOR_0)||copyAccessor(part.attributes.COLOR_0);
       const eye=mesh.name === 'Left eye' || mesh.name === 'Right eye';
       const loose=mesh.name === 'Barbara loose sculpted hair';
       const neck=mesh.name === 'Barbara neck';
@@ -1654,7 +1675,7 @@ function buildBarbaraRig(donor, head) {
         if(loose){
           // Anchor the crown and fringe to the head. Below the ears, hand off
           // progressively to the mid and tip joints, blending across the back.
-          const flow=smooth((.245-y)/.29)*smooth((.17-z)/.28);
+          const flow=pinned.has(i)?0:smooth((.245-y)/.29)*smooth((.17-z)/.28);
           const tip=smooth((.10-y)/.49);
           const right=smooth((.19-x)/.38);
           const middle=smooth((.39-y)/.34);
@@ -1680,10 +1701,13 @@ function buildBarbaraRig(donor, head) {
               const distance=(bodyPosition[index*3]-positions[k])**2+(bodyPosition[index*3+1]-height)**2+(bodyPosition[index*3+2]-positions[k+2])**2;
               if(distance<best){best=distance;closest=index;}
             }
+            positions.set(bodyPosition.subarray(closest*3,closest*3+3),k);
+            new Float32Array(normals.data.buffer).set(bodyNormals.subarray(closest*3,closest*3+3),k);
+            new Float32Array(paint.data.buffer).set(bodyColors.subarray(closest*colorWidth,closest*colorWidth+3),k);
             joints.set(bodyJoints.subarray(closest*4,closest*4+4),offset);
             weights.set(bodyWeights.subarray(closest*4,closest*4+4),offset);
           }else{
-            const upper=smooth((height-.553)/.071);
+            const upper=smooth((height-.553)/.032);
             joints.set([neckJoint,headJoint,headJoint,headJoint],offset);
             weights.set([1-upper,upper,0,0],offset);
           }
