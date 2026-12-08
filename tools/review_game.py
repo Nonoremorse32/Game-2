@@ -51,17 +51,16 @@ def review(url, output, release):
             head_parts = page.evaluate("""() => {
               const meshes = s.meshes.filter(m => m.name.startsWith('barbara-'));
               return meshes.filter(m => m.material?.name === 'Barbara eyes').map(m =>
-                [m.morphTargetManager?.getTarget(0)?.name, m.morphTargetManager?.getTarget(1)?.name]);
+                [m.metadata?.barbaraTargets?.[0]?.name, m.metadata?.barbaraTargets?.[1]?.name]);
             }""")
             assert head_parts == [["Blink", "Glance"], ["Blink", "Glance"]], head_parts
             report = page.evaluate("""() => {
               const character = visuals[3].character;
               const sculpt = s.meshes.find(m => m.name.startsWith('barbara-') && m.material?.name === 'Barbara painted sculpt');
-              const manager = sculpt.morphTargetManager;
-              const targets = [3,4,5].map(i=>manager.getTarget(i));
+              const targets = sculpt.metadata.barbaraTargets.slice(3);
               const oldPosition=barbaraRoot.position.clone(), oldRotation=barbaraRoot.rotation.y;
               const original=s.activeCamera;
-              const camera=new B.ArcRotateCamera('barbara-review',0,1.48,1.02,B.Vector3.Zero(),s);
+              const camera=new B.ArcRotateCamera('barbara-review',0,1.48,1.34,B.Vector3.Zero(),s);
               s.activeCamera=camera;
               const visible=actors.map(actor=>actor.isEnabled());
               actors.forEach(actor=>actor.setEnabled(actor===barbaraRoot));
@@ -75,7 +74,7 @@ def review(url, output, release):
                 const head=character.joint('Head');
                 head.computeWorldMatrix(true);
                 camera.target.copyFrom(head.getAbsolutePosition());
-                camera.target.y+=.084;
+                camera.target.y+=.12;
                 camera.alpha=barbaraRoot.rotation.y+angle;
                 s.render();
                 const W=canvas.width,H=canvas.height;

@@ -436,11 +436,45 @@ function fixedBaseClothing(mount,actor,prefix,stature){
   return {set(on){for(const layer of overlays)layer.setEnabled(on);},dispose(){for(const layer of overlays)layer.dispose();fabric?.dispose();},count:overlays.length};
 }
 
+function prepareBarbaraVertexPoses(meshes) {
+  const positions=B.VertexBuffer.PositionKind;
+  const surfaces=[];
+  for(const mesh of meshes) {
+    if(!['Barbara painted sculpt','Barbara eyes'].includes(mesh.material?.name)) continue;
+    const manager=mesh.morphTargetManager;
+    if(!manager) continue;
+    const base=Float32Array.from(mesh.getVerticesData(positions));
+    const targets=Array.from({length:manager.numTargets},(_,i)=>{
+      const source=manager.getTarget(i), vertices=source.getPositions();
+      const deltas=new Float32Array(base.length);
+      if(vertices) for(let k=0;k<base.length;k++) deltas[k]=vertices[k]-base[k];
+      return {name:source.name,influence:0,deltas};
+    });
+    mesh.morphTargetManager=null;
+    mesh.makeGeometryUnique();
+    mesh.setVerticesData(positions,base.slice(),true,3);
+    mesh.metadata={...mesh.metadata,barbaraTargets:targets};
+    surfaces.push({mesh,base,targets,buffer:base.slice(),last:targets.map(()=>0)});
+  }
+  return ()=>{
+    for(const {mesh,base,targets,buffer,last} of surfaces) {
+      if(!targets.some((target,i)=>Math.abs(target.influence-last[i])>.0008)) continue;
+      buffer.set(base);
+      for(let i=0;i<targets.length;i++){
+        const {influence,deltas}=targets[i];
+        last[i]=influence;
+        if(!influence) continue;
+        for(let k=0;k<buffer.length;k++) buffer[k]+=influence*deltas[k];
+      }
+      mesh.updateVerticesData(positions,buffer,false,false);
+    }
+  };
+}
 function barbaraHairMotion(meshes, actor) {
   const mesh=meshes.find(part=>part.material?.name==='Barbara painted sculpt');
-  const manager=mesh?.morphTargetManager;
-  if(!manager) return null;
-  const [left,right,trail]=[3,4,5].map(index=>manager.getTarget(index));
+  const poses=mesh?.metadata?.barbaraTargets;
+  if(!poses) return null;
+  const [left,right,trail]=poses.slice(3);
   let yaw=actor.rotation.y, turn=0, lift=0, forward=0;
   const position=actor.position.clone();
   return (state,dt)=>{
@@ -470,11 +504,7 @@ function barbaraHairMotion(meshes, actor) {
 function barbaraExpression(meshes) {
   const targets = {Blink: [], Glance: [], Smile: []};
   for (const mesh of meshes) {
-    const manager = mesh.morphTargetManager;
-    for (let i = 0; i < (manager?.numTargets || 0); i++) {
-      const target = manager.getTarget(i);
-      targets[target.name]?.push(target);
-    }
+    for(const target of mesh.metadata?.barbaraTargets || []) targets[target.name]?.push(target);
   }
   let clock = 0, nextBlink = 1.35, blinkTime = Infinity;
   let nextGlance = .8, glanceTime = Infinity, direction = 1, gaze = 0, smile = 0;
@@ -697,6 +727,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
       }
     }
   }
+  const applyBarbaraPoses = prefix === 'barbara-' ? prepareBarbaraVertexPoses(mount.getChildMeshes()) : null;
   const updateBarbaraHair = prefix === 'barbara-' ? barbaraHairMotion(mount.getChildMeshes(),actor) : null;
   const updateBarbaraFace = prefix === 'barbara-' ? barbaraExpression(mount.getChildMeshes()) : null;
   const face = mount.getChildMeshes().find(mesh =>
@@ -737,6 +768,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
       animateSecondary(state, dt, cadence);
       updateBarbaraFace?.(state, dt);
       updateBarbaraHair?.(state, dt);
+      applyBarbaraPoses?.();
       if (faceTexture) {
         if (closedFor > 0) {
           closedFor -= dt;
