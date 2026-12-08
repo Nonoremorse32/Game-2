@@ -456,17 +456,22 @@ function makeHarleyCostume(mount,prefix){
     return out;
   }
   const red=[.52,.016,.034],dark=[.018,.021,.032],trim=[.72,.031,.045];
+  const clamp01=v=>Math.max(0,Math.min(1,v));
+  const front=z=>clamp01((z+.015)/.075);
+  const topEdge=(x,z)=>.374+front(z)*(.058*Math.exp(-(((Math.abs(x+.008)-.084)/.071)**2)));
+  const bottomEdge=(x,z)=>.242+.018*(1-front(z));
+  const briefsEdge=(x,z)=>-.27+(.72+.14*front(z))*Math.max(0,Math.abs(x+.008)-.052);
   const specs=[
     {name:'bra',slot:'base-top',lo:.235,hi:.435,allowed:/Spine|Chest|Neck|UpperArm/,
-      cut:[v=>v[1]-.235,v=>.435-v[1]],color:(x,y,z)=>{
-      const edge=y<.246||y>.424;
+      cut:[v=>v[1]-bottomEdge(v[0],v[2]),v=>topEdge(v[0],v[2])-v[1]],color:(x,y,z)=>{
+      const edge=y<bottomEdge(x,z)+.009||y>topEdge(x,z)-.009;
       return edge?trim:x<-.008?red:dark;
     }},
     {name:'panties',slot:'base-bottom',lo:-.27,hi:.070,allowed:/Pelvis|Spine|HipSoft|Thigh/,
-      cut:[v=>v[1]+.27-.45*Math.max(0,Math.abs(v[0]+.008)-.055),v=>.070-v[1]],color:(x,y,z)=>{
+      cut:[v=>v[1]-briefsEdge(v[0],v[2]),v=>.070+.035*clamp01(Math.abs(v[0]+.008)/.15)-v[1]],color:(x,y,z)=>{
       const a=Math.abs(x+.008);
       const diamond=Math.abs((a-.115)/.027)+Math.abs((y+.012)/.032);
-      return y>.058||y<-.258+.45*Math.max(0,a-.055)?dark:a<.045||diamond<1?red:dark;
+      return y>.060+.035*clamp01(a/.15)||y<briefsEdge(x,z)+.009?dark:a<.045||diamond<1?red:dark;
     }}
   ];
   for(const spec of specs){
@@ -511,7 +516,7 @@ function makeHarleyCostume(mount,prefix){
     for(let i=0;i<outerIndices.length;i+=3)indices.push(outerIndices[i]+outerCount,outerIndices[i+2]+outerCount,outerIndices[i+1]+outerCount);
     for(const {a,b,count} of boundary.values())if(count===1)indices.push(b,a,a+outerCount,b,a+outerCount,b+outerCount);
     const mesh=new B.Mesh(prefix+'garment-'+spec.name,s);
-    mesh.metadata={...mesh.metadata,wardrobeItem:{id:'harlequin-'+spec.name,slot:spec.slot,fitProfile:'harlequin-v1',fabricThickness:.0014,layer:0,transferable:true}};
+    mesh.metadata={...mesh.metadata,wardrobeItem:{id:'harlequin-'+spec.name,slot:spec.slot,fitProfile:'harlequin-v2',fabricThickness:.0014,layer:0,transferable:true,collectible:true,category:'swimwear'}};
     mesh.parent=source.parent;mesh.position.copyFrom(source.position);mesh.scaling.copyFrom(source.scaling);
     if(source.rotationQuaternion)mesh.rotationQuaternion=source.rotationQuaternion.clone();else mesh.rotation.copyFrom(source.rotation);
     const data=new B.VertexData();data.positions=positions;data.normals=normals;data.colors=colors;data.indices=indices;data.matricesIndices=joints;data.matricesWeights=weights;data.applyToMesh(mesh);
@@ -521,6 +526,40 @@ function makeHarleyCostume(mount,prefix){
   }
   return {set(){for(const mesh of layers)mesh.setEnabled(true)},dispose(){for(const mesh of layers)mesh.dispose();for(const mat of materials)mat.dispose()},count:layers.length};
 }
+// Collectible spare outfit pieces. Inventory stores durable item IDs, not
+// character-owned meshes; this avoids moving a mesh tied to another skeleton.
+const harlequinCollectibles=[
+  {id:'harlequin-bra',label:'Harlequin bikini top',slot:'base-top'},
+  {id:'harlequin-panties',label:'Harlequin bikini bottom',slot:'base-bottom'}
+];
+function wardrobeInventory(){
+  try{return new Set(JSON.parse(localStorage.getItem('game2-wardrobe-v1')||'[]'))}catch{return new Set()}
+}
+function collectWardrobeItem(id){
+  if(!harlequinCollectibles.some(item=>item.id===id))return false;
+  const owned=wardrobeInventory();if(owned.has(id))return false;
+  owned.add(id);try{localStorage.setItem('game2-wardrobe-v1',JSON.stringify([...owned]))}catch{return false}
+  return true;
+}
+function addHarlequinPickupUI(){
+  const anchor=document.getElementById('refresh-game');
+  if(!anchor||document.getElementById('wardrobe-collectibles'))return;
+  const panel=document.createElement('div');panel.id='wardrobe-collectibles';
+  panel.style.cssText='margin:10px 0;padding:8px;border:1px solid #739181;border-radius:8px';
+  const heading=document.createElement('strong');heading.textContent='Collectible clothing';panel.append(heading);
+  const count=document.createElement('small');count.style.display='block';panel.append(count);
+  const buttons=harlequinCollectibles.map(item=>{
+    const b=document.createElement('button');b.type='button';b.style.cssText='display:block;width:100%;padding:8px;margin-top:5px';
+    b.onclick=()=>{collectWardrobeItem(item.id);render()};panel.append(b);return [item,b];
+  });
+  function render(){
+    const owned=wardrobeInventory();
+    count.textContent=harlequinCollectibles.filter(i=>owned.has(i.id)).length+' / 2 collected';
+    for(const [item,b] of buttons){b.disabled=owned.has(item.id);b.textContent=(b.disabled?'Collected: ':'Collect spare: ')+item.label;}
+  }
+  anchor.after(panel);render();
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',addHarlequinPickupUI,{once:true});else addHarlequinPickupUI();
 function fixedBaseClothing(mount,actor,prefix,stature){
   if(prefix==='third-')return makeHarleyCostume(mount,prefix);
   const overlays=[];
