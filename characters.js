@@ -65,6 +65,38 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expre
   if (!springs.length && !hair.length) { s.onAfterAnimationsObservable.remove(hairObserver); return () => {}; }
 
   const hipPair = springs.filter(spring => spring.name === 'HipSoft').sort((a,b)=>a.rest.x-b.rest.x);
+  const chestPair = springs.filter(spring => spring.name === 'ChestSoft').sort((a,b)=>a.rest.x-b.rest.x);
+  // Bounded secondary motion: constrain total offset, not just the locomotion spring.
+  function constrainPair(pair, travelLimit, minClearance, scaleAllowance=0){
+    if(pair.length!==2)return;
+    const [left,right]=pair;
+    if(left.node.parent!==right.node.parent)return;
+    const restGap=right.rest.x-left.rest.x;
+    if(restGap<=0)return;
+    const limit=Math.min(travelLimit,restGap*.12);
+    function shift(h,delta){
+      h.displacement.x+=delta;
+      h.node.position.x+=delta;
+    }
+    function stopAxis(h){h.velocity.x=0;h.impactVelocity.x=0;}
+    for(const h of pair){
+      const offset=h.node.position.x-h.rest.x;
+      const bounded=B.Scalar.Clamp(offset,-limit,limit);
+      if(bounded!==offset){shift(h,bounded-offset);stopAxis(h);}
+    }
+    const expansion=scaleAllowance*restGap*(left.compression+right.compression)*.5;
+    const minGap=Math.min(restGap+2*limit,restGap-minClearance+expansion);
+    const deficit=minGap-(right.node.position.x-left.node.position.x);
+    if(deficit>0){
+      let lRoom=Math.max(0,left.node.position.x-(left.rest.x-limit));
+      let rRoom=Math.max(0,(right.rest.x+limit)-right.node.position.x);
+      let dl=Math.min(lRoom,deficit*.5),dr=Math.min(rRoom,deficit-dl);
+      dl=Math.min(lRoom,deficit-dr);
+      shift(left,-dl);shift(right,dr);
+      if(left.velocity.x+left.impactVelocity.x>0)stopAxis(left);
+      if(right.velocity.x+right.impactVelocity.x<0)stopAxis(right);
+    }
+  }
   const chestCenter = spring => B.Vector3.TransformCoordinates(spring.rest,
     spring.node.parent?.computeWorldMatrix(true) || B.Matrix.Identity());
   const fingers = [...joints].filter(([name, node]) =>
@@ -191,6 +223,10 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expre
       const {displacement, velocity, stiffness, damping, limit, gain} = spring;
       // Subtle lateral secondary motion; each joint retains its own phase and velocity.
       if(spring.name==='HipSoft')force[0]*=1.18;
+      if(spring.name==='ChestSoft'){
+        // Separate, small lateral responses; retain each joint's own velocity.
+        force[0]=-lateral*.14+gait*.62;
+      }
       for (let i = 0; i < substeps; i++) {
         velocity.x += (force[0] * gain - stiffness * displacement.x - damping * velocity.x) * step;
         velocity.y += (force[1] * gain - stiffness * displacement.y - damping * velocity.y) * step;
@@ -226,6 +262,9 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expre
         spring.node.position.z -= .024 * spring.compression;
       }
     }
+    // Apply the same conservative contact protection to the chest pair.
+    // The small rest-gap allowance accounts for existing skin compression.
+    constrainPair(chestPair,.018,.002,.04);
     // Conservative local-space contact constraint for the paired hip joints.
     // Preserve the rest separation, reject inward crossing and dissipate closing velocity.
     if(hipPair.length===2){
