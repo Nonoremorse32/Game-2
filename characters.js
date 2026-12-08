@@ -1570,9 +1570,13 @@ function buildBarbaraRig(donor, head) {
   const sculpt=readRigGLB(head);
   const body=j.meshes[0].primitives.find(p=>j.materials[p.material]?.name==='Fitted body skin');
   if(!body) throw Error('Harley body not found');
-  const headID=j.skins[0].joints.findIndex(i=>j.nodes[i].name==='Head');
-  const neckID=j.skins[0].joints.findIndex(i=>j.nodes[i].name==='Neck');
-  if(headID<0||neckID<0) throw Error('Barbara joints not found');
+  const headNode=j.nodes.find(n=>n.name==='Head');
+  if(!headNode) throw Error('Barbara head joint not found');
+  const parentNodes=new Map(j.nodes.flatMap(p=>(p.children||[]).map(i=>[j.nodes[i],p])));
+  const bind=[0,0,0];
+  for(let node=headNode;node;node=parentNodes.get(node)) {
+    for(let k=0;k<3;k++) bind[k]+=node.translation?.[k]||0;
+  }
   const chunks=[{at:0,bytes:bin}];
   let end=bin.length;
   function addAccessor(bytes,accessor) {
@@ -1618,7 +1622,6 @@ function buildBarbaraRig(donor, head) {
     const positions=new Float32Array(data.buffer);
     const normals=copyAccessor(part.attributes.NORMAL);
     const paint=copyAccessor(part.attributes.COLOR_0);
-    const skin=new Float32Array(a.count*4), joints=new Uint16Array(a.count*4);
     const eye=mesh.extras?.targetNames?.includes('Blink');
     const smooth=(lo,hi,value)=>{
       const t=Math.max(0,Math.min(1,(value-lo)/(hi-lo)));
@@ -1647,8 +1650,7 @@ function buildBarbaraRig(donor, head) {
         fittedY+.011*hanging*wave,
         fittedZ-clearance*(.64*Math.max(0,fittedZ+.177)+.035)-.012*hanging*wave],k);
 
-      joints.set([headID,neckID,0,0],i*4);
-      skin.set([1-w,w,0,0],i*4);
+      for(let axis=0;axis<3;axis++) positions[k+axis]-=bind[axis];
 
       if(!eye) {
         // The crown, temples, and all facial vertices have zero hair delta.
@@ -1688,16 +1690,16 @@ function buildBarbaraRig(donor, head) {
     return {material:eye?eyesMaterial:material,targets,indices:addAccessor(indices.data,indices.a),attributes:{
       POSITION:addAccessor(data,{...a,min,max}),
       NORMAL:addAccessor(normals.data,normals.a),
-      COLOR_0:addAccessor(paint.data,paint.a),
-      JOINTS_0:addAccessor(new Uint8Array(joints.buffer),{type:'VEC4',componentType:5123,count:a.count}),
-      WEIGHTS_0:addAccessor(new Uint8Array(skin.buffer),{type:'VEC4',componentType:5126,count:a.count})
+      COLOR_0:addAccessor(paint.data,paint.a)
     }};
   });
-  const zero=j.accessors.push({type:'VEC3',componentType:5126,
-    count:j.accessors[body.attributes.POSITION].count})-1;
-  j.meshes[0].primitives=[{...body,targets:targetNames.map(()=>({POSITION:zero}))},...parts];
-  j.meshes[0].weights=targetNames.map(()=>0);
-  j.meshes[0].extras={...j.meshes[0].extras,targetNames};
+  j.meshes[0].primitives=[body];
+  delete j.meshes[0].weights;
+  for(const [index,part] of parts.entries()){
+    const mesh=j.meshes.push({primitives:[part],weights:targetNames.map(()=>0),extras:{targetNames}})-1;
+    const node=j.nodes.push({name:'BarbaraHeadPart'+index,mesh})-1;
+    (headNode.children??=[]).push(node);
+  }
   const output=new Uint8Array(end);
   for(const {at,bytes} of chunks) output.set(bytes,at);
   j.buffers[0].byteLength=end;
