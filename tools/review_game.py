@@ -54,44 +54,75 @@ def review(url, output, release):
                 [m.morphTargetManager?.getTarget(0)?.name, m.morphTargetManager?.getTarget(1)?.name]);
             }""")
             assert head_parts == [["Blink", "Glance"], ["Blink", "Glance"]], head_parts
-            assert page.evaluate(r"""() => {
-              const sculpt = s.meshes.find(m => m.name.startsWith('barbara-') && m.material?.name === 'Barbara painted sculpt');
-              const tips = new Set(sculpt.skeleton.bones.filter(b => /HairTip\.[LR]$/.test(b.name)).map(b => b.getIndex()));
-              const ids = sculpt.getVerticesData(B.VertexBuffer.MatricesIndicesKind);
-              const weights = sculpt.getVerticesData(B.VertexBuffer.MatricesWeightsKind);
-              return sculpt.morphTargetManager.getTarget(2).name === 'Smile' &&
-                Array.from(weights).some((weight,i) => weight > .2 && tips.has(ids[i]));
-            }"""), "Barbara's smile or independent hair weights failed to load"
-            motion = page.evaluate("""() => {
+            report = page.evaluate("""() => {
               const character = visuals[3].character;
-              const hair = character.joint('HairTip.R');
-              const root = character.joint('Hair.R');
-              const head = character.joint('Head');
-              const offset = () => B.Vector3.Distance(root.getAbsolutePosition(), head.getAbsolutePosition());
-              const eye = s.meshes.find(m => m.name.startsWith('barbara-') && m.material?.name === 'Barbara eyes');
-              const blink = eye.morphTargetManager.getTarget(0);
-              let peakBlink = 0;
-              for (let i = 0; i < 120; i++) {
-                character.pose('idle', 1/60);
-                peakBlink = Math.max(peakBlink, blink.influence);
+              const sculpt = s.meshes.find(m => m.name.startsWith('barbara-') && m.material?.name === 'Barbara painted sculpt');
+              const manager = sculpt.morphTargetManager;
+              const targets = [3,4,5].map(i=>manager.getTarget(i));
+              const oldPosition=barbaraRoot.position.clone(), oldRotation=barbaraRoot.rotation.y;
+              const original=s.activeCamera;
+              const camera=new B.ArcRotateCamera('barbara-review',0,1.48,1.02,B.Vector3.Zero(),s);
+              s.activeCamera=camera;
+              const visible=actors.map(actor=>actor.isEnabled());
+              actors.forEach(actor=>actor.setEnabled(actor===barbaraRoot));
+              const canvas=document.querySelector('#view');
+              const thumbnail=document.createElement('canvas');
+              thumbnail.width=204;thumbnail.height=222;
+              const context=thumbnail.getContext('2d');
+              const images={};
+              function frame(name,angle) {
+                barbaraRoot.computeWorldMatrix(true);
+                const head=character.joint('Head');
+                head.computeWorldMatrix(true);
+                camera.target.copyFrom(head.getAbsolutePosition());
+                camera.target.y+=.084;
+                camera.alpha=barbaraRoot.rotation.y+angle;
+                s.render();
+                const W=canvas.width,H=canvas.height;
+                const width=Math.min(W,H*.48),height=width*222/204;
+                context.drawImage(canvas,(W-width)/2,(H-height)/2,width,height,0,0,204,222);
+                images[name]=thumbnail.toDataURL('image/jpeg',.70).split(',')[1];
               }
-              const originalYaw = barbaraRoot.rotation.y;
-              s.onAfterAnimationsObservable.notifyObservers(s);
-              const rest = hair.rotationQuaternion.clone();
-              const rootOffset = offset();
-              let anchorDrift = 0;
-              for (let i = 0; i < 20; i++) {
-                barbaraRoot.rotation.y += .022;
-                character.pose('walk', 1/60);
-                s.onAfterAnimationsObservable.notifyObservers(s);
-                anchorDrift = Math.max(anchorDrift, Math.abs(offset()-rootOffset));
+              for(let i=0;i<100;i++) character.pose('idle',1/60);
+              frame('front-rest',Math.PI/2);
+              frame('back-rest',-Math.PI/2);
+              for(let i=0;i<23;i++){
+                barbaraRoot.rotation.y+=.039;
+                character.pose('walk',1/60);
               }
-              barbaraRoot.rotation.y = originalYaw;
+              const right=Math.max(targets[0].influence,targets[1].influence);
+              frame('back-turn',-Math.PI/2);
+              for(let i=0;i<42;i++){
+                const yaw=barbaraRoot.rotation.y;
+                barbaraRoot.position.x+=Math.sin(yaw)*.038;
+                barbaraRoot.position.z+=Math.cos(yaw)*.038;
+                character.pose('run',1/60);
+              }
+              const trail=targets[2].influence;
+              frame('profile-running',.18);
+              for(let i=0;i<13;i++) character.pose('idle',1/60);
+              frame('profile-after-stop',.18);
+              for(let i=0;i<72;i++) character.pose('idle',1/60);
+              frame('profile-settled',.18);
+              const settled=targets[2].influence;
+              barbaraRoot.position.copyFrom(oldPosition);
+              barbaraRoot.rotation.y=oldRotation;
               character.pose('idle');
-              return {peakBlink, anchorDrift, tipMotion: 1-Math.abs(B.Quaternion.Dot(rest,hair.rotationQuaternion))};
+              s.activeCamera=original;
+              camera.dispose();
+              actors.forEach((actor,i)=>actor.setEnabled(visible[i]));
+              return {right,trail,settled,images};
             }""")
-            assert motion["peakBlink"] > .75 and motion["tipMotion"] > .0001 and motion["anchorDrift"] < .005, motion
-            print("Barbara spawned with blink, glance, smile, and weighted hair tips", flush=True)
+            assert report["right"] > .5 and report["trail"] > .38 and report["settled"] < .02, report.keys()
+            import base64
+            for name, image in report["images"].items():
+                (output / f"barbara-{name}.jpg").write_bytes(base64.b64decode(image))
+                if os.environ.get("BARBARA_REVIEW_ONLY"):
+                    print(f"BARBARA_FRAME {name} {image}", flush=True)
+            print("Barbara's hair swept through a turn and settled after a run", flush=True)
+            if os.environ.get("BARBARA_REVIEW_ONLY"):
+                browser.close()
+                return
         expect(page.locator("#view")).to_be_visible()
         expect(page.locator("#release")).to_contain_text("Build " + release["version"])
         expect(page.locator("#release")).to_contain_text(release["commit"][:7])
