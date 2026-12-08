@@ -460,19 +460,29 @@ function makeHarleyCostume(mount,prefix){
   const clamp01=v=>Math.max(0,Math.min(1,v));
   const front=z=>clamp01((z+.015)/.075);
   const side=x=>Math.abs(x+.008);
-  const bandBottom=(x,z)=>.235+.018*(1-front(z));
-  const cupTop=(x,z)=>.295+front(z)*(.145*Math.max(0,1-Math.abs(side(x)-.105)/.106))+(1-front(z))*.012;
-  const strapCenter=y=>.105+.045*clamp01((y-.40)/.14);
-  // A triangle cup and back band, with slender continuous shoulder straps.
+  // Swimwear sewing pattern: curved leg openings, shallow waistband,
+  // two shaped front panels, narrow back band and continuous straps.
+  const bandBottom=(x,z)=>.238+.017*(1-front(z));
+  const cupTop=(x,z)=>{
+    const a=side(x),t=clamp01(1-Math.abs(a-.105)/.105);
+    return .285+front(z)*(.157*Math.pow(t,.82))+(1-front(z))*.018;
+  };
+  const strapCenter=y=>.105+.033*clamp01((y-.40)/.14);
   const topShape=v=>{
     const [x,y,z]=v;
     const cup=Math.min(y-bandBottom(x,z),cupTop(x,z)-y);
-    const strap=Math.min(y-.276,.545-y,.012-Math.abs(side(x)-strapCenter(y)),
-      .10+Math.abs(z)-.06*clamp01((.44-y)/.14));
+    const strap=Math.min(y-.283,.55-y,.009-Math.abs(side(x)-strapCenter(y)));
     return Math.max(cup,strap);
   };
-  const waist=(x,z)=>.045+.053*clamp01(side(x)/.17);
-  const legEdge=(x,z)=>-.27+(.88+.15*front(z))*Math.max(0,side(x)-.042);
+  const waist=(x,z)=>.038+.064*clamp01(side(x)/.18);
+  const legEdge=(x,z)=>{
+    const a=side(x),f=front(z);
+    const rise=clamp01((a-.035)/.165);
+    // Keep the center and rear panel continuous; curve into a narrow
+    // side band rather than extending fabric down the upper legs.
+    const curved=Math.pow(rise,.92);
+    return -.27+(.335+.015*f)*curved;
+  };
   const specs=[
     {name:'bikini-top',slot:'base-top',allowed:/Spine|Chest|Neck|UpperArm/,
       cut:[topShape],color:(x,y,z)=>{
@@ -495,7 +505,7 @@ function makeHarleyCostume(mount,prefix){
     materials.push(mat);
     function add(v){
       const length=Math.hypot(...v.n)||1,normal=v.n.map(a=>a/length);
-      const point=v.p.map((a,k)=>a+normal[k]*.0028);
+      const point=v.p.map((a,k)=>a+normal[k]*.0050);
       const key=point.map(a=>Math.round(a*1e6)).join(':');
       if(keys.has(key))return keys.get(key);
       const id=positions.length/3;keys.set(key,id);positions.push(...point);normals.push(...normal);
@@ -523,20 +533,24 @@ function makeHarleyCostume(mount,prefix){
       const a=outerIndices[i+k],b=outerIndices[i+(k+1)%3],key=a<b?a+':'+b:b+':'+a;
       const old=boundary.get(key);if(old)old.count++;else boundary.set(key,{a,b,count:1});
     }
+    // Raised sewn edging is part of the geometry, not a painted line.
+    const hem=new Set();
+    for(const {a,b,count} of boundary.values())if(count===1){hem.add(a);hem.add(b);}
+    for(const i of hem)for(let k=0;k<3;k++)positions[i*3+k]+=normals[i*3+k]*.0016;
     for(let i=0;i<outerCount;i++){
-      for(let k=0;k<3;k++){positions.push(positions[i*3+k]-normals[i*3+k]*.0014);normals.push(-normals[i*3+k]);}
+      for(let k=0;k<3;k++){positions.push(positions[i*3+k]-normals[i*3+k]*(hem.has(i)?.0038:.0022));normals.push(-normals[i*3+k]);}
       for(let k=0;k<4;k++){colors.push(colors[i*4+k]);joints.push(joints[i*4+k]);weights.push(weights[i*4+k]);}
     }
     for(let i=0;i<outerIndices.length;i+=3)indices.push(outerIndices[i]+outerCount,outerIndices[i+2]+outerCount,outerIndices[i+1]+outerCount);
     for(const {a,b,count} of boundary.values())if(count===1)indices.push(b,a,a+outerCount,b,a+outerCount,b+outerCount);
     const mesh=new B.Mesh(prefix+'garment-'+spec.name,s);
-    mesh.metadata={...mesh.metadata,wardrobeItem:{id:'harley-'+spec.name,slot:spec.slot,fitProfile:'harley-swim-v1',fabricThickness:.0014,layer:0,transferable:true,collectible:true,category:'swimwear',futureLoot:true}};
+    mesh.metadata={...mesh.metadata,wardrobeItem:{id:'harley-'+spec.name,slot:spec.slot,fitProfile:'harley-swim-v2',fabricThickness:.0022,layer:0,transferable:true,collectible:true,category:'swimwear',futureLoot:true}};
     mesh.parent=source.parent;mesh.position.copyFrom(source.position);mesh.scaling.copyFrom(source.scaling);
     if(source.rotationQuaternion)mesh.rotationQuaternion=source.rotationQuaternion.clone();else mesh.rotation.copyFrom(source.rotation);
     const data=new B.VertexData();data.positions=positions;data.normals=normals;data.colors=colors;data.indices=indices;data.matricesIndices=joints;data.matricesWeights=weights;data.applyToMesh(mesh);
     mesh.skeleton=source.skeleton;mesh.numBoneInfluencers=4;mesh.material=mat;mesh.useVertexColors=true;mesh.hasVertexAlpha=false;mesh.isPickable=false;mesh.alwaysSelectAsActiveMesh=true;mesh.setEnabled(true);
     layers.push(mesh);
-    console.info('Harley swimwear 169',{name:spec.name,vertices:positions.length/3,triangles:indices.length/3,outerCount,thickness:.0014});
+    console.info('Harley swimwear 170',{name:spec.name,vertices:positions.length/3,triangles:indices.length/3,outerCount,hemVertices:hem.size,thickness:.0022});
   }
   return {set(){for(const mesh of layers)mesh.setEnabled(true)},dispose(){for(const mesh of layers)mesh.dispose();for(const mat of materials)mat.dispose()},count:layers.length};
 }
