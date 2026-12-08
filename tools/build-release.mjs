@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { finishHarley25 } from './harley-finish25.mjs';
+import { fairHarleyPosterior } from './harley-fair152.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -82,7 +83,7 @@ const ivy = await readFile('assets/ivy.glb').catch(e=>{if(e.code==='ENOENT')retu
 const ivyPath = ivy ? 'assets/' + digestName('ivy','glb',ivy) : null;
 if(ivyPath) characters = replaceMarker(characters,"'assets/ivy.glb'",`'${ivyPath}'`);
 const oldHarleyV2 = await readFile('assets/harley-v2.glb');
-const harleyV2 = finishHarleySkinAsset(oldHarleyV2);
+const harleyV2 = fairHarleyPosterior(finishHarleySkinAsset(oldHarleyV2));
 characters = replaceMarker(characters, 'const previousHarleyDefaults = new Set([', `const previousHarleyDefaults = new Set(['${digest(oldHarleyV2)}',`);
 const harleyV2Path = 'assets/' + digestName('harley-v2', 'glb', harleyV2);
 characters = replaceMarker(characters, "'assets/harley-v2.glb'", `'${harleyV2Path}'`);

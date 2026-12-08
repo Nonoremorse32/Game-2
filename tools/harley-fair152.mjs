@@ -1,0 +1,38 @@
+// Game 2 .152: offline physical surface correction. No color/material edits.
+// Fit local quadratic patches on connected geometry, with feathered boundaries.
+export function fairHarleyPosterior(input) {
+ const b=Buffer.from(input),l=b.readUInt32LE(12),j=JSON.parse(b.subarray(20,20+l).toString('utf8'));
+ if(j.extras?.posteriorFairingRevision===152)return b;
+ if(j.extras?.sculptRevision!==37)throw Error('Unexpected Harley sculpt revision');
+ const bin=Buffer.from(b.subarray(28+l)),original=Buffer.from(bin),d=new DataView(bin.buffer,bin.byteOffset,bin.byteLength);
+ const p=j.meshes[0].primitives.find(p=>j.materials[p.material]?.name==='Fitted body skin');
+ function A(id){let a=j.accessors[id],v=j.bufferViews[a.bufferView],sz={5121:1,5123:2,5125:4,5126:4}[a.componentType],w={VEC3:3,VEC4:4,SCALAR:1,VEC2:2}[a.type],off=(v.byteOffset||0)+(a.byteOffset||0),st=v.byteStride||w*sz;return {a,off,st,w,sz,get(i,k=0){let o=off+i*st+k*sz;return a.componentType===5126?d.getFloat32(o,true):a.componentType===5125?d.getUint32(o,true):a.componentType===5123?d.getUint16(o,true):d.getUint8(o)},set(i,k,x){d.setFloat32(off+i*st+k*sz,x,true)}}}
+ const P=A(p.attributes.POSITION),N=A(p.attributes.NORMAL),J=A(p.attributes.JOINTS_0),W=A(p.attributes.WEIGHTS_0),I=A(p.indices),names=j.skins[0].joints.map(i=>j.nodes[i].name);
+ const plus=(a,b)=>a.map((x,k)=>x+b[k]),sub=(a,b)=>a.map((x,k)=>x-b[k]),mul=(a,t)=>a.map(x=>x*t),dot=(a,b)=>a.reduce((s,x,k)=>s+x*b[k],0),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],len=a=>Math.hypot(...a),unit=a=>mul(a,1/Math.max(len(a),1e-15)),smooth=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x)},band=(x,a,b,f)=>smooth((x-a)/f)*smooth((b-x)/f);
+ const lookup=new Map(),pts=[],members=[],ids=new Uint32Array(P.a.count);
+ for(let i=0;i<P.a.count;i++){let v=[P.get(i,0),P.get(i,1),P.get(i,2)],key=v.map(x=>Math.round(x*1e6)).join(':');if(!lookup.has(key)){lookup.set(key,pts.length);pts.push(v);members.push([])}ids[i]=lookup.get(key);members[ids[i]].push(i)}
+ let adj=pts.map(()=>new Set()),faces=[];for(let i=0;i<I.a.count;i+=3){let f=[ids[I.get(i)],ids[I.get(i+1)],ids[I.get(i+2)]];if(new Set(f).size!==3)continue;faces.push(f);for(let k=0;k<3;k++){adj[f[k]].add(f[(k+1)%3]);adj[f[k]].add(f[(k+2)%3])}}
+ function normals(q){let n=q.map(()=>[0,0,0]);for(let [a,b,c] of faces){let v=cross(sub(q[b],q[a]),sub(q[c],q[a]));for(let k of [a,b,c])n[k]=plus(n[k],v)}return n.map(unit)}
+ const n0=normals(pts);
+ const weights=pts.map(([x,y,z],i)=>{let w=0;for(let v of members[i])for(let k=0;k<4;k++)if(/^(Pelvis|Thigh|HipSoft)/.test(names[J.get(v,k)]||''))w+=W.get(v,k)/members[i].length;return smooth((w-.12)/.55)*band(y,-.235,.19,.065)*smooth((-.035-z)/.055)*smooth((Math.abs(x+.008)-.012)/.026)*smooth((.225-Math.abs(x+.008))/.055)*smooth((-n0[i][2]+.05)/.45)});
+ const targets=weights.map((w,i)=>w>.005?i:-1).filter(i=>i>=0);if(targets.length<300)throw Error('Too few vertices');
+ const R=.048,near=new Map();
+ for(let i of targets){let seen=new Set([i]),queue=[i],ns=[];for(let a=0;a<queue.length;a++){for(let k of adj[queue[a]]){if(seen.has(k))continue;seen.add(k);if(len(sub(pts[k],pts[i]))>R)continue;queue.push(k);if(dot(n0[i],n0[k])>.24)ns.push(k)}}near.set(i,ns)}
+ function solve(A,b){let m=A.map((r,i)=>[...r,b[i]]);for(let k=0;k<6;k++){let max=k;for(let q=k+1;q<6;q++)if(Math.abs(m[q][k])>Math.abs(m[max][k]))max=q;[m[max],m[k]]=[m[k],m[max]];let f=m[k][k];if(Math.abs(f)<1e-9)return null;for(let q=k;q<=6;q++)m[k][q]/=f;for(let i=0;i<6;i++)if(i!==k){let t=m[i][k];for(let q=k;q<=6;q++)m[i][q]-=t*m[k][q]}}return m.map(r=>r[6])}
+ function residual(i,q,n){let nn=n[i],t=unit(cross(Math.abs(nn[1])<.85?[0,1,0]:[1,0,0],nn)),u=cross(nn,t),M=Array.from({length:6},()=>Array(6).fill(0)),rhs=Array(6).fill(0),count=0;for(let k of near.get(i)){let v=sub(q[k],q[i]),r=len(v)/R;if(r>=1.15)continue;let a=dot(v,t)/R,b=dot(v,u)/R,z=dot(v,nn),w=(1-Math.min(.999,r/1.15)**2)**2*Math.max(0,dot(nn,n[k]));let f=[1,a,b,a*a,a*b,b*b];for(let m=0;m<6;m++){rhs[m]+=w*f[m]*z;for(let l=0;l<6;l++)M[m][l]+=w*f[m]*f[l]}count++}if(count<12)return 0;for(let k=1;k<6;k++)M[k][k]+=.0003;return solve(M,rhs)?.[0]||0}
+ let q=pts.map(v=>v.slice());function rough(q){let n=normals(q);return Math.sqrt(targets.reduce((s,i)=>s+weights[i]*residual(i,q,n)**2,0)/targets.reduce((s,i)=>s+weights[i],0))}
+ const before=rough(q),clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+ for(let pass=0;pass<5;pass++){let n=normals(q),delta=targets.map(i=>clamp(residual(i,q,n),-.009,.009)*weights[i]*.82),mean=[0,0],ww=[0,0];targets.forEach((i,k)=>{let s=pts[i][0]+.008<0?0:1;mean[s]+=delta[k];ww[s]+=weights[i]});let next=q.map(v=>v.slice());targets.forEach((i,k)=>{let s=pts[i][0]+.008<0?0:1,dd=delta[k]-weights[i]*mean[s]/Math.max(ww[s],1);let v=plus(q[i],mul(n[i],dd)),diff=sub(v,pts[i]);let cap=.018*weights[i];next[i]=plus(pts[i],mul(diff,Math.min(1,cap/Math.max(len(diff),1e-15))))});q=next}
+ const faceCross=(p,f)=>cross(sub(p[f[1]],p[f[0]]),sub(p[f[2]],p[f[0]]));let bad=0;
+ for(let t=0;t<12;t++){let unsafe=new Set();for(let f of faces){if(!f.some(i=>weights[i]>.005))continue;let a=faceCross(pts,f),c=faceCross(q,f);if(len(a)>1e-10&&(dot(a,c)<.20*dot(a,a)||len(c)<.25*len(a)))for(let i of f)if(weights[i]>.005)unsafe.add(i)}bad=unsafe.size;if(!bad)break;for(let i of unsafe)q[i]=plus(pts[i],mul(sub(q[i],pts[i]),.45))}
+ if(bad)throw Error('Geometry quality gate failed: '+bad);
+ const after=rough(q),moved=targets.filter(i=>len(sub(q[i],pts[i]))>1e-6),max=Math.max(...moved.map(i=>len(sub(q[i],pts[i])))),rms=Math.sqrt(moved.reduce((s,i)=>s+len(sub(q[i],pts[i]))**2,0)/moved.length);if(!(after<before*.94&&moved.length>250&&max<=.0181))throw Error(JSON.stringify({before,after,moved:moved.length,max}));
+ const n=normals(q),affected=new Set(moved);for(let i of moved)for(let k of adj[i])affected.add(k);
+ // Only geometry is edited; derive lighting normals from the final triangles.
+ for(let i of moved)for(let v of members[i])for(let k=0;k<3;k++)P.set(v,k,q[i][k]);
+ for(let i of affected)for(let v of members[i]){let old=[N.get(v,0),N.get(v,1),N.get(v,2)];if(dot(old,n0[i])>.4)for(let k=0;k<3;k++)N.set(v,k,n[i][k]);}
+ P.a.min=[Infinity,Infinity,Infinity];P.a.max=[-Infinity,-Infinity,-Infinity];for(let i=0;i<P.a.count;i++)for(let k=0;k<3;k++){let v=P.get(i,k);P.a.min[k]=Math.min(P.a.min[k],v);P.a.max[k]=Math.max(P.a.max[k],v)}
+ const ranges=[P,N].map(a=>[a.off,a.off+(a.a.count-1)*a.st+a.w*a.sz]);for(let i=0;i<bin.length;i++)if(bin[i]!==original[i]&&!ranges.some(([a,b])=>i>=a&&i<b))throw Error('Non geometry bytes changed');
+ j.extras.posteriorFairingRevision=152;const raw=Buffer.from(JSON.stringify(j),'utf8'),jl=(raw.length+3)&~3,out=Buffer.alloc(28+jl+bin.length);b.copy(out,0,0,12);out.writeUInt32LE(out.length,8);out.writeUInt32LE(jl,12);out.writeUInt32LE(0x4e4f534a,16);out.fill(32,20,20+jl);raw.copy(out,20);out.writeUInt32LE(bin.length,20+jl);out.writeUInt32LE(0x004e4942,24+jl);bin.copy(out,28+jl);
+ console.log(JSON.stringify({posteriorFairing152:{moved:moved.length,before,after,rms,max,flippedOrCollapsedFaces:bad,otherBinaryDataUnchanged:true}}));return out;
+}

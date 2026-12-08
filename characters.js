@@ -1522,7 +1522,10 @@ function smoothHarleyTorso(buffer){
     for(const v of members[i])for(let k=0;k<4;k++)if(rx.test(names[J.get(v,k)]||''))sum+=W.get(v,k)/members[i].length;
     return smooth((sum-.15)/.55);
   };
+  const bakedPosterior=j.extras?.posteriorFairingRevision===152;
+  const posteriorProtection=unique.map(([x,y,z])=>bakedPosterior?band(y,-.28,.24,.055)*smooth((-.015-z)/.035):0);
   const hipMask=unique.map(([x,y,z],i)=>{
+    if(bakedPosterior)return 0;
     const side=Math.abs(x+.008);
     return influence(i,/^(Pelvis|Thigh|HipSoft)/)*band(y,-.21,.21,.075)*smooth((-.035-z)/.075)*smooth((side-.014)/.038);
   });
@@ -1535,7 +1538,7 @@ function smoothHarleyTorso(buffer){
     const hip=band(y,-.29,.17,.07)*influence(i,/^(Pelvis|Thigh|HipSoft)/)*smooth((side-.035)/.08);
     const knee=band(y,-.68,-.27,.075)*influence(i,/^(Shin|Thigh)/);
     const ankle=band(y,-.91,-.70,.05)*influence(i,/^(Shin|Foot)/);
-    return .82*Math.max(neck,shoulder,elbow,wrist,hip,knee,ankle);
+    return .82*Math.max(neck,shoulder,elbow,wrist,hip,knee,ankle)*(1-posteriorProtection[i]);
   });
   const mask=baseMask.map((v,i)=>Math.max(v,extraMask[i],hipMask[i]));
   let cur=unique.map(v=>v.slice());
@@ -1582,13 +1585,13 @@ function smoothHarleyTorso(buffer){
     for(const v of members[i]){
       const old=[N.get(v,0),N.get(v,1),N.get(v,2)];
       if(old.reduce((s,x,k)=>s+x*target[k],0)<.4)continue;
-      const w=Math.min(.90,.50*baseMask[i]+.70*extraMask[i]+.85*hipMask[i]),blend=old.map((x,k)=>x*(1-w)+target[k]*w),l=Math.hypot(...blend)||1;
+      const w=(1-posteriorProtection[i])*Math.min(.90,.50*baseMask[i]+.70*extraMask[i]+.85*hipMask[i]),blend=old.map((x,k)=>x*(1-w)+target[k]*w),l=Math.hypot(...blend)||1;
       for(let k=0;k<3;k++)N.set(v,k,blend[k]/l);
     }
   }
   a.min=[Infinity,Infinity,Infinity];a.max=[-Infinity,-Infinity,-Infinity];
   for(let i=0;i<a.count;i++)for(let k=0;k<3;k++){const x=P.get(i,k);a.min[k]=Math.min(a.min[k],x);a.max[k]=Math.max(a.max[k],x);}
-  console.info('Harley regional surface cleanup 151',{vertices:moved.size});
+  console.info('Harley regional surface cleanup 152',{vertices:moved.size});
   return encodeRigGLB(j,bin).buffer;
 }
 let harleyCandidateToken=0;
