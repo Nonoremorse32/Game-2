@@ -475,8 +475,8 @@ function fixedBaseClothing(mount,actor,prefix,stature){
           ? female&&((yy>=.565&&yy<=.75&&ax<.18)
             ||(yy>.72&&yy<.833&&ax>.090&&ax<.123))
           : yy>=.535&&yy<=.815&&ax<.20;
-        const shorts=lower&&(!ji||!jw||!lowerBones.size||hips>.22);
-        const top=upper&&(!ji||!jw||!upperBones.size||torso>.25);
+        const shorts=lower&&(harley||!ji||!jw||!lowerBones.size||hips>.22);
+        const top=upper&&(harley||!ji||!jw||!upperBones.size||torso>.25);
         if(shorts||top)cut.push(a,b,d);
       }
       if(!cut.length)continue;
@@ -494,8 +494,14 @@ function fixedBaseClothing(mount,actor,prefix,stature){
       for(let k=0;k<padded.length;k++)padded[k]+=norm[k]*offset;
       layer.setVerticesData(VK.PositionKind,padded,false,3);
       layer.setIndices(cut,x.length);
+      layer.releaseSubMeshes();
+      new B.SubMesh(0,0,x.length,0,cut.length,layer);
+      layer.refreshBoundingInfo();
       layer.skeleton=source.skeleton;
-      layer.material=fabric;layer.useVertexColors=harley;layer.hasVertexAlpha=false;
+      layer.numBoneInfluencers=source.numBoneInfluencers;
+      layer.visibility=1;layer.isVisible=true;
+      layer.alwaysSelectAsActiveMesh=true;
+      layer.material=fabric;layer.useVertexColors=harley;layer.hasVertexAlpha=false;layer.renderingGroupId=source.renderingGroupId;
       if(harley){
         const colors=new Float32Array(x.length*4);
         const red=[.46,.012,.025],black=[.015,.019,.026],seamRed=[.65,.026,.035],seamBlack=[.035,.042,.055];
@@ -521,6 +527,7 @@ function fixedBaseClothing(mount,actor,prefix,stature){
         layer.setVerticesData(VK.ColorKind,colors,false,4);
       }
       layer.isPickable=false;layer.setEnabled(true);
+      if(harley)console.info('Harley outfit 164',{source:source.name,triangles:cut.length/3,enabled:layer.isEnabled(),subMeshes:layer.subMeshes.length});
     }
   }catch(error){console.warn('Fixed base clothing could not be created',prefix,error);for(const layer of overlays)layer.dispose();overlays.length=0;fabric?.dispose();fabric=null;}
   return {set(){for(const layer of overlays)layer.setEnabled(true);},dispose(){for(const layer of overlays)layer.dispose();fabric?.dispose();},count:overlays.length};
