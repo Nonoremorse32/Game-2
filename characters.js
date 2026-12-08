@@ -475,7 +475,7 @@ function barbaraHairMotion(meshes, actor) {
   const poses=mesh?.metadata?.barbaraTargets;
   if(!poses) return null;
   const [left,right,trail]=poses.slice(3);
-  let yaw=actor.rotation.y, turn=0, lift=0, forward=0;
+  let yaw=actor.rotation.y, turn=0, lift=0, forward=0, phase=0;
   const position=actor.position.clone();
   return (state,dt)=>{
     if(dt<=0) return;
@@ -490,11 +490,13 @@ function barbaraHairMotion(meshes, actor) {
     }
     const turnRate=Math.atan2(Math.sin(delta),Math.cos(delta))/dt;
     const speed=(step.x*Math.sin(heading)+step.z*Math.cos(heading))/dt;
-    const desiredSpeed=state==='run' ? .38 : state==='walk' ? .12 : 0;
+    const desiredSpeed=state==='run' ? .65 : state==='walk' ? .36 : 0;
+    phase=(phase+dt*(state==='run'?11:state==='walk'?6:2))%(2*Math.PI);
+    const swing=(.06+.24*desiredSpeed)*Math.sin(phase);
     const follow=(value,target,rate)=>target+(value-target)*Math.exp(-rate*dt);
     forward=follow(forward,Math.max(desiredSpeed,Math.abs(speed)*.25),8);
-    turn=follow(turn,B.Scalar.Clamp(-turnRate*.31,-1,1),10);
-    lift=follow(lift,Math.min(.78,forward),forward>lift?8:4);
+    turn=follow(turn,B.Scalar.Clamp(-turnRate*.48+swing,-1,1),8.5);
+    lift=follow(lift,Math.min(.78,forward),forward>lift?8:3.6);
     left.influence=Math.max(0,-turn);
     right.influence=Math.max(0,turn);
     trail.influence=lift*(1-.5*Math.abs(turn));
@@ -1643,7 +1645,7 @@ function buildBarbaraRig(donor, head) {
   }
   const material=j.materials.push({
     name:'Barbara painted sculpt',
-    pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:.78}
+    pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:.70}
   })-1;
   const eyesMaterial=j.materials.push({
     name:'Barbara eyes',pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:.51}
@@ -1654,11 +1656,13 @@ function buildBarbaraRig(donor, head) {
     const positions=new Float32Array(data.buffer);
     const normals=copyAccessor(part.attributes.NORMAL);
     const paint=copyAccessor(part.attributes.COLOR_0);
+    const colors=new Float32Array(paint.data.buffer);
     const eye=mesh.extras?.targetNames?.includes('Blink');
     const smooth=(lo,hi,value)=>{
       const t=Math.max(0,Math.min(1,(value-lo)/(hi-lo)));
       return t*t*(3-2*t);
     };
+    const relief=new Float32Array(a.count);
     const poses=eye ? [] : [new Float32Array(a.count*3),new Float32Array(a.count*3),new Float32Array(a.count*3)];
     const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
     for(let i=0;i<a.count;i++){
@@ -1673,14 +1677,31 @@ function buildBarbaraRig(donor, head) {
       const w=(1-hair)*neck*center*front*.74;
       const fittedY=y*.40+.623;
       const fittedZ=z*.40*(1+w*.19)+.003;
-      // Shape only the hanging rear surface. The complete source head,
-      // hairline, and silhouette above the neck keep their original topology.
-      const hanging=eye ? 0 : rear*(1-smooth(-.31,.14,y));
-      const wave=Math.cos((x+.045*Math.sin(y*6))*26+y*3.8);
+      // Sculpt the waves on the full head at rest. Sculptural ridges follow
+      // curved lines down the back and curl outward at staggered heights.
+      const fall=1-smooth(-.18,.35,y);
+      const lock=hair*fall;
+      relief[i]=lock;
+      const flow=x+.081*Math.sin(y*6.0+x*1.9)+.024*Math.sin(y*12+x*1.8);
+      const ridge=.5+.5*Math.cos(flow*31+y*1.35);
+      const channel=(1-ridge)**3;
+      const ends=hair*(1-smooth(-.48,-.12,y));
+      const ripple=.039*Math.sin(x*15+.45)+.022*Math.sin(x*29-1.3);
+      const curl=Math.sin(y*11+Math.abs(x)*5-.6);
+      const side=smooth(.18,.39,Math.abs(x));
       const clearance=hair*(1-smooth(.490,.565,fittedY));
-      positions.set([x*.40*(1+w*.19)-.014+.006*hanging*Math.sin(y*8+x*8),
-        fittedY+.011*hanging*wave,
-        fittedZ-clearance*(.64*Math.max(0,fittedZ+.177)+.035)-.012*hanging*wave],k);
+      positions.set([
+        x*.40*(1+w*.19)-.014+lock*(.022*Math.sin(y*7+x*4)+.019*x)+ends*side*.105*x,
+        fittedY+ends*(.026+ripple)+.009*lock*curl,
+        fittedZ-clearance*(.64*Math.max(0,fittedZ+.177)+.035)
+          -lock*(.027*ridge+.016*curl)-ends*.024*side],k);
+      if(!eye) {
+        const tone=.72+.32*ridge-.25*channel;
+        const shine=lock*(.05+.11*ridge**3);
+        colors[4*i]=colors[4*i]*(1-lock+lock*tone)+shine*.85;
+        colors[4*i+1]=colors[4*i+1]*(1-lock+lock*tone)+shine*.30;
+        colors[4*i+2]=colors[4*i+2]*(1-lock+lock*tone)+shine*.10;
+      }
 
       for(let axis=0;axis<3;axis++) positions[k+axis]-=bind[axis];
 
@@ -1692,11 +1713,11 @@ function buildBarbaraRig(donor, head) {
         for(let side=0;side<2;side++) {
           const direction=side===0 ? -1 : 1;
           const bias=.79+.21*smooth(-.30,.28,x*direction);
-          poses[side].set([direction*.103*travel*bias,
+          poses[side].set([direction*.146*travel*bias,
             travel*(.013+.045*smooth(-.22,.29,-x*direction)),
-            -.039*travel],k);
+            -.054*travel],k);
         }
-        poses[2].set([.015*travel*Math.sin(x*11),.063*travel,-.087*travel],k);
+        poses[2].set([.015*travel*Math.sin(x*11),.079*travel,-.106*travel],k);
       }
       for(let axis=0;axis<3;axis++){
         min[axis]=Math.min(min[axis],positions[k+axis]);
@@ -1704,6 +1725,22 @@ function buildBarbaraRig(donor, head) {
       }
     }
     const indices=copyAccessor(part.indices);
+    if(!eye) {
+      const triangles=indices.a.componentType===5125 ? new Uint32Array(indices.data.buffer) : new Uint16Array(indices.data.buffer);
+      const updated=new Float32Array(positions.length);
+      const base=new Float32Array(normals.data.buffer);
+      B.VertexData.ComputeNormals(positions,triangles,updated);
+      for(let i=0;i<a.count;i++){
+        const k=i*3, weight=relief[i]*.92;
+        const dot=base[k]*updated[k]+base[k+1]*updated[k+1]+base[k+2]*updated[k+2];
+        const direction=dot<0?-1:1;
+        const x=base[k]*(1-weight)+updated[k]*weight*direction;
+        const y=base[k+1]*(1-weight)+updated[k+1]*weight*direction;
+        const z=base[k+2]*(1-weight)+updated[k+2]*weight*direction;
+        const length=Math.hypot(x,y,z)||1;
+        base.set([x/length,y/length,z/length],k);
+      }
+    }
     const zero=j.accessors.push({type:'VEC3',componentType:5126,count:a.count})-1;
     const targets=targetNames.map((name,index)=>{
       const source=part.targets?.[mesh.extras?.targetNames?.indexOf(name)]?.POSITION;
