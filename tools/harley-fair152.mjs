@@ -2,7 +2,7 @@
 // Fit local quadratic patches on connected geometry, with feathered boundaries.
 export function fairHarleyPosterior(input) {
  const b=Buffer.from(input),l=b.readUInt32LE(12),j=JSON.parse(b.subarray(20,20+l).toString('utf8'));
- if(j.extras?.posteriorFairingRevision===154)return b;
+ if(j.extras?.posteriorFairingRevision===155)return b;
  if(j.extras?.sculptRevision!==37)throw Error('Unexpected Harley sculpt revision');
  const bin=Buffer.from(b.subarray(28+l)),original=Buffer.from(bin),d=new DataView(bin.buffer,bin.byteOffset,bin.byteLength);
  const p=j.meshes[0].primitives.find(p=>j.materials[p.material]?.name==='Fitted body skin');
@@ -95,12 +95,65 @@ export function fairHarleyPosterior(input) {
  const changed=selected.filter(i=>len(sub(q[i],base[i]))>1e-6);
  const already=new Set(moved);for(const i of changed)if(!already.has(i))moved.push(i);
  console.log(JSON.stringify({regionalFairing154:{selected:selected.length,moved:changed.length,roughBefore,roughAfter,unsafeCount,accepted:q!==base}}));
+ // Local seam and surface refinement, using the same physical quadratic fit.
+ const touchBase=q.map(v=>v.slice()), touchNormals=normals(touchBase);
+ const regionNames=['hipThighTransition','legs','shoulderJoin','upperBack','elbows','waist','ankles'];
+ const touchMasks=touchBase.map(([x,y,z],i)=>{
+   const side=Math.abs(x+.008);
+   const hip=jointWeight(i,/^(Pelvis|Thigh|HipSoft)/)*band(y,-.38,-.065,.07)*smooth((-.008-z)/.06)*smooth((side-.024)/.035);
+   const leg=jointWeight(i,/^(Thigh|Shin)/)*band(y,-.88,-.17,.07);
+   const shoulder=jointWeight(i,/^(Spine|Chest|Shoulder|UpperArm|Neck)/)*band(y,.32,.535,.045)*smooth((side-.085)/.05)*smooth((.28-side)/.055);
+   const back=jointWeight(i,/^(Spine|Chest|Neck)/)*band(y,.22,.48,.065)*smooth((-.015-z)/.07);
+   const elbow=jointWeight(i,/^(UpperArm|Forearm)/)*band(y,.12,.35,.055);
+   const waist=jointWeight(i,/^(Pelvis|Spine)/)*band(y,.015,.22,.045)*smooth((side-.065)/.045)*smooth((z+.055)/.09);
+   const ankle=jointWeight(i,/^(Shin|Foot)/)*band(y,-.96,-.70,.045);
+   return [hip,leg,shoulder,.65*back,.65*elbow,.65*waist,.62*ankle];
+ });
+ const touch=touchMasks.map(w=>Math.max(...w)), chosen=touch.map((w,i)=>w>.012?i:-1).filter(i=>i>=0);
+ for(const i of chosen){
+   const seen=new Set([i]),queue=[i],ns=[];
+   for(let a=0;a<queue.length;a++)for(const k of adj[queue[a]]){
+     if(seen.has(k))continue;seen.add(k);
+     if(len(sub(touchBase[k],touchBase[i]))>R)continue;
+     queue.push(k);if(dot(touchNormals[i],touchNormals[k])>.22)ns.push(k);
+   }
+   near.set(i,ns);
+ }
+ function touchMetrics(v){
+   const n=normals(v),sum=Array(7).fill(0),den=Array(7).fill(0);
+   for(const i of chosen){const e=residual(i,v,n)**2;for(let k=0;k<7;k++){sum[k]+=e*touchMasks[i][k];den[k]+=touchMasks[i][k]}}
+   return sum.map((s,k)=>Math.sqrt(s/Math.max(1,den[k])));
+ }
+ const touchBefore=touchMetrics(q);
+ for(let pass=0;pass<6;pass++){
+   const n=normals(q),next=q.map(v=>v.slice());
+   for(const i of chosen){
+     const w=touch[i], amount=clamp(residual(i,q,n),-.006,.006)*w*.84;
+     const d=sub(plus(q[i],mul(n[i],amount)),touchBase[i]);
+     const cap=(.006+.005*Math.max(touchMasks[i][0],touchMasks[i][2]))*w;
+     next[i]=plus(touchBase[i],mul(d,Math.min(1,cap/Math.max(len(d),1e-15))));
+   }
+   q=next;
+ }
+ const badFace=f=>{const a=faceCross(touchBase,f),b=faceCross(q,f);return len(a)>1e-10&&(dot(a,b)<.35*dot(a,a)||len(b)<.35*len(a))};
+ for(let pass=0;pass<14;pass++){
+   const unsafe=new Set();
+   for(const f of faces)if(f.some(i=>touch[i]>.012)&&badFace(f))for(const i of f)if(touch[i]>.012)unsafe.add(i);
+   if(!unsafe.size)break;
+   for(const i of unsafe)q[i]=plus(touchBase[i],mul(sub(q[i],touchBase[i]),.35));
+ }
+ const touchUnsafe=faces.filter(f=>f.some(i=>touch[i]>.012)&&badFace(f)).length;
+ const touchAfter=touchMetrics(q);
+ if(touchUnsafe||touchAfter.some((v,k)=>!Number.isFinite(v)||v>touchBefore[k]*1.025+1e-8))q=touchBase;
+ const touchMoved=chosen.filter(i=>len(sub(q[i],touchBase[i]))>1e-6), prior=new Set(moved);
+ for(const i of touchMoved)if(!prior.has(i))moved.push(i);
+ console.log(JSON.stringify({touchups155:{regions:regionNames.map((name,k)=>({name,vertices:touchMoved.filter(i=>touchMasks[i][k]>.012).length,before:touchBefore[k],after:q===touchBase?touchBefore[k]:touchAfter[k]})),unsafeFaces:touchUnsafe,accepted:q!==touchBase}}));
  const n=normals(q),affected=new Set(moved);for(let i of moved)for(let k of adj[i])affected.add(k);
  // Only geometry is edited; derive lighting normals from the final triangles.
  for(let i of moved)for(let v of members[i])for(let k=0;k<3;k++)P.set(v,k,q[i][k]);
  for(let i of affected)for(let v of members[i]){let old=[N.get(v,0),N.get(v,1),N.get(v,2)];if(dot(old,n0[i])>.4)for(let k=0;k<3;k++)N.set(v,k,n[i][k]);}
  P.a.min=[Infinity,Infinity,Infinity];P.a.max=[-Infinity,-Infinity,-Infinity];for(let i=0;i<P.a.count;i++)for(let k=0;k<3;k++){let v=P.get(i,k);P.a.min[k]=Math.min(P.a.min[k],v);P.a.max[k]=Math.max(P.a.max[k],v)}
  const ranges=[P,N].map(a=>[a.off,a.off+(a.a.count-1)*a.st+a.w*a.sz]);for(let i=0;i<bin.length;i++)if(bin[i]!==original[i]&&!ranges.some(([a,b])=>i>=a&&i<b))throw Error('Non geometry bytes changed');
- j.extras.posteriorFairingRevision=154;const raw=Buffer.from(JSON.stringify(j),'utf8'),jl=(raw.length+3)&~3,out=Buffer.alloc(28+jl+bin.length);b.copy(out,0,0,12);out.writeUInt32LE(out.length,8);out.writeUInt32LE(jl,12);out.writeUInt32LE(0x4e4f534a,16);out.fill(32,20,20+jl);raw.copy(out,20);out.writeUInt32LE(bin.length,20+jl);out.writeUInt32LE(0x004e4942,24+jl);bin.copy(out,28+jl);
+ j.extras.posteriorFairingRevision=155;const raw=Buffer.from(JSON.stringify(j),'utf8'),jl=(raw.length+3)&~3,out=Buffer.alloc(28+jl+bin.length);b.copy(out,0,0,12);out.writeUInt32LE(out.length,8);out.writeUInt32LE(jl,12);out.writeUInt32LE(0x4e4f534a,16);out.fill(32,20,20+jl);raw.copy(out,20);out.writeUInt32LE(bin.length,20+jl);out.writeUInt32LE(0x004e4942,24+jl);bin.copy(out,28+jl);
  console.log(JSON.stringify({posteriorFairing152:{moved:moved.length,before,after,rms,max,flippedOrCollapsedFaces:bad,otherBinaryDataUnchanged:true}}));return out;
 }
