@@ -51,10 +51,10 @@ def review(url, output, release):
               const layers=s.meshes.filter(m=>m.name.startsWith('third-garment-')&&m.material?.name.startsWith('third-harlequin-costume-'));
               return {count:layers.length,enabled:layers.every(m=>m.isEnabled()&&m.isVisible&&m.visibility>0),
                 triangles:layers.reduce((n,m)=>n+(m.getIndices()?.length||0)/3,0),
-                skinned:layers.every(m=>!!m.skeleton), tailored:layers.every(m=>m.metadata?.tailoredPanels===true), cuffs:s.meshes.filter(m=>m.name.startsWith("third-upper-arm-band-")&&m.isEnabled()).length, items:layers.map(m=>m.metadata?.wardrobeItem), reported:visuals[2]?.character?.coverageCount};
+                skinned:layers.every(m=>!!m.skeleton), tailored:layers.every(m=>m.metadata?.tailoredPanels===true), bottomConstruction:layers.find(m=>m.name==='third-garment-bikini-bottom')?.metadata?.construction, cuffs:s.meshes.filter(m=>m.name.startsWith("third-upper-arm-band-")&&m.isEnabled()).length, items:layers.map(m=>m.metadata?.wardrobeItem), reported:visuals[2]?.character?.coverageCount};
             }""")
             assert sorted(i["id"] for i in outfit["items"])==["harley-bikini-bottom","harley-bikini-top","harley-knee-socks"] and sorted(i["slot"] for i in outfit["items"])==["base-bottom","base-top","feet"] and all(i["fabricThickness"]==.0030 and i["transferable"] and i["collectible"] for i in outfit["items"]), outfit
-            assert outfit["count"]==3 and outfit["tailored"] and outfit["cuffs"]==2 and outfit["enabled"] and outfit["triangles"]>100 and outfit["skinned"] and outfit["reported"]==outfit["count"], outfit
+            assert outfit["bottomConstruction"]=="single-fitted-shell" and outfit["count"]==3 and outfit["tailored"] and outfit["cuffs"]==2 and outfit["enabled"] and outfit["triangles"]>100 and outfit["skinned"] and outfit["reported"]==outfit["count"], outfit
             print("Harley outfit render geometry:", outfit, flush=True)
         if release.get("barbaraHeadPath"):
             assert page.evaluate("actors.length === 4 && actors[3] === barbaraRoot && barbaraRoot.isEnabled() && !!visuals[3]?.character"), "Barbara was not spawned"

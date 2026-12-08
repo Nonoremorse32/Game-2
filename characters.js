@@ -522,9 +522,9 @@ function makeHarleyCostume(mount,prefix){
       if(source.rotationQuaternion)mesh.rotationQuaternion=source.rotationQuaternion.clone();else mesh.rotation.copyFrom(source.rotation);
       const data=new B.VertexData();data.positions=P;data.normals=N;data.colors=C;data.indices=I;data.matricesIndices=J;data.matricesWeights=W;data.applyToMesh(mesh);
       mesh.skeleton=source.skeleton;mesh.numBoneInfluencers=4;mesh.material=mat;mesh.useVertexColors=true;mesh.hasVertexAlpha=false;mesh.isPickable=false;mesh.alwaysSelectAsActiveMesh=true;
-      mesh.metadata={wardrobeItem:{id:'harley-'+name,slot,fitProfile:'harley-swim-v11',fabricThickness:.003,layer:0,transferable:true,collectible:true,category:'swimwear',futureLoot:true},tailoredPanels:true};
+      mesh.metadata={wardrobeItem:{id:'harley-'+name,slot,fitProfile:'harley-swim-v12',fabricThickness:.003,layer:0,transferable:true,collectible:true,category:'swimwear',futureLoot:true},tailoredPanels:true,construction:name==='bikini-bottom'?'single-fitted-shell':'tailored-panel'};
       mesh.setEnabled(true);layers.push(mesh);materials.push(mat);
-      console.info('Harley tailored swimwear 179',{name,vertices:P.length/3,triangles:I.length/3,hemVertices:seam.size});
+      console.info('Harley tailored swimwear 180',{name,vertices:P.length/3,triangles:I.length/3,hemVertices:seam.size});
     }
     return {grid,finish,add,tri};
   }
@@ -557,46 +557,99 @@ function makeHarleyCostume(mount,prefix){
     });
   }
   top.finish('bikini-top','base-top');
-  // Continuous waistband and front/rear panels with genuine curved leg
-  // openings. The lower center is joined by a separate sewn gusset strip.
-  // Restore the .173 tailored shape with a localized sideways adjustment.
-  // New sewn lower panel: fit the lining to the body's surface instead
-  // of stretching a free-hanging rectangular bridge between the hems.
-  const waist=t=>.055+.053*Math.abs(Math.sin(t));
-  const lower=t=>-.112+.172*Math.pow(Math.abs(Math.sin(t)),.88);
-  const bottomColor=(t,v)=>Math.sin(t)<-.24?(v<.07||v>.93?blueTrim:blue):(v<.07||v>.93?redTrim:red);
-  const ring=bottom.grid(100,20,true,(u,v)=>{
-    const t=tau*u,y=lower(t)+(waist(t)-lower(t))*v;
-    return {...fitRing(t,y,hipPool),color:bottomColor(t,v)};
-  });
-  const frontIds=[96,97,98,99,0,1,2],backIds=[54,53,52,51,50,49,48];
-  const front=frontIds.map(i=>fitRing(tau*i/100,lower(tau*i/100),hipPool));
-  const rear=backIds.map(i=>fitRing(tau*i/100,lower(tau*i/100),hipPool));
-  const under=hipPool.filter(v=>v.y<-.065&&Math.abs(v.x-cx)<.10);
-  const patch=[frontIds.map(i=>ring[0][i])];
-  for(let row=1;row<12;row++){
-    const t=row/12,fade=Math.sin(Math.PI*t),ids=[];
-    for(let i=0;i<front.length;i++){
-      const f=front[i],r=rear[i],u=i/(front.length-1);
-      const p=f.p.map((a,k)=>a+(r.p[k]-a)*t);
-      // Rounded side profile, slightly fuller toward blue, no vertical
-      // extrusion at the free edges.
-      p[0]=cx+(p[0]-cx)*(1-.14*fade)-.007*fade;
-      if(under.length>12){
-        const fit=nearest(under,v=>((v.x-p[0])*1.6)**2+(v.z-p[2])**2,7);
-        const surfaceY=fit.reduce((sum,[v,w])=>sum+v.y*w,0)-.007;
-        p[1]+=(clamp(surfaceY,p[1]-.035,p[1]+.018)-p[1])*fade;
-      }
-      const weights=blendWeights([[f,1-t],[r,t]]);
-      ids.push(bottom.add({p,n:[0,-1,0],weights},u<.57?blue:red));
+  // A single continuous swimwear shell, rebuilt from the fitting surface.
+  // No radial skirt, suspended bridge, rectangular gusset or extra flap.
+  const bodyNormals=source.getVerticesData(VK.NormalKind),bodyIndices=source.getIndices();
+  if(!bodyNormals||!bodyIndices)throw Error('Bottom fitting surface unavailable');
+  const centerSamples=rows.filter((v,i)=>Math.abs(v.x-cx)<.024&&v.y>-.29&&v.y<-.075&&v.hips>.6&&bodyNormals[i*3+1]<-.25);
+  const ys=centerSamples.map(v=>v.y).sort((a,b)=>a-b);
+  const junction=ys.length>=5?clamp(ys[Math.floor(ys.length*.24)]-.008,-.235,-.135):-.185;
+  const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
+  function bottomLimits(p){
+    const x=p[0]-cx,z=p[2],a=Math.abs(x);
+    const sideRise=smooth(a/.175),rear=smooth((-.015-z)/.10);
+    const waist=.055+.052*smooth(a/.18);
+    // Smooth leg openings, broader on the blue side and at the rear.
+    const blueAllowance=x<0?.008*Math.sin(Math.PI*sideRise):0;
+    const lower=junction+(.061-junction)*sideRise-.012*rear*Math.sin(Math.PI*sideRise)-blueAllowance;
+    return {waist,lower};
+  }
+  function clothSample(i){
+    const v=rows[i],n=[bodyNormals[i*3],bodyNormals[i*3+1],bodyNormals[i*3+2]];
+    return {p:[v.x,v.y,v.z],n,weights:v.weights,hip:v.hips,arm:v.arm};
+  }
+  function clothMix(a,b,t){
+    const mix=(a,b)=>a+(b-a)*t;
+    return {p:a.p.map((v,k)=>mix(v,b.p[k])),n:a.n.map((v,k)=>mix(v,b.n[k])),
+      weights:blendWeights([[a,1-t],[b,t]]),hip:mix(a.hip,b.hip),arm:mix(a.arm,b.arm)};
+  }
+  function clipCloth(poly,field){
+    const out=[];
+    for(let i=0;i<poly.length;i++){
+      const a=poly[i],b=poly[(i+1)%poly.length],da=field(a),db=field(b);
+      if(da>=0)out.push(a);
+      if((da>=0)!==(db>=0))out.push(clothMix(a,b,da/(da-db)));
     }
-    patch.push(ids);
+    return out;
   }
-  patch.push(backIds.map(i=>ring[0][i]));
-  for(let row=0;row<patch.length-1;row++)for(let i=0;i<front.length-1;i++){
-    const a=patch[row][i],b=patch[row][i+1],c=patch[row+1][i],d=patch[row+1][i+1];
-    bottom.tri(a,b,c);bottom.tri(b,d,c);
+  const fitPoints=[],fitFaces=[],fitKeys=new Map(),parent=[];
+  function fitId(v){
+    const key=v.p.map(a=>Math.round(a*1e5)).join(':');
+    if(fitKeys.has(key))return fitKeys.get(key);
+    const id=fitPoints.length;fitKeys.set(key,id);fitPoints.push(v);parent.push(id);return id;
   }
+  function root(i){while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i];}return i;}
+  function join(a,b){a=root(a);b=root(b);if(a!==b)parent[b]=a;}
+  const fields=[v=>bottomLimits(v.p).waist-v.p[1],v=>v.p[1]-bottomLimits(v.p).lower,v=>v.hip-.25,v=>.45-v.arm,v=>.255-Math.abs(v.p[0]-cx)];
+  function emitCloth(poly){
+    for(const field of fields){poly=clipCloth(poly,field);if(poly.length<3)return;}
+    const a=fitId(poly[0]);
+    for(let i=1;i<poly.length-1;i++){const b=fitId(poly[i]),c=fitId(poly[i+1]);if(a===b||b===c||a===c)continue;fitFaces.push([a,b,c]);join(a,b);join(b,c);}
+  }
+  for(let i=0;i<bodyIndices.length;i+=3){
+    const tri=[clothSample(bodyIndices[i]),clothSample(bodyIndices[i+1]),clothSample(bodyIndices[i+2])];
+    if(tri.every(v=>v.p[1]<junction-.025)||tri.every(v=>v.p[1]>.125)||tri.every(v=>v.hip<.20))continue;
+    const [a,b,c]=tri,ab=clothMix(a,b,.5),bc=clothMix(b,c,.5),ca=clothMix(c,a,.5);
+    for(const t of [[a,ab,ca],[ab,b,bc],[ca,bc,c],[ab,bc,ca]])emitCloth(t);
+  }
+  const components=new Map();
+  for(const f of fitFaces){const id=root(f[0]);components.set(id,(components.get(id)||0)+1);}
+  const main=[...components].sort((a,b)=>b[1]-a[1])[0]?.[0];
+  if(main===undefined)throw Error('Empty tailored bottom');
+  const sewn=fitFaces.filter(f=>root(f[0])===main),used=new Set(sewn.flat());
+  // Smooth the clothing surface, not the body. Preserve the cut line.
+  const adjacent=new Map(),edgeCounts=new Map();
+  for(const f of sewn)for(let k=0;k<3;k++){
+    const a=f[k],b=f[(k+1)%3],key=a<b?a+':'+b:b+':'+a;
+    if(!adjacent.has(a))adjacent.set(a,new Set());if(!adjacent.has(b))adjacent.set(b,new Set());
+    adjacent.get(a).add(b);adjacent.get(b).add(a);
+    edgeCounts.set(key,(edgeCounts.get(key)||0)+1);
+  }
+  const rim=new Set();for(const [key,count] of edgeCounts)if(count===1)for(const i of key.split(':'))rim.add(Number(i));
+  const positions=new Map();
+  for(const i of used){const v=fitPoints[i],n=new B.Vector3(...v.n).normalize();positions.set(i,v.p.map((a,k)=>a+[n.x,n.y,n.z][k]*.009));}
+  const base=new Map([...positions].map(([i,p])=>[i,p.slice()]));
+  for(let pass=0;pass<6;pass++){
+    const next=new Map(positions);
+    for(const i of used){
+      const ns=adjacent.get(i);if(rim.has(i)||!ns||ns.size<3)continue;
+      const p=positions.get(i),avg=[0,0,0];
+      for(const k of ns)for(let a=0;a<3;a++)avg[a]+=positions.get(k)[a]/ns.size;
+      const n=new B.Vector3(...fitPoints[i].n).normalize(),nn=[n.x,n.y,n.z];
+      const delta=avg.reduce((s,v,k)=>s+(v-p[k])*nn[k],0);
+      next.set(i,p.map((v,k)=>base.get(i)[k]+clamp(v-base.get(i)[k]+nn[k]*delta*.6,-.0035,.0035)));
+    }
+    for(const [i,p] of next)positions.set(i,p);
+  }
+  const remap=new Map();
+  for(const i of used){
+    const v=fitPoints[i],p=positions.get(i),{waist,lower}=bottomLimits(v.p);
+    const trim=rim.has(i)||waist-v.p[1]<.007||v.p[1]-lower<.007;
+    const isBlue=v.p[0]<cx-.025;
+    remap.set(i,bottom.add({...v,p},isBlue?(trim?blueTrim:blue):(trim?redTrim:red)));
+  }
+  for(const f of sewn)bottom.tri(...f.map(i=>remap.get(i)));
+  console.info('Swimwear bottom 180',{construction:'single fitted shell',junction,triangles:sewn.length,discarded:fitFaces.length-sewn.length,components:components.size});
   bottom.finish('bikini-bottom','base-bottom');
   // Knee-high knit socks: fit a separate closed shell to the feet and
   // lower legs, clipping at the cuff in bind space and retaining skin weights.
