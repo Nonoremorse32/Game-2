@@ -76,6 +76,9 @@ def review(url, output, release):
               function rotationDelta(node,rest){
                 return 2*Math.acos(Math.min(1,Math.abs(B.Quaternion.Dot(node.rotationQuaternion,rest))));
               }
+              const neck=s.meshes.find(m=>m.name.startsWith('barbara-')&&m.material?.name==='Barbara neck junction');
+              const eyes=s.meshes.filter(m=>m.name.startsWith('barbara-')&&m.material?.name==='Barbara eyes');
+              if(neck?.skeleton!==hair.skeleton||eyes.length!==2) throw Error('Expected a skinned neck and two animated eyes');
               const oldPosition=barbaraRoot.position.clone(), oldRotation=barbaraRoot.rotation.y;
               const original=s.activeCamera;
               const camera=new B.ArcRotateCamera('barbara-review',0,1.48,1.57,B.Vector3.Zero(),s);
@@ -102,6 +105,16 @@ def review(url, output, release):
                 images[name]=thumbnail.toDataURL('image/jpeg',.70).split(',')[1];
               }
               for(let i=0;i<100;i++) character.pose('idle',1/60);
+              let narrowestEye=1;
+              for(let i=0;i<275;i++){
+                character.pose('idle',1/60);
+                const scale=eyes[0].scaling.y;
+                if(scale<narrowestEye){
+                  narrowestEye=scale;
+                  frame('blink',Math.PI/2);
+                }
+              }
+              if(narrowestEye>.22||eyes.some(eye=>eye.scaling.y<.98)) throw Error('Blink did not close and reopen');
               frame('front-rest',Math.PI/2);
               const rest=tip.rotationQuaternion.clone(), midRest=middle.rotationQuaternion.clone();
               frame('profile-rest',.18);
