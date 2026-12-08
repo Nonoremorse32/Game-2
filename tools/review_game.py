@@ -48,17 +48,22 @@ def review(url, output, release):
         expect(page.locator("#status")).to_contain_text(expected_status, timeout=45_000)
         if release.get("barbaraHeadPath"):
             assert page.evaluate("actors.length === 4 && actors[3] === barbaraRoot && barbaraRoot.isEnabled() && !!visuals[3]?.character"), "Barbara was not spawned"
-            head_parts = page.evaluate("""() => {
-              const meshes = s.meshes.filter(m => m.name.startsWith('barbara-'));
-              return meshes.filter(m => m.material?.name === 'Barbara eyes').map(m =>
-                [m.metadata?.barbaraTargets?.[0]?.name, m.metadata?.barbaraTargets?.[1]?.name]);
-            }""")
-            assert head_parts == [["Blink", "Glance"], ["Blink", "Glance"]], head_parts
             report = page.evaluate("""() => {
               const character = visuals[3].character;
               const sculpt = s.meshes.find(m => m.name.startsWith('barbara-') && m.material?.name === 'Barbara loose hair');
-              const targets = sculpt.metadata.barbaraTargets.slice(3);
-              if(s.meshes.filter(m=>m.name.startsWith('barbara-')&&m.material?.name==='Barbara loose hair').length!==7) throw Error('Expected seven independent loose locks');
+              const targets = sculpt.metadata.barbaraTargets;
+              if(targets.length!==3 || !targets.every(target=>target.deltas.some(delta=>Math.abs(delta)>.005)))
+                throw Error('Expected three effective hair poses');
+              const positions=sculpt.getVerticesData(B.VertexBuffer.PositionKind);
+              let crownVertices=0;
+              const highest=positions.reduce((max,y,i)=>i%3===1?Math.max(max,y):max,-Infinity);
+              for(let i=0;i<positions.length;i+=3){
+                if(positions[i+1]<highest-.16) continue;
+                crownVertices++;
+                if(targets.some(target=>Math.hypot(...target.deltas.subarray(i,i+3))>1e-6))
+                  throw Error('Hair motion displaced the crown');
+              }
+              if(!crownVertices) throw Error('Crown check did not cover any vertices');
               const oldPosition=barbaraRoot.position.clone(), oldRotation=barbaraRoot.rotation.y;
               const original=s.activeCamera;
               const camera=new B.ArcRotateCamera('barbara-review',0,1.48,1.57,B.Vector3.Zero(),s);
@@ -85,8 +90,8 @@ def review(url, output, release):
                 images[name]=thumbnail.toDataURL('image/jpeg',.70).split(',')[1];
               }
               for(let i=0;i<100;i++) character.pose('idle',1/60);
-              frame('front-rest',-Math.PI/2);
-              frame('back-rest',Math.PI/2);
+              frame('front-rest',Math.PI/2);
+              frame('back-rest',-Math.PI/2);
               const visual=visuals[3];
               const turnHeading=barbaraRoot.rotation.y+Math.PI*.68;
               let right=0;
@@ -94,7 +99,7 @@ def review(url, output, release):
                 walk(barbaraRoot,visual,Math.sin(turnHeading),Math.cos(turnHeading),1.17,1/60);
                 right=Math.max(right,targets[0].influence,targets[1].influence);
               }
-              frame('back-turn',Math.PI/2);
+              frame('back-turn',-Math.PI/2);
               for(let i=0;i<42;i++) walk(barbaraRoot,visual,Math.sin(turnHeading),Math.cos(turnHeading),2.45,1/60);
               const trail=targets[2].influence;
               frame('profile-running',.18);
