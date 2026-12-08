@@ -1509,7 +1509,23 @@ function smoothHarleyTorso(buffer){
     faces.push(f);
     for(let k=0;k<3;k++){neighbors[f[k]].add(f[(k+1)%3]);neighbors[f[k]].add(f[(k+2)%3]);}
   }
-  const mask=unique.map(([x,y])=>smooth((y-.20)/.07)*smooth((.49-y)/.07)*smooth((.19-Math.abs(x-.009))/.055));
+  // Retain the previous surface pass and add subtle, feathered cleanup
+  // around ordinary body joints. Keep the fingers, face, hair and central
+  // lower torso untouched by the additional geometry pass.
+  const band=(v,lo,hi,fade)=>smooth((v-lo)/fade)*smooth((hi-v)/fade);
+  const baseMask=unique.map(([x,y])=>smooth((y-.20)/.07)*smooth((.49-y)/.07)*smooth((.19-Math.abs(x-.009))/.055));
+  const extraMask=unique.map(([x,y,z])=>{
+    const side=Math.abs(x-.009);
+    const shoulder=band(y,.39,.54,.05)*band(side,.10,.245,.045);
+    const upperArm=band(y,.19,.43,.07)*band(side,.16,.30,.05);
+    const elbow=band(y,.10,.28,.055)*band(side,.18,.34,.055);
+    const forearm=band(y,-.10,.19,.07)*band(side,.205,.42,.07);
+    const wrist=band(y,-.15,-.035,.04)*band(side,.27,.43,.045);
+    const outerWaist=band(y,.055,.20,.045)*band(side,.09,.195,.04);
+    const knee=band(y,-.51,-.28,.075)*band(side,.075,.24,.045);
+    return .55*Math.max(shoulder,upperArm,elbow,forearm,wrist,outerWaist,knee);
+  });
+  const mask=baseMask.map((v,i)=>Math.max(v,extraMask[i]));
   let cur=unique.map(v=>v.slice());
   for(const strength of [.31,-.29,.31,-.29]){
     const next=cur.map(v=>v.slice());
@@ -1525,7 +1541,8 @@ function smoothHarleyTorso(buffer){
   for(let i=0;i<cur.length;i++){
     const delta=cur[i].map((x,k)=>x-unique[i][k]),len=Math.hypot(...delta);
     if(len<1e-7){cur[i]=unique[i];continue;}
-    cur[i]=unique[i].map((x,k)=>x+delta[k]*Math.min(1,.003/len));moved.add(i);
+    const maxDelta=baseMask[i]>.001?.003:.0015;
+    cur[i]=unique[i].map((x,k)=>x+delta[k]*Math.min(1,maxDelta/len));moved.add(i);
     for(const v of members[i])for(let k=0;k<3;k++)P.set(v,k,cur[i][k]);
   }
   const normal=unique.map(()=>[0,0,0]),affected=new Set(moved);
@@ -1547,7 +1564,7 @@ function smoothHarleyTorso(buffer){
   }
   a.min=[Infinity,Infinity,Infinity];a.max=[-Infinity,-Infinity,-Infinity];
   for(let i=0;i<a.count;i++)for(let k=0;k<3;k++){const x=P.get(i,k);a.min[k]=Math.min(a.min[k],x);a.max[k]=Math.max(a.max[k],x);}
-  console.info('Harley upper torso surface cleanup',{vertices:moved.size});
+  console.info('Harley light body surface cleanup',{vertices:moved.size});
   return encodeRigGLB(j,bin).buffer;
 }
 let harleyCandidateToken=0;
