@@ -2,7 +2,7 @@
 // Fit local quadratic patches on connected geometry, with feathered boundaries.
 export function fairHarleyPosterior(input) {
  const b=Buffer.from(input),l=b.readUInt32LE(12),j=JSON.parse(b.subarray(20,20+l).toString('utf8'));
- if(j.extras?.posteriorFairingRevision===155)return b;
+ if(j.extras?.posteriorFairingRevision===156)return b;
  if(j.extras?.sculptRevision!==37)throw Error('Unexpected Harley sculpt revision');
  const bin=Buffer.from(b.subarray(28+l)),original=Buffer.from(bin),d=new DataView(bin.buffer,bin.byteOffset,bin.byteLength);
  const p=j.meshes[0].primitives.find(p=>j.materials[p.material]?.name==='Fitted body skin');
@@ -148,12 +148,45 @@ export function fairHarleyPosterior(input) {
  const touchMoved=chosen.filter(i=>len(sub(q[i],touchBase[i]))>1e-6), prior=new Set(moved);
  for(const i of touchMoved)if(!prior.has(i))moved.push(i);
  console.log(JSON.stringify({touchups155:{regions:regionNames.map((name,k)=>({name,vertices:touchMoved.filter(i=>touchMasks[i][k]>.012).length,before:touchBefore[k],after:q===touchBase?touchBefore[k]:touchAfter[k]})),unsafeFaces:touchUnsafe,accepted:q!==touchBase}}));
+ // Shoulder crack treatment: find boundary edges in the welded position mesh,
+ // pair close, oppositely directed boundary edges, and make coincident rims.
+ const seamBase=q.map(v=>v.slice()), edges=new Map();
+ for(const f of faces)for(let k=0;k<3;k++){
+   const a=f[k],b=f[(k+1)%3],key=a<b?a+':'+b:b+':'+a;
+   const old=edges.get(key);if(old)old.count++;else edges.set(key,{a,b,count:1});
+ }
+ const isShoulder=i=>{const [x,y]=seamBase[i];return y>.32&&y<.55&&Math.abs(x+.008)>.085&&Math.abs(x+.008)<.29};
+ const rim=[...edges.values()].filter(e=>e.count===1&&isShoulder(e.a)&&isShoulder(e.b));
+ const pairs=[];
+ for(let i=0;i<rim.length;i++)for(let k=i+1;k<rim.length;k++){
+   const a=rim[i],b=rim[k];if([a.a,a.b].some(v=>v===b.a||v===b.b))continue;
+   const p=seamBase[a.a],r=seamBase[a.b],u=seamBase[b.b],v=seamBase[b.a];
+   if(Math.sign(p[0]+.008)!==Math.sign(u[0]+.008))continue;
+   const d1=len(sub(p,u)),d2=len(sub(r,v)),la=len(sub(p,r)),lb=len(sub(u,v));
+   if(d1>.006||d2>.006||Math.min(la,lb)<1e-6||Math.max(la,lb)>1.8*Math.min(la,lb))continue;
+   if(dot(unit(sub(r,p)),unit(sub(v,u)))<.8)continue;
+   pairs.push({a,b,cost:d1+d2});
+ }
+ pairs.sort((a,b)=>a.cost-b.cost);
+ const paired=new Map(),usedEdges=new Set();
+ for(const {a,b} of pairs){
+   if(usedEdges.has(a)||usedEdges.has(b))continue;
+   if([[a.a,b.b],[a.b,b.a]].some(([u,v])=>(paired.has(u)&&paired.get(u)!==v)||(paired.has(v)&&paired.get(v)!==u)))continue;
+   for(const [u,v] of [[a.a,b.b],[a.b,b.a]]){paired.set(u,v);paired.set(v,u)}
+   usedEdges.add(a);usedEdges.add(b);
+ }
+ for(const [u,v] of paired)if(u<v){const center=mul(plus(seamBase[u],seamBase[v]),.5);q[u]=center.slice();q[v]=center.slice()}
+ const seamBad=faces.some(f=>f.some(i=>paired.has(i))&&(()=>{const a=faceCross(seamBase,f),b=faceCross(q,f);return len(a)>1e-10&&(dot(a,b)<.35*dot(a,a)||len(b)<.35*len(a))})());
+ if(seamBad){q=seamBase;paired.clear()}
+ const movedSet=new Set(moved);
+ for(const i of paired.keys())if(!movedSet.has(i))moved.push(i);
+ console.log(JSON.stringify({shoulderRim156:{boundaryEdges:rim.length,matchedVertices:paired.size,rejected:seamBad}}));
  const n=normals(q),affected=new Set(moved);for(let i of moved)for(let k of adj[i])affected.add(k);
  // Only geometry is edited; derive lighting normals from the final triangles.
  for(let i of moved)for(let v of members[i])for(let k=0;k<3;k++)P.set(v,k,q[i][k]);
  for(let i of affected)for(let v of members[i]){let old=[N.get(v,0),N.get(v,1),N.get(v,2)];if(dot(old,n0[i])>.4)for(let k=0;k<3;k++)N.set(v,k,n[i][k]);}
  P.a.min=[Infinity,Infinity,Infinity];P.a.max=[-Infinity,-Infinity,-Infinity];for(let i=0;i<P.a.count;i++)for(let k=0;k<3;k++){let v=P.get(i,k);P.a.min[k]=Math.min(P.a.min[k],v);P.a.max[k]=Math.max(P.a.max[k],v)}
  const ranges=[P,N].map(a=>[a.off,a.off+(a.a.count-1)*a.st+a.w*a.sz]);for(let i=0;i<bin.length;i++)if(bin[i]!==original[i]&&!ranges.some(([a,b])=>i>=a&&i<b))throw Error('Non geometry bytes changed');
- j.extras.posteriorFairingRevision=155;const raw=Buffer.from(JSON.stringify(j),'utf8'),jl=(raw.length+3)&~3,out=Buffer.alloc(28+jl+bin.length);b.copy(out,0,0,12);out.writeUInt32LE(out.length,8);out.writeUInt32LE(jl,12);out.writeUInt32LE(0x4e4f534a,16);out.fill(32,20,20+jl);raw.copy(out,20);out.writeUInt32LE(bin.length,20+jl);out.writeUInt32LE(0x004e4942,24+jl);bin.copy(out,28+jl);
+ j.extras.posteriorFairingRevision=156;const raw=Buffer.from(JSON.stringify(j),'utf8'),jl=(raw.length+3)&~3,out=Buffer.alloc(28+jl+bin.length);b.copy(out,0,0,12);out.writeUInt32LE(out.length,8);out.writeUInt32LE(jl,12);out.writeUInt32LE(0x4e4f534a,16);out.fill(32,20,20+jl);raw.copy(out,20);out.writeUInt32LE(bin.length,20+jl);out.writeUInt32LE(0x004e4942,24+jl);bin.copy(out,28+jl);
  console.log(JSON.stringify({posteriorFairing152:{moved:moved.length,before,after,rms,max,flippedOrCollapsedFaces:bad,otherBinaryDataUnchanged:true}}));return out;
 }

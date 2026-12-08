@@ -1556,8 +1556,21 @@ function smoothHarleyTorso(buffer){
     for(const v of members[i])for(let k=0;k<4;k++)if(rx.test(names[J.get(v,k)]||''))sum+=W.get(v,k)/members[i].length;
     return smooth((sum-.15)/.55);
   };
-  const bakedPosterior=[152,153,154,155].includes(j.extras?.posteriorFairingRevision);
-  const posteriorProtection=unique.map(([x,y,z])=>bakedPosterior?band(y,j.extras?.posteriorFairingRevision===155?-.40:-.28,.24,.055)*smooth((-.015-z)/.035):0);
+  const bakedPosterior=[152,153,154,155,156].includes(j.extras?.posteriorFairingRevision);
+  if(j.extras?.posteriorFairingRevision===156&&J&&W&&wa.componentType===5126){
+    const jv=j.bufferViews[ja.bufferView],jb=(jv.byteOffset||0)+(ja.byteOffset||0),js=jv.byteStride||4*({5121:1,5123:2,5125:4}[ja.componentType]||0);
+    const jw=(i,k,v)=>{const sz={5121:1,5123:2,5125:4}[ja.componentType];const p=jb+i*js+k*sz;if(sz===1)dv.setUint8(p,v);else if(sz===2)dv.setUint16(p,v,true);else if(sz===4)dv.setUint32(p,v,true)};
+    for(let i=0;i<unique.length;i++){
+      const [x,y]=unique[i];if(members[i].length<2||y<.32||y>.55||Math.abs(x+.008)<.085||Math.abs(x+.008)>.29)continue;
+      if(!js)continue;
+      const sum=new Map();
+      for(const v of members[i])for(let k=0;k<4;k++){const joint=J.get(v,k);sum.set(joint,(sum.get(joint)||0)+W.get(v,k))}
+      const ranked=[...sum].filter(e=>e[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,4),total=ranked.reduce((a,b)=>a+b[1],0);
+      if(total<=0)continue;
+      for(const v of members[i])for(let k=0;k<4;k++){jw(v,k,ranked[k]?.[0]||0);W.set(v,k,(ranked[k]?.[1]||0)/total)}
+    }
+  }
+  const posteriorProtection=unique.map(([x,y,z])=>bakedPosterior?band(y,j.extras?.posteriorFairingRevision>=155?-.40:-.28,.24,.055)*smooth((-.015-z)/.035):0);
   const hipMask=unique.map(([x,y,z],i)=>{
     if(bakedPosterior)return 0;
     const side=Math.abs(x+.008);
