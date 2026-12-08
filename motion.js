@@ -379,7 +379,7 @@ function canHug() {
   return !tapSession && !hugSession && !dragging && !jumpTime &&
     B.Vector3.DistanceSquared(player.position, npc.position) <= 1.05 ** 2;
 }
-function canKiss(){return !!hugSession && !hugSession.kissed && hugSession.elapsed>=1.05 && hugSession.elapsed<4.9;}
+function canKiss(){return !!hugSession && !hugSession.friendly && !hugSession.kissed && hugSession.elapsed>=1.05 && hugSession.elapsed<4.9;}
 function hug() {
   if(hugSession){if(canKiss()){hugSession.kissed=true;hugSession.kissTime=0.001;}return;}
   if(typeof waterBusy==='function'&&waterBusy())return;
@@ -396,9 +396,64 @@ function hug() {
   greeting = 0;
   dancing = false;
 }
+// A friendly, side-by-side shoulder embrace. Both remain upright and face the same way.
+const embraceButton=document.getElementById('embrace');
+const EMBRACE_SECONDS=10;
+function friendlyEmbrace(){
+  if(paused || !canHug() || (typeof waterBusy==='function'&&waterBusy()) || !visuals[0]?.character || !visuals[actors.indexOf(npc)]?.character)return;
+  const delta=npc.position.subtract(player.position);delta.y=0;
+  if(delta.lengthSquared()<.0001)return;
+  const across=delta.normalize();
+  const forward=new B.Vector3(-across.z,0,across.x);
+  const middle=player.position.add(npc.position).scale(.5);
+  const offset=across.scale(.245);
+  const playerEnd=middle.subtract(offset),npcEnd=middle.add(offset);
+  playerEnd.y=player.position.y;npcEnd.y=npc.position.y;
+  hugSession={friendly:true,elapsed:0,playerStart:player.position.clone(),npcStart:npc.position.clone(),
+    playerEnd,npcEnd,forward,angle:Math.atan2(forward.x,forward.z),kissTime:0,kissed:false,kissBlend:0};
+  greeting=0;dancing=false;
+}
+embraceButton.onclick=friendlyEmbrace;
+function stepFriendlyEmbrace(move,dt){
+  move.elapsed=Math.min(EMBRACE_SECONDS,move.elapsed+dt);
+  const approach=easeTap(move.elapsed/1.25);
+  const release=easeTap((move.elapsed-8.65)/1.35);
+  const blend=approach*(1-release);
+  player.position.copyFrom(B.Vector3.Lerp(move.playerStart,move.playerEnd,blend));
+  npc.position.copyFrom(B.Vector3.Lerp(move.npcStart,move.npcEnd,blend));
+  face(player,move.forward.x,move.forward.z,dt);
+  face(npc,move.forward.x,move.forward.z,dt);
+  if(move.elapsed>=EMBRACE_SECONDS)hugSession=null;
+}
+function poseFriendlyEmbrace(h){
+  const t=h.elapsed,weight=easeTap((t-.55)/1.1)*(1-easeTap((t-8.1)/1.0));
+  if(weight<.001)return;
+  const ids=[0,actors.indexOf(npc)];
+  for(let i=0;i<2;i++){
+    const root=actors[ids[i]],a=visuals[ids[i]]?.character,b=visuals[ids[1-i]]?.character;
+    if(!a||!b)continue;
+    const side=i===0?'R':'L',sign=i===0?1:-1;
+    const upper=a.joint('UpperArm.'+side),elbow=a.joint('Forearm.'+side),hand=a.joint('Hand.'+side),finger=a.joint('Middle1.'+side);
+    const otherShoulder=b.joint('UpperArm.'+side);
+    if(!upper||!elbow||!hand||!otherShoulder)continue;
+    const forward=new B.Vector3(Math.sin(root.rotation.y),0,Math.cos(root.rotation.y));
+    // Keep the hand behind the shoulder, well clear of the front of the torso.
+    const target=jointPoint(otherShoulder).subtract(forward.scale(.105));
+    target.y+=.035+.009*Math.sin(t*1.65+i*.4);
+    aimArm(upper,elbow,hand,target,weight,root,sign,.25,.93);
+    if(finger)aimJoint(hand,finger,jointPoint(hand).add(new B.Vector3(0,-.12,0)),weight*.65);
+    a.openHand?.(side,weight*.8);
+    const head=a.joint('Head');
+    if(head){
+      const q=head.rotationQuaternion||B.Quaternion.FromEulerAngles(head.rotation.x,head.rotation.y,head.rotation.z);
+      head.rotationQuaternion=q.multiply(B.Quaternion.FromEulerAngles(0,0,sign*weight*(.045+.012*Math.sin(t*1.65)))).normalize();
+    }
+  }
+}
 function stepHug(dt) {
   const move = hugSession;
   if (!move) return;
+  if(move.friendly){stepFriendlyEmbrace(move,dt);return;}
   if(move.kissTime>0){
     move.kissTime+=dt;
     move.kissBlend=easeTap(move.kissTime/.65)*(1-easeTap((move.kissTime-3.05)/.72));
@@ -417,6 +472,7 @@ function stepHug(dt) {
 }
 function poseHug(){
   const h=hugSession, t=h.elapsed;
+  if(h.friendly){poseFriendlyEmbrace(h);return;}
   const weight=easeTap((t-.31)/.66)*(1-easeTap((t-5.36)/.86));
   if(weight<.001)return;
   const errors=[];
@@ -540,6 +596,7 @@ addEventListener('keydown', event => {
   if (event.code === 'KeyB') toggleDance();
   if (event.code === 'KeyF') toggleDrag();
   if (event.code === 'KeyH') hug();
+  if (event.code === 'KeyJ') friendlyEmbrace();
 });
 function greet() {
   if(typeof waterBusy==='function'&&waterBusy())return;
@@ -589,7 +646,7 @@ function walk(root, visual, dx, dz, speed, dt) {
   } else if (tapSession && (root===player||root===npc)) {
     state = root===player?'tap-'+tapSession.kind:'tap-react-'+tapSession.kind;
   } else if (hugSession && (root===player||root===npc)) {
-    state = hugSession.elapsed<.33?'walk':'hug';
+    state = hugSession.friendly?'idle':hugSession.elapsed<.33?'walk':'hug';
   } else if (root === npc && dragging) {
     const x = player.position.x - Math.sin(player.rotation.y) * .93;
     const z = player.position.z - Math.cos(player.rotation.y) * .93;
