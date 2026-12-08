@@ -2111,7 +2111,37 @@ function smoothHarleyTorso(buffer){
     return .82*Math.max(neck,shoulder,elbow,wrist,hip,knee,ankle)*(1-posteriorProtection[i]);
   });
   const mask=baseMask.map((v,i)=>Math.max(v,extraMask[i],hipMask[i]));
-  let cur=unique.map(v=>v.slice());
+  // .190: direct form edits in welded bind-space coordinates, not shading.
+  const edgeCounts=new Map(),pinned=new Set();
+  for(const f of faces)for(let k=0;k<3;k++){const a=f[k],b=f[(k+1)%3],key=a<b?a+':'+b:b+':'+a;edgeCounts.set(key,(edgeCounts.get(key)||0)+1);}
+  for(const [key,n] of edgeCounts)if(n===1)for(const v of key.split(':'))pinned.add(Number(v));
+  const gauss=(x,c,r)=>Math.exp(-Math.pow((x-c)/r,2));
+  const formMask=new Float32Array(unique.length),regionCounts={hip:0,abdomen:0,shoulder:0,joints:0,asymmetry:0};
+  const offsets=unique.map(([x,y,z],i)=>{
+    if(pinned.has(i)||neighbors[i].size<3)return [0,0,0];
+    const side=x+.008<0?-1:1,a=Math.abs(x+.008);
+    const torso=influence(i,/^(Spine|Pelvis|Neck)/),leg=influence(i,/^(Pelvis|Thigh)/),arm=influence(i,/^(UpperArm|Forearm)/);
+    const hip=band(y,-.36,.13,.09)*smooth((a-.09)/.085)*smooth((.31-a)/.045)*leg;
+    const waist=band(y,.025,.185,.035)*torso*smooth((.19-a)/.045);
+    const shoulder=band(y,.31,.495,.055)*Math.max(arm,torso)*band(a,.075,.265,.045);
+    const back=shoulder*smooth((-.022-z)/.065),front=waist*smooth((z-.025)/.045);
+    const joint=Math.max(band(y,-.65,-.42,.045)*influence(i,/^(Thigh|Shin)/),band(y,.20,.37,.05)*arm,band(y,.025,.17,.04)*influence(i,/^(Forearm|Hand)/)*smooth((a-.23)/.06),band(y,-.92,-.72,.045)*influence(i,/^(Shin|Foot)/));
+    const dx=side*(hip*(.009*gauss(y,-.12,.13)-.007*gauss(y,-.29,.10))+shoulder*.006*gauss(a,.20,.075)*gauss(y,.405,.07))+waist*.0018*gauss(y,.10,.07);
+    const dy=shoulder*.004*gauss(a,.18,.07)*Math.max(-1,Math.min(1,(.425-y)/.035));
+    const dz=front*(.009*gauss(y,.083,.058)-.004*gauss(y,.155,.032))-back*.007*gauss(a,.135,.06)*gauss(y,.39,.065);
+    const avg=[0,0,0];let total=0;
+    for(const k of neighbors[i]){const d=Math.hypot(...unique[k].map((v,j)=>v-unique[i][j]));if(d>.055)continue;const w=1/Math.max(.003,d);total+=w;for(let q=0;q<3;q++)avg[q]+=unique[k][q]*w;}
+    const jd=total?avg.map((v,d)=>v/total-unique[i][d]):[0,0,0],jf=joint*Math.min(.28,.0035/Math.max(1e-8,Math.hypot(...jd)));
+    if(hip>.15)regionCounts.hip++;if(front>.15)regionCounts.abdomen++;if(shoulder>.15)regionCounts.shoulder++;if(joint>.15)regionCounts.joints++;if(waist>.15)regionCounts.asymmetry++;
+    formMask[i]=Math.max(hip,front,shoulder,joint,waist);
+    return [dx+jd[0]*jf,dy+jd[1]*jf,dz+jd[2]*jf];
+  });
+  // Smooth the displacement field only; pin seams and unselected regions.
+  let cur=unique.map((v,i)=>{
+    if(!formMask[i])return v.slice();
+    const avg=[0,0,0];let n=0;for(const k of neighbors[i]){if(pinned.has(k))continue;n++;for(let d=0;d<3;d++)avg[d]+=offsets[k][d];}
+    return v.map((x,d)=>x+.82*offsets[i][d]+.18*formMask[i]*(n?avg[d]/n:offsets[i][d]));
+  });
   function relax(weights,strengths){
     for(const strength of strengths){
       const next=cur.map(v=>v.slice());
@@ -2131,15 +2161,20 @@ function smoothHarleyTorso(buffer){
   }
   // The original torso pass remains conservative; additional passes use
   // alternating expansion/contraction to retain overall body volume.
-  relax(baseMask,[.31,-.29,.31,-.29]);
-  relax(extraMask,[.49,-.36,.49,-.36,.45,-.34,.35]);
-  relax(hipMask,[.62,-.43,.62,-.43,.60,-.40,.55,-.38,.50,-.35,.45,.35]);
-  const moved=new Set();
+  relax(baseMask.map((v,i)=>pinned.has(i)?0:v),[.23,-.21]);
+  relax(extraMask.map((v,i)=>pinned.has(i)?0:v),[.25,-.22]);
+  const moved=new Set();let maxDisplacement=0;
   for(let i=0;i<cur.length;i++){
     const delta=cur[i].map((x,k)=>x-unique[i][k]),len=Math.hypot(...delta);
     if(len<1e-7){cur[i]=unique[i];continue;}
-    const maxDelta=Math.max(baseMask[i]>.001?.003:0,.005*extraMask[i],.011*hipMask[i]);
-    cur[i]=unique[i].map((x,k)=>x+delta[k]*Math.min(1,maxDelta/len));moved.add(i);
+    const maxDelta=pinned.has(i)?0:Math.max(.003*baseMask[i],.005*extraMask[i],.014*formMask[i]);
+    cur[i]=unique[i].map((x,k)=>x+delta[k]*Math.min(1,maxDelta/len));if(maxDelta>0)moved.add(i);
+  }
+  const cross=(a,b,c)=>{const u=b.map((v,d)=>v-a[d]),w=c.map((v,d)=>v-a[d]);return [u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]];};
+  const unsafe=f=>{const b=cross(...f.map(i=>unique[i])),a=cross(...f.map(i=>cur[i])),area=b.reduce((v,x)=>v+x*x,0);return area>1e-18&&b.reduce((v,x,d)=>v+x*a[d],0)<.22*area;};
+  for(let pass=0;pass<10;pass++){const bad=new Set();for(const f of faces)if(unsafe(f))for(const i of f)if(moved.has(i))bad.add(i);if(!bad.size)break;for(const i of bad)cur[i]=unique[i].map((v,d)=>v+(cur[i][d]-v)*.45);}
+  if(faces.some(unsafe)){for(const i of moved)cur[i]=unique[i].slice();moved.clear();}
+  for(const i of [...moved]){const distance=Math.hypot(...cur[i].map((v,d)=>v-unique[i][d]));if(distance<1e-7){moved.delete(i);continue;}maxDisplacement=Math.max(maxDisplacement,distance);
     for(const v of members[i])for(let k=0;k<3;k++)P.set(v,k,cur[i][k]);
   }
   const normal=unique.map(()=>[0,0,0]),affected=new Set(moved);
@@ -2155,13 +2190,14 @@ function smoothHarleyTorso(buffer){
     for(const v of members[i]){
       const old=[N.get(v,0),N.get(v,1),N.get(v,2)];
       if(old.reduce((s,x,k)=>s+x*target[k],0)<.4)continue;
-      const w=(1-posteriorProtection[i])*Math.min(.90,.50*baseMask[i]+.70*extraMask[i]+.85*hipMask[i]),blend=old.map((x,k)=>x*(1-w)+target[k]*w),l=Math.hypot(...blend)||1;
+      const w=Math.min(.90,.85*Math.max(formMask[i],baseMask[i],extraMask[i])),blend=old.map((x,k)=>x*(1-w)+target[k]*w),l=Math.hypot(...blend)||1;
       for(let k=0;k<3;k++)N.set(v,k,blend[k]/l);
     }
   }
   a.min=[Infinity,Infinity,Infinity];a.max=[-Infinity,-Infinity,-Infinity];
   for(let i=0;i<a.count;i++)for(let k=0;k<3;k++){const x=P.get(i,k);a.min[k]=Math.min(a.min[k],x);a.max[k]=Math.max(a.max[k],x);}
-  console.info('Harley regional surface cleanup 152',{vertices:moved.size});
+  globalThis.game2HarleyFormReport={vertices:moved.size,maxDisplacement,regionCounts,pinnedRims:pinned.size,unsafeTriangles:faces.filter(unsafe).length};
+  console.info('Harley form-first anatomy 190',globalThis.game2HarleyFormReport);
   return encodeRigGLB(j,bin).buffer;
 }
 let harleyCandidateToken=0;

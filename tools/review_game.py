@@ -56,6 +56,10 @@ def review(url, output, release):
             assert sorted(i["id"] for i in outfit["items"])==["harley-bikini-bottom","harley-bikini-top","harley-knee-socks"] and sorted(i["slot"] for i in outfit["items"])==["base-bottom","base-top","feet"] and all(i["fabricThickness"]==.0030 and i["transferable"] and i["collectible"] for i in outfit["items"]), outfit
             assert outfit["bottomConstruction"]=="single-fitted-shell" and outfit["count"]==3 and outfit["tailored"] and outfit["cuffs"]==2 and outfit["enabled"] and outfit["triangles"]>100 and outfit["skinned"] and outfit["reported"]==outfit["count"], outfit
             print("Harley outfit render geometry:", outfit, flush=True)
+            anatomy = page.evaluate("globalThis.game2HarleyFormReport")
+            assert anatomy and anatomy["vertices"] > 100 and 0.001 < anatomy["maxDisplacement"] <= 0.014001 and anatomy["unsafeTriangles"] == 0, anatomy
+            assert all(n > 0 for n in anatomy["regionCounts"].values()), anatomy
+            print("Harley anatomy geometry:", anatomy, flush=True)
             clothing = page.evaluate("""() => {
               const protect=document.getElementById('clothing-protection'),test=document.getElementById('model-test-mode');
               const initial=protect.getAttribute('aria-pressed')==='true'&&test.getAttribute('aria-pressed')==='false';
@@ -330,6 +334,14 @@ def review(url, output, release):
               s.render();
             }""", [name, angle, distance, height])
             page.screenshot(path=output / f"{name}.png", scale="css")
+        if release.get("harleyV2Path"):
+            for i in range(8):
+                page.evaluate("""i => {
+                  cam.target.set(thirdRoot.position.x, .94, thirdRoot.position.z);
+                  cam.alpha=thirdRoot.rotation.y+i*Math.PI/4;
+                  cam.beta=1.43;cam.radius=2.8;s.render();
+                }""", i)
+                page.screenshot(path=output / f"harley-form-{i}.png", scale="css")
         for name, scene_frame in [("walk-first-step", 8), ("walk-opposite-step", 42)]:
             page.evaluate("""frame => {
               cam.target.set(player.position.x, 1, player.position.z);
