@@ -703,6 +703,71 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
       }
     }
   }
+  // Harley's dedicated walk uses a periodic, rig-relative ankle trajectory.
+  // Stance has constant backward velocity; swing joins with matching slopes.
+  // Dense quaternion keys replace the over-damped inherited clip only for Harley.
+  let naturalWalkSpeed=null;
+  if(prefix==='third-'){
+    const walk=clips.get('walk'),idle=clips.get('idle');
+    const tracks=new Map((walk?.targetedAnimations||[]).map(t=>[t.target.name.slice(prefix.length)+':'+t.animation.targetProperty,t]));
+    const neutralTracks=new Map((idle?.targetedAnimations||[]).map(t=>[t.target.name.slice(prefix.length)+':'+t.animation.targetProperty,t.animation.getKeys()[0]?.value]));
+    const pelvis=tracks.get('Pelvis:position');
+    const rot=name=>tracks.get(name+':rotationQuaternion');
+    const legs=['R','L'].map((side,i)=>({side,phase:i*.5,thigh:rot('Thigh.'+side),shin:rot('Shin.'+side),foot:rot('Foot.'+side),arm:rot('UpperArm.'+side),forearm:rot('Forearm.'+side)}));
+    if(pelvis&&legs.every(l=>l.thigh&&l.shin&&l.foot&&l.arm&&l.forearm)){
+      const pk=pelvis.animation.getKeys(),first=pk[0].frame,last=pk[pk.length-1].frame,span=last-first;
+      const base=(neutralTracks.get('Pelvis:position')||pelvis.target.position).clone();
+      const stance=.62,half=.255,cycleSeconds=span/pelvis.animation.framePerSecond;
+      const clamp=B.Scalar.Clamp,TAU=2*Math.PI;
+      for(const leg of legs){
+        const a=leg.shin.target.position,b=leg.foot.target.position;
+        leg.l1=Math.hypot(a.y,a.z);leg.l2=Math.hypot(b.y,b.z);
+        leg.a0=Math.atan2(a.z,-a.y);leg.b0=Math.atan2(b.z,-b.y);
+        leg.down=-a.y-b.y;leg.forward=a.z+b.z;
+      }
+      if(span>0&&Number.isFinite(cycleSeconds)&&legs.every(l=>l.l1>.15&&l.l2>.15)){
+        const samples=64,frame=i=>first+span*i/samples;
+        function replaceTrack(track,values){
+          const a=track.animation.clone();a.setKeys(values.map((value,i)=>({frame:frame(i),value})));track.animation=a;
+        }
+        const phaseOf=i=>i===samples?0:i/samples;
+        const bob=p=>-.050-.008*Math.cos(2*TAU*p);
+        replaceTrack(pelvis,Array.from({length:samples+1},(_,i)=>{const p=phaseOf(i),v=base.clone();v.x+=.008*Math.sin(TAU*p);v.y+=bob(p);return v}));
+        function orient(name,pitch,twist=0,roll=0){
+          const q=neutralTracks.get(name+':rotationQuaternion')||B.Quaternion.Identity();
+          return q.multiply(B.Quaternion.FromEulerAngles(pitch,twist,roll)).normalize();
+        }
+        function swingZ(u){
+          const m=-2*half/stance*(1-stance);
+          return (2*u*u*u-3*u*u+1)*(-half)+(u*u*u-2*u*u+u)*m
+            +(-2*u*u*u+3*u*u)*half+(u*u*u-u*u)*m;
+        }
+        for(const l of legs){
+          const values={thigh:[],shin:[],foot:[],arm:[],forearm:[]};
+          for(let i=0;i<=samples;i++){
+            const p0=phaseOf(i),p=(p0+l.phase)%1,onGround=p<stance,u=clamp((p-stance)/(1-stance),0,1);
+            const z=l.forward+(onGround?half-2*half*p/stance:swingZ(u));
+            const lift=onGround?0:.112*Math.sin(Math.PI*u)**2;
+            const down=l.down+bob(p0)-lift,distance=clamp(Math.hypot(down,z),Math.abs(l.l1-l.l2)+.006,l.l1+l.l2-.008);
+            const theta=Math.atan2(z,down),knee=theta+Math.acos(clamp((l.l1*l.l1+distance*distance-l.l2*l.l2)/(2*l.l1*distance),-1,1));
+            const fd=distance*Math.cos(theta),fz=distance*Math.sin(theta);
+            const lower=Math.atan2(fz-l.l1*Math.sin(knee),fd-l.l1*Math.cos(knee));
+            const a=l.a0-knee,b=l.b0-lower-a,toe=onGround?0:.10*Math.sin(TAU*u)*Math.sin(Math.PI*u)**2;
+            const arm=.32*Math.cos(TAU*p),elbow=-.16-.13*Math.cos(TAU*p-.55);
+            const qx=v=>B.Quaternion.FromEulerAngles(v,0,0);
+            values.thigh.push(qx(a));values.shin.push(qx(b));values.foot.push(qx(-a-b+toe));
+            values.arm.push(orient('UpperArm.'+l.side,arm,0,(l.side==='R'?-1:1)*.015));
+            values.forearm.push(orient('Forearm.'+l.side,elbow));
+          }
+          for(const name of Object.keys(values))replaceTrack(l[name],values[name]);
+        }
+        const spine=rot('Spine');
+        if(spine)replaceTrack(spine,Array.from({length:samples+1},(_,i)=>{const p=phaseOf(i);return orient('Spine',.015*Math.cos(2*TAU*p),-.055*Math.sin(TAU*p),.014*Math.sin(TAU*p))}));
+        naturalWalkSpeed=2*half*depth/(stance*cycleSeconds);
+        console.info('Harley walk 159',{cycleSeconds,referenceSpeed:naturalWalkSpeed,samples});
+      }
+    }
+  }
   const face = mount.getChildMeshes().find(mesh =>
     ['Harley eye animation', 'Harley expression atlas'].includes(mesh.material?.name));
   const expressionAtlas = face?.material?.name?.endsWith('expression atlas') === true;
@@ -740,7 +805,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
   const playing = new Map();
   const animateSecondary = secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expressiveGait);
   const joints = new Map((instance.skeletons[0]?.bones || []).map(b => [b.name.replace(prefix, ''), b.getTransformNode()]));
-  const footPlant = plantedWalk ? plantWalkingFeet(s, actor, joints) : null;
+  const footPlant = plantedWalk && naturalWalkSpeed===null ? plantWalkingFeet(s, actor, joints) : null;
   const coverage=fixedBaseClothing(mount,actor,prefix,stature);
   return {
     setCoverage(on){coverage.set(on);},
@@ -748,7 +813,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     get maskWorn(){return maskWorn;},
     get glassesCount(){return barbaraGlasses.length;},
     coverageCount:coverage.count,
-    walkSpeed: custom ? 1.17 : 0.66,
+    walkSpeed: naturalWalkSpeed ?? (custom ? 1.17 : 0.66),
     joint(name) { return joints.get(name); },
     openHand(side,weight) { animateSecondary.openHand?.(side,weight); },
     closeHand(side,weight) { animateSecondary.closeHand?.(side,weight); },
@@ -808,9 +873,9 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
         next.setWeightForAllAnimatables(0);
         playing.set(next, 0);
       }
-      next.speedRatio += (cadence - next.speedRatio) * (1 - Math.exp(-dt * 10));
+      next.speedRatio += (cadence - next.speedRatio) * (1 - Math.exp(-dt * (naturalWalkSpeed!==null&&state==='walk'?5:10)));
       for (const [clip, oldWeight] of playing) {
-        const rate = state==='hug' || clip.name.endsWith('hug') ? 3.7 : 7;
+        const rate = state==='hug' || clip.name.endsWith('hug') ? 3.7 : naturalWalkSpeed!==null ? 4.8 : 7;
         const weight = clip === next ? Math.min(1, oldWeight + dt*rate) : Math.max(0, oldWeight - dt*rate);
         clip.setWeightForAllAnimatables(weight);
         if (weight > 0) playing.set(clip, weight);

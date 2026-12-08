@@ -639,7 +639,8 @@ function walk(root, visual, dx, dz, speed, dt) {
   let state = 'idle', cadence = 1;
   const desired = speed * Math.min(1, root === player ? distance : Number(distance > .10));
   root.gaitSpeed ??= 0;
-  root.gaitSpeed += (desired - root.gaitSpeed) * (1 - Math.exp(-dt * 11));
+  const smoothHarley = root===thirdRoot;
+  root.gaitSpeed += (desired - root.gaitSpeed) * (1 - Math.exp(-dt * (smoothHarley?7:11)));
   const waterState=typeof waterMotion==='function'?waterMotion(root,dt):null;
   if (waterState) {
     state=waterState;
@@ -678,12 +679,12 @@ function walk(root, visual, dx, dz, speed, dt) {
     state = Math.abs(delta) > .4 ? (delta > 0 ? 'turnright' : 'turnleft') : 'greet';
   } else if (distance > .10) {
     const delta = face(root, dx, dz, dt);
-    if (Math.abs(delta) > 1.15) {
+    if (Math.abs(delta) > (smoothHarley?1.5:1.15)) {
       state = delta > 0 ? 'turnright' : 'turnleft';
     } else {
       const step = root.gaitSpeed * dt * Math.max(.25, Math.cos(delta));
       const moved = moveOnGround(root, Math.sin(root.rotation.y)*step, Math.cos(root.rotation.y)*step);
-      if (moved > dt*.035) {
+      if (moved > dt*(smoothHarley?.018:.035)) {
         state = speed > 2 ? 'run' : 'walk';
         const clipSpeed = state === 'run' ? 2.45 : (visual.character?.walkSpeed ?? 1.17);
         cadence = B.Scalar.Clamp(moved / Math.max(.0001,dt) / clipSpeed, .35, 2.0);
