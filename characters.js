@@ -726,7 +726,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
         leg.down=-a.y-b.y;leg.forward=a.z+b.z;
       }
       if(span>0&&Number.isFinite(cycleSeconds)&&legs.every(l=>l.l1>.15&&l.l2>.15)){
-        const samples=64,frame=i=>first+span*i/samples;
+        const samples=96,frame=i=>first+span*i/samples;
         function replaceTrack(track,values){
           const a=track.animation.clone();a.setKeys(values.map((value,i)=>({frame:frame(i),value})));track.animation=a;
         }
@@ -758,7 +758,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
             const phaseFlex=onGround
               ? .105+.24*pulse(t,0,.48)+.17*pulse(t,.70,1)
               : .105+1.02*pulse(t,0,1);
-            const weight=onGround?.66:.82;
+            const weight=onGround?.66:.66+.16*Math.sin(Math.PI*u)**2;
             const flex=clamp(geometricFlex*(1-weight)+phaseFlex*weight,.075,1.27);
             // Keep the leg aimed at the existing foot path when bending the knee.
             const knee=theta+Math.atan2(l.l2*Math.sin(flex),l.l1+l.l2*Math.cos(flex));
@@ -775,7 +775,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
         const spine=rot('Spine');
         if(spine)replaceTrack(spine,Array.from({length:samples+1},(_,i)=>{const p=phaseOf(i);return orient('Spine',.015*Math.cos(2*TAU*p),-.055*Math.sin(TAU*p),.014*Math.sin(TAU*p))}));
         naturalWalkSpeed=2*half*depth/(stance*cycleSeconds);
-        console.info('Harley walk 160',{cycleSeconds,referenceSpeed:naturalWalkSpeed,samples,kneeArticulation:'stance-flex and swing-flex'});
+        console.info('Harley walk 161',{cycleSeconds,referenceSpeed:naturalWalkSpeed,samples,kneeArticulation:'stance-flex and swing-flex'});
       }
     }
   }
@@ -884,9 +884,9 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
         next.setWeightForAllAnimatables(0);
         playing.set(next, 0);
       }
-      next.speedRatio += (cadence - next.speedRatio) * (1 - Math.exp(-dt * (naturalWalkSpeed!==null&&state==='walk'?5:10)));
+      next.speedRatio += (cadence - next.speedRatio) * (1 - Math.exp(-dt * (naturalWalkSpeed!==null&&state==='walk'?4:10)));
       for (const [clip, oldWeight] of playing) {
-        const rate = state==='hug' || clip.name.endsWith('hug') ? 3.7 : naturalWalkSpeed!==null ? 4.8 : 7;
+        const rate = state==='hug' || clip.name.endsWith('hug') ? 3.7 : naturalWalkSpeed!==null ? 4.2 : 7;
         const weight = clip === next ? Math.min(1, oldWeight + dt*rate) : Math.max(0, oldWeight - dt*rate);
         clip.setWeightForAllAnimatables(weight);
         if (weight > 0) playing.set(clip, weight);

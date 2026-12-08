@@ -637,10 +637,10 @@ function moveOnGround(root, dx, dz) {
 function walk(root, visual, dx, dz, speed, dt) {
   const distance = Math.hypot(dx, dz);
   let state = 'idle', cadence = 1;
-  const desired = speed * Math.min(1, root === player ? distance : Number(distance > .10));
-  root.gaitSpeed ??= 0;
   const smoothHarley = root===thirdRoot;
-  root.gaitSpeed += (desired - root.gaitSpeed) * (1 - Math.exp(-dt * (smoothHarley?7:11)));
+  const desired = speed * (smoothHarley&&speed<=2?.90:1) * Math.min(1, root === player ? distance : Number(distance > .10));
+  root.gaitSpeed ??= 0;
+  root.gaitSpeed += (desired - root.gaitSpeed) * (1 - Math.exp(-dt * (smoothHarley?5.8:11)));
   const waterState=typeof waterMotion==='function'?waterMotion(root,dt):null;
   if (waterState) {
     state=waterState;
