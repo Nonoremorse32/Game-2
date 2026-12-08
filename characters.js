@@ -457,14 +457,16 @@ function makeHarleyCostume(mount,prefix){
   }
   const red=[.52,.016,.034],dark=[.018,.021,.032],trim=[.72,.031,.045];
   const specs=[
-    {name:'bodice',lo:.18,hi:.47,allowed:/Spine|Chest|Neck|UpperArm/,color:(x,y,z)=>{
-      const edge=y<.191||y>.458;
+    {name:'bra',slot:'base-top',lo:.235,hi:.435,allowed:/Spine|Chest|Neck|UpperArm/,
+      cut:[v=>v[1]-.235,v=>.435-v[1]],color:(x,y,z)=>{
+      const edge=y<.246||y>.424;
       return edge?trim:x<-.008?red:dark;
     }},
-    {name:'shorts',lo:-.27,hi:.125,allowed:/Pelvis|Spine|HipSoft|Thigh/,color:(x,y,z)=>{
+    {name:'panties',slot:'base-bottom',lo:-.27,hi:.070,allowed:/Pelvis|Spine|HipSoft|Thigh/,
+      cut:[v=>v[1]+.27-.45*Math.max(0,Math.abs(v[0]+.008)-.055),v=>.070-v[1]],color:(x,y,z)=>{
       const a=Math.abs(x+.008);
-      const diamond=Math.abs((a-.115)/.029)+Math.abs((y-.035)/.04);
-      return y>.111||y<-.255?dark:a<.048||diamond<1?red:dark;
+      const diamond=Math.abs((a-.115)/.027)+Math.abs((y+.012)/.032);
+      return y>.058||y<-.258+.45*Math.max(0,a-.055)?dark:a<.045||diamond<1?red:dark;
     }}
   ];
   for(const spec of specs){
@@ -474,7 +476,7 @@ function makeHarleyCostume(mount,prefix){
     materials.push(mat);
     function add(v){
       const length=Math.hypot(...v.n)||1,normal=v.n.map(a=>a/length);
-      const point=v.p.map((a,k)=>a+normal[k]*.006);
+      const point=v.p.map((a,k)=>a+normal[k]*.0028);
       const key=point.map(a=>Math.round(a*1e6)).join(':');
       if(keys.has(key))return keys.get(key);
       const id=positions.length/3;keys.set(key,id);positions.push(...point);normals.push(...normal);
@@ -487,20 +489,35 @@ function makeHarleyCostume(mount,prefix){
       let poly=[sample(idx[i]),sample(idx[i+1]),sample(idx[i+2])];
       const region=poly.reduce((sum,v)=>sum+[...v.weights].reduce((z,[k,a])=>z+(spec.allowed.test(names.get(k)||'')?a:0),0),0)/3;
       if(region<.25)continue;
-      for(const plane of [v=>v[1]-spec.lo,v=>spec.hi-v[1],v=>v[0]+.245,v=>.23-v[0]]){
+      for(const plane of [...spec.cut,v=>v[0]+.245,v=>.23-v[0]]){
         poly=clip(poly,plane);if(poly.length<3)break;
       }
       if(poly.length<3)continue;
       const a=add(poly[0]);for(let k=1;k+1<poly.length;k++){const b=add(poly[k]),d=add(poly[k+1]);if(a!==b&&a!==d&&b!==d)indices.push(a,b,d)}
     }
     if(indices.length<300){mat.dispose();throw Error('Empty Harley '+spec.name+' garment');}
+    // Sew a thin closed fabric shell: duplicate the surface inward, reverse
+    // lining triangles, and bridge only open boundary edges. Both layers
+    // carry identical skin weights, keeping thickness stable in motion.
+    const outerCount=positions.length/3, outerIndices=indices.slice(), boundary=new Map();
+    for(let i=0;i<outerIndices.length;i+=3)for(let k=0;k<3;k++){
+      const a=outerIndices[i+k],b=outerIndices[i+(k+1)%3],key=a<b?a+':'+b:b+':'+a;
+      const old=boundary.get(key);if(old)old.count++;else boundary.set(key,{a,b,count:1});
+    }
+    for(let i=0;i<outerCount;i++){
+      for(let k=0;k<3;k++){positions.push(positions[i*3+k]-normals[i*3+k]*.0014);normals.push(-normals[i*3+k]);}
+      for(let k=0;k<4;k++){colors.push(colors[i*4+k]);joints.push(joints[i*4+k]);weights.push(weights[i*4+k]);}
+    }
+    for(let i=0;i<outerIndices.length;i+=3)indices.push(outerIndices[i]+outerCount,outerIndices[i+2]+outerCount,outerIndices[i+1]+outerCount);
+    for(const {a,b,count} of boundary.values())if(count===1)indices.push(b,a,a+outerCount,b,a+outerCount,b+outerCount);
     const mesh=new B.Mesh(prefix+'garment-'+spec.name,s);
+    mesh.metadata={...mesh.metadata,wardrobeItem:{id:'harlequin-'+spec.name,slot:spec.slot,fitProfile:'harlequin-v1',fabricThickness:.0014,layer:0,transferable:true}};
     mesh.parent=source.parent;mesh.position.copyFrom(source.position);mesh.scaling.copyFrom(source.scaling);
     if(source.rotationQuaternion)mesh.rotationQuaternion=source.rotationQuaternion.clone();else mesh.rotation.copyFrom(source.rotation);
     const data=new B.VertexData();data.positions=positions;data.normals=normals;data.colors=colors;data.indices=indices;data.matricesIndices=joints;data.matricesWeights=weights;data.applyToMesh(mesh);
     mesh.skeleton=source.skeleton;mesh.numBoneInfluencers=4;mesh.material=mat;mesh.useVertexColors=true;mesh.hasVertexAlpha=false;mesh.isPickable=false;mesh.alwaysSelectAsActiveMesh=true;mesh.setEnabled(true);
     layers.push(mesh);
-    console.info('Harley garment 166',{name:spec.name,vertices:positions.length/3,triangles:indices.length/3});
+    console.info('Harley garment 167',{name:spec.name,vertices:positions.length/3,triangles:indices.length/3,outerCount,thickness:.0014});
   }
   return {set(){for(const mesh of layers)mesh.setEnabled(true)},dispose(){for(const mesh of layers)mesh.dispose();for(const mat of materials)mat.dispose()},count:layers.length};
 }

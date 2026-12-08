@@ -51,8 +51,9 @@ def review(url, output, release):
               const layers=s.meshes.filter(m=>m.name.startsWith('third-garment-')&&m.material?.name.startsWith('third-harlequin-costume-'));
               return {count:layers.length,enabled:layers.every(m=>m.isEnabled()&&m.isVisible&&m.visibility>0),
                 triangles:layers.reduce((n,m)=>n+(m.getIndices()?.length||0)/3,0),
-                skinned:layers.every(m=>!!m.skeleton), reported:visuals[2]?.character?.coverageCount};
+                skinned:layers.every(m=>!!m.skeleton), items:layers.map(m=>m.metadata?.wardrobeItem), reported:visuals[2]?.character?.coverageCount};
             }""")
+            assert sorted(i["slot"] for i in outfit["items"])==["base-bottom","base-top"] and all(i["fabricThickness"]==.0014 and i["transferable"] for i in outfit["items"]), outfit
             assert outfit["count"]==2 and outfit["enabled"] and outfit["triangles"]>100 and outfit["skinned"] and outfit["reported"]==outfit["count"], outfit
             print("Harley outfit render geometry:", outfit, flush=True)
         if release.get("barbaraHeadPath"):
