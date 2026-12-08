@@ -28,7 +28,11 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expre
   const previousHeadOffset = B.Vector3.Zero();
   let lastYaw = actor.rotation.y, hairPhase = 0, hairGait = 0, hairFrequency = 1.15;
   let headSampled = false;
-  const tailTuning = [
+  const tailTuning = barbaraHair ? [
+    {stiffness: 86, damping: 10.2, gain: .66, pitch: .27, twist: .27, outward: .24, inward: .16},
+    {stiffness: 51, damping: 7.1, gain: .92, pitch: .42, twist: .39, outward: .33, inward: .22},
+    {stiffness: 34, damping: 5.3, gain: .98, pitch: .50, twist: .42, outward: .37, inward: .24}
+  ] : [
     {stiffness: 118, damping: 9.8, gain: .93, pitch: .36, twist: .28, outward: .38, inward: .10},
     {stiffness: 92, damping: 8.2, gain: .79, pitch: .45, twist: .32, outward: .37, inward: .11},
     {stiffness: 66, damping: 6.8, gain: .61, pitch: .50, twist: .34, outward: .36, inward: .12}
@@ -154,17 +158,17 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expre
           const phase = hairPhase + h.phase - .59*j;
           const swing = Math.sin(phase);
           const footfall = Math.cos(2*phase-.34);
-          const pitchTarget = hairDrive.x + hairGait*(.23*swing+.051*footfall);
-          const yawTarget = hairDrive.y + hairGait*.085*Math.sin(phase-.60);
-          const rollTarget = hairDrive.z + h.sign*(lift + hairGait*(.085+.105*swing+.065*footfall));
+          const pitchTarget = hairDrive.x + hairGait*(barbaraHair ? .045*swing : .23*swing+.051*footfall);
+          const yawTarget = hairDrive.y + hairGait*(barbaraHair ? .026 : .085)*Math.sin(phase-.60);
+          const rollTarget = hairDrive.z + h.sign*(lift + hairGait*(barbaraHair ? .04*swing : .085+.105*swing+.065*footfall));
           // Long loose hair shares momentum across the back. Limit travel toward the shoulders.
-          const pitchRange = barbaraHair ? .50 * pitch : longHair ? .58 * pitch : pitch;
+          const pitchRange = barbaraHair ? pitch : longHair ? .58 * pitch : pitch;
           const minRoll = h.sign > 0 ? -inward : -outward;
           const maxRoll = h.sign > 0 ? outward : inward;
           const motion = [
             ['x', pitchTarget*gain, -pitchRange, longHair ? pitchRange*.45 : pitch],
-            ['y', yawTarget*gain*(barbaraHair ? .66 : 1), -twist, twist],
-            ['z', clamp(rollTarget*gain*(longHair ? .48 : 1), minRoll, maxRoll), minRoll, maxRoll]
+            ['y', yawTarget*gain, -twist, twist],
+            ['z', clamp(rollTarget*gain*(barbaraHair ? .81 : longHair ? .48 : 1), minRoll, maxRoll), minRoll, maxRoll]
           ];
 
           // Limit inward swing at the head. The softer tip joints keep
@@ -1548,7 +1552,7 @@ function fitBarbaraHairJoints(rig, binary) {
       const index=joints.findIndex(node=>node.name===name+'.'+side);
       if(index<0) throw Error('Barbara hair chain missing: '+name+'.'+side);
       const node=joints[index], parent=worldPosition(parents.get(node));
-      const position=[-.014+sign*[.114,.147,.138][segment],[.835,.694,.527][segment],[-.083,-.146,-.173][segment]];
+      const position=[-.014+sign*[.091,.114,.126][segment],[.889,.752,.578][segment],[-.151,-.179,-.200][segment]];
       node.translation=position.map((value,k)=>value-parent[k]);
       const start=index*(view.byteStride||64);
       for(let k=0;k<16;k++) matrices.setFloat32(start+k*4,k>=12&&k<=14?-position[k-12]:k%5===0?1:0,true);
@@ -1614,7 +1618,6 @@ function buildBarbaraRig(donor, head) {
     const normals=copyAccessor(part.attributes.NORMAL);
     const paint=copyAccessor(part.attributes.COLOR_0);
     const skin=new Float32Array(a.count*4), joints=new Uint16Array(a.count*4);
-    const color=new Float32Array(paint.data.buffer);
     const eye=mesh.extras?.targetNames?.includes('Blink');
     const smooth=(lo,hi,value)=>{
       const t=Math.max(0,Math.min(1,(value-lo)/(hi-lo)));
@@ -1627,27 +1630,38 @@ function buildBarbaraRig(donor, head) {
       const neck=Math.max(0,Math.min(1,(-y-.17)/.15));
       const center=Math.max(0,Math.min(1,(.19-Math.abs(x))/.07));
       const front=Math.max(0,Math.min(1,(z+.06)/.14));
-      const red=color[i*4], blue=color[i*4+2];
-      const sideHair=Math.abs(x)>.205 && z<.095;
-      const loose=!eye && (z<-.052 || sideHair) && (red>blue*1.75 || y<-.14);
-      const w=loose ? 0 : neck*center*front*.74;
+      const rear=1-smooth(-.135,-.025,z);
+      const behindEar=smooth(.195,.34,Math.abs(x))*(1-smooth(-.075,.065,z))*(1-smooth(.20,.47,y));
+      const hair=eye ? 0 : Math.max(rear,behindEar);
+      const w=(1-hair)*neck*center*front*.74;
       const fittedY=y*.40+.623;
-      let fittedZ=z*.40*(1+w*.19)+.003;
-      if(loose) {
-        const shoulderClearance=1-smooth(.528,.583,fittedY);
-        fittedZ-=shoulderClearance*(.82*Math.max(0,fittedZ+.192)+.043);
-      }
-      positions.set([x*.40*(1+w*.19)-.014,fittedY,fittedZ],k);
-      if(loose) {
-        const free=1-smooth(.29,.54,y);
-        const mid=1-smooth(-.027,.34,y);
-        const tip=1-smooth(-.44,-.12,y);
-        const [root,middle,end]=hairJoints[x<-.014?'R':'L'];
-        joints.set([headID,root,middle,end],i*4);
-        skin.set([1-free,free*(1-mid),free*mid*(1-tip),free*mid*tip],i*4);
+      const fittedZ=z*.40*(1+w*.19)+.003;
+      const clearance=hair*(1-smooth(.508,.612,fittedY));
+      positions.set([x*.40*(1+w*.19)-.014,fittedY,
+        fittedZ-clearance*(.78*Math.max(0,fittedZ+.185)+.04)],k);
+
+      // Two neighboring joints per side. Both chains share the same scalp bind
+      // and blend across the center of the continuous back surface.
+      const section=1.12*(1-smooth(.28,.79,y))+
+        .93*(1-smooth(-.13,.34,y))+.95*(1-smooth(-.52,-.11,y));
+      const level=Math.min(2,Math.floor(section));
+      const fraction=section-level;
+      const right=1-smooth(-.15,.13,x);
+      if(level===0) {
+        const free=hair*fraction;
+        joints.set([headID,neckID,hairJoints.R[0],hairJoints.L[0]],i*4);
+        skin.set([1-free-w,w,free*right,free*(1-right)],i*4);
       } else {
-        joints.set([headID,neckID,0,0],i*4);
-        skin.set([1-w,w,0,0],i*4);
+        const left=1-right, start=level-1;
+        if(hair>.999) {
+          joints.set([hairJoints.R[start],hairJoints.L[start],hairJoints.R[level],hairJoints.L[level]],i*4);
+          skin.set([(1-fraction)*right,(1-fraction)*left,fraction*right,fraction*left],i*4);
+        } else {
+          // Near the ears, blend back to the head without taking skin with the hair.
+          const side=x<-.014?'R':'L';
+          joints.set([headID,neckID,hairJoints[side][start],hairJoints[side][level]],i*4);
+          skin.set([1-hair-w,w,hair*(1-fraction),hair*fraction],i*4);
+        }
       }
       for(let axis=0;axis<3;axis++){
         min[axis]=Math.min(min[axis],positions[k+axis]);
@@ -1688,7 +1702,7 @@ function buildBarbaraRig(donor, head) {
 }
 let cachedBarbaraHead;
 function fetchBarbaraHead(){
-  cachedBarbaraHead??=fetch('assets/barbara-head.glb?v=127').then(response=>{
+  cachedBarbaraHead??=fetch('assets/barbara-head.glb').then(response=>{
     if(!response.ok) throw Error('Barbara head asset unavailable');
     return response.arrayBuffer();
   }).catch(error=>{cachedBarbaraHead=null;throw error;});

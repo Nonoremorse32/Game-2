@@ -65,6 +65,9 @@ def review(url, output, release):
             motion = page.evaluate("""() => {
               const character = visuals[3].character;
               const hair = character.joint('HairTip.R');
+              const root = character.joint('Hair.R');
+              const head = character.joint('Head');
+              const offset = () => B.Vector3.Distance(root.getAbsolutePosition(), head.getAbsolutePosition());
               const eye = s.meshes.find(m => m.name.startsWith('barbara-') && m.material?.name === 'Barbara eyes');
               const blink = eye.morphTargetManager.getTarget(0);
               let peakBlink = 0;
@@ -75,16 +78,19 @@ def review(url, output, release):
               const originalYaw = barbaraRoot.rotation.y;
               s.onAfterAnimationsObservable.notifyObservers(s);
               const rest = hair.rotationQuaternion.clone();
+              const rootOffset = offset();
+              let anchorDrift = 0;
               for (let i = 0; i < 20; i++) {
                 barbaraRoot.rotation.y += .022;
                 character.pose('walk', 1/60);
                 s.onAfterAnimationsObservable.notifyObservers(s);
+                anchorDrift = Math.max(anchorDrift, Math.abs(offset()-rootOffset));
               }
               barbaraRoot.rotation.y = originalYaw;
               character.pose('idle');
-              return {peakBlink, tipMotion: 1-Math.abs(B.Quaternion.Dot(rest,hair.rotationQuaternion))};
+              return {peakBlink, anchorDrift, tipMotion: 1-Math.abs(B.Quaternion.Dot(rest,hair.rotationQuaternion))};
             }""")
-            assert motion["peakBlink"] > .75 and motion["tipMotion"] > .0001, motion
+            assert motion["peakBlink"] > .75 and motion["tipMotion"] > .0001 and motion["anchorDrift"] < .005, motion
             print("Barbara spawned with blink, glance, smile, and weighted hair tips", flush=True)
         expect(page.locator("#view")).to_be_visible()
         expect(page.locator("#release")).to_contain_text("Build " + release["version"])
