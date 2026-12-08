@@ -522,9 +522,9 @@ function makeHarleyCostume(mount,prefix){
       if(source.rotationQuaternion)mesh.rotationQuaternion=source.rotationQuaternion.clone();else mesh.rotation.copyFrom(source.rotation);
       const data=new B.VertexData();data.positions=P;data.normals=N;data.colors=C;data.indices=I;data.matricesIndices=J;data.matricesWeights=W;data.applyToMesh(mesh);
       mesh.skeleton=source.skeleton;mesh.numBoneInfluencers=4;mesh.material=mat;mesh.useVertexColors=true;mesh.hasVertexAlpha=false;mesh.isPickable=false;mesh.alwaysSelectAsActiveMesh=true;
-      mesh.metadata={wardrobeItem:{id:'harley-'+name,slot,fitProfile:'harley-swim-v6',fabricThickness:.003,layer:0,transferable:true,collectible:true,category:'swimwear',futureLoot:true},tailoredPanels:true};
+      mesh.metadata={wardrobeItem:{id:'harley-'+name,slot,fitProfile:'harley-swim-v7',fabricThickness:.003,layer:0,transferable:true,collectible:true,category:'swimwear',futureLoot:true},tailoredPanels:true};
       mesh.setEnabled(true);layers.push(mesh);materials.push(mat);
-      console.info('Harley tailored swimwear 174',{name,vertices:P.length/3,triangles:I.length/3,hemVertices:seam.size});
+      console.info('Harley tailored swimwear 175',{name,vertices:P.length/3,triangles:I.length/3,hemVertices:seam.size});
     }
     return {grid,finish,add,tri};
   }
@@ -559,23 +559,75 @@ function makeHarleyCostume(mount,prefix){
   top.finish('bikini-top','base-top');
   // Continuous waistband and front/rear panels with genuine curved leg
   // openings. The lower center is joined by a separate sewn gusset strip.
-  const waist=t=>.055+.043*Math.abs(Math.sin(t));
+  const waist=t=>.055+.053*Math.abs(Math.sin(t));
   // Slightly widen the blue-side fabric panel, with a rounded transition
   // into the elastic leg opening. Keep the red-side fit unchanged.
   const lower=t=>{
     const x=Math.sin(t),a=Math.abs(x),blueBias=x<0?.065*Math.exp(-((a-.18)**2)/.07):0;
     const rise=Math.pow(Math.max(0,a-blueBias),.82);
-    return -.123+(.190+.012*Math.max(0,Math.cos(t)))*rise;
+    return -.105+(.153+.010*Math.max(0,Math.cos(t)))*rise;
   };
   const bottomColor=(t,v)=>Math.sin(t)<-.24?(v<.07||v>.93?blueTrim:blue):(v<.07||v>.93?redTrim:red);
   const ring=bottom.grid(100,20,true,(u,v)=>{
     const t=tau*u,y=lower(t)+(waist(t)-lower(t))*v;
     return {...fitRing(t,y,hipPool),color:bottomColor(t,v)};
   });
-  const frontEdge=ring[0],backEdge=ring[0],frontIds=[97,98,99,0,1,2],backIds=[53,52,51,50,49,48];
-  // Bridge the center front and rear edges, leaving both leg openings open.
-  for(let i=0;i<frontIds.length-1;i++){const a=frontEdge[frontIds[i]],b=frontEdge[frontIds[i+1]],c=backEdge[backIds[i]],d=backEdge[backIds[i+1]];bottom.tri(a,b,c);bottom.tri(b,d,c);}
+  const frontEdge=ring[0],backEdge=ring[0],frontIds=[96,97,98,99,0,1,2,3],backIds=[54,53,52,51,50,49,48,47];
+  // Smooth the sewn gusset across several rows instead of one dangling
+  // rectangular bridge. Share the panel edge vertices at both ends.
+  const bridge=[frontIds.map(i=>frontEdge[i])];
+  for(let row=1;row<8;row++){
+    const t=row/8,ids=[];
+    for(let i=0;i<frontIds.length;i++){
+      const ft=tau*frontIds[i]/100,bt=tau*backIds[i]/100;
+      const f=fitRing(ft,lower(ft),hipPool),b=fitRing(bt,lower(bt),hipPool);
+      const blend=(a,b)=>a+(b-a)*t;
+      const q={p:f.p.map((a,k)=>blend(a,b.p[k])),n:[0,-1,0],weights:blendWeights([[f,1-t],[b,t]])};
+      q.p[1]+=Math.sin(Math.PI*t)*.018;
+      ids.push(bottom.add(q,i<3?blue:red));
+    }
+    bridge.push(ids);
+  }
+  bridge.push(backIds.map(i=>backEdge[i]));
+  for(let r=0;r<bridge.length-1;r++)for(let i=0;i<frontIds.length-1;i++){
+    const a=bridge[r][i],b=bridge[r][i+1],c=bridge[r+1][i],d=bridge[r+1][i+1];
+    bottom.tri(a,b,c);bottom.tri(b,d,c);
+  }
   bottom.finish('bikini-bottom','base-bottom');
+  // Knee-high knit socks: fit a separate closed shell to the feet and
+  // lower legs, clipping at the cuff in bind space and retaining skin weights.
+  const socks=makeBuilder(),skinN=source.getVerticesData(VK.NormalKind),skinI=source.getIndices();
+  const kneeY=-.51, sockKeys=new Map();
+  function sockSample(i){
+    const v=rows[i],normal=new B.Vector3(skinN[i*3],skinN[i*3+1],skinN[i*3+2]).normalize();
+    return {p:[v.x,v.y,v.z],n:[normal.x,normal.y,normal.z],weights:v.weights};
+  }
+  function sockMix(a,b,t){
+    return {p:a.p.map((v,k)=>v+(b.p[k]-v)*t),n:a.n.map((v,k)=>v+(b.n[k]-v)*t),weights:blendWeights([[a,1-t],[b,t]])};
+  }
+  function sockAdd(v){
+    const key=v.p.map(n=>Math.round(n*1e5)).join(':');
+    if(sockKeys.has(key))return sockKeys.get(key);
+    const n=new B.Vector3(...v.n).normalize(),cuff=v.p[1]>kneeY-.026;
+    const color=v.p[0]<cx?(cuff?blueTrim:blue):(cuff?redTrim:red);
+    const q={p:v.p.map((a,k)=>a+[n.x,n.y,n.z][k]*(cuff?.009:.006)),n:[n.x,n.y,n.z],weights:v.weights};
+    const id=socks.add(q,color);sockKeys.set(key,id);return id;
+  }
+  if(skinN&&skinI){
+    for(let i=0;i<skinI.length;i+=3){
+      const tri=[sockSample(skinI[i]),sockSample(skinI[i+1]),sockSample(skinI[i+2])];
+      if(tri.every(v=>v.p[1]>kneeY))continue;
+      const leg=tri.reduce((sum,v)=>sum+[...v.weights].reduce((n,[k,w])=>n+(/Shin|Foot|Toe|Thigh/.test(names.get(k)||'')?w:0),0),0)/3;
+      if(leg<.70)continue;
+      const out=[];
+      for(let k=0;k<3;k++){const a=tri[k],b=tri[(k+1)%3],da=kneeY-a.p[1],db=kneeY-b.p[1];
+        if(da>=0)out.push(a);if((da>=0)!==(db>=0))out.push(sockMix(a,b,da/(da-db)));
+      }
+      if(out.length<3)continue;const a=sockAdd(out[0]);
+      for(let k=1;k<out.length-1;k++){const b=sockAdd(out[k]),d=sockAdd(out[k+1]);if(a!==b&&b!==d&&a!==d)socks.tri(a,b,d);}
+    }
+    socks.finish('knee-socks','feet');
+  }
   // Fit each arm band in its own bone's local coordinates using actual
   // weighted arm surface samples; the circumference follows the rig.
   source.computeWorldMatrix(true);
@@ -587,7 +639,7 @@ function makeHarleyCostume(mount,prefix){
     const axis=B.Vector3.TransformCoordinates(elbow.getAbsolutePosition(),inv),length=axis.length();if(length<.05)continue;
     const dir=axis.scale(1/length),helper=Math.abs(dir.y)>.9?B.Vector3.Right():B.Vector3.Up();
     const e1=B.Vector3.Cross(dir,helper).normalize(),e2=B.Vector3.Cross(dir,e1).normalize();
-    const center=length*.60,half=Math.min(.022,length*.105),samples=[];
+    const center=length*.64,half=Math.min(.020,length*.10),samples=[];
     const id=bone.getIndex()>=0?bone.getIndex():bones.indexOf(bone);
     for(const v of rows){
       if((v.weights.get(id)||0)<.54)continue;
@@ -614,7 +666,9 @@ function makeHarleyCostume(mount,prefix){
     B.VertexData.ComputeNormals(P,I,N);
     const cuff=new B.Mesh(prefix+'upper-arm-band-'+side,s),data=new B.VertexData();
     data.positions=P;data.normals=N;data.indices=I;data.applyToMesh(cuff);cuff.parent=arm;
-    const mat=new B.PBRMaterial(prefix+'arm-band-'+side,s);mat.albedoColor=new B.Color3(...(side==='R'?blue:red));mat.roughness=.82;mat.backFaceCulling=false;
+    const mat=new B.PBRMaterial(prefix+'arm-band-'+side,s);mat.albedoColor=new B.Color3(1,1,1);mat.roughness=.75;mat.metallic=0;mat.backFaceCulling=false;
+    const color=side==='R'?blue:red,colors=Array.from({length:P.length/3},()=>[...color,1]).flat();
+    cuff.setVerticesData(VK.ColorKind,colors);cuff.useVertexColors=true;cuff.hasVertexAlpha=false;
     cuff.material=mat;cuff.isPickable=false;cuffs.push(cuff);materials.push(mat);
   }
   return {set(){for(const mesh of [...layers,...cuffs])mesh.setEnabled(true)},dispose(){for(const mesh of [...layers,...cuffs])mesh.dispose();for(const mat of materials)mat.dispose()},count:layers.length};
@@ -623,7 +677,8 @@ function makeHarleyCostume(mount,prefix){
 // character-owned meshes; this avoids moving a mesh tied to another skeleton.
 const harlequinCollectibles=[
   {id:'harley-bikini-top',label:'Harley red/blue bikini top',slot:'base-top'},
-  {id:'harley-bikini-bottom',label:'Harley red/blue bikini bottom',slot:'base-bottom'}
+  {id:'harley-bikini-bottom',label:'Harley red/blue bikini bottom',slot:'base-bottom'},
+  {id:'harley-knee-socks',label:'Harley red/blue knee-high socks',slot:'feet'}
 ];
 function wardrobeInventory(){
   try{return new Set(JSON.parse(localStorage.getItem('game2-wardrobe-v2')||'[]'))}catch{return new Set()}
@@ -647,7 +702,7 @@ function addHarlequinPickupUI(){
   });
   function render(){
     const owned=wardrobeInventory();
-    count.textContent=harlequinCollectibles.filter(i=>owned.has(i.id)).length+' / 2 collected';
+    count.textContent=harlequinCollectibles.filter(i=>owned.has(i.id)).length+' / '+harlequinCollectibles.length+' collected';
     for(const [item,b] of buttons){b.disabled=owned.has(item.id);b.textContent=(b.disabled?'Collected: ':'Collect spare: ')+item.label;}
   }
   anchor.after(panel);render();
