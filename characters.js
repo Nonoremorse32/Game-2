@@ -1577,32 +1577,9 @@ function buildBarbaraRig(donor, head) {
     bodyColors[k+2]*=.48;
   }
   const barbaraBody={...body,attributes:{...body.attributes,COLOR_0:addAccessor(new Uint8Array(bodyColors.buffer),colorAccessor)}};
-
-  // Find the real cut boundary of the body primitive, not a height cloud.
-  // Duplicate positions are treated as one vertex for topology inspection.
-  function boundaryEdges(pos,indices){
-    const reps=new Map(),keys=[];
-    for(let i=0;i<pos.length/3;i++){
-      const key=[0,1,2].map(k=>Math.round(pos[i*3+k]*100000)).join(':');
-      if(!reps.has(key))reps.set(key,i);keys[i]=reps.get(key);
-    }
-    const edges=new Map();
-    for(let i=0;i<indices.length;i+=3)for(let k=0;k<3;k++){
-      const a=keys[indices[i+k]],b=keys[indices[i+(k+1)%3]];
-      if(a===b)continue;
-      const key=Math.min(a,b)+':'+Math.max(a,b);
-      if(edges.has(key))edges.get(key).n++;
-      else edges.set(key,{a,b,n:1});
-    }
-    return [...edges.values()].filter(e=>e.n===1);
-  }
-  const ia=j.accessors[body.indices],iv=j.bufferViews[ia.bufferView];
-  const IT={5121:Uint8Array,5123:Uint16Array,5125:Uint32Array}[ia.componentType];
-  const bodyIndices=new IT(bin.buffer,bin.byteOffset+(iv.byteOffset||0)+(ia.byteOffset||0),ia.count);
-  const neckline=[...new Set(boundaryEdges(bodyPosition,bodyIndices).flatMap(e=>[e.a,e.b]))]
-    .filter(i=>bodyPosition[i*3+1]>.525);
-  if(neckline.length<12)throw Error('Barbara body rim is missing');
-
+  const neckline=[];
+  for(let i=0;i<bodyPosition.length/3;i++) if(bodyPosition[i*3+1]>.537) neckline.push(i);
+  if(!neckline.length) throw Error('Barbara neckline is missing');
   function copyAccessor(id) {
     const {sparse,...a}=sculpt.json.accessors[id];
     const size={5121:1,5123:2,5125:4,5126:4}[a.componentType]*{SCALAR:1,VEC3:3,VEC4:4}[a.type];
@@ -1629,7 +1606,7 @@ function buildBarbaraRig(donor, head) {
     name:'Barbara painted sculpt',
     pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:.70}
   })-1;
-  const neckMaterial=j.materials.push({name:'Barbara neck junction',doubleSided:true,pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:.70}})-1;
+  const neckMaterial=j.materials.push({name:'Barbara neck junction',pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:.70}})-1;
   const eyesMaterial=j.materials.push({
     name:'Barbara eyes',pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:.51}
   })-1;
@@ -1689,118 +1666,50 @@ function buildBarbaraRig(donor, head) {
     for(let q=0;q<3;q++){n[q]/=len;c[q]/=count;}
     for(const [side,vs] of group.entries())for(const k of vs){parts[side].n.set(n,k);parts[side].c.set(c,k);if(side===1)pinned.add(k/3);}
   }
-
-  // The split asset's upper loose rim is not perfectly coincident with the
-  // scalp. Fit it into the fixed hair with a tiny concealed overlap. Keep
-  // a continuous pinned root band rather than pinning only matching vertices.
-  const looseRootPositions=parts[1].pos.slice();
-  const rootDistances=new Float32Array(looseRootPositions.length/3).fill(1);
-  for(let k=0;k<looseRootPositions.length;k+=3){
-    const x=looseRootPositions[k],y=looseRootPositions[k+1],z=looseRootPositions[k+2];
-    if(y<.185)continue;
-    let best=Infinity,at=-1;
-    for(let q=0;q<parts[0].pos.length;q+=3){
-      const c=parts[0].c;
-      if(c[q]>.67||c[q+1]>.29||c[q+2]>.17)continue;
-      const d=(x-parts[0].pos[q])**2+(y-parts[0].pos[q+1])**2+(z-parts[0].pos[q+2])**2;
-      if(d<best){best=d;at=q;}
-    }
-    if(at<0)continue;
-    const d=Math.sqrt(best);
-    rootDistances[k/3]=d;
-    if(d>.085)continue;
-    const t=smooth((y-.205)/.075)*smooth((.085-d)/.040);
-    const n=parts[0].n.subarray(at,at+3);
-    for(let q=0;q<3;q++){
-      const target=parts[0].pos[at+q]-n[q]*.008;
-      looseRootPositions[k+q]+=(target-looseRootPositions[k+q])*t;
-      parts[1].n[k+q]+=(n[q]-parts[1].n[k+q])*t;
-      parts[1].c[k+q]+=(parts[0].c[at+q]-parts[1].c[k+q])*t;
-    }
-    const len=Math.hypot(...parts[1].n.subarray(k,k+3))||1;
-    for(let q=0;q<3;q++)parts[1].n[k+q]/=len;
-    if(y>.245&&d<.085)pinned.add(k/3);
+  // Local shading-only feathering at the fixed/moving hair junction.
+  // Keep every position, triangle and animation weight from the .145 sculpt.
+  const seamCell=.025, hairGrid=new Map();
+  const hairKey=(x,y,z)=>x+':'+y+':'+z;
+  for(let k=0;k<parts[0].pos.length;k+=3){
+    const c=parts[0].c;
+    if(c[k]>.67||c[k+1]>.29||c[k+2]>.17)continue;
+    const key=hairKey(...Array.from(parts[0].pos.subarray(k,k+3),v=>Math.floor(v/seamCell)));
+    if(!hairGrid.has(key))hairGrid.set(key,[]);
+    hairGrid.get(key).push(k);
   }
-  for(const m of parts){seamData.set(m.p.attributes.NORMAL,m.normal);seamData.set(m.p.attributes.COLOR_0,m.paint);}
-
-
-  // Match each of the neck's 40 lower-ring vertices to the actual body rim
-  // in cyclic order. This makes the two edges coincide instead of hovering.
-  const np=sculpt.json.meshes.find(m=>m.name==='Barbara neck').primitives[0];
-  const neckSource=new Float32Array(copyAccessor(np.attributes.POSITION).data.buffer);
-  const bottom=[];
-  for(let i=0;i<neckSource.length/3;i++)if(neckSource[i*3+1]<-.285)bottom.push(i);
-  function ringOrder(indices,pos){
-    const center=[0,0];for(const i of indices){center[0]+=pos[i*3]/indices.length;center[1]+=pos[i*3+2]/indices.length;}
-    return indices.slice().sort((a,b)=>Math.atan2(pos[a*3+2]-center[1],pos[a*3]-center[0])-Math.atan2(pos[b*3+2]-center[1],pos[b*3]-center[0]));
-  }
-  const sourceRing=ringOrder(bottom,neckSource),targetRing=ringOrder(neckline,bodyPosition);
-  const neckMap=new Map(),mappedTarget=new Map();
-  let phase=0,score=Infinity;
-  for(let shift=0;shift<targetRing.length;shift++){
-    let cost=0;
-    for(let k=0;k<sourceRing.length;k++){
-      const a=sourceRing[k]*3,b=targetRing[(Math.round(k*targetRing.length/sourceRing.length)+shift)%targetRing.length]*3;
-      cost+=(neckSource[a]*.34-.006-bodyPosition[b])**2+(neckSource[a+2]*.34-.031-bodyPosition[b+2])**2;
-    }
-    if(cost<score){score=cost;phase=shift;}
-  }
-  for(let k=0;k<sourceRing.length;k++){
-    const a=sourceRing[k],b=targetRing[(Math.round(k*targetRing.length/sourceRing.length)+phase)%targetRing.length];
-    neckMap.set(a,b);mappedTarget.set(a,b);
-  }
-  // Seam geometry for the back hair. A real extension from its exposed
-  // cut edges into the crown, rigidly attached to the same head joint.
-  const hairIndex=copyAccessor(parts[1].p.indices);
-  const HI={5121:Uint8Array,5123:Uint16Array,5125:Uint32Array}[hairIndex.a.componentType];
-  const rearEdges=boundaryEdges(parts[1].pos,new HI(hairIndex.data.buffer))
-    .filter(({a,b})=>parts[1].pos[a*3+1]>.225&&parts[1].pos[b*3+1]>.225);
-  const seamRibbon={p:[],i:[],colors:[],normalHints:[]};
-  const ribbonVertices=new Map();
-  function crownAnchor(i){
-    if(ribbonVertices.has(i))return ribbonVertices.get(i);
-    const k=i*3,p=Array.from(looseRootPositions.subarray(k,k+3));
-    let best=Infinity,at=-1;
-    // Search for the original upper hair just above the cut, avoiding skin.
-    for(let q=0;q<parts[0].pos.length;q+=3){
-      const c=parts[0].c;
-      if(c[q]>.67||c[q+1]>.29||c[q+2]>.17||parts[0].pos[q+1]<p[1]+.015)continue;
-      const d=(p[0]-parts[0].pos[q])**2+(p[1]+.055-parts[0].pos[q+1])**2+(p[2]-parts[0].pos[q+2])**2;
-      if(d<best){best=d;at=q;}
-    }
-    if(at<0||best>.045)return null;
-    const n=Array.from(parts[0].n.subarray(at,at+3)),c=Array.from(parts[0].c.subarray(at,at+3));
-    const inner=Array.from(parts[0].pos.subarray(at,at+3)).map((v,k)=>v-n[k]*.014);
-    const start=seamRibbon.p.length/3;
-    // The first vertex is precisely the original cut edge; the last is
-    // slightly inside the crown. The middle follows the original shading.
-    for(let row=0;row<4;row++){
-      const t=row/3;
-      for(let d=0;d<3;d++){
-        seamRibbon.p.push(p[d]*(1-t)+inner[d]*t);
-        seamRibbon.colors.push(parts[1].c[k+d]*(1-t)+c[d]*t);
-        seamRibbon.normalHints.push(parts[1].n[k+d]*(1-t)+n[d]*t);
+  function sampleHair(x,y,z,n){
+    const ix=Math.floor(x/seamCell),iy=Math.floor(y/seamCell),iz=Math.floor(z/seamCell);
+    let at=-1,best=.045**2;
+    for(let a=-2;a<=2;a++)for(let b=-2;b<=2;b++)for(let c=-2;c<=2;c++){
+      for(const q of hairGrid.get(hairKey(ix+a,iy+b,iz+c))||[]){
+        if(n&&n[0]*parts[0].n[q]+n[1]*parts[0].n[q+1]+n[2]*parts[0].n[q+2]<.25)continue;
+        const d=(x-parts[0].pos[q])**2+(y-parts[0].pos[q+1])**2+(z-parts[0].pos[q+2])**2;
+        if(d<best){at=q;best=d;}
       }
     }
-    pinned.add(i);ribbonVertices.set(i,start);return start;
+    return {at,distance:Math.sqrt(best)};
   }
-  for(const {a,b} of rearEdges){
-    const x=crownAnchor(a),y=crownAnchor(b);if(x===null||y===null)continue;
-    for(let r=0;r<3;r++)seamRibbon.i.push(x+r,y+r,x+r+1,y+r,y+r+1,x+r+1);
+  for(let k=0;k<parts[1].pos.length;k+=3){
+    const p=parts[1],y=p.pos[k+1];
+    if(y<.205||pinned.has(k/3))continue;
+    const {at,distance}=sampleHair(p.pos[k],y,p.pos[k+2],p.n.subarray(k,k+3));
+    if(at<0)continue;
+    const mix=.65*smooth((.045-distance)/.035)*smooth((y-.205)/.055);
+    for(let d=0;d<3;d++){
+      p.n[k+d]+=(parts[0].n[at+d]-p.n[k+d])*mix;
+      p.c[k+d]+=(parts[0].c[at+d]-p.c[k+d])*mix;
+    }
+    const l=Math.hypot(...p.n.subarray(k,k+3))||1;
+    for(let d=0;d<3;d++)p.n[k+d]/=l;
   }
-  // Pin duplicate vertices along the ribbon too, so imported split normals
-  // cannot create a second moving copy of the same physical point.
-  const attached=new Set([...pinned].map(i=>[0,1,2].map(d=>Math.round(parts[1].pos[i*3+d]*100000)).join(':')));
-  for(let i=0;i<parts[1].pos.length/3;i++)if(attached.has([0,1,2].map(d=>Math.round(parts[1].pos[i*3+d]*100000)).join(':')))pinned.add(i);
+  for(const m of parts){seamData.set(m.p.attributes.NORMAL,m.normal);seamData.set(m.p.attributes.COLOR_0,m.paint);}
   const bodyNormals=donorAttribute('NORMAL',Float32Array);
   const fixedParts=[];
-
   let hairPart,neckPart;
   for(const mesh of sculpt.json.meshes){
     for(const part of mesh.primitives){
       const {a,data}=copyAccessor(part.attributes.POSITION);
       const positions=new Float32Array(data.buffer);
-      if(mesh.name==='Barbara loose sculpted hair')positions.set(looseRootPositions);
       const normals=seamData.get(part.attributes.NORMAL)||copyAccessor(part.attributes.NORMAL);
       const paint=seamData.get(part.attributes.COLOR_0)||copyAccessor(part.attributes.COLOR_0);
       const eye=mesh.name === 'Left eye' || mesh.name === 'Right eye';
@@ -1815,7 +1724,7 @@ function buildBarbaraRig(donor, head) {
         if(loose){
           // Anchor the crown and fringe to the head. Below the ears, hand off
           // progressively to the mid and tip joints, blending across the back.
-          const flow=pinned.has(i)?0:smooth((.205-y)/.26)*smooth((.17-z)/.28)*smooth((rootDistances[i]-.012)/.045);
+          const flow=pinned.has(i)?0:smooth((.245-y)/.29)*smooth((.17-z)/.28);
           const tip=smooth((.10-y)/.49);
           const right=smooth((.19-x)/.38);
           const middle=smooth((.39-y)/.34);
@@ -1834,37 +1743,40 @@ function buildBarbaraRig(donor, head) {
         }else if(neck){
           const height=positions[k+1];
           const offset=i*4;
-          const exact=neckMap.get(i);
-          let anchor=sourceRing[0],best=Infinity;
-          for(const a of sourceRing){
-            const d=(neckSource[a*3]-x)**2+(neckSource[a*3+2]-z)**2;
-            if(d<best){best=d;anchor=a;}
-          }
-          const closest=exact??mappedTarget.get(anchor);
-          const lower=exact!==undefined?1:1-smooth((height-.540)/.050);
-          const upper=smooth((height-.557)/.030);
-          const ns=new Float32Array(normals.data.buffer),cs=new Float32Array(paint.data.buffer);
-          for(let d=0;d<3;d++){
-            const original=neckSource[anchor*3+d]*.34+[-.006,.643,-.031][d];
-            if(exact!==undefined)positions[k+d]=bodyPosition[closest*3+d];
-            else positions[k+d]+=(bodyPosition[closest*3+d]-original)*lower;
-            ns[k+d]+=(bodyNormals[closest*3+d]-ns[k+d])*lower;
-            cs[k+d]+=(bodyColors[closest*colorWidth+d]-cs[k+d])*lower;
-          }
-          const nl=Math.hypot(...ns.subarray(k,k+3))||1;
-          for(let d=0;d<3;d++)ns[k+d]/=nl;
-          if(exact!==undefined){
+          if(height<.547){
+            // Copy the donor rim's skinning so the junction stays flush as the body moves.
+            let best=Infinity,closest=neckline[0];
+            for(const index of neckline){
+              const distance=(bodyPosition[index*3]-positions[k])**2+(bodyPosition[index*3+1]-height)**2+(bodyPosition[index*3+2]-positions[k+2])**2;
+              if(distance<best){best=distance;closest=index;}
+            }
+            positions.set(bodyPosition.subarray(closest*3,closest*3+3),k);
+            new Float32Array(normals.data.buffer).set(bodyNormals.subarray(closest*3,closest*3+3),k);
+            new Float32Array(paint.data.buffer).set(bodyColors.subarray(closest*colorWidth,closest*colorWidth+3),k);
             joints.set(bodyJoints.subarray(closest*4,closest*4+4),offset);
             weights.set(bodyWeights.subarray(closest*4,closest*4+4),offset);
           }else{
-            const jointWeights=new Map();
-            const add=(joint,w)=>jointWeights.set(joint,(jointWeights.get(joint)||0)+w);
-            add(neckJoint,(1-lower)*(1-upper));add(headJoint,(1-lower)*upper);
-            for(let slot=0;slot<4;slot++)add(bodyJoints[closest*4+slot],lower*bodyWeights[closest*4+slot]);
-            const ranked=[...jointWeights.entries()].sort((a,b)=>b[1]-a[1]).slice(0,4),total=ranked.reduce((s,p)=>s+p[1],0)||1;
-            for(const [slot,[joint,w]] of ranked.entries()){joints[offset+slot]=joint;weights[offset+slot]=w/total;}
+            // Feather the neck's existing shading into the donor rim only.
+            const mix=.7*(1-smooth((height-.547)/.028));
+            if(mix>0){
+              let closest=neckline[0],best=Infinity;
+              for(const index of neckline){
+                const d=(bodyPosition[index*3]-positions[k])**2+(bodyPosition[index*3+1]-height)**2+(bodyPosition[index*3+2]-positions[k+2])**2;
+                if(d<best){best=d;closest=index;}
+              }
+              const ns=new Float32Array(normals.data.buffer),cs=new Float32Array(paint.data.buffer);
+              const dot=ns[k]*bodyNormals[closest*3]+ns[k+1]*bodyNormals[closest*3+1]+ns[k+2]*bodyNormals[closest*3+2];
+              for(let d=0;d<3;d++){
+                if(dot>.25)ns[k+d]+=(bodyNormals[closest*3+d]-ns[k+d])*mix;
+                cs[k+d]+=(bodyColors[closest*colorWidth+d]-cs[k+d])*mix;
+              }
+              const len=Math.hypot(...ns.subarray(k,k+3))||1;
+              for(let d=0;d<3;d++)ns[k+d]/=len;
+            }
+            const upper=smooth((height-.553)/.032);
+            joints.set([neckJoint,headJoint,headJoint,headJoint],offset);
+            weights.set([1-upper,upper,0,0],offset);
           }
-
         }else{
           positions[k]-=bind[0];positions[k+1]-=bind[1];positions[k+2]-=bind[2];
         }
@@ -2082,10 +1994,7 @@ function buildBarbaraRig(donor, head) {
   // existing scalp surface and the lower edge separates into soft lock tips.
   for(const e of earShapes){
     const sign=e.sign,px=v=>-.035+sign*v;
-    const surfaceCache=new Map();
-    function rawSurface(y,z){
-      const key=Math.round(y*200)+':'+Math.round(z*200);
-      if(surfaceCache.has(key))return surfaceCache.get(key);
+    function surface(y,z){
       let max=-1,near=-1;
       for(let k=0;k<scalp.length;k+=3){
         const dy=Math.abs(scalp[k+1]-y),dz=Math.abs(scalp[k+2]-z);
@@ -2095,10 +2004,8 @@ function buildBarbaraRig(donor, head) {
           if(dy<.027&&dz<.035)max=Math.max(max,x);
         }
       }
-      const result=max>0?max:near>0?near:.395;
-      surfaceCache.set(key,result);return result;
+      return max>0?max:near>0?near:.395;
     }
-    function surface(y,z){return (rawSurface(y,z)*4+rawSurface(y+.018,z)+rawSurface(y-.018,z)+rawSurface(y,z+.018)+rawSurface(y,z-.018))/8;}
     // [height, rear edge, front edge, fullness]. Starts inside the original
     // sculpt, broadens across the bare corner, then reveals the lower ear.
     const sections=[
@@ -2135,22 +2042,22 @@ function buildBarbaraRig(donor, head) {
           const z=rear+(front-rear)*u+.010*Math.sin(t*Math.PI)*Math.sin(u*Math.PI*2);
           const y=cy+(layer===0?.020:.012)*Math.pow(t,4)*(1-Math.cos(u*Math.PI*5+1.1))+.008*Math.sin(u*Math.PI)*Math.sin(t*Math.PI);
           const head=surface(y,z);
-          const blend=smooth(t/.34);
+          const blend=smooth(t/.30);
           // Front/back are rounded together, with the back face buried in
           // the old hair or temple; no flat floating strip or visible roots.
-          const edge=Math.max(head-.004,full-.063);
-          const root=head-.005;
+          const edge= Math.max(head+.006,full-.063);
+          const root=head-.012;
           const bulk=edge+(full-edge)*rim;
-          const desired=outer>=0?bulk+.013*rim+.009*wave*rim:Math.min(head-.020,edge-.035*rim);
+          const desired=outer>=0?bulk+.023*rim+.009*wave*rim:Math.min(head-.012,edge-.030*rim);
           let x=root+(desired-root)*blend;
           if(layer===1){
-            const thickness=.004*rim*Math.sin(Math.PI*t)**.60;
-            x=outer>=0?root+(bulk+.020*rim+.006*wave*rim-root)*blend+thickness:
+            const thickness=.015*rim*Math.sin(Math.PI*t)**.60;
+            x=outer>=0?root+(bulk+.025*rim+.009*wave*rim-root)*blend+thickness:
               root+(bulk+.010*rim-root)*blend-thickness*.35;
           }
           put(g,[px(x),y,z]);
-          const base=colorAt(u),groove=1+smooth(t/.28)*(.048*wave+.025*Math.cos(u*Math.PI*11+t*2));
-          const shade=(outer>=0?1:.93)*groove*(1-.02*t);
+          const base=colorAt(u),groove=1+.065*wave+.035*Math.cos(u*Math.PI*11+t*2);
+          const shade=(outer>=0?1:.86)*groove*(1-.04*t);
           g.colors.push(...base.map(c=>Math.max(0,Math.min(1,c*shade))));
         }
       }
@@ -2161,23 +2068,21 @@ function buildBarbaraRig(donor, head) {
         const center=put(g,p);g.colors.push(...c);
         for(let k=0;k<N;k++){const a=row*N+k,b=row*N+(k+1)%N;g.i.push(center,rev?b:a,rev?a:b);}
       }
-      // Carry original sculpt normals and paint through the overlap to
-      // avoid a hard shading line where the new sweep emerges.
+      // Match the original hair's pigment and lighting only where the
+      // existing temple sweep meets it; never change the lock's silhouette.
       g.rootNormals=new Float32Array(g.p.length);
       g.rootMix=new Float32Array(g.p.length/3);
-      for(let i=0;i<=Math.ceil(R*.48);i++)for(let k=0;k<N;k++){
-        const q=(i*N+k)*3,x=g.p[q],y=g.p[q+1],z=g.p[q+2];
-        let at=-1,best=Infinity;
-        for(let v=0;v<scalp.length;v+=3){
-          const c=parts[0].c;
-          if(c[v]>.67||c[v+1]>.29||c[v+2]>.17)continue;
-          const d=(x-scalp[v])**2+(y-scalp[v+1])**2+(z-scalp[v+2])**2;
-          if(d<best){best=d;at=v;}
-        }
+      for(let i=0;i<=Math.ceil(R*.40);i++)for(let k=0;k<N;k++){
+        const q=(i*N+k)*3;
+        if(Math.cos(2*Math.PI*k/N)<=0)continue;
+        const {at,distance}=sampleHair(g.p[q],g.p[q+1],g.p[q+2]);
         if(at<0)continue;
-        const mix=(1-smooth(i/(R*.48)))*smooth((.12-Math.sqrt(best))/.08);
+        const mix=.7*(1-smooth(i/(R*.40)))*smooth((.045-distance)/.035);
         g.rootMix[q/3]=mix;
-        for(let d=0;d<3;d++){g.rootNormals[q+d]=parts[0].n[at+d];g.colors[q+d]+=(parts[0].c[at+d]-g.colors[q+d])*mix;}
+        for(let d=0;d<3;d++){
+          g.rootNormals[q+d]=parts[0].n[at+d];
+          g.colors[q+d]+=(parts[0].c[at+d]-g.colors[q+d])*mix;
+        }
       }
       sideLocks.push(g);
     }
@@ -2194,10 +2099,10 @@ function buildBarbaraRig(donor, head) {
     }
     const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
     for(let k=0;k<pos.length;k+=3){
-      if(geometry.normalHints)normal.set(geometry.normalHints.slice(k,k+3),k);
       let l=Math.hypot(normal[k],normal[k+1],normal[k+2])||1;
       if(geometry.rootMix){
-        const t=geometry.rootMix[k/3]||0;
+        const dot=(normal[k]*geometry.rootNormals[k]+normal[k+1]*geometry.rootNormals[k+1]+normal[k+2]*geometry.rootNormals[k+2])/l;
+        const t=(geometry.rootMix[k/3]||0)*Math.max(0,dot);
         for(let d=0;d<3;d++)normal[k+d]=normal[k+d]/l*(1-t)+geometry.rootNormals[k+d]*t;
         l=Math.hypot(normal[k],normal[k+1],normal[k+2])||1;
       }
@@ -2217,10 +2122,7 @@ function buildBarbaraRig(donor, head) {
     }
     return result;
   }
-  if(seamRibbon.i.length){const seamMaterial=j.materials.push({name:'Barbara crown seam',doubleSided:true,pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:.70}})-1;fixedParts.push(opticalPart(seamRibbon,seamMaterial));}
   fixedParts.push(...ears.map(ear=>opticalPart(ear,earMaterial)),...sideLocks.map(lock=>opticalPart(lock,hairDrapeMaterial)),opticalPart(frame,glassesFrame),opticalPart(lens,glassesLens));
-  console.info('Barbara seam repair',{neckRim:neckline.length,neckMapped:neckMap.size,rearEdges:rearEdges.length,bridgeTriangles:seamRibbon.i.length/3});
-  j.extras={...j.extras,barbaraJoinReport:{neckRim:neckline.length,neckMapped:neckMap.size,rearEdges:rearEdges.length,bridgeTriangles:seamRibbon.i.length/3}};
   if(!hairPart||!neckPart) throw Error('Barbara hair or neck surface missing');
   j.meshes[0].primitives=[barbaraBody,hairPart,neckPart];
   delete j.meshes[0].weights;

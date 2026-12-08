@@ -179,24 +179,6 @@ def review(url, output, release):
             lock_report=page.evaluate("""() => s.meshes.filter(m=>m.name.startsWith('barbara-')&&m.material?.name==='Barbara temple hair').map(m=>({vertices:m.getTotalVertices(),paint:!!m.getVerticesData(B.VertexBuffer.ColorKind),rigid:!m.skeleton}))""")
             assert len(lock_report)==4 and all(l["vertices"]>1200 and l["paint"] and l["rigid"] for l in lock_report), lock_report
             print("Barbara: four fuller painted temple layers fitted over ear and glasses area", flush=True)
-            seam_report=page.evaluate("""() => {
-              const neck=s.meshes.find(m=>m.name.startsWith('barbara-')&&m.material?.name==='Barbara neck junction');
-              const body=s.meshes.find(m=>m.name.startsWith('barbara-')&&m.material?.name==='Fitted body skin');
-              const bridge=s.meshes.find(m=>m.name.startsWith('barbara-')&&m.material?.name==='Barbara crown seam');
-              const vk=B.VertexBuffer,p=neck.getVerticesData(vk.PositionKind),b=body.getVerticesData(vk.PositionKind);
-              const joints=neck.getVerticesData(vk.MatricesIndicesKind),weights=neck.getVerticesData(vk.MatricesWeightsKind);
-              const bj=body.getVerticesData(vk.MatricesIndicesKind),bw=body.getVerticesData(vk.MatricesWeightsKind);
-              let matched=0;
-              for(let i=0;i<p.length;i+=3){
-                for(let k=0;k<b.length;k+=3){
-                  if(Math.abs(p[i]-b[k])+Math.abs(p[i+1]-b[k+1])+Math.abs(p[i+2]-b[k+2])>1e-6)continue;
-                  if([0,1,2,3].every(q=>joints[i/3*4+q]===bj[k/3*4+q]&&Math.abs(weights[i/3*4+q]-bw[k/3*4+q])<1e-5)){matched++;break;}
-                }
-              }
-              return {matched,bridgeVertices:bridge?.getTotalVertices()||0};
-            }""")
-            assert seam_report["matched"]>=40 and seam_report["bridgeVertices"]>100, seam_report
-            print("Barbara: exact neck rim and crown seam geometry verified", seam_report, flush=True)
 
 
             if os.environ.get("BARBARA_REVIEW_ONLY"):
