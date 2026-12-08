@@ -522,9 +522,9 @@ function makeHarleyCostume(mount,prefix){
       if(source.rotationQuaternion)mesh.rotationQuaternion=source.rotationQuaternion.clone();else mesh.rotation.copyFrom(source.rotation);
       const data=new B.VertexData();data.positions=P;data.normals=N;data.colors=C;data.indices=I;data.matricesIndices=J;data.matricesWeights=W;data.applyToMesh(mesh);
       mesh.skeleton=source.skeleton;mesh.numBoneInfluencers=4;mesh.material=mat;mesh.useVertexColors=true;mesh.hasVertexAlpha=false;mesh.isPickable=false;mesh.alwaysSelectAsActiveMesh=true;
-      mesh.metadata={wardrobeItem:{id:'harley-'+name,slot,fitProfile:'harley-swim-v14',fabricThickness:.003,layer:0,transferable:true,collectible:true,category:'swimwear',futureLoot:true},tailoredPanels:true,construction:name==='bikini-bottom'?'single-fitted-shell':'tailored-panel'};
+      mesh.metadata={wardrobeItem:{id:'harley-'+name,slot,fitProfile:'harley-swim-v15',fabricThickness:.003,layer:0,transferable:true,collectible:true,category:'swimwear',futureLoot:true},tailoredPanels:true,construction:name==='bikini-bottom'?'single-fitted-shell':'tailored-panel'};
       mesh.setEnabled(true);layers.push(mesh);materials.push(mat);
-      console.info('Harley tailored swimwear 182',{name,vertices:P.length/3,triangles:I.length/3,hemVertices:seam.size});
+      console.info('Harley tailored swimwear 183',{name,vertices:P.length/3,triangles:I.length/3,hemVertices:seam.size});
     }
     return {grid,finish,add,tri};
   }
@@ -573,8 +573,11 @@ function makeHarleyCostume(mount,prefix){
     const blueAllowance=x<0?.008*Math.sin(Math.PI*sideRise):0;
     // Small local trim at the inner leg openings; leave the central
     // coverage, hip bands and upper edge of the approved shell intact.
-    const innerTrim=(.009+(x>0?.003:0))*smooth((a-.022)/.025)*(1-smooth((a-.080)/.055));
-    const lower=junction+(.061-junction)*sideRise-.012*rear*Math.sin(Math.PI*sideRise)-blueAllowance+innerTrim;
+    const innerTrim=.009*smooth((a-.022)/.025)*(1-smooth((a-.080)/.055));
+    // Refine the actual red fabric edge, with a wider transition than
+    // the previous tiny adjustment. Blue-side geometry is unchanged.
+    const redTrimAmount=x>0?.010*smooth((x-.016)/.022)*(1-smooth((x-.090)/.045)):0;
+    const lower=junction+(.061-junction)*sideRise-.012*rear*Math.sin(Math.PI*sideRise)-blueAllowance+innerTrim+redTrimAmount;
     return {waist,lower};
   }
   function clothSample(i){
@@ -652,7 +655,7 @@ function makeHarleyCostume(mount,prefix){
     remap.set(i,bottom.add({...v,p},isBlue?(trim?blueTrim:blue):(trim?redTrim:red)));
   }
   for(const f of sewn)bottom.tri(...f.map(i=>remap.get(i)));
-  console.info('Swimwear bottom 182',{construction:'single fitted shell',junction,triangles:sewn.length,discarded:fitFaces.length-sewn.length,components:components.size});
+  console.info('Swimwear bottom 183',{construction:'single fitted shell',junction,triangles:sewn.length,discarded:fitFaces.length-sewn.length,components:components.size});
   bottom.finish('bikini-bottom','base-bottom');
   // Knee-high knit socks: fit a separate closed shell to the feet and
   // lower legs, clipping at the cuff in bind space and retaining skin weights.
