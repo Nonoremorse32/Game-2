@@ -56,6 +56,19 @@ def review(url, output, release):
             assert sorted(i["id"] for i in outfit["items"])==["harley-bikini-bottom","harley-bikini-top","harley-knee-socks"] and sorted(i["slot"] for i in outfit["items"])==["base-bottom","base-top","feet"] and all(i["fabricThickness"]==.0030 and i["transferable"] and i["collectible"] for i in outfit["items"]), outfit
             assert outfit["bottomConstruction"]=="single-fitted-shell" and outfit["count"]==3 and outfit["tailored"] and outfit["cuffs"]==2 and outfit["enabled"] and outfit["triangles"]>100 and outfit["skinned"] and outfit["reported"]==outfit["count"], outfit
             print("Harley outfit render geometry:", outfit, flush=True)
+            clothing = page.evaluate("""() => {
+              const protect=document.getElementById('clothing-protection'),test=document.getElementById('model-test-mode');
+              const initial=protect.getAttribute('aria-pressed')==='true'&&test.getAttribute('aria-pressed')==='false';
+              const layers=s.meshes.filter(m=>m.name.startsWith('third-garment-'));
+              const base=layers.filter(m=>m.metadata?.wardrobeItem?.slot?.startsWith('base-'));
+              const outer=s.meshes.filter(m=>m.name==='third-garment-knee-socks'||m.name.startsWith('third-upper-arm-band-'));
+              protect.click();const unprotected=protect.getAttribute('aria-pressed')==='false'&&base.every(m=>m.isEnabled());
+              test.click();const inspection=base.length===2&&base.every(m=>m.isEnabled())&&outer.length===3&&outer.every(m=>!m.isEnabled());
+              test.click();protect.click();
+              return {initial,unprotected,inspection,restored:layers.every(m=>m.isEnabled())&&outer.every(m=>m.isEnabled())};
+            }""")
+            assert all(clothing.values()), clothing
+            print("Clothing settings:", clothing, flush=True)
         if release.get("barbaraHeadPath"):
             assert page.evaluate("actors.length === 4 && actors[3] === barbaraRoot && barbaraRoot.isEnabled() && !!visuals[3]?.character"), "Barbara was not spawned"
             report = page.evaluate("""() => {

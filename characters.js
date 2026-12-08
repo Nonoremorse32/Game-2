@@ -734,7 +734,12 @@ function makeHarleyCostume(mount,prefix){
     cuff.setVerticesData(VK.ColorKind,colors);cuff.useVertexColors=true;cuff.hasVertexAlpha=false;
     cuff.material=mat;cuff.isPickable=false;cuffs.push(cuff);materials.push(mat);
   }
-  return {set(){for(const mesh of [...layers,...cuffs])mesh.setEnabled(true)},dispose(){for(const mesh of [...layers,...cuffs])mesh.dispose();for(const mat of materials)mat.dispose()},count:layers.length};
+  function applyModelTest(on){
+    for(const mesh of layers)mesh.setEnabled(!on||mesh.metadata?.wardrobeItem?.slot!=='feet');
+    for(const mesh of cuffs)mesh.setEnabled(!on);
+  }
+  applyModelTest(game2ModelTest);
+  return {set(){applyModelTest(game2ModelTest)},setModelTest:applyModelTest,dispose(){for(const mesh of [...layers,...cuffs])mesh.dispose();for(const mat of materials)mat.dispose()},count:layers.length};
 }
 // Collectible spare outfit pieces. Inventory stores durable item IDs, not
 // character-owned meshes; this avoids moving a mesh tied to another skeleton.
@@ -747,7 +752,8 @@ function wardrobeInventory(){
   try{return new Set(JSON.parse(localStorage.getItem('game2-wardrobe-v2')||'[]'))}catch{return new Set()}
 }
 function collectWardrobeItem(id){
-  if(!harlequinCollectibles.some(item=>item.id===id))return false;
+  const item=harlequinCollectibles.find(item=>item.id===id);
+  if(!item||(game2ClothingProtection&&item.slot.startsWith('base-')))return false;
   const owned=wardrobeInventory();if(owned.has(id))return false;
   owned.add(id);try{localStorage.setItem('game2-wardrobe-v2',JSON.stringify([...owned]))}catch{return false}
   return true;
@@ -766,9 +772,9 @@ function addHarlequinPickupUI(){
   function render(){
     const owned=wardrobeInventory();
     count.textContent=harlequinCollectibles.filter(i=>owned.has(i.id)).length+' / '+harlequinCollectibles.length+' collected';
-    for(const [item,b] of buttons){b.disabled=owned.has(item.id);b.textContent=(b.disabled?'Collected: ':'Collect spare: ')+item.label;}
+    for(const [item,b] of buttons){const locked=game2ClothingProtection&&item.slot.startsWith('base-');b.disabled=owned.has(item.id)||locked;b.textContent=(owned.has(item.id)?'Collected: ':locked?'Protected: ':'Collect spare: ')+item.label;}
   }
-  anchor.after(panel);render();
+  anchor.after(panel);document.addEventListener('game2-clothing-settings',render);render();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',addHarlequinPickupUI,{once:true});else addHarlequinPickupUI();
 function fixedBaseClothing(mount,actor,prefix,stature){
@@ -1190,6 +1196,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
   const coverage=fixedBaseClothing(mount,actor,prefix,stature);
   return {
     setCoverage(on){coverage.set(on);},
+    setModelTest(on){coverage.setModelTest?.(on);},
     setMaskWorn(on){setMaskWorn(on);},
     get maskWorn(){return maskWorn;},
     get glassesCount(){return barbaraGlasses.length;},
