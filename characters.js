@@ -1935,41 +1935,86 @@ function buildBarbaraRig(donor, head) {
     for(const {d,c} of closest){const w=1/(.0004+d);total+=w;for(let k=0;k<3;k++)sum[k]+=w*c[k];}
     return sum.map(v=>v/total);
   }
+
+  // Continue the actual temple silhouette as a broad, layered sweep rather
+  // than separate narrow tendrils. The upper attachment is fitted to the
+  // existing scalp surface and the lower edge separates into soft lock tips.
   for(const e of earShapes){
     const sign=e.sign,px=v=>-.035+sign*v;
-    const paths=[
-      [[px(.401),.493,.194],[px(.433),.440,.178],[px(.450),.380,.158],[px(.446),.328,.153],[px(.421),.277,.173]],
-      [[px(.415),.466,.115],[px(.443),.421,.097],[px(.458),.376,.077],[px(.453),.329,.064],[px(.430),.294,.078]]
-    ];
-    for(let n=0;n<paths.length;n++){
-      const path=paths[n],g={p:[],i:[],colors:[]},R=30,N=16;
-      const pigment=rootPigment(path[0]);
-      function curve(t){
-        const q=t*(path.length-1),i=Math.min(path.length-2,Math.floor(q)),u=q-i;
-        const a=path[Math.max(0,i-1)],b=path[i],c=path[i+1],d=path[Math.min(path.length-1,i+2)];
-        return b.map((v,k)=>.5*((2*v)+(-a[k]+c[k])*u+(2*a[k]-5*v+4*c[k]-d[k])*u*u+(-a[k]+3*v-3*c[k]+d[k])*u*u*u));
+    function surface(y,z){
+      let max=-1,near=-1;
+      for(let k=0;k<scalp.length;k+=3){
+        const dy=Math.abs(scalp[k+1]-y),dz=Math.abs(scalp[k+2]-z);
+        if(dy<.045&&dz<.047){
+          const x=sign*(scalp[k]+.035);
+          if(x>near)near=x;
+          if(dy<.027&&dz<.035)max=Math.max(max,x);
+        }
       }
+      return max>0?max:near>0?near:.395;
+    }
+    // [height, rear edge, front edge, fullness]. Starts inside the original
+    // sculpt, broadens across the bare corner, then reveals the lower ear.
+    const sections=[
+      [.585,-.018,.285,.455],
+      [.530,-.048,.312,.467],
+      [.470,-.052,.315,.470],
+      [.410,-.050,.298,.465],
+      [.350,-.026,.276,.456],
+      [.294,.015,.227,.442],
+      [.255,.049,.167,.421]
+    ];
+    function interp(t){
+      const q=t*(sections.length-1),i=Math.min(sections.length-2,Math.floor(q)),u=q-i;
+      const a=sections[Math.max(0,i-1)],b=sections[i],c=sections[i+1],d=sections[Math.min(sections.length-1,i+2)];
+      return b.map((v,k)=>.5*((2*v)+(-a[k]+c[k])*u+(2*a[k]-5*v+4*c[k]-d[k])*u*u+(-a[k]+3*v-3*c[k]+d[k])*u*u*u));
+    }
+    const rootColors=Array.from({length:9},(_,i)=>rootPigment([px(.44),.53,.005+.30*i/8]));
+    function colorAt(u){
+      const v=u*8,i=Math.min(7,Math.floor(v)),t=v-i;
+      return rootColors[i].map((c,k)=>c*(1-t)+rootColors[i+1][k]*t);
+    }
+    // One uninterrupted underlying sculpt, with a second thinner sweep
+    // molded onto the visible surface. Both share the sampled root pigment.
+    for(let layer=0;layer<2;layer++){
+      const g={p:[],i:[],colors:[]},R=40,N=32;
       for(let i=0;i<=R;i++){
-        const t=i/R,p=curve(t),a=curve(Math.max(0,t-.012)),b=curve(Math.min(1,t+.012));
-        const v=b.map((x,k)=>x-a[k]),len=Math.hypot(...v)||1;
-        const tangent=v.map(x=>x/len),axis=[sign,0,0],dot=tangent[0]*sign;
-        const u=axis.map((x,k)=>x-dot*tangent[k]),ulen=Math.hypot(...u)||1;
-        for(let k=0;k<3;k++)u[k]/=ulen;
-        const w=[tangent[1]*u[2]-tangent[2]*u[1],tangent[2]*u[0]-tangent[0]*u[2],tangent[0]*u[1]-tangent[1]*u[0]];
-        const taper=Math.max(.025,Math.pow(1-t,.58))*(.70+.30*Math.sin(Math.PI*t));
-        const width=(n===0?.040:.034)*taper,thick=(n===0?.023:.020)*taper;
+        const t=i/R;
+        const [cy,rear,front,full]=interp(layer===0?t:.035+.87*t);
         for(let k=0;k<N;k++){
-          const angle=k*2*Math.PI/N,groove=1+.085*Math.cos(angle*5+.40*Math.sin(t*6));
-          put(g,p.map((x,j)=>x+groove*(u[j]*thick*Math.cos(angle)+w[j]*width*Math.sin(angle))));
-          const streak=1+.12*Math.cos(angle*5+.45*Math.sin(t*6))+.075*Math.max(0,Math.cos(angle-.55));
-          const shade=(.94+.06*Math.sin(t*Math.PI))*streak;
-          g.colors.push(...pigment.map(c=>Math.min(1,c*shade)));
+          const phi=2*Math.PI*k/N,u0=(1+Math.sin(phi))*.5;
+          const u=layer===0?u0:.31+.58*u0;
+          const outer=Math.cos(phi),rim=Math.sqrt(Math.max(0,1-(2*u0-1)**2));
+          const wave=Math.sin(u*Math.PI*5+1.25*t);
+          const z=rear+(front-rear)*u+.010*Math.sin(t*Math.PI)*Math.sin(u*Math.PI*2);
+          const y=cy+(layer===0?.020:.012)*Math.pow(t,4)*(1-Math.cos(u*Math.PI*5+1.1))+.008*Math.sin(u*Math.PI)*Math.sin(t*Math.PI);
+          const head=surface(y,z);
+          const blend=smooth(t/.30);
+          // Front/back are rounded together, with the back face buried in
+          // the old hair or temple; no flat floating strip or visible roots.
+          const edge= Math.max(head+.006,full-.063);
+          const root=head-.012;
+          const bulk=edge+(full-edge)*rim;
+          const desired=outer>=0?bulk+.023*rim+.009*wave*rim:Math.min(head-.012,edge-.030*rim);
+          let x=root+(desired-root)*blend;
+          if(layer===1){
+            const thickness=.015*rim*Math.sin(Math.PI*t)**.60;
+            x=outer>=0?root+(bulk+.025*rim+.009*wave*rim-root)*blend+thickness:
+              root+(bulk+.010*rim-root)*blend-thickness*.35;
+          }
+          put(g,[px(x),y,z]);
+          const base=colorAt(u),groove=1+.065*wave+.035*Math.cos(u*Math.PI*11+t*2);
+          const shade=(outer>=0?1:.86)*groove*(1-.04*t);
+          g.colors.push(...base.map(c=>Math.max(0,Math.min(1,c*shade))));
         }
       }
       quads(g,0,R+1,N,false);
-      const start=put(g,path[0]),end=put(g,path[path.length-1]);
-      g.colors.push(...pigment,...pigment.map(c=>c*.94));
-      for(let k=0;k<N;k++){const q=(k+1)%N;g.i.push(start,q,k,end,R*N+k,R*N+q);}
+      for(const [row,rev] of [[0,true],[R,false]]){
+        const p=[0,0,0],c=[0,0,0];
+        for(let k=0;k<N;k++)for(let j=0;j<3;j++){p[j]+=g.p[(row*N+k)*3+j]/N;c[j]+=g.colors[(row*N+k)*3+j]/N;}
+        const center=put(g,p);g.colors.push(...c);
+        for(let k=0;k<N;k++){const a=row*N+k,b=row*N+(k+1)%N;g.i.push(center,rev?b:a,rev?a:b);}
+      }
       sideLocks.push(g);
     }
   }

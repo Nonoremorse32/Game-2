@@ -177,8 +177,8 @@ def review(url, output, release):
             assert len(ear_report)==2 and all(e["vertices"]>800 and e["enabled"] and  .065<e["height"]<.08 and e["paint"] for e in ear_report), ear_report
             print("Barbara: two detailed painted ears attached to head", flush=True)
             lock_report=page.evaluate("""() => s.meshes.filter(m=>m.name.startsWith('barbara-')&&m.material?.name==='Barbara temple hair').map(m=>({vertices:m.getTotalVertices(),paint:!!m.getVerticesData(B.VertexBuffer.ColorKind),rigid:!m.skeleton}))""")
-            assert len(lock_report)==4 and all(l["vertices"]>450 and l["paint"] and l["rigid"] for l in lock_report), lock_report
-            print("Barbara: four painted temple locks fitted over ear and glasses area", flush=True)
+            assert len(lock_report)==4 and all(l["vertices"]>1200 and l["paint"] and l["rigid"] for l in lock_report), lock_report
+            print("Barbara: four fuller painted temple layers fitted over ear and glasses area", flush=True)
 
 
             if os.environ.get("BARBARA_REVIEW_ONLY"):
