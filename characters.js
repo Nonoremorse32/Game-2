@@ -1768,24 +1768,24 @@ function buildBarbaraRig(donor, head) {
   // surface pigment follows the surrounding cheek rather than a flat ear color.
   const earMaterial=j.materials.push({name:'Barbara sculpted ear',doubleSided:true,
     pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:.70}})-1;
-  const earShapes=[-1,1].map(sign=>({sign,x:-.035+sign*.393,y:.251,z:.108,h:.132,w:.091}));
+  const earShapes=[-1,1].map(sign=>({sign,x:-.035+sign*.370,y:.255,z:.111,h:.105,w:.073}));
   const ears=[];
   for(const e of earShapes){
     const {sign,x,y,z,h,w}=e,g={p:[],i:[],colors:[]},N=56;
-    const base=[.88,.405,.245],warm=[.68,.255,.17],deep=[.48,.155,.105];
+    const base=[.87,.405,.245],warm=[.76,.32,.205],deep=[.62,.235,.16];
     const mix=(a,b,t)=>a.map((v,k)=>v+(b[k]-v)*t);
     function point(r,t,back=false){
       const co=Math.cos(t),si=Math.sin(t);
       // Slightly narrower lobule, broader upper helix, gently forward-facing.
-      const yy=h*r*co, zz=w*r*si*(.91+.13*co);
-      const helix=.061*Math.exp(-((r-.83)**2)/.012);
-      const fold=.029*Math.exp(-((r-.49)**2)/.011)*(.55+.45*Math.cos(t+.5)**2);
-      const tragus=.036*Math.exp(-((r-.52)**2)/.034)*Math.exp(-((Math.atan2(Math.sin(t-1.66),Math.cos(t-1.66)))**2)/.17);
-      const lobe=.025*Math.exp(-((r-.65)**2)/.12)*Math.max(0,-co)**3;
-      const depth=back?-.075*Math.sqrt(Math.max(0,1-r*r)):
+      const yy=h*r*co, zz=w*r*si*(.83+.18*co)+.015*r*co;
+      const helix=.039*Math.exp(-((r-.81)**2)/.024);
+      const fold=.017*Math.exp(-((r-.48)**2)/.020)*(.40+.60*Math.cos(t+.7)**2);
+      const tragus=.021*Math.exp(-((r-.52)**2)/.034)*Math.exp(-((Math.atan2(Math.sin(t-1.66),Math.cos(t-1.66)))**2)/.17);
+      const lobe=.017*Math.exp(-((r-.65)**2)/.12)*Math.max(0,-co)**3;
+      const depth=back?-.060*Math.sqrt(Math.max(0,1-r*r)):
         .016*Math.sqrt(Math.max(0,1-r*r))+helix+fold+tragus+lobe;
-      const outward=.84*depth-.54*zz;
-      const forward=.54*depth+.84*zz;
+      const outward=.94*depth-.34*zz;
+      const forward=.34*depth+.94*zz;
       const p=[x+sign*outward,y+yy,z+forward];
       let c=mix(base,warm,back?.10:.12+.39*Math.exp(-((r-.28)**2)/.055));
       if(!back)c=mix(c,deep,.33*Math.exp(-((r-.27)**2)/.042)*(1-.35*Math.cos(t)));
@@ -1895,15 +1895,15 @@ function buildBarbaraRig(donor, head) {
     // over the upper auricle and curves down behind it instead of floating.
     const e=earShapes[side],outside=d=>e.x+e.sign*d;
     const path=[hinge,
-      [outside(.033),hinge[1]*.72+.388*.28,.300],
-      [outside(.048),hinge[1]*.42+.388*.58,.235],
-      [outside(.052),.395,.167],
-      [outside(.044),.388,.108],
-      [outside(.047),.373,.060],
-      [outside(.056),.345,.013],
-      [outside(.053),.301,-.023],
-      [outside(.044),.256,-.046],
-      [outside(.032),.224,-.060]];
+      [outside(.055),hinge[1]*.72+.366*.28,.300],
+      [outside(.056),hinge[1]*.42+.366*.58,.235],
+      [outside(.046),.375,.167],
+      [outside(.034),.366,.112],
+      [outside(.035),.350,.064],
+      [outside(.045),.328,.025],
+      [outside(.043),.291,-.010],
+      [outside(.035),.257,-.035],
+      [outside(.025),.234,-.052]];
     tube(path,.018,.014);
   }
   // Curved nose bridge retains the uploaded pair's broad upper connector.
@@ -1913,6 +1913,66 @@ function buildBarbaraRig(donor, head) {
     bridge.push([x,y,opticalZ(x,y,.86)+.004]);
   }
   tube(bridge,.033,.018);
+
+  // Short face-framing locks extend the existing temple hair, overlapping
+  // its sculpt at the roots and draping over the upper auricle and arm.
+  // The original hair mesh, scalp seam and long-hair skinning stay untouched.
+  const sideLocks=[];
+  const hairDrapeMaterial=j.materials.push({name:'Barbara temple hair',doubleSided:true,
+    pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:.70}})-1;
+  function rootPigment(point){
+    const closest=[];
+    for(let k=0;k<scalp.length;k+=3){
+      const c=parts[0].c.subarray(k,k+3);
+      if(c[0]>.67||c[1]>.29||c[2]>.17)continue;
+      const d=(scalp[k]-point[0])**2+(scalp[k+1]-point[1])**2+(scalp[k+2]-point[2])**2;
+      if(closest.length<10||d<closest[closest.length-1].d){
+        closest.push({d,c});closest.sort((a,b)=>a.d-b.d);if(closest.length>10)closest.pop();
+      }
+    }
+    if(!closest.length)return [.43,.13,.065];
+    const sum=[0,0,0];let total=0;
+    for(const {d,c} of closest){const w=1/(.0004+d);total+=w;for(let k=0;k<3;k++)sum[k]+=w*c[k];}
+    return sum.map(v=>v/total);
+  }
+  for(const e of earShapes){
+    const sign=e.sign,px=v=>-.035+sign*v;
+    const paths=[
+      [[px(.401),.493,.194],[px(.433),.440,.178],[px(.450),.380,.158],[px(.446),.328,.153],[px(.421),.277,.173]],
+      [[px(.415),.466,.115],[px(.443),.421,.097],[px(.458),.376,.077],[px(.453),.329,.064],[px(.430),.294,.078]]
+    ];
+    for(let n=0;n<paths.length;n++){
+      const path=paths[n],g={p:[],i:[],colors:[]},R=30,N=16;
+      const pigment=rootPigment(path[0]);
+      function curve(t){
+        const q=t*(path.length-1),i=Math.min(path.length-2,Math.floor(q)),u=q-i;
+        const a=path[Math.max(0,i-1)],b=path[i],c=path[i+1],d=path[Math.min(path.length-1,i+2)];
+        return b.map((v,k)=>.5*((2*v)+(-a[k]+c[k])*u+(2*a[k]-5*v+4*c[k]-d[k])*u*u+(-a[k]+3*v-3*c[k]+d[k])*u*u*u));
+      }
+      for(let i=0;i<=R;i++){
+        const t=i/R,p=curve(t),a=curve(Math.max(0,t-.012)),b=curve(Math.min(1,t+.012));
+        const v=b.map((x,k)=>x-a[k]),len=Math.hypot(...v)||1;
+        const tangent=v.map(x=>x/len),axis=[sign,0,0],dot=tangent[0]*sign;
+        const u=axis.map((x,k)=>x-dot*tangent[k]),ulen=Math.hypot(...u)||1;
+        for(let k=0;k<3;k++)u[k]/=ulen;
+        const w=[tangent[1]*u[2]-tangent[2]*u[1],tangent[2]*u[0]-tangent[0]*u[2],tangent[0]*u[1]-tangent[1]*u[0]];
+        const taper=Math.max(.025,Math.pow(1-t,.58))*(.70+.30*Math.sin(Math.PI*t));
+        const width=(n===0?.040:.034)*taper,thick=(n===0?.023:.020)*taper;
+        for(let k=0;k<N;k++){
+          const angle=k*2*Math.PI/N,groove=1+.085*Math.cos(angle*5+.40*Math.sin(t*6));
+          put(g,p.map((x,j)=>x+groove*(u[j]*thick*Math.cos(angle)+w[j]*width*Math.sin(angle))));
+          const streak=1+.12*Math.cos(angle*5+.45*Math.sin(t*6))+.075*Math.max(0,Math.cos(angle-.55));
+          const shade=(.94+.06*Math.sin(t*Math.PI))*streak;
+          g.colors.push(...pigment.map(c=>Math.min(1,c*shade)));
+        }
+      }
+      quads(g,0,R+1,N,false);
+      const start=put(g,path[0]),end=put(g,path[path.length-1]);
+      g.colors.push(...pigment,...pigment.map(c=>c*.94));
+      for(let k=0;k<N;k++){const q=(k+1)%N;g.i.push(start,q,k,end,R*N+k,R*N+q);}
+      sideLocks.push(g);
+    }
+  }
   // Export both optical surfaces as rigid children of the animated Head joint.
   function opticalPart(geometry,mat){
     const pos=Float32Array.from(geometry.p),normal=new Float32Array(pos.length);
@@ -1942,7 +2002,7 @@ function buildBarbaraRig(donor, head) {
     }
     return result;
   }
-  fixedParts.push(...ears.map(ear=>opticalPart(ear,earMaterial)),opticalPart(frame,glassesFrame),opticalPart(lens,glassesLens));
+  fixedParts.push(...ears.map(ear=>opticalPart(ear,earMaterial)),...sideLocks.map(lock=>opticalPart(lock,hairDrapeMaterial)),opticalPart(frame,glassesFrame),opticalPart(lens,glassesLens));
   if(!hairPart||!neckPart) throw Error('Barbara hair or neck surface missing');
   j.meshes[0].primitives=[barbaraBody,hairPart,neckPart];
   delete j.meshes[0].weights;
