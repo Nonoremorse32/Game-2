@@ -522,9 +522,9 @@ function makeHarleyCostume(mount,prefix){
       if(source.rotationQuaternion)mesh.rotationQuaternion=source.rotationQuaternion.clone();else mesh.rotation.copyFrom(source.rotation);
       const data=new B.VertexData();data.positions=P;data.normals=N;data.colors=C;data.indices=I;data.matricesIndices=J;data.matricesWeights=W;data.applyToMesh(mesh);
       mesh.skeleton=source.skeleton;mesh.numBoneInfluencers=4;mesh.material=mat;mesh.useVertexColors=true;mesh.hasVertexAlpha=false;mesh.isPickable=false;mesh.alwaysSelectAsActiveMesh=true;
-      mesh.metadata={wardrobeItem:{id:'harley-'+name,slot,fitProfile:'harley-swim-v5',fabricThickness:.003,layer:0,transferable:true,collectible:true,category:'swimwear',futureLoot:true},tailoredPanels:true};
+      mesh.metadata={wardrobeItem:{id:'harley-'+name,slot,fitProfile:'harley-swim-v6',fabricThickness:.003,layer:0,transferable:true,collectible:true,category:'swimwear',futureLoot:true},tailoredPanels:true};
       mesh.setEnabled(true);layers.push(mesh);materials.push(mat);
-      console.info('Harley tailored swimwear 173',{name,vertices:P.length/3,triangles:I.length/3,hemVertices:seam.size});
+      console.info('Harley tailored swimwear 174',{name,vertices:P.length/3,triangles:I.length/3,hemVertices:seam.size});
     }
     return {grid,finish,add,tri};
   }
@@ -560,15 +560,21 @@ function makeHarleyCostume(mount,prefix){
   // Continuous waistband and front/rear panels with genuine curved leg
   // openings. The lower center is joined by a separate sewn gusset strip.
   const waist=t=>.055+.043*Math.abs(Math.sin(t));
-  const lower=t=>-.123+(.190+.012*Math.max(0,Math.cos(t)))*Math.pow(Math.abs(Math.sin(t)),.82);
+  // Slightly widen the blue-side fabric panel, with a rounded transition
+  // into the elastic leg opening. Keep the red-side fit unchanged.
+  const lower=t=>{
+    const x=Math.sin(t),a=Math.abs(x),blueBias=x<0?.065*Math.exp(-((a-.18)**2)/.07):0;
+    const rise=Math.pow(Math.max(0,a-blueBias),.82);
+    return -.123+(.190+.012*Math.max(0,Math.cos(t)))*rise;
+  };
   const bottomColor=(t,v)=>Math.sin(t)<-.24?(v<.07||v>.93?blueTrim:blue):(v<.07||v>.93?redTrim:red);
   const ring=bottom.grid(100,20,true,(u,v)=>{
     const t=tau*u,y=lower(t)+(waist(t)-lower(t))*v;
     return {...fitRing(t,y,hipPool),color:bottomColor(t,v)};
   });
-  const frontEdge=ring[0],backEdge=ring[0],frontIds=[98,99,0,1,2],backIds=[52,51,50,49,48];
+  const frontEdge=ring[0],backEdge=ring[0],frontIds=[97,98,99,0,1,2],backIds=[53,52,51,50,49,48];
   // Bridge the center front and rear edges, leaving both leg openings open.
-  for(let i=0;i<4;i++){const a=frontEdge[frontIds[i]],b=frontEdge[frontIds[i+1]],c=backEdge[backIds[i]],d=backEdge[backIds[i+1]];bottom.tri(a,b,c);bottom.tri(b,d,c);}
+  for(let i=0;i<frontIds.length-1;i++){const a=frontEdge[frontIds[i]],b=frontEdge[frontIds[i+1]],c=backEdge[backIds[i]],d=backEdge[backIds[i+1]];bottom.tri(a,b,c);bottom.tri(b,d,c);}
   bottom.finish('bikini-bottom','base-bottom');
   // Fit each arm band in its own bone's local coordinates using actual
   // weighted arm surface samples; the circumference follows the rig.
@@ -581,7 +587,7 @@ function makeHarleyCostume(mount,prefix){
     const axis=B.Vector3.TransformCoordinates(elbow.getAbsolutePosition(),inv),length=axis.length();if(length<.05)continue;
     const dir=axis.scale(1/length),helper=Math.abs(dir.y)>.9?B.Vector3.Right():B.Vector3.Up();
     const e1=B.Vector3.Cross(dir,helper).normalize(),e2=B.Vector3.Cross(dir,e1).normalize();
-    const center=length*.46,half=Math.min(.025,length*.12),samples=[];
+    const center=length*.60,half=Math.min(.022,length*.105),samples=[];
     const id=bone.getIndex()>=0?bone.getIndex():bones.indexOf(bone);
     for(const v of rows){
       if((v.weights.get(id)||0)<.54)continue;
@@ -597,7 +603,10 @@ function makeHarleyCostume(mount,prefix){
     for(let ring=0;ring<4;ring++)for(let i=0;i<segments;i++){
       const t=tau*i/segments,a=center+(ring%2?half:-half);
       const fit=samples.slice().sort((u,v)=>angleDist(u.t,t)**2+((u.a-a)/.09)**2-angleDist(v.t,t)**2-((v.a-a)/.09)**2).slice(0,7);
-      const radius=clamp(median(fit.map(v=>v.r)),.020,.085)+(ring<2?.006:.001);
+      const radii=fit.map(v=>v.r).sort((a,b)=>a-b);
+      // A little clearance above the sampled outer arm envelope rather
+      // than the median radius, reducing skin breakthrough in motion.
+      const radius=clamp(radii[Math.floor((radii.length-1)*.82)],.020,.090)+(ring<2?.008:.003);
       const q=dir.scale(a).add(e1.scale(ox+radius*Math.cos(t))).add(e2.scale(oz+radius*Math.sin(t)));
       P.push(q.x,q.y,q.z);
     }
