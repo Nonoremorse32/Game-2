@@ -4,6 +4,7 @@ on:
     branches:
       - dave-preview
       - 'dave-preview/**'
+      - dave-preview-chloe-neck-hair-weld
 concurrency:
   group: game2-review-${{ github.ref }}
   cancel-in-progress: true
