@@ -1655,6 +1655,87 @@ const previousHarleyDefaults = new Set([
   '9b78431b8cf71782d67b8b3a85f499988ad5781991188ebafb028abce2a09cb4',
 ]);
 
+// .197: share Harley's current body mesh, but retain Ivy's original head and hair.
+function buildIvySharedBody(ivyBuffer,donorBuffer){
+  const {json:j,bin:old}=readRigGLB(ivyBuffer),{json:d,bin:donor}=readRigGLB(donorBuffer);
+  const body=d.meshes[0].primitives.find(p=>d.materials[p.material]?.name==='Fitted body skin');
+  const oldParts=j.meshes[0].primitives,skin=j.skins[0],ds=d.skins[0];
+  const skinName=p=>j.materials[p.material]?.name;
+  const oldBody=oldParts.filter(p=>skinName(p)==='Fitted body skin');
+  const head=oldParts.filter(p=>skinName(p)!=='Fitted body skin');
+  if(!body||!oldBody.length||!head.length||!skin||!ds)throw Error('Shared body inputs missing');
+  function unpack(json,bytes,id){
+    const a=json.accessors[id],v=json.bufferViews[a.bufferView],width={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16}[a.type],size={5121:1,5123:2,5125:4,5126:4}[a.componentType];
+    if(!width||!size||a.sparse)throw Error('Unsupported shared body accessor');
+    const out=new Uint8Array(a.count*width*size),start=(v.byteOffset||0)+(a.byteOffset||0),stride=v.byteStride||width*size;
+    for(let i=0;i<a.count;i++)out.set(bytes.subarray(start+i*stride,start+i*stride+width*size),i*width*size);
+    return {a,out};
+  }
+  const chunks=[{at:0,bytes:old}];let end=old.length;
+  function add(a,bytes){
+    end=(end+3)&~3;const at=end;end+=bytes.length;chunks.push({at,bytes});
+    const v=j.bufferViews.push({buffer:0,byteOffset:at,byteLength:bytes.length})-1;
+    return j.accessors.push({...a,bufferView:v,byteOffset:0})-1;
+  }
+  const data={};for(const [name,id] of Object.entries(body.attributes))if(name!=='TEXCOORD_0')data[name]=unpack(d,donor,id);
+  const p=new Float32Array(data.POSITION.out.buffer),colors=new Float32Array(data.COLOR_0.out.buffer);
+  const donorNames=ds.joints.map(i=>d.nodes[i].name),names=skin.joints.map(i=>j.nodes[i].name),map=donorNames.map(n=>names.indexOf(n));
+  if(map.some(i=>i<0))throw Error('Ivy missing shared body bones');
+  const J=data.JOINTS_0.a.componentType===5121?new Uint8Array(data.JOINTS_0.out.buffer):new Uint16Array(data.JOINTS_0.out.buffer);
+  for(let i=0;i<J.length;i++)J[i]=map[J[i]];
+  const median=a=>{a.sort((x,y)=>x-y);return a[Math.floor(a.length/2)];};
+  const neck=head.find(p=>skinName(p)==='Warm olive skin'&&p.attributes.COLOR_0!==undefined);
+  if(!neck)throw Error('Ivy skin reference missing');
+  const ref=new Float32Array(unpack(j,old,neck.attributes.COLOR_0).out.buffer);
+  const cw=data.COLOR_0.a.type==='VEC4'?4:3;
+  const target=[0,1,2].map(k=>median(Array.from({length:ref.length/3},(_,i)=>ref[i*3+k])));
+  const base=[0,1,2].map(k=>median(Array.from({length:colors.length/cw},(_,i)=>colors[i*cw+k])));
+  for(let i=0;i<colors.length;i+=cw)for(let k=0;k<3;k++)colors[i+k]=Math.max(0,Math.min(1,colors[i+k]*target[k]/Math.max(.01,base[k])));
+  // Match the donor neck opening to the original Ivy neckline. No head geometry changes.
+  const points=[];for(const h of head){if(/hair|waves/i.test(skinName(h)))continue;
+    const v=new Float32Array(unpack(j,old,h.attributes.POSITION).out.buffer);
+    for(let i=0;i<v.length;i+=3)if(Math.abs(v[i+1]-.543)<.001)points.push([v[i],v[i+2]]);
+  }
+  const rim=[];for(let i=0;i<p.length;i+=3)if(Math.abs(p[i+1]-.543)<.001)rim.push([p[i],p[i+2]]);
+  function frame(a){const lo=[0,1].map(k=>Math.min(...a.map(v=>v[k]))),hi=[0,1].map(k=>Math.max(...a.map(v=>v[k])));return {c:lo.map((v,k)=>(v+hi[k])/2),r:lo.map((v,k)=>(hi[k]-v)/2)};}
+  if(points.length<8||rim.length<8)throw Error('Shared body neckline missing');
+  const from=frame(rim),to=frame(points),smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
+  const normal=new Float32Array(data.NORMAL.out.buffer);
+  for(let i=0;i<p.length;i+=3){
+    const f=smooth((p[i+1]-.49)/.053);
+    if(!f||Math.abs(p[i])>.12)continue;
+    const sx=1+f*(to.r[0]/from.r[0]-1),sz=1+f*(to.r[1]/from.r[1]-1);
+    p[i]=from.c[0]+(p[i]-from.c[0])*sx+f*(to.c[0]-from.c[0]);
+    p[i+2]=from.c[1]+(p[i+2]-from.c[1])*sz+f*(to.c[1]-from.c[1]);
+    const n=[normal[i]/sx,normal[i+1],normal[i+2]/sz],l=Math.hypot(...n)||1;
+    normal.set(n.map(x=>x/l),i);
+  }
+  data.POSITION.a={...data.POSITION.a,min:[Infinity,Infinity,Infinity],max:[-Infinity,-Infinity,-Infinity]};
+  for(let i=0;i<p.length;i++) {const k=i%3;data.POSITION.a.min[k]=Math.min(data.POSITION.a.min[k],p[i]);data.POSITION.a.max[k]=Math.max(data.POSITION.a.max[k],p[i]);}
+  // Copy the donor bind pose for body bones while leaving Ivy head/hair world positions unchanged.
+  function world(json){const parents=new Map(),cache=new Map();json.nodes.forEach((n,i)=>(n.children||[]).forEach(k=>parents.set(k,i)));
+    function at(i){if(cache.has(i))return cache.get(i);const a=json.nodes[i].translation||[0,0,0],b=parents.has(i)?at(parents.get(i)):[0,0,0],v=a.map((x,k)=>x+b[k]);cache.set(i,v);return v;}
+    json.nodes.forEach((_,i)=>at(i));return {parents,cache};
+  }
+  const iw=world(j),dw=world(d),desired=new Map(iw.cache);
+  for(let i=0;i<names.length;i++)if(!/^(Head|Hair)/.test(names[i]))desired.set(skin.joints[i],dw.cache.get(ds.joints[donorNames.indexOf(names[i])]));
+  const ib=unpack(j,old,skin.inverseBindMatrices),di=unpack(d,donor,ds.inverseBindMatrices);
+  const matrices=new Float32Array(ib.out.buffer),dm=new Float32Array(di.out.buffer);
+  for(let i=0;i<names.length;i++){
+    const node=skin.joints[i],v=desired.get(node),parent=desired.get(iw.parents.get(node))||[0,0,0];
+    j.nodes[node].translation=v.map((x,k)=>x-parent[k]);
+    if(!/^(Head|Hair)/.test(names[i])){const q=donorNames.indexOf(names[i]);matrices.set(dm.subarray(q*16,q*16+16),i*16);}
+  }
+  delete ib.a.min;delete ib.a.max;skin.inverseBindMatrices=add(ib.a,ib.out);
+  const attributes={};for(const [name,o] of Object.entries(data))attributes[name]=add(o.a,o.out);
+  const index=unpack(d,donor,body.indices);
+  j.meshes[0].primitives=[...head,{material:oldBody[0].material,attributes,indices:add(index.a,index.out)}];
+  j.extras={...j.extras,sharedHarleyBody:197,trellisBody:1,petiteStature:.945};
+  const bin=new Uint8Array(end);for(const c of chunks)bin.set(c.bytes,c.at);j.buffers[0].byteLength=end;
+  console.info('Ivy shared Harley body 197',{vertices:p.length/3,headParts:head.length,removedBodyParts:oldBody.length,skinTone:target});
+  return encodeRigGLB(j,bin).buffer;
+}
+
 async function loadIvyPartner(buffer,persist=true){
   if(!activeCharacters?.replacePartner||!harleyRigURL){statusLine.textContent='Wait for Harley to finish loading, then import Ivy';return;}
   const token=++partnerImportToken, owner=activeCharacters;
@@ -1663,7 +1744,13 @@ async function loadIvyPartner(buffer,persist=true){
     statusLine.textContent='Fitting Ivy · loading shared animations…';
     const response=await fetch(harleyRigURL);if(!response.ok)throw Error('Harley animation source unavailable');
     if (earlierIvyAssets.has(await rigDigest(buffer))) buffer = await loadRigAsset(ivyAsset);
-    const fitted=attachHarleyClips(refinePartnerRig(buffer,'ivy'),await response.arrayBuffer());
+    const rig=await response.arrayBuffer();
+    let donorBuffer=null;
+    try{donorBuffer=await savedPartner('get',null,'harley-v2');}catch(e){console.warn('Shared body cache unavailable',e);}
+    if(!donorBuffer||previousHarleyDefaults.has(await rigDigest(donorBuffer)))donorBuffer=await loadRigAsset(harleyV2Asset);
+    const donor=smoothHarleyTorso(await currentHarleySculpt(donorBuffer,rig));
+    const shared=buildIvySharedBody(refinePartnerRig(buffer,'ivy'),donor);
+    const fitted=attachHarleyClips(shared,rig);
     if(token!==partnerImportToken||owner!==activeCharacters)return;
     objectURL=URL.createObjectURL(new Blob([fitted],{type:'model/gltf-binary'}));
     container=await B.SceneLoader.LoadAssetContainerAsync('',objectURL,s,null,'.glb');
@@ -2451,7 +2538,7 @@ async function loadHarleyCandidate(buffer,persist=true){
   try{
     statusLine.textContent='Fitting Harley V2 locally…';
     const response=await fetch(harleyRigURL);if(!response.ok)throw Error('Animation template unavailable');
-    const rig=await response.arrayBuffer(),fitted=await currentHarleySculpt(buffer,rig),animated=attachHarleyClips(refinePartnerRig(smoothHarleyTorso(fitted),'harley-v2'),rig);
+    const rig=await response.arrayBuffer(),fitted=await currentHarleySculpt(buffer,rig),sculpted=refinePartnerRig(smoothHarleyTorso(fitted),'harley-v2'),animated=attachHarleyClips(sculpted,rig);
     if(token!==harleyCandidateToken||owner!==activeCharacters)return;
     url=URL.createObjectURL(new Blob([animated],{type:'model/gltf-binary'}));
     asset=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');
@@ -2463,7 +2550,7 @@ async function loadHarleyCandidate(buffer,persist=true){
     if(!candidate.joint('Hand.R')||!candidate.joint('Head')||!candidate.joint('HairTip.L'))throw Error('Candidate joints missing');
     owner.replaceThird(candidate,asset);candidate=null;asset=null;
     statusLine.textContent='Jade (player) + Ivy + Harley ready';
-    void restoreBarbara(fitted,owner);
+    void restoreBarbara(sculpted,owner);
     if(persist||fitted!==buffer)try{await savedPartner('put',fitted,'harley-v2');}catch(e){statusLine.textContent+=' · not saved on device';}
   }finally{candidate?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
 }
@@ -2488,7 +2575,7 @@ async function restoreHarleyCandidate() {
   } catch (error) { console.warn('Harley V2 restore failed', error); }
 }
 
-// Barbara: an independent NPC using Harley's unchanged body primitive and rig.
+// Barbara: an independent NPC using Harley's current sculpted body primitive and rig.
 const barbaraRoot=new B.TransformNode('barbara',s);
 barbaraRoot.position.set(0,0,-3.4);barbaraRoot.practicePartner=true;barbaraRoot.setEnabled(false);
 let barbaraToken=0;
@@ -2532,11 +2619,16 @@ function buildBarbaraRig(donor, head) {
   const bodyColors=donorAttribute('COLOR_0',Float32Array).slice();
   const colorAccessor=j.accessors[body.attributes.COLOR_0];
   const colorWidth=colorAccessor.type==='VEC4'?4:3;
-  for(let k=0;k<bodyColors.length;k+=colorWidth){
-    bodyColors[k]*=.87;
-    bodyColors[k+1]*=.64;
-    bodyColors[k+2]*=.48;
-  }
+  // Sample the actual Barbara neck paint and preserve Harley's local skin variation.
+  const neckReference=sculpt.json.meshes.find(m=>m.name==='Barbara neck')?.primitives[0];
+  if(!neckReference)throw Error('Barbara skin reference missing');
+  const neckPaint=new Float32Array(copyAccessor(neckReference.attributes.COLOR_0).data.buffer);
+  const median=a=>{a.sort((x,y)=>x-y);return a[Math.floor(a.length/2)];};
+  const target=[0,1,2].map(k=>median(Array.from({length:neckPaint.length/3},(_,i)=>neckPaint[i*3+k])));
+  const original=[0,1,2].map(k=>median(Array.from({length:bodyColors.length/colorWidth},(_,i)=>bodyColors[i*colorWidth+k])));
+  for(let i=0;i<bodyColors.length;i+=colorWidth)for(let k=0;k<3;k++)
+    bodyColors[i+k]=Math.max(0,Math.min(1,bodyColors[i+k]*target[k]/Math.max(.01,original[k])));
+  console.info('Barbara shared Harley body 197',{vertices:bodyPosition.length/3,skinTone:target});
   const barbaraBody={...body,attributes:{...body.attributes,COLOR_0:addAccessor(new Uint8Array(bodyColors.buffer),colorAccessor)}};
   const neckline=[];
   for(let i=0;i<bodyPosition.length/3;i++) if(bodyPosition[i*3+1]>.537) neckline.push(i);
