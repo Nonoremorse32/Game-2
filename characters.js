@@ -3701,7 +3701,7 @@ function sculptVictoriaTopology(p,idx,neck){
  // .214: align the complete head to the measured donor neck, then sculpt a
  // fresh petite neck. All head and hair vertices retain their relative shape.
  const jc=center(jawRim);
- const headShift=[neck.cx-jc[0]*.34,neck.top+.052-(.535+(jc[1]+.37)*.34),neck.cz-(jc[2]*.34-.018)];
+ const headShift=[neck.cx-jc[0]*.34,neck.y+.047-(.535+(jc[1]+.37)*.34),neck.cz-(jc[2]*.34-.018)];
  // Sculpt rear crown and side roots without moving the face-facing vertices.
  const ss=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
  let crownMoved=0;
@@ -3710,39 +3710,39 @@ function sculptVictoriaTopology(p,idx,neck){
  }v[0]+=headShift[0]/.34;v[1]+=headShift[1]/.34;v[2]+=headShift[2]/.34;}
  const hairPaintEnd=verts.length;
  const base=neck.rim.map(v=>append([v[0]/.34,(v[1]-.535)/.34-.37,(v[2]+.018)/.34],7));
- // .229: discard the entire old neck loft, including its jaw-to-body
- // vertex matching. Build a new standalone oval neck from the donor
- // opening upwards, with its closed upper end buried inside the head.
- // The original irregular jaw opening is closed separately.
- const a=jawRim,b=[...base].reverse(),cb=center(b),ca=center(a),n=128;
- const sb=sample(b,n),rx=Math.max(...sb.map(v=>Math.abs(v[0]-cb[0]))),rz=Math.max(...sb.map(v=>Math.abs(v[2]-cb[2])));
- // Recess only the original cut rim inside the new neck, removing the
- // exposed jagged collar without repositioning any visible facial feature.
- for(const id of a){
-  const v=verts[id];v[0]=ca[0]+(v[0]-ca[0])*.69;v[2]=ca[2]+(v[2]-ca[2])*.69;v[1]+=.045;
+ // .230: remove the separate capped neck and reconstruct a single
+ // continuous, short neck joining the actual jaw and torso boundaries.
+ // Each end shares its original mesh indices; neither end is a hidden cap.
+ const a=jawRim,cb=center(base),ca=center(a),n=128;
+ const ta=sample(a,n);
+ let b=[...base].reverse(),best=Infinity,chosen=b;
+ for(let k=0;k<b.length;k++){
+  const candidate=b.slice(k).concat(b.slice(0,k)),q=sample(candidate,n);
+  let error=0;
+  for(let i=0;i<n;i+=4)error+=(ta[i][0]-ca[0]-q[i][0]+cb[0])**2+(ta[i][2]-ca[2]-q[i][2]+cb[2])**2;
+  if(error<best){best=error;chosen=candidate;}
  }
- cap(jaw.faces,a,0);
- const topY=Math.max(...a.map(i=>verts[i][1]))+.065;
- const bottomY=cb[1],height=topY-bottomY;
- let previous=null;
- for(let r=0;r<=28;r++){
-  const t=r/29; // top to bottom
-  const ring=[],blend=ss((t-.79)/.21);
-  // Soft, petite profile: broad at the hidden upper attachment,
-  // gently narrow in the middle, and smoothly flare to the shoulder.
-  const width=.88+.14*Math.pow(1-t,3)+.12*Math.pow(t,4);
-  const depth=.91+.12*Math.pow(1-t,3)+.10*Math.pow(t,4);
-  const centerX=cb[0]+(ca[0]-cb[0])*.20*(1-t);
-  const centerZ=cb[2]+(ca[2]-cb[2])*.33*(1-t)-.010*Math.sin(Math.PI*t);
+ b=chosen;
+ const sb=sample(b,n);
+ const rx=(Math.max(...sb.map(v=>v[0]))-Math.min(...sb.map(v=>v[0])))*.5;
+ const rz=(Math.max(...sb.map(v=>v[2]))-Math.min(...sb.map(v=>v[2])))*.5;
+ const bx=(Math.max(...sb.map(v=>v[0]))+Math.min(...sb.map(v=>v[0])))*.5;
+ const bz=(Math.max(...sb.map(v=>v[2]))+Math.min(...sb.map(v=>v[2])))*.5;
+ let previous=a;
+ for(let r=1;r<=24;r++){
+  const t=r/25,ring=[],upper=1-ss(t/.30),lower=ss((t-.66)/.34);
+  // Oval, petite throat with a subtle inward curve at mid-height.
+  const width=1-.21*Math.sin(Math.PI*t),depth=1-.16*Math.sin(Math.PI*t);
+  const cx=ca[0]*(1-t)+bx*t,cz=ca[2]*(1-t)+bz*t-.012*Math.sin(Math.PI*t);
   for(let q=0;q<n;q++){
-   const to=sb[q],angle=Math.atan2((to[2]-cb[2])/Math.max(rz,1e-6),(to[0]-cb[0])/Math.max(rx,1e-6)),nx=Math.cos(angle),nz=Math.sin(angle);
-   const x=centerX+rx*width*nx,z=centerZ+rz*depth*nz;
-   // Use the actual body rim only at the final few rings.
-   ring.push(append([x+(to[0]-x)*blend,topY-height*t,z+(to[2]-z)*blend],7));
+   const from=ta[q],to=sb[q],angle=Math.atan2((to[2]-bz)/Math.max(rz,1e-6),(to[0]-bx)/Math.max(rx,1e-6));
+   let x=cx+rx*width*Math.cos(angle),z=cz+rz*depth*Math.sin(angle);
+   x=x*(1-upper)+from[0]*upper;z=z*(1-upper)+from[2]*upper;
+   x=x*(1-lower)+to[0]*lower;z=z*(1-lower)+to[2]*lower;
+   const y=from[1]*(1-t)+to[1]*t;
+   ring.push(append([x,y,z],7));
   }
-  if(!previous)cap(jaw.faces,[...ring].reverse(),7);
-  else stitch(jaw.faces,previous,ring);
-  previous=ring;
+  stitch(jaw.faces,previous,ring);previous=ring;
  }
  stitch(jaw.faces,previous,b);
  faces[0]=jaw.faces;
@@ -3792,7 +3792,16 @@ function buildVictoriaRig(donor,head){
   const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
   const neck={cx:(xb[0]+xb[1])/2,cz:(zb[0]+zb[1])/2,rx:clamp((xb[1]-xb[0])*.5,.038,.065),rz:clamp((zb[1]-zb[0])*.5,.036,.058),top:Number.isFinite(top)?top:.543,y:Number.isFinite(top)?top-.008:.535};
   if(!approvedLayout)throw Error('Chloe approved sculpt required for welded neck');
- const donorCut=cutChloeBody(j,bin,body,neck.y);neck.rim=donorCut.rim.map(i=>donorCut.pos[i]);
+ let donorCut;
+ // Excise the old donor neck lower down, without cutting into separate
+ // shoulder/arm components. The cut routine rejects multiple openings.
+ for(const drop of [.028,.020,.014,.008]){
+  const y=neck.top-drop;
+  try{donorCut=cutChloeBody(j,bin,body,y);neck.y=y;break;}catch(error){if(drop===.008)throw error;}
+ }
+ neck.rim=donorCut.rim.map(i=>donorCut.pos[i]);
+ neck.cx=(Math.min(...neck.rim.map(v=>v[0]))+Math.max(...neck.rim.map(v=>v[0])))*.5;
+ neck.cz=(Math.min(...neck.rim.map(v=>v[2]))+Math.max(...neck.rim.map(v=>v[2])))*.5;
  const sculpt=sculptVictoriaTopology(p,idx,neck);
   const P=new Float32Array(sculpt.positions.length),C=new Float32Array(sculpt.groups.length*4);
   const weights=new Float32Array(sculpt.groups.length*4),joints=new Uint16Array(weights.length),UV=new Float32Array(sculpt.groups.length*2);
@@ -3872,7 +3881,7 @@ function buildVictoriaRig(donor,head){
     P[i]=x*.34;P[i+1]=.535+(y+.37)*.34;P[i+2]=z*.34-.018;
     C.set(palette(v,x,y,z),v*4);UV.set(facialUV(v,x,y,z),v*2);
     let a=joint,b=joint,t=0;
-    if(g===7){a=neckJoint;b=joint;t=smooth((P[i+1]-neck.y)/.055);}
+    if(g===7){a=neckJoint;b=joint;t=smooth((P[i+1]-neck.y)/.038);}
     else if(g>0&&g!==8){
       const [root,mid,tip]=chains[g<=3?'R':'L'];
       const originalY=y-(sculpt.headShift?.[1]||0)/.34;
@@ -3945,7 +3954,7 @@ function buildVictoriaRig(donor,head){
   clothes.attributes.COLOR_0=add(costumeColors,'VEC4',5126,4);delete clothes.targets;
   j.meshes[0].primitives=[{attributes:{POSITION:add(pos,'VEC3',5126,3,true),NORMAL:add(normals,'VEC3',5126,3),COLOR_0:add(colors,'VEC4',5126,4),TEXCOORD_0:add(new Float32Array(uvList),'VEC2',5126,2),JOINTS_0:add(mergedJoints,'VEC4',5123,4),WEIGHTS_0:add(mergedWeights,'VEC4',5126,4)},indices:add(indices,'SCALAR',5125,1),material:face}];
   delete j.meshes[0].weights;
-  j.extras={...j.extras,victoria:true,chloeNeck214:{headShift:sculpt.headShift||null,neckBase:neck.y,bodyTop:neck.top,neckVertices:sculpt.groups.filter(g=>g===7).length,weldedRim:seamIds.size,crownMoved:sculpt.crownMoved,mergedVertices:pos.length/3}};
+  j.extras={...j.extras,victoria:true,chloeNeck230:{headShift:sculpt.headShift||null,neckBase:neck.y,bodyTop:neck.top,neckVertices:sculpt.groups.filter(g=>g===7).length,weldedRim:seamIds.size,crownMoved:sculpt.crownMoved,mergedVertices:pos.length/3}};
   const bytes=new Uint8Array(end);for(const item of chunks)bytes.set(item.bytes,item.at);
   j.buffers[0].byteLength=end;return encodeRigGLB(j,bytes).buffer;
 }
