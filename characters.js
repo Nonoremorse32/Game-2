@@ -22,6 +22,7 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expre
       segments: [node, ...chain].map(part => ({part, angle: B.Vector3.Zero(), speed: B.Vector3.Zero(),
         rest: (part.rotationQuaternion || B.Quaternion.Identity()).clone()}))};
   }).filter(Boolean);
+  const chloeHairMode = prefix==='player-'&&actor.metadata?.victoria===true ? (globalThis.__chloeHairReviewMode || 'static') : 'baseline';
   const hairDrive = B.Vector3.Zero();
   const headVelocity = B.Vector3.Zero();
   const previousHeadOffset = B.Vector3.Zero();
@@ -146,7 +147,7 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expre
     const vertical = B.Scalar.Clamp(acceleration.y, -45, 45);
     const stride = {run: 2.35, walk: 1.25, dance: 2.15, drag: .43, turnleft: .7, turnright: .7}[state] || 0;
     phase += dt * 2 * Math.PI * stride * cadence;
-    if (hair.length) {
+    if (hair.length && chloeHairMode!=='static') {
       const yaw = actor.rotation.y;
       const yawDelta = Math.atan2(Math.sin(yaw-lastYaw), Math.cos(yaw-lastYaw));
       lastYaw = yaw;
@@ -1361,7 +1362,8 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
   const joints = new Map((instance.skeletons[0]?.bones || []).map(b => [b.name.replace(prefix, ''), b.getTransformNode()]));
   const footPlant = plantedWalk && naturalWalkSpeed===null ? plantWalkingFeet(s, actor, joints) : null;
   const coverage=fixedBaseClothing(mount,actor,prefix,stature,fittedPartner);
-  const hairCollision=createBackHairCollision(mount,prefix);
+  const chloe=prefix==='player-'&&actor.metadata?.victoria===true;
+  const hairCollision=(!chloe||globalThis.__chloeHairReviewMode==='baseline')?createBackHairCollision(mount,prefix):null;
   return {
     setCoverage(on){coverage.set(on);},
     setModelTest(on){coverage.setModelTest?.(on);},
