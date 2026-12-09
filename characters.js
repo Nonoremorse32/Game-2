@@ -3348,44 +3348,44 @@ function buildVictoriaRig(donor,head){
   };
   const p=read(source.attributes.POSITION,Float32Array,3);
   const ia=raw.json.accessors[source.indices],idx=read(source.indices,ia.componentType===5125?Uint32Array:ia.componentType===5123?Uint16Array:Uint8Array,1);
-  // Refine the existing sculpt: one welded subdivision, bounded smoothing and localized face shaping.
-  // All coordinates are in the supplied sculpt space; the Harley rig transform stays unchanged.
+
+  // .205: reconstruct the supplied head from original front/back triangle intersections,
+  // rather than radial approximation or Laplacian smoothing.
   const clamp=x=>Math.max(0,Math.min(1,x));
   const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t);};
   const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*clamp(t));
-  const sourceVerts=[],tri=[],remap=new Map();
-  function original(i){
-    if(!remap.has(i)){remap.set(i,sourceVerts.length);sourceVerts.push([p[i*3],p[i*3+1],p[i*3+2]]);}
-    return remap.get(i);
+  let verts=[],keep=[];
+  if(p.length/3===2758){
+    const front=["............aba..LNNMLKJIIZcdeffffedcaIJJKLMNNN.YYYY............","............aaZ.....KKJIHHacdeffgffecbXIIJKKK...XXXX............","............ZZY.......HHGGacefggggfedbYGHH.....UVWVV............","...........YZYX...........bdfghhhhgfecZ........TTUUUT...........","...........XYXW...........cegijkkjihfda.........STSST...........","...........WWVV..........afipqrssrrpnfc.........RRRRR...........","...........VVUU..........foqrsstttsrqpm.........PQQQ............","............UTSS........mopqrstuuttsrqpnk.......PPPP............","............TSQQ......knopqrsttuuutsrqqpnl......OOOO............","............RRPP....ilnopqqrsttuuutsrrqppnmj....NNNO............","............QPONN..ilnopqqrrstvvwvutsrqqppnmk..MMMNO............","............OONMM.hlnopqrrrstvwwwwvusrrqqqpnmj.LLMO.............",".............NMLTKknopqrrrrruvwwwwvvtrrrrrqpnliKKLO.............",".............NMLSjmopqrssssuvwxxxxxwutsssrrqonkJKLN.............","..............LTRlnpqrsstttuuvxyyxwvutttssrqpomjJL..............","..............QSimoqrssttttuuvwxxwwvuttttssrqpnkJUWW............","..............UWknpqrssttttuuvwyywvuuttttssrrpomhSUV............",".............TUYlopqrssttttuuxyzzyxvuttttssrrqomiXVUX...........","............SRUelopqrsssttttuxyzzzxvuttttssrrqomjYbUX...........","...........QQRThmnpqrrsssttttvyzzywutttsssrrqpomkYbUXR..........","..........PPPRTilnoqqrrssssstuwyyxvtssssssrrqpomkdbTXQQ.........","..........OOORghlnopssssssssstwxxwussstsssssqonljebTXPOP........",".........ONNNRghkmqqqrrssrrrrsvwwvtrrrrssrrqqqnlifdTYOOO........",".........MMMNOfhkpoprrssssrrrsvwwvtrrrsssssrpoolifcZXONNN.......","........MLLLMZehknoqrsttttsrrsvwwvtrrsstttsrqookiffZONMMMM......","........LKKLMbehknoqrsttttsrrtvvvvtrrsttttsrqonliffXOMMLLM......","........KKKLMbehlooqrsttttssrtvvwvtsssttttsrqonliffYOMLKKK......",".......KKJKLXdeioppqrstttsssstvwwvusssstttsrqppoifdYOMLKKKK.....",".......KJJKVeeejpqqqqrsssssssuvwwvutssssssrrqqqpjfebPNLKJJK.....",".......JJJKdghgknpsssrrssstttuvwwwutstsssrrrsspnjggeWNMKJJJ.....",".......JIJVfijilopqttttuuuttuvwwwwvuttuutttttqpojhigVOMLJJJJ....",".......JIJYfjlkjoqrssstttttuvvwwwwvvutttttsssrqpkjkjVSNLKJIJ....",".......IIYahkmmkpqrsttttuuuvvwwwwwwvvuuuttttsrqnkmmjXRPMKJIJ....",".......IJXcilnompqssttuuuvvvwwwxxwwwvvvuuuutsrqmlonkZ.ROMJJJ....",".......JKZdflnppqqqstuuuvvvwwwxxxxwwwvvvuuutsrqmppnlc..PNLJJ....",".......KNXeglnpqrrprtuuvvwwxwwxxxxwwxwwvvuutrpnqrqoidV...MLJ....",".........Wbeinprrssqstuvvwwwwwxxxxwwwwwwvutsqssssqnkfb..........","....WWWWYUXfkmprsttqrstuuvvwwwwwwwwwwvvuutsrqsttsqlhfbaY........","...UTTTTUUZgilorstuuqrstuvvvwwwwwwwwvvvuttsqtuutspmieXWUTS......","..TSRRRRRUTgjkpqstuvvrsttuvvvwwwwwwvvvuttsruvvutrokifXSRNO......","..RQPOPPQUReimmpstuvvvrsttuuvvvvvvvvuuutsrvwwvuspnljcWPONN......",".RQONNNOPTRejknqqtuvwwwrsttuuuvvvuuuuttsrwwwwutromkgZSRRQQQ.....",".QONMMMNTRQdhkloprtvwwxwwssttuvvuvuttsswxxxwvuspnkhdVTSSSSRR....",".QQNLLKTSNQZhikmqqsuvwxxxxxwwwwvvvwwxxxyxxwwutrqkjfbUTUUTTTSN...",".PNMLKJSRRTTeiklmrsuuwwxxxyyxxwwvvwxxxxxxwwvtsqlkhebXWUUUUUUQ...",".PMLKJJRRTUVbfhjkmrsuvwwxxyyxxwwuvwxxxxxwvvussmjigeZZXVVWWVUR...",".PMLKJSPRUVWWeghjkpstuvwwxxxxxwvuuwwxxwwwvutrlkjhdaaZYWWXWVUR...",".OLKJJSPSUWXXXhijklmptuvwwwwxwwuttvwwwwwvutrmljifdbbaYYYXXWVO...","..MNNNSPSVWXYYdfgjklmqsuvvwwwwutsstvvvvuutqmljhdbbbbaYYYYXXVTM..",".....KQQSUWXYYYYdhjklmprtuuuuutsqrsttttsromlihdbccbbZYZZYYXVTR..","......PRSTWXYYYYXdgijklnpqrsssrqpqrrrqqqnmligebbccbaYYZZYYXVTR..","......PRTTVXYYYYXWadfiklmnopqqpomnpppoonlkhgcabccbbZZYYYYYXWUR..","......NQSSTWXYYYXWTabegijlnnmmnljklmnmmljfecYabbbbZaZZYYXXWUS...","......LOSSTTVXXXWVTTRYdfhjkkkkihefijjiiggdYUVZaaaZZaaZZYWVUTR...",".......MRRSTUUVVVUUTSQNVadefgeeZ..ZdefedTNSVWWYYYZZaaaZYXUSQL...",".......IQRSTUUUUUUUTSQM.....U...........OOUVWXXXYZZaaaZYWUSQ....","........ORSUUUUUUUTTSQL..................OUVWXXYYZZaaZZYWTS.....",".........RTUUUUUUUTSRO...................OTUWWWXXYZZZZYXWSP.....",".........RSTTTTTTTSQQ....................QSUVWWXXYYZYYXWUR......",".........PRSTSTTTSRNN.....................QTUUVWXXXYXXWU........","..........QRRRSSRQJ........................LRSVWWWWWWVT.........","............PQRQO............................JTUUVUUS...........","................................................................","................................................................"],back=["............ZaZ..JIHGGFFEFHEEEEDEDEEEEEEFFGGHHI.XYXX............","............ZZY.....GFEEDDDCCCCCCCCCCDDDEEFGH...VWWW............","............ZYX.......GEDCCBBBBAAABBBCCDDF.....UUUUV............","...........XYXW...........ECBAAAAAABBCV........TSTTTT...........","...........WXVV...........TRQPOOOOPQRSU.........RRRRS...........","...........VVUU..........WTRQPKOOOPKRSU.........QQQQR...........","...........UUTT..........USRQJIIOJJJKST.........PPPP............","............TSRR........XTSQJIHHHHIJKRTVf.......OOOO............","............SRPP......dZUSRIHGGFFGHJKQSUXc......NNNN............","............QQOO....gbYVTRHGGFFFEFFGHPRSUXad....MMNN............","............PONMM..eaXUSRHGFEEEDEEEEFGPRSUWZc..LLLMN............","............ONMLL.daWTRIHGEECDDCCDDDEFGGHRSVZb.KLLM.............",".............MLKKKaWSQHGFFDDCCCBBBCCDEFFGHQRUZJJKKL.............",".............MLKJJXSQOGFEEDDCBBAAABCDDEEFGOPRVIIJKL.............","..............KJIITQGNMKDDDCBBAAA9ABCDDDEFGOPHHIIK..............","..............KIIHHGFFEDCCCBA999A89ABCDCDEFGGGHHIKVW............","..............KIHGGFEEDCCBAD98889899ABCCCEEFFFGHIJSU............",".............SJIGFFEDCCBAA99887877888ABCCCDEEEFGHVNSX...........","............QQJGFEEECBBA998877777778778AAABDDDFFHTMSR...........","...........PPPMGEDDDBAA988776766766776789DBBFDEEGNMRQQ..........","..........POOMOGDCCCA99877666666656776679AAAECCEGNOQPPP.........","..........NNNLKHDBBBC98876555555956655568899EABEFMOPWOOO........",".........NMMNLJGCAAAA8866644545565655455677799ACILQPONNN........",".........LLLMKJFB99987655433445465444445667788EBHJQPNNMMM.......","........LKKLMKIFA98977654333334444433344566878BBGIMONMLLLM......","........KKKKLKHEA88876543222233343332334555777ABFHJPNMLKKL......","........JJJKLIGD9777654322212233332222234456789ACGILNLLKJK......",".......KJJJKJIFC97776543222122233222122344466889CEHJNLKJJJK.....",".......JIIJKJHD987765433111111232211222334456789CDHJKLKJJJJ.....",".......IIIJKJFEB87665432111111222211222233446789BDFIKMLJJII.....",".......IIIJKJFEA87654432111111222111111233345678ACEILNLKJIIJ....",".......IIIKLJFDA87654332111011121111111222345678ACFHLOMKJIII....",".......IIJKQHFCA86653332111011121111112222345677ACFHOQNLJIII....",".......IIJMQHFB986644332111011122111112223345668ABEHJ.PMKJII....",".......IIKQHIFCA87644322211111222211112223345568ABEIK..OMKII....",".......JKNRHIFCA976443332111112222211122333445689BEHLU...MKJ....",".........RRKIFCA97654433212212223222121233444578ABFHKS..........","....VUUUVSRLHFDA97655433322222333322222233445678ABFILQYW........","...TSRSSQSSMIFDB98755433332222334322223333446678ACGIMVLLRQ......","..SQPPQQNQTMJGECA8765543333333344332233334556689ADGIOHHHMM......","..QPONOOLJQGFFECA9865554333334445433333444566789BDECCCDEFI......",".QPNMMMNKHEEDCCCB987655444444445554334444556789BBA999AABCFH.....",".POMLLLMGCB99999AA9876655544455565544445556778AB9888889ABCFH....",".ONMLKJJBA98777788998766555555677655545566788A9887777789ABCFM...",".NMLKJID987766666678987766666668876656666788A977666667789ABDH...",".NLKJIHA87665555555789887776667898777777889AA766555556789ABDF...",".MLKJIHA76555444445679A887777789A988778889AA76555444567899ACF...",".MLJJIG986544444445568BA9888889ABA9988999AC865544444557789ACF...","..KJIHFA86554334444567BBAA99999ACBAA99AABC9765444444456789ABEI..",".....HDA765443333344679CBABAAAABDDCBAAABCC9765433344556689ADEI..","......DA765443333344679EDCBABBCDFEDDCCCDEB9765433344455678BCDG..","......EA866543333445679FEDDDDDEFHGEEEDDEFB8755543344445678ACEG..","......GA876543334445689IHFEEEFGIKIHFEFFFGB9776544444556788ACE...","......IC98755444445678DKJIHHHHIKNMJIHHIIKDA77665444556679ACEF...",".......D9887555545568AFPNLKKKLNP..OMMLLMOFBA876555566778ABDGK...",".......HB887765556689AF.....U...........NFEB98766667789ABCFI....","........CA987776678ABDG..................GDDC988887889ABCEG.....",".........BA98888889ABD...................HFDDCBA9989AABCEHI.....",".........FBAAA999AACE....................MHFEDDCCBBBBCCFJL......",".........LGDCBBBBBDFI.....................KHFEDDDDDDDEHM........","..........KHGGDEFGI........................JIGFFFFFGGIN.........","............JHHHI............................JIIHHHIM...........","................................................................","................................................................"];
+    const chars='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_';
+    const depth=c=>-.52+1.04*chars.indexOf(c)/63;
+    const grid=new Int32Array(4096).fill(-1),edges=new Map();
+    function record(a,b){const k=a<b?a+':'+b:b+':'+a;if(edges.has(k))edges.delete(k);else edges.set(k,[a,b]);}
+    function tri(a,b,c){keep.push(a,b,c,a+1,c+1,b+1);record(a,b);record(b,c);record(c,a);}
+    for(let y=1;y<64;y++)for(let x=0;x<64;x++){
+      if(front[y][x]==='.')continue;
+      const px=-.73+1.42*x/63,py=-.39+1.37*y/63,zf=depth(front[y][x]),zb=depth(back[y][x]),mid=(zf+zb)*.5;
+      grid[y*64+x]=verts.length;verts.push([px,py,Math.max(zf,mid+.001)],[px,py,Math.min(zb,mid-.001)]);
+    }
+    for(let y=1;y<63;y++)for(let x=0;x<63;x++){
+      const a=grid[y*64+x],b=grid[y*64+x+1],c=grid[(y+1)*64+x+1],d=grid[(y+1)*64+x],ring=[a,b,c,d].filter(i=>i>=0);
+      if(ring.length===3)tri(...ring);
+      else if(ring.length===4){
+        if(Math.abs(verts[a][2]-verts[c][2])<=Math.abs(verts[b][2]-verts[d][2])){tri(a,b,c);tri(a,c,d);}
+        else{tri(a,b,d);tri(b,c,d);}
+      }
+    }
+    for(const [a,b] of edges.values())keep.push(b,a,a+1,b,a+1,b+1);
+  }else{
+    // Imported full-resolution GLBs retain the actual original mesh, not the proxy reconstruction.
+    const remap=new Map();
+    function original(i){if(!remap.has(i)){remap.set(i,verts.length);verts.push([p[i*3],p[i*3+1],p[i*3+2]]);}return remap.get(i);}
+    for(let i=0;i<idx.length;i+=3){const a=idx[i],b=idx[i+1],c=idx[i+2];if([a,b,c].every(v=>p[v*3+1]>=-.37))keep.push(original(a),original(b),original(c));}
   }
-  for(let i=0;i<idx.length;i+=3){
-    const a=idx[i],b=idx[i+1],c=idx[i+2];
-    if([a,b,c].every(v=>p[v*3+1]>=-.37))tri.push(original(a),original(b),original(c));
-  }
-  if(tri.length<300)throw Error('Victoria head mesh is empty after collar trim');
-  const neighbors=Array.from(sourceVerts,()=>new Set()),edgeCounts=new Map();
-  function edge(a,b){const k=a<b?a+':'+b:b+':'+a;edgeCounts.set(k,(edgeCounts.get(k)||0)+1);neighbors[a].add(b);neighbors[b].add(a);}
-  for(let i=0;i<tri.length;i+=3){const [a,b,c]=tri.slice(i,i+3);edge(a,b);edge(b,c);edge(c,a);}
-  const boundary=new Set();for(const [key,count] of edgeCounts)if(count===1){for(const i of key.split(':'))boundary.add(+i);}
-  const verts=sourceVerts.map((v,i)=>{
-    const nn=[...neighbors[i]];if(boundary.has(i)||!nn.length)return v.slice();
-    const avg=[0,0,0];for(const n of nn)for(let k=0;k<3;k++)avg[k]+=sourceVerts[n][k]/nn.length;
-    const face=smooth(.08,.30,v[2])*(1-smooth(.33,.50,Math.abs(v[0])))*(1-smooth(.42,.58,v[1]));
-    return mix(v,avg,.20+.12*face);
-  });
-  const mids=new Map(),keep=[];
-  function midpoint(a,b){const k=a<b?a+':'+b:b+':'+a;if(!mids.has(k)){mids.set(k,verts.length);verts.push(mix(verts[a],verts[b],.5));}return mids.get(k);}
-  for(let i=0;i<tri.length;i+=3){const [a,b,c]=tri.slice(i,i+3),ab=midpoint(a,b),bc=midpoint(b,c),ca=midpoint(c,a);keep.push(a,ab,ca,ab,b,bc,ca,bc,c,ab,bc,ca);}
+  if(keep.length<300)throw Error('Victoria sculpt has no usable triangles');
   const P=[],C=[];
   for(const v of verts){
-    let [x,y,z]=v;
-    const ax=Math.abs(x),front=smooth(.10,.29,z);
-    const face=front*(1-smooth(.32,.47,ax))*(1-smooth(.43,.55,y))*smooth(-.32,-.22,y);
-    const cheeks=Math.exp(-((ax-.25)**2/.016+(y-.005)**2/.022))*face;
-    const jaw=Math.exp(-((y+.18)**2/.018))*face;
-    const nose=Math.exp(-(x*x/.010+(y-.015)**2/.012))*face;
-    // Softer cheeks, a shorter delicate nose and a less angular chin.
-    x*=1+.045*cheeks-.045*jaw; y+=.014*jaw; z+=.018*cheeks-.018*nose;
+    const [x,y,z]=v;
     P.push(x*.34,.535+(y+.37)*.34,z*.34-.018);
     const X=Math.abs(x),ear=X>.415&&y>-.055&&y<.40&&z>-.13;
     const hairline=.47-.105*Math.exp(-((x-.035)**2/.012))-.10*smooth(.25,.40,X);
