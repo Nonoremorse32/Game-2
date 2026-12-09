@@ -2216,6 +2216,104 @@ function smoothHarleyTorso(buffer){
   for(const i of [...moved]){const distance=Math.hypot(...cur[i].map((v,d)=>v-unique[i][d]));if(distance<1e-7){moved.delete(i);continue;}maxDisplacement=Math.max(maxDisplacement,distance);
     for(const v of members[i])for(let k=0;k<3;k++)P.set(v,k,cur[i][k]);
   }
+  // .194: reconstruct continuous cross-sectional envelopes from the .193
+  // surface, using joint-separated rings instead of additive sculpt masks.
+  // Keep the .193 pelvic width exactly: no new lateral displacement in the hip band.
+  const baseline194=cur.map(v=>v.slice());
+  const reconstructed194=baseline194.map(v=>v.slice());
+  const reconstructionCounts194={};
+  const ringStep194=.035;
+  const quantile194=(a,q)=>{
+    const s=a.slice().sort((x,y)=>x-y),k=(s.length-1)*q,l=Math.floor(k);
+    return s[l]+(s[Math.min(l+1,s.length-1)]-s[l])*(k-l);
+  };
+  const regions194=[
+    {name:'waist',lo:.005,hi:.205,rx:/^(Spine|Pelvis)/,strength:.56,cap:.012,select:(x,y,z)=>smooth((.185-Math.abs(x+.008))/.055)},
+    {name:'lateralPelvis',lo:-.19,hi:.12,rx:/^(Pelvis|Thigh|HipSoft)/,strength:.38,cap:.009,select:(x,y,z)=>band(Math.abs(x+.008),.10,.25,.04)},
+    {name:'upperBack',lo:.27,hi:.50,rx:/^(Spine|Neck|UpperArm)/,strength:.52,cap:.011,select:(x,y,z)=>smooth((.21-Math.abs(x+.008))/.05)*smooth((-.028-z)/.04)},
+    ...[-1,1].flatMap(side=>[
+      {name:'leg'+side,lo:-.86,hi:-.24,rx:/^(Thigh|Shin)/,strength:.65,cap:.014,select:(x,y,z)=>smooth((side*(x+.008)-.025)/.035),sample:(x,y,z)=>side*(x+.008)>.025},
+      {name:'arm'+side,lo:.025,hi:.47,rx:/^(UpperArm|Forearm)/,strength:.60,cap:.011,select:(x,y,z)=>smooth((side*(x+.008)-.14)/.06),sample:(x,y,z)=>side*(x+.008)>.14}
+    ])
+  ];
+  for(const region of regions194){
+    const samples=baseline194.map((v,i)=>({v,i,w:influence(i,region.rx)})).filter(({v:[x,y,z],w})=>w>.27&&y>region.lo-.055&&y<region.hi+.055&&(region.sample?region.sample(x,y,z):Math.abs(x+.008)<.24));
+    const rings=[];
+    for(let y=region.lo-ringStep194;y<=region.hi+ringStep194+.0001;y+=ringStep194){
+      const points=samples.filter(({v})=>Math.abs(v[1]-y)<.032).map(({v})=>v);
+      if(points.length<12){rings.push(null);continue;}
+      const xs=points.map(v=>v[0]),zs=points.map(v=>v[2]);
+      const left=quantile194(xs,.035),right=quantile194(xs,.965),back=quantile194(zs,.035),front=quantile194(zs,.965);
+      const cx=(left+right)/2,cz=(back+front)/2,rx=(right-left)/2,rz=(front-back)/2;
+      if(Math.min(rx,rz)<.008){rings.push(null);continue;}
+      rings.push({cx,cz,rx,rz});
+    }
+    // Fit the ring centerline and axes over a broad vertical neighbourhood.
+    // This retains each limb's natural stance and anatomical taper.
+    const fittedRings=rings.map((ring,i)=>{
+      if(!ring)return null;
+      const vals={cx:0,cz:0,rx:0,rz:0};let total=0;
+      for(let d=-2;d<=2;d++){
+        const q=rings[i+d];if(!q)continue;
+        const w=3-Math.abs(d);total+=w;
+        for(const k of Object.keys(vals))vals[k]+=w*q[k];
+      }
+      for(const k of Object.keys(vals))vals[k]/=total;
+      return vals;
+    });
+    let count=0;
+    for(const {v:[x,y,z],i,w} of samples){
+      if(pinned.has(i)||neighbors[i].size<3||y<=region.lo||y>=region.hi)continue;
+      const gate=region.select(x,y,z)*band(y,region.lo,region.hi,.05)*w;
+      if(gate<.035)continue;
+      const pos=(y-(region.lo-ringStep194))/ringStep194,lo=Math.floor(pos),t=pos-lo;
+      const a0=rings[lo],a1=rings[lo+1],b0=fittedRings[lo],b1=fittedRings[lo+1];
+      if(!a0||!a1||!b0||!b1)continue;
+      const interp=(a,b)=>Object.fromEntries(Object.keys(a).map(k=>[k,a[k]*(1-t)+b[k]*t]));
+      const a=interp(a0,a1),b=interp(b0,b1);
+      const u=(x-a.cx)/a.rx,v=(z-a.cz)/a.rz,rho=Math.hypot(u,v);
+      // A partial analytic envelope fit retains individual anatomical features,
+      // rather than forcing every cross-section into a perfect ellipse.
+      if(rho<.60||rho>1.55)continue;
+      const rhoTarget=.48*rho+.52,tx=b.cx+b.rx*u/rho*rhoTarget,tz=b.cz+b.rz*v/rho*rhoTarget;
+      let dx=(tx-x)*gate*region.strength,dz=(tz-z)*gate*region.strength;
+      const length=Math.hypot(dx,dz),scale=Math.min(1,region.cap/Math.max(1e-8,length));
+      dx*=scale;dz*=scale;
+      // Protect the actual .193 hip silhouette rather than using an estimated width.
+      if(y>=-.30&&y<=.15&&Math.abs(x+.008)<.25)dx=0;
+      reconstructed194[i][0]+=dx;reconstructed194[i][2]+=dz;
+      if(Math.hypot(dx,dz)>.0003)count++;
+    }
+    reconstructionCounts194[region.name]=count;
+  }
+  // Reject newly collapsed or inverted faces relative to both the original
+  // mesh and the verified-by-code .193 baseline. Back off only offending vertices.
+  const unsafe194=f=>{
+    const old=cross(...f.map(i=>baseline194[i])),next=cross(...f.map(i=>reconstructed194[i]));
+    const area=old.reduce((s,v)=>s+v*v,0);
+    return area>1e-18&&old.reduce((s,v,k)=>s+v*next[k],0)<.45*area;
+  };
+  for(let pass=0;pass<12;pass++){
+    const bad=new Set();
+    for(const f of faces)if(unsafe194(f))for(const i of f)bad.add(i);
+    if(!bad.size)break;
+    for(const i of bad)reconstructed194[i]=baseline194[i].map((v,k)=>v+.35*(reconstructed194[i][k]-v));
+  }
+  let reconstructedVertices194=0,maxReconstruction194=0,maxHipWidthDelta194=0;
+  if(!faces.some(unsafe194)){
+    cur=reconstructed194;
+    if(faces.some(unsafe))cur=baseline194;
+    else for(let i=0;i<cur.length;i++){
+      const d=Math.hypot(...cur[i].map((v,k)=>v-baseline194[i][k]));
+      if(baseline194[i][1]>=-.30&&baseline194[i][1]<=.15&&Math.abs(baseline194[i][0]+.008)<.25)
+        maxHipWidthDelta194=Math.max(maxHipWidthDelta194,Math.abs(cur[i][0]-baseline194[i][0]));
+      if(d<1e-7)continue;
+      reconstructedVertices194++;maxReconstruction194=Math.max(maxReconstruction194,d);
+      moved.add(i);formMask[i]=Math.max(formMask[i],.35);
+      for(const v of members[i])for(let k=0;k<3;k++)P.set(v,k,cur[i][k]);
+    }
+  }
+  console.info('Harley cross-section reconstruction 194',{reconstructionCounts194,reconstructedVertices194,maxReconstruction194,maxHipWidthDelta194});
   const normal=unique.map(()=>[0,0,0]),affected=new Set(moved);
   for(const i of moved)for(const k of neighbors[i])affected.add(k);
   for(const [i,k,l] of faces){
@@ -2235,8 +2333,8 @@ function smoothHarleyTorso(buffer){
   }
   a.min=[Infinity,Infinity,Infinity];a.max=[-Infinity,-Infinity,-Infinity];
   for(let i=0;i<a.count;i++)for(let k=0;k<3;k++){const x=P.get(i,k);a.min[k]=Math.min(a.min[k],x);a.max[k]=Math.max(a.max[k],x);}
-  globalThis.game2HarleyFormReport={vertices:moved.size,maxDisplacement,regionCounts,pelvicCounts,broadCounts,pinnedRims:pinned.size,unsafeTriangles:faces.filter(unsafe).length};
-  console.info('Harley form-first anatomy 193',globalThis.game2HarleyFormReport);
+  globalThis.game2HarleyFormReport={vertices:moved.size,maxDisplacement,regionCounts,pelvicCounts,broadCounts,pinnedRims:pinned.size,unsafeTriangles:faces.filter(unsafe).length,reconstructionCounts194,reconstructedVertices194,maxReconstruction194,maxHipWidthDelta194};
+  console.info('Harley cross-section anatomy 194',globalThis.game2HarleyFormReport);
   return encodeRigGLB(j,bin).buffer;
 }
 let harleyCandidateToken=0;
