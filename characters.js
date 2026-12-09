@@ -789,6 +789,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 function fixedBaseClothing(mount,actor,prefix,stature,fittedPartner=false){
   if(prefix==='third-'||prefix==='barbara-'||(prefix==='npc-'&&fittedPartner))return makeHarleyCostume(mount,prefix);
   const overlays=[],playerSwim=[];
+  const victoria=prefix==='player-'&&actor.metadata?.victoria===true;
   const playerOutfit=prefix==='player-';
   let fabric=null,swimFabric=null;
   const VK=B.VertexBuffer;
@@ -897,7 +898,7 @@ function fixedBaseClothing(mount,actor,prefix,stature,fittedPartner=false){
         layer.setVerticesData(VK.ColorKind,colors,false,4);
       }
       layer.isPickable=false;layer.setEnabled(true);
-      if(playerOutfit&&swimCut.length){
+      if(playerOutfit&&!victoria&&swimCut.length){
         if(!swimFabric){
           swimFabric=new B.PBRMaterial(prefix+'teal-swimwear',s);
           swimFabric.albedoColor=new B.Color3(1,1,1);swimFabric.metallic=0;swimFabric.roughness=.82;swimFabric.backFaceCulling=false;
@@ -922,7 +923,7 @@ function fixedBaseClothing(mount,actor,prefix,stature,fittedPartner=false){
     }
   }catch(error){console.warn('Fixed base clothing could not be created',prefix,error);for(const layer of playerSwim)layer.dispose();playerSwim.length=0;swimFabric?.dispose();swimFabric=null;if(!playerOutfit){for(const layer of overlays)layer.dispose();overlays.length=0;fabric?.dispose();fabric=null;}}
   function applyOutfit(){
-    const bikiniOn=playerOutfit&&playerSwim.length>0&&game2BikiniVisible;
+    const bikiniOn=playerOutfit&&!victoria&&playerSwim.length>0&&game2BikiniVisible;
     // The neutral opaque outfit replaces the colored swimsuit while toggled off.
     for(const layer of overlays)layer.setEnabled(!bikiniOn);
     for(const layer of playerSwim)layer.setEnabled(bikiniOn);
@@ -1807,7 +1808,7 @@ async function loadIvyPartner(buffer,persist=true){
     if(!character.joint('Hand.R')||!character.joint('Head')||!character.joint('HairTip.L'))throw Error('Fitted joints did not bind');
     owner.replacePartner(character,container);
     character=null;container=null;
-    statusLine.textContent='Jade (player) + Ivy ready · shared mechanics';
+    statusLine.textContent='Victoria (player) + Ivy ready · shared mechanics';
     if(persist)try{await savedPartner('put',buffer);}catch(e){console.warn('Ivy save failed',e);statusLine.textContent+=' · not saved on device';}
   }catch(e){console.error('Ivy import',e);if(token===partnerImportToken)statusLine.textContent='Ivy import failed · '+e.message;}
   finally{character?.dispose();container?.dispose();if(objectURL)URL.revokeObjectURL(objectURL);}
@@ -1849,7 +1850,7 @@ async function loadCharacters(url, custom = false) {
     if (token !== requestId) return;
     if (!container.meshes.some(m => m.getTotalVertices())) throw new Error('Empty model');
     for (let i = 0; i < 2; i++) {
-      instances.push(instantiateActor(container, actors[i], i ? 'npc-' : 'player-', custom));
+      instances.push(i ? instantiateActor(container, actors[i], 'npc-', custom) : victoriaPlaceholder(actors[i]));
     }
     activeCharacters?.dispose();
     for (const v of visuals) {
@@ -1887,7 +1888,7 @@ async function loadCharacters(url, custom = false) {
         instances[0]=character;playerContainer=asset;visuals[0]={parts:[],limbs:[],character};character.pose('idle');
         old?.dispose();oldAsset?.dispose();
       },
-      resetPlayer(){this.replacePlayer(instantiateActor(owned,actors[0],'player-',custom),null);},
+      resetPlayer(){void restoreVictoria(victoriaDonor,this);},
       replacePartner(character,asset){
         const old=instances[1],oldAsset=partnerContainer;
         instances[1]=character;partnerContainer=asset;
@@ -1898,7 +1899,7 @@ async function loadCharacters(url, custom = false) {
     };
     container = null;
     for (const actor of instances) actor.pose('idle');
-    statusLine.textContent = custom ? 'Imported character' : 'Jade ready · drag to orbit';
+    statusLine.textContent = 'Victoria · loading character setup';
     if(!custom){partnerRestoreStarted=false;partnerImportToken=0;void restoreIvy().then(restoreHarleyCandidate);}
   } catch (error) {
     instances.forEach(i => i.dispose());
@@ -1910,7 +1911,7 @@ async function loadCharacters(url, custom = false) {
 }
 document.getElementById('file').onchange = event => {
   const file = event.target.files[0];
-  if (file) loadCharacters(URL.createObjectURL(file), true);
+  if(file)void importVictoria(file);
   event.target.value = '';
 };
 
@@ -2595,7 +2596,8 @@ async function loadHarleyCandidate(buffer,persist=true){
     candidate=instantiateActor(asset,thirdRoot,'third-',true,false,true,stature,fit?.naturalStance === true,fit?.relaxedArms || false,fit?.groundedWalk === true,fit?.expressiveGait === true,fit?.plantedWalk === true);
     if(!candidate.joint('Hand.R')||!candidate.joint('Head')||!candidate.joint('HairTip.L'))throw Error('Candidate joints missing');
     owner.replaceThird(candidate,asset);candidate=null;asset=null;
-    statusLine.textContent='Jade (player) + Ivy + Harley ready';
+    statusLine.textContent='Victoria setup + Ivy + Harley ready';
+    void restoreVictoria(sculpted,owner);
     void restoreBarbara(sculpted,owner);
     if(persist||fitted!==buffer)try{await savedPartner('put',fitted,'harley-v2');}catch(e){statusLine.textContent+=' · not saved on device';}
   }finally{candidate?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
@@ -2606,7 +2608,7 @@ document.getElementById('harley-v2-file').onchange=async event=>{
 };
 document.getElementById('harley-v2-reset').onclick=async()=>{
   ++harleyCandidateToken;try{await savedPartner('put',false,'harley-v2');}catch(e){console.warn(e);}
-  activeCharacters?.removeThird?.();statusLine.textContent='Jade (player) + Ivy ready · Harley removed';
+  activeCharacters?.removeThird?.();statusLine.textContent='Victoria (player) + Ivy ready · Harley removed';
 };
 async function restoreHarleyCandidate() {
   const token = harleyCandidateToken, owner = activeCharacters;
@@ -3304,9 +3306,119 @@ async function restoreBarbara(donor,owner){
     character=instantiateActor(asset,barbaraRoot,'barbara-',true,true,true,1,fit.naturalStance===true,fit.relaxedArms||false,fit.groundedWalk===true,fit.expressiveGait===true);
     if(!character.joint('Head')||!character.joint('Hand.R'))throw Error('Barbara rig not bound');
     owner.replaceBarbara(character,asset);character=null;asset=null;
-    statusLine.textContent='Jade (player) + Ivy + Harley + Barbara ready';
+    statusLine.textContent='Victoria (player) + Ivy + Harley + Barbara ready';
     return true;
   }catch(e){console.warn('Barbara preview failed',e);if(owner===activeCharacters)statusLine.textContent='Cast ready · Barbara preview failed: '+e.message;return false;}
   finally{character?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
 }
+
+let victoriaHead=null,victoriaDonor=null,victoriaRevision=0;
+function victoriaMessage(message){
+  const e=document.getElementById('victoria-import-status');
+  if(e)e.textContent=message;
+}
+function victoriaPlaceholder(root){
+  root.metadata={...root.metadata,victoria:true};
+  const v=placeholder(root);
+  return {pose(){},joint(){return null;},setCoverage(){},setModelTest(){},setMaskWorn(){},
+    openHand(){},closeHand(){},chestCenters(){return [];},impactState(){return null;},kick(){return false;},
+    walkSpeed:1.17,dispose(){v.parts.forEach(p=>p.dispose());v.limbs.forEach(p=>p.dispose());}};
+}
+async function importVictoria(file){
+  try{
+    const head=await file.arrayBuffer();readRigGLB(head);
+    victoriaHead=head;
+    await savedPartner('put',head,'victoria-head').catch(e=>console.warn('Victoria local save failed',e));
+    if(victoriaDonor)await restoreVictoria(victoriaDonor,activeCharacters);
+    else victoriaMessage('Head selected · waiting for Harley rig');
+  }catch(e){victoriaMessage('Victoria import failed: '+e.message);}
+}
+function buildVictoriaRig(donor,head){
+  const {json:j,bin}=readRigGLB(donor),raw=readRigGLB(head);
+  const body=j.meshes[0].primitives.find(p=>j.materials[p.material]?.name==='Fitted body skin');
+  const source=raw.json.meshes?.[0]?.primitives?.[0];
+  const joint=j.skins[0].joints.findIndex(i=>j.nodes[i].name==='Head');
+  if(!body||!source||joint<0)throw Error('Victoria requires the Harley rig and head sculpt');
+  const read=(id,Type,width)=>{
+    const a=raw.json.accessors[id],v=raw.json.bufferViews[a.bufferView],n=Type.BYTES_PER_ELEMENT;
+    if(a.sparse)throw Error('Unsupported sculpt accessor');
+    const offset=(v.byteOffset||0)+(a.byteOffset||0),stride=v.byteStride||width*n,out=new Type(a.count*width);
+    for(let i=0;i<a.count;i++)out.set(new Type(raw.bin.buffer,raw.bin.byteOffset+offset+i*stride,width),i*width);
+    return out;
+  };
+  const p=read(source.attributes.POSITION,Float32Array,3);
+  const ia=raw.json.accessors[source.indices],idx=read(source.indices,ia.componentType===5125?Uint32Array:ia.componentType===5123?Uint16Array:Uint8Array,1);
+  const keep=[],map=new Int32Array(p.length/3).fill(-1),P=[],C=[];
+  const clamp=x=>Math.max(0,Math.min(1,x));
+  function vertex(i){
+    if(map[i]>=0)return map[i];
+    const x=p[i*3],y=p[i*3+1],z=p[i*3+2],k=P.length/3;map[i]=k;
+    P.push(x*.34,.535+(y+.37)*.34,z*.34-.018);
+    const hair=y>.65||z<-.10||Math.abs(x)>.47&&y>.40||Math.abs(x)>.28&&y<-.25;
+    const ear=Math.abs(x)>.43&&y>-.03&&y<.38&&z>-.02;
+    const eye=Math.hypot((Math.abs(x)-.23)/.145,(y-.10)/.16);
+    let col=hair&&!ear?[.018,.022,.032]:[.86,.59,.55];
+    if(ear)col=[.79,.29,.31];
+    if(!hair&&z>.19&&y>-.12&&y<.29&&eye<1)col=eye<.48?[.025,.029,.041]:eye<.70?[.13,.17,.23]:[.91,.89,.86];
+    else if(!hair&&z>.15){
+      const blush=.35*Math.exp(-((Math.abs(x)-.24)**2/.022+(y+.12)**2/.035));
+      col=[clamp(col[0]+blush*.13),clamp(col[1]-blush*.32),clamp(col[2]-blush*.22)];
+      if(Math.abs(x)<.12&&y<-.16&&y>-.23)col=[.67,.30,.34];
+    }
+    C.push(...col,1);return k;
+  }
+  for(let i=0;i<idx.length;i+=3){
+    const a=idx[i],b=idx[i+1],d=idx[i+2];
+    if([a,b,d].every(v=>p[v*3+1]>=-.37))keep.push(vertex(a),vertex(b),vertex(d));
+  }
+  if(keep.length<300)throw Error('Victoria head mesh is empty after collar trim');
+  const pos=new Float32Array(P),colors=new Float32Array(C),indices=new Uint32Array(keep),normals=new Float32Array(pos.length);
+  B.VertexData.ComputeNormals(pos,indices,normals);
+  const weights=new Float32Array(P.length/3*4),joints=new Uint16Array(weights.length);
+  for(let i=0;i<weights.length;i+=4){weights[i]=1;joints[i]=joint;}
+  const chunks=[{at:0,bytes:bin}];let end=bin.length;
+  function add(array,type,componentType,width,bounds=false){
+    const bytes=new Uint8Array(array.buffer,array.byteOffset,array.byteLength);
+    end=(end+3)&~3;const at=end;end+=bytes.length;chunks.push({at,bytes});
+    const bufferView=j.bufferViews.push({buffer:0,byteOffset:at,byteLength:bytes.length})-1;
+    const a={bufferView,componentType,type,count:array.length/width};
+    if(bounds){a.min=Array(width).fill(Infinity);a.max=Array(width).fill(-Infinity);for(let i=0;i<array.length;i++){const k=i%width;a.min[k]=Math.min(a.min[k],array[i]);a.max[k]=Math.max(a.max[k],array[i]);}}
+    return j.accessors.push(a)-1;
+  }
+  const face=j.materials.push({name:'Victoria opaque painted head',doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],metallicFactor:0,roughnessFactor:.75}})-1;
+  const suit=j.materials.push({name:'Victoria opaque base suit',doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[.055,.065,.085,1],metallicFactor:0,roughnessFactor:.95}})-1;
+  const clothes={...body,attributes:{...body.attributes},material:suit};
+  delete clothes.attributes.COLOR_0;delete clothes.targets;
+  j.meshes[0].primitives=[clothes,{attributes:{POSITION:add(pos,'VEC3',5126,3,true),NORMAL:add(normals,'VEC3',5126,3),COLOR_0:add(colors,'VEC4',5126,4),JOINTS_0:add(joints,'VEC4',5123,4),WEIGHTS_0:add(weights,'VEC4',5126,4)},indices:add(indices,'SCALAR',5125,1),material:face}];
+  delete j.meshes[0].weights;
+  j.extras={...j.extras,victoria:true};
+  const bytes=new Uint8Array(end);for(const item of chunks)bytes.set(item.bytes,item.at);
+  j.buffers[0].byteLength=end;return encodeRigGLB(j,bytes).buffer;
+}
+async function restoreVictoria(donor,owner){
+  if(!donor||!owner)return;
+  victoriaDonor=donor;const token=++victoriaRevision;let asset=null,character=null,url=null;
+  try{
+    const head=victoriaHead||await savedPartner('get',null,'victoria-head').catch(()=>null);
+    if(token!==victoriaRevision||owner!==activeCharacters)return;
+    if(!head){
+      victoriaMessage('Select Victoria’s supplied GLB to finish her first-time setup.');
+      document.getElementById('tv-imports').open=true;document.getElementById('hud').hidden=false;return;
+    }
+    victoriaMessage('Fitting Victoria…');
+    const rig=await loadRigAsset(harleyRigURL);
+    const fitted=buildVictoriaRig(donor,head),animated=attachHarleyClips(fitted,rig);
+    if(token!==victoriaRevision||owner!==activeCharacters)return;
+    url=URL.createObjectURL(new Blob([animated],{type:'model/gltf-binary'}));
+    asset=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');
+    if(token!==victoriaRevision||owner!==activeCharacters)return;
+    actors[0].metadata={...actors[0].metadata,victoria:true};
+    character=instantiateActor(asset,actors[0],'player-',true,false,true,1,true);
+    if(!character.joint('Head')||!character.joint('Hand.R')||!character.coverageCount)throw Error('Victoria rig or opaque coverage unavailable');
+    owner.replacePlayer(character,asset);character=null;asset=null;
+    victoriaMessage('Victoria ready · stored on this device');statusLine.textContent='Victoria ready';
+  }catch(e){console.warn('Victoria setup failed',e);victoriaMessage('Victoria setup failed: '+e.message);}
+  finally{character?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
+}
+
 loadCharacters('assets/character.glb');
