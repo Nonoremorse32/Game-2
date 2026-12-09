@@ -3522,8 +3522,18 @@ function sculptVictoriaTopology(p,idx,neck){
  // Preserve the jaw/neck opening exactly. Remove the old fused scalp and
  // every old tail component; replace with one connected, newly built hair mesh.
  const jaw=clip(h.faces,([x,y,z])=>Math.max(y+.275,Math.abs(x+.026)-.19,z-.19,-.11-z),0),jawRim=primary(jaw,0);
- // .218: keep the full original facial and skull surface. The previous
- // faceCut removed temples and upper forehead; no face clipping here.
+ // Remove old pointed side locks without cutting the forehead, nose, lips,
+ // or the welded neck opening. Keep the cut above the jaw and behind the cheeks.
+ const clean=clip(jaw.faces,([x,y,z])=>{
+  const side=Math.abs(x+.026),front=z;
+  const lowerSide=Math.max(y-.24,-.26-y,front-.285,.36-side);
+  return Math.max(lowerSide, .13-front);
+ },0);
+ // Only adopt a trim when the measured jaw attachment is intact.
+ if(jawRim.every(id=>clean.faces.some(tri=>tri.includes(id)))){
+  for(const loop of clean.loops)cap(clean.faces,loop,0);
+  jaw.faces=clean.faces;
+ }
  for(let g=1;g<faces.length;g++)faces[g]=[];
  // Continuous crown, swept fringe and nape. All circumferential seams share
  // indices. The two tail sockets are cut from this same surface.
@@ -3533,23 +3543,39 @@ function sculptVictoriaTopology(p,idx,neck){
  const skull=Array.from(new Set(jaw.faces.flat())).map(i=>verts[i]);
  const envelope=Array.from({length:segments},()=>new Float32Array(64));
  for(const [x,y,z] of skull){const dx=x-cx,dy=y-.39,dz=z+.025,angle=(Math.atan2(dx,dz)+TAU)%TAU,theta=Math.atan2(Math.hypot(dx,dz),dy),k=Math.floor(angle/TAU*segments)%segments,r=Math.min(63,Math.floor(theta/Math.PI*64)),rad=Math.hypot(dx,dy,dz);envelope[k][r]=Math.max(envelope[k][r],rad);}
- const shellRadius=(a,theta)=>{const k=Math.floor(((a+TAU)%TAU)/TAU*segments),r=Math.min(63,Math.floor(theta/Math.PI*64));let result=0;for(let j=-5;j<=5;j++)for(let q=-2;q<=2;q++)if(r+q>=0&&r+q<64)result=Math.max(result,envelope[(k+j+segments)%segments][r+q]);return result;};
+ // Smooth the measured silhouette before constructing the shell. The old
+ // max-per-bin field copied small bumps and made a corrugated crown.
+ const radii=Array.from({length:segments},()=>new Float32Array(64));
+ for(let k=0;k<segments;k++)for(let r=0;r<64;r++){
+  let m=.60;for(let j=-7;j<=7;j++)for(let q=-3;q<=3;q++)if(r+q>=0&&r+q<64)m=Math.max(m,envelope[(k+j+segments)%segments][r+q]);radii[k][r]=m;
+ }
+ const smoothR=Array.from({length:segments},()=>new Float32Array(64));
+ for(let k=0;k<segments;k++)for(let r=0;r<64;r++){
+  let total=0,w=0;for(let j=-12;j<=12;j+=2)for(let q=-4;q<=4;q++){const t=Math.max(0,Math.min(63,r+q)),weight=Math.exp(-j*j/65-q*q/7);total+=weight*radii[(k+j+segments)%segments][t];w+=weight;}smoothR[k][r]=total/w;
+ }
+ const shellRadius=(a,theta)=>{const v=((a+TAU)%TAU)/TAU*segments,k=Math.floor(v),f=v-k,y=Math.min(62.999,theta/Math.PI*64),r=Math.floor(y),t=y-r;return (smoothR[k][r]*(1-t)+smoothR[k][r+1]*t)*(1-f)+(smoothR[(k+1)%segments][r]*(1-t)+smoothR[(k+1)%segments][r+1]*t)*f;};
  let hairFaces=[],last=null;
- const pole=append([cx,1.015,-.025],0);
+ const pole=append([cx,1.035,-.025],0);
  for(let r=1;r<=rows;r++){
   const t=r/rows,ring=[];
   for(let k=0;k<segments;k++){
    const a=k*TAU/segments,front=Math.cos(a),side=Math.abs(Math.sin(a));
    const f=Math.max(0,front),rear=Math.max(0,-front);
-   const sweep=.10*Math.sin(a)*f;
-   const bang=.085*Math.cos(5*a+.65)*f*f+.030*Math.cos(11*a-.4)*f*f;
-   const edgeY=.10+.25*f-.20*rear-.055*side+sweep+bang;
+   const signed=a>Math.PI?a-TAU:a;
+   const sweep=.075*Math.sin(a)*f;
+   // Broad asymmetric side-swept fringe, with individually tapered ends.
+   const dips=[[-.72,.080,.16],[-.36,.115,.15],[.08,.135,.17],[.40,.088,.16],[.72,.057,.14]];
+   let bang=0;for(const [c,d,w] of dips)bang-=d*Math.exp(-Math.pow((signed-c)/w,2));
+   const edgeY=.15+.43*f-.22*rear-.10*side+sweep+bang*f;
    const theta=Math.acos(Math.max(-.95,Math.min(.95,(edgeY-.39)/.575)))*t;
-   const flow=a+.22*Math.sin(theta*1.8)*Math.sin(a)+.14*theta*f;
-   const broad=.020*Math.cos(10*flow+.55*theta)+.011*Math.cos(19*flow-1.8*theta);
-   const fine=.005*Math.cos(44*flow+2.2*theta)+.0025*Math.cos(83*flow-1.5*theta);
-   const relief=(broad+fine)*Math.sin(theta);
-   const baseRad=Math.max(.626,shellRadius(a,theta)+.050);
+   // Locks travel from the part towards the sides and nape, changing width
+   // and direction instead of repeating a constant pitch.
+   const flow=a+.30*Math.sin(theta*1.7)*Math.sin(a)+.30*theta*f+.075*Math.sin(3*a+theta);
+   const lock=.5+.5*Math.cos(9*flow+.7*Math.sin(2*flow+theta));
+   const broad=.027*Math.pow(lock,2.0)-.009+.012*Math.cos(17*flow-1.3*theta);
+   const fine=.0035*Math.cos(39*flow+2.2*theta)+.0018*Math.cos(77*flow-1.5*theta);
+   const relief=(broad+fine)*Math.pow(Math.sin(theta),.9);
+   const baseRad=Math.max(.633,shellRadius(a,theta)+.050);
    const rad=baseRad+relief;
    const X=cx+rad*Math.sin(theta)*Math.sin(a);
    const Y=.39+rad*Math.cos(theta);
@@ -3570,27 +3596,48 @@ function sculptVictoriaTopology(p,idx,neck){
   const origin=center(root),N=144,R=112;
   let prev=root;
   const path=t=>{
-   const reach=.23*(1-Math.exp(-t*15))+.12*Math.sin(t*TAU*1.25)+.09*Math.pow(t,5);
-   return [origin[0]+sign*reach,origin[1]-2.03*t+.09*Math.sin(Math.PI*t)*Math.exp(-t*7),origin[2]-.18*Math.sin(Math.PI*t*.75)-.045*Math.sin(t*TAU*1.1)];
+   const reach=.23*(1-Math.exp(-t*14))+.105*Math.sin(t*TAU*1.25)+.145*Math.pow(t,6);
+   return [origin[0]+sign*reach,origin[1]-2.03*t+.095*Math.sin(Math.PI*t)*Math.exp(-t*7)+.095*Math.pow(t,12),origin[2]-.19*Math.sin(Math.PI*t*.75)-.09*Math.sin(t*TAU*1.1)+.08*Math.pow(t,8)];
   };
   let phase=0,orientation=1;
   for(let r=1;r<=R;r++){
    const t=r/(R+1),mid=path(t),a0=path(Math.max(0,t-.004)),a1=path(Math.min(1,t+.004));
-   const dx=a1[0]-a0[0],dy=a1[1]-a0[1],len=Math.hypot(dx,dy)||1,ux=-dy/len,uy=dx/len;
-   // Tie is a shallow constriction, not a detached ring. Fuller wave lengths
-   // gradually taper to a curled point rather than a blunt end.
-   const tie=1-.38*Math.exp(-Math.pow((t-.085)/.036,2))+.10*Math.exp(-Math.pow((t-.085)/.044,2))*Math.cos((t-.085)*250);
-   const width=(.15+.080*Math.sin(Math.PI*Math.min(1,t*1.5))+.030*Math.sin(t*TAU*2))*tie*Math.pow(1-t,.37);
-   const depth=width*.83;
-   const point=a=>{const groove=1+.14*Math.cos(7*a+3*t)+.075*Math.cos(13*a-3*t)+.035*Math.cos(29*a+5*t)+.018*Math.cos(49*a-4*t);return [mid[0]+ux*width*groove*Math.cos(a),mid[1]+uy*width*groove*Math.cos(a),mid[2]+depth*groove*Math.sin(a)];};
+   const dx=a1[0]-a0[0],dy=a1[1]-a0[1],dz=a1[2]-a0[2],len=Math.hypot(dx,dy,dz)||1;
+   const tangent=[dx/len,dy/len,dz/len],sideLen=Math.hypot(dx,dy)||1,u=[-dy/sideLen,dx/sideLen,0];
+   const w=[tangent[1]*u[2]-tangent[2]*u[1],tangent[2]*u[0]-tangent[0]*u[2],tangent[0]*u[1]-tangent[1]*u[0]];
+   const tie=1-.31*Math.exp(-Math.pow((t-.085)/.043,2));
+   const width=(.165+.095*Math.sin(Math.PI*Math.min(1,t*1.42))+.022*Math.sin(t*TAU*2+.4))*tie*Math.pow(1-t,.40);
+   const depth=width*(.83+.09*Math.sin(t*TAU));
+   const point=a=>{const flow=a+.20*Math.sin(t*TAU)+.12*Math.sin(3*a+t*5),lock=.5+.5*Math.cos(6*flow+2.8*t);
+    const groove=1+.21*Math.pow(lock,2)-.085+.036*Math.cos(17*flow-3*t)+.018*Math.cos(37*flow+5*t);
+    return mid.map((v,k)=>v+groove*(u[k]*width*Math.cos(a)+w[k]*depth*Math.sin(a)));};
    if(r===1){
     const rr=sample(root,N);let best=Infinity;
     for(const dir of [-1,1])for(let k=0;k<N;k++){let e=0;for(let q=0;q<N;q++){const b=point((k+dir*q)*TAU/N);e+=distance(rr[q],b)**2;}if(e<best){best=e;phase=k*TAU/N;orientation=dir;}}
    }
-   const ring=Array.from({length:N},(_,q)=>append(point(phase+orientation*q*TAU/N),group));
+   const rootSample=sample(root,N),blend=Math.min(1,t/.075),ease=blend*blend*(3-2*blend);
+   const ring=Array.from({length:N},(_,q)=>{const v=point(phase+orientation*q*TAU/N);return append(v.map((x,k)=>rootSample[q][k]*(1-ease)+x*ease),group);});
    stitch(hairFaces,prev,ring);prev=ring;
   }
   const tip=append(path(1),group);for(let k=0;k<prev.length;k++)hairFaces.push([prev[(k+1)%prev.length],prev[k],tip]);
+  // Ruffled fabric scrunchie around the high tie, followed by a small
+  // three-dimensional bat ornament on its outward/front-facing surface.
+  const ag=8,tc=.085,at=path(tc),T=48,M=16,scr=[];
+  const p0=path(tc-.005),p1=path(tc+.005),d=p1.map((v,k)=>v-p0[k]),l=Math.hypot(...d),axis=d.map(v=>v/l),ul=Math.hypot(d[0],d[1]),su=[-d[1]/ul,d[0]/ul,0],sv=[axis[1]*su[2]-axis[2]*su[1],axis[2]*su[0]-axis[0]*su[2],axis[0]*su[1]-axis[1]*su[0]];
+  for(let i=0;i<T;i++){
+   const a=i*TAU/T,ring=[];const pleat=.012*Math.sin(12*a)+.006*Math.sin(24*a+.7);
+   for(let j=0;j<M;j++){const b=j*TAU/M,rad=.126+(.035+pleat)*Math.cos(b),axial=(.045+pleat*.55)*Math.sin(b);ring.push(append(at.map((v,k)=>v+rad*(su[k]*Math.cos(a)+sv[k]*Math.sin(a))+axis[k]*axial),ag));}
+   scr.push(ring);
+  }
+  for(let i=0;i<T;i++)stitch(hairFaces,scr[i],scr[(i+1)%T]);
+  // Bat silhouette: two pointed ears, raised wings and scalloped lower edge.
+  const outline=[[0,.088],[.027,.121],[.039,.062],[.081,.062],[.155,.109],[.205,.095],[.176,.027],[.176,-.026],[.125,.002],[.088,-.053],[.053,-.024],[0,-.079],[-.053,-.024],[-.088,-.053],[-.125,.002],[-.176,-.026],[-.176,.027],[-.205,.095],[-.155,.109],[-.081,.062],[-.039,.062],[-.027,.121]];
+  const bx=at[0]+sign*.025,by=at[1]+.012,bz=at[2]+.134;
+  const loops=[[-.028,.84],[-.012,1],[.018,1],[.036,.83]].map(([z,scale])=>outline.map(([x,y])=>append([bx+x*scale,by+y*scale,bz+z],ag)));
+  cap(hairFaces,[...loops[0]].reverse(),ag);
+  for(let i=1;i<loops.length;i++)stitch(hairFaces,loops[i-1],loops[i]);
+  cap(hairFaces,loops[loops.length-1],ag);
+
  }
  bridges.push(...hairFaces);
  // .214: align the complete head to the measured donor neck, then sculpt a
@@ -3676,10 +3723,10 @@ function buildVictoriaRig(donor,head){
   for(let v=0;v<sculpt.groups.length;v++){
     const i=v*3,x=sculpt.positions[i],y=sculpt.positions[i+1],z=sculpt.positions[i+2],g=sculpt.groups[v];
     P[i]=x*.34;P[i+1]=.535+(y+.37)*.34;P[i+2]=z*.34-.018;
-    C.set([.70,.70,.70,1],v*4);
+    C.set(g===8?[.43,.43,.43,1]:[.70,.70,.70,1],v*4);
     let a=joint,b=joint,t=0;
     if(g===7){a=neckJoint;b=joint;t=smooth((P[i+1]-neck.y)/.055);}
-    else if(g>0){
+    else if(g>0&&g!==8){
       const [root,mid,tip]=chains[g<=3?'R':'L'];
       const originalY=y-(sculpt.headShift?.[1]||0)/.34;
       if(originalY>-.20){a=joint;b=root;t=smooth((.41-originalY)/.61);}
