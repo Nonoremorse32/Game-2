@@ -2160,9 +2160,11 @@ function smoothHarleyTorso(buffer){
     if(frontThigh>.12)broadCounts.frontThigh++;
     if(lateralHip>.12)broadCounts.lateralHip++;
     if(innerThigh>.12)broadCounts.innerThigh++;
-    const regionalDx=side*(lateralHip*(.015*gauss(y,-.10,.13)-.007*gauss(y,-.35,.13))+.008*innerThigh-.005*frontThigh*gauss(a,.18,.07));
-    const regionalDy=.004*rearThigh*gauss(y,-.20,.08);
-    const regionalDz=-.014*pelvisRear-.013*rearThigh+.022*frontThigh*gauss(a,.115,.095);
+    // .193: athletic silhouette; retain only one third of .192's added hip width.
+    // Distribute thigh volume along the muscle belly with a gradual knee taper.
+    const regionalDx=side*(lateralHip*(.0045*gauss(y,-.10,.13)-.004*gauss(y,-.35,.13))+.003*innerThigh-.002*frontThigh*gauss(a,.18,.07));
+    const regionalDy=.002*rearThigh*gauss(y,-.20,.10);
+    const regionalDz=-.0045*pelvisRear-.008*rearThigh*gauss(y,-.29,.16)+.014*frontThigh*gauss(a,.115,.095)*gauss(y,-.27,.17);
     const dx=side*(hip*(.009*gauss(y,-.12,.13)-.007*gauss(y,-.29,.10))+shoulder*.006*gauss(a,.20,.075)*gauss(y,.405,.07))+waist*.0018*gauss(y,.10,.07);
     const dy=shoulder*.004*gauss(a,.18,.07)*Math.max(-1,Math.min(1,(.425-y)/.035));
     const dz=front*(.009*gauss(y,.083,.058)-.004*gauss(y,.155,.032))-back*.007*gauss(a,.135,.06)*gauss(y,.39,.065);
@@ -2204,7 +2206,7 @@ function smoothHarleyTorso(buffer){
   for(let i=0;i<cur.length;i++){
     const delta=cur[i].map((x,k)=>x-unique[i][k]),len=Math.hypot(...delta);
     if(len<1e-7){cur[i]=unique[i];continue;}
-    const maxDelta=pinned.has(i)?0:Math.max(.003*baseMask[i],.005*extraMask[i],.014*formMask[i],.021*pelvicFormMask[i],.042*broadFormMask[i]);
+    const maxDelta=pinned.has(i)?0:Math.max(.003*baseMask[i],.005*extraMask[i],.014*formMask[i],.021*pelvicFormMask[i], .028*broadFormMask[i]);
     cur[i]=unique[i].map((x,k)=>x+delta[k]*Math.min(1,maxDelta/len));if(maxDelta>0)moved.add(i);
   }
   const cross=(a,b,c)=>{const u=b.map((v,d)=>v-a[d]),w=c.map((v,d)=>v-a[d]);return [u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]];};
@@ -2234,7 +2236,7 @@ function smoothHarleyTorso(buffer){
   a.min=[Infinity,Infinity,Infinity];a.max=[-Infinity,-Infinity,-Infinity];
   for(let i=0;i<a.count;i++)for(let k=0;k<3;k++){const x=P.get(i,k);a.min[k]=Math.min(a.min[k],x);a.max[k]=Math.max(a.max[k],x);}
   globalThis.game2HarleyFormReport={vertices:moved.size,maxDisplacement,regionCounts,pelvicCounts,broadCounts,pinnedRims:pinned.size,unsafeTriangles:faces.filter(unsafe).length};
-  console.info('Harley form-first anatomy 192',globalThis.game2HarleyFormReport);
+  console.info('Harley form-first anatomy 193',globalThis.game2HarleyFormReport);
   return encodeRigGLB(j,bin).buffer;
 }
 let harleyCandidateToken=0;

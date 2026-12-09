@@ -57,7 +57,7 @@ def review(url, output, release):
             assert outfit["bottomConstruction"]=="single-fitted-shell" and outfit["count"]==3 and outfit["tailored"] and outfit["cuffs"]==2 and outfit["enabled"] and outfit["triangles"]>100 and outfit["skinned"] and outfit["reported"]==outfit["count"], outfit
             print("Harley outfit render geometry:", outfit, flush=True)
             anatomy = page.evaluate("globalThis.game2HarleyFormReport")
-            assert anatomy and anatomy["vertices"] > 100 and 0.001 < anatomy["maxDisplacement"] <= 0.042001 and anatomy["unsafeTriangles"] == 0, anatomy
+            assert anatomy and anatomy["vertices"] > 100 and 0.001 < anatomy["maxDisplacement"] <= 0.028001 and anatomy["unsafeTriangles"] == 0, anatomy
             assert all(n > 0 for n in anatomy["regionCounts"].values()), anatomy
             assert all(n > 0 for n in anatomy["pelvicCounts"].values()), anatomy
             assert all(n > 0 for n in anatomy["broadCounts"].values()), anatomy
