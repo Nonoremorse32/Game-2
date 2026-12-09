@@ -3809,19 +3809,19 @@ function buildVictoriaRig(donor,head){
    if(oldHair)return hair;
    let c=skin;
    if(Z>.30){
-    const cheek=gauss(A-.255,Y-.12,.105,.095),nose=gauss(X,Y-.18,.09,.08);
-    c=mix(c,blush,Math.min(.65,.48*cheek+.45*nose));
-    const eyeX=A-.215,eyeY=Y-.405;
-    const eyeD=Math.hypot(eyeX/.144,eyeY/.104);
-    if(eyeD<1.04&&Z>.35){
+    const cheek=gauss(A-.255,Y-.075,.105,.085),nose=gauss(X,Y-.014,.075,.065);
+    c=mix(c,blush,Math.min(.65,.48*cheek+.28*nose));
+    const eyeX=A-.228,eyeY=Y-.269;
+    const eyeD=Math.hypot(eyeX/.143,eyeY/.112);
+    if(eyeD<1.04&&Z>.29){
       const irisD=Math.hypot(eyeX/.085,(eyeY+.004)/.087);
       c=mix(white,brow,smooth((eyeD-.91)/.12));
       if(irisD<1){c=mix(iris,irisDark,smooth((irisD-.78)/.22));if(irisD<.46)c=mix(pupil,c,smooth((irisD-.39)/.07));}
       if(gauss(eyeX+.026,eyeY-.032,.017,.015)>.48&&irisD<.85)c=white;
     }
-    const arch=.555+.025*(1-((A-.22)/.13)**2);
+    const arch=.446+.026*(1-((A-.22)/.13)**2);
     if(A>.085&&A<.35&&Math.abs(Y-arch)<.018*(1-.35*Math.abs(A-.22)/.135))c=brow;
-    const mouthY=-.005+.095*Math.pow(A/.18,2);
+    const mouthY=-.073+.060*Math.pow(A/.18,2);
     const mouthWidth=.173,dy=Y-mouthY;
     if(A<mouthWidth&&Math.abs(dy)<.026*Math.pow(1-(A/mouthWidth)**2,.55))c=mix(lip,lipLight,smooth((.010-dy)/.025)*.5);
    }
