@@ -3521,7 +3521,7 @@ function sculptVictoriaTopology(p,idx,neck){
  const bridges=[];
  // Preserve the jaw/neck opening exactly. Remove the old fused scalp and
  // every old tail component; replace with one connected, newly built hair mesh.
- const jaw=clip(h.faces,([x,y,z])=>y+.275-Math.min(.055,Math.max(0,z-.19)*.35),0),jawRim=primary(jaw,0);
+ const jaw=clip(h.faces,([x,y,z])=>y+.32+Math.min(.045,Math.max(0,z-.19)*.15),0),jawRim=primary(jaw,0);
  // Remove old pointed side locks without cutting the forehead, nose, lips,
  // or the welded neck opening. Keep the cut above the jaw and behind the cheeks.
  const clean=clip(jaw.faces,([x,y,z])=>{
@@ -3701,7 +3701,7 @@ function sculptVictoriaTopology(p,idx,neck){
  // .214: align the complete head to the measured donor neck, then sculpt a
  // fresh petite neck. All head and hair vertices retain their relative shape.
  const jc=center(jawRim);
- const headShift=[neck.cx-jc[0]*.34,neck.y+.010-(.535+(jc[1]+.37)*.34),neck.cz-(jc[2]*.34-.018)];
+ const headShift=[neck.cx-jc[0]*.34,neck.y+.045-(.535+(jc[1]+.37)*.34),neck.cz-(jc[2]*.34-.018)];
  // Sculpt rear crown and side roots without moving the face-facing vertices.
  const ss=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
  let crownMoved=0;
@@ -3711,8 +3711,8 @@ function sculptVictoriaTopology(p,idx,neck){
  const hairPaintEnd=verts.length;
  const base=neck.rim.map(v=>append([v[0]/.34,(v[1]-.535)/.34-.37,(v[2]+.018)/.34],7));
  // The complete Harley neck is already present in the copied body.
- // Only fit Chloe's cut jaw boundary to its upper rim. No neck loft,
- // replacement cylinder, rings or previous custom neck survive.
+ // Join the trimmed jaw to the preserved Harley rim with a short visible
+ // upper-neck transition. The donor neck vertices remain untouched.
  const a=jawRim,ca=center(a),cb=center(base),n=a.length;
  let b=[...base].reverse(),best=Infinity,chosen=b;
  const ta=sample(a,64);
@@ -3724,11 +3724,11 @@ function sculptVictoriaTopology(p,idx,neck){
  }
  b=chosen;
  const rimSample=sample(b,n);
- // Fit only the cut boundary of Chloe's head, just above the original
- // neck. Preserve the visible face and all original Harley neck vertices.
+ // Lift the trimmed jaw boundary by 0.0357 rig units above the donor rim.
+ // The stitched transition is the upper neck; keep the original Harley neck.
  for(let i=0;i<n;i++){
   const v=verts[a[i]],to=rimSample[i];
-  v[0]=to[0];v[1]=to[1]+.012;v[2]=to[2];
+  v[0]=to[0];v[1]=to[1]+.105;v[2]=to[2];
  }
  stitch(jaw.faces,a,b);
  faces[0]=jaw.faces;
@@ -3923,7 +3923,7 @@ function buildVictoriaRig(donor,head){
   clothes.attributes.COLOR_0=add(costumeColors,'VEC4',5126,4);delete clothes.targets;
   j.meshes[0].primitives=[{attributes:{POSITION:add(pos,'VEC3',5126,3,true),NORMAL:add(normals,'VEC3',5126,3),COLOR_0:add(colors,'VEC4',5126,4),TEXCOORD_0:add(new Float32Array(uvList),'VEC2',5126,2),JOINTS_0:add(mergedJoints,'VEC4',5123,4),WEIGHTS_0:add(mergedWeights,'VEC4',5126,4)},indices:add(indices,'SCALAR',5125,1),material:face}];
   delete j.meshes[0].weights;
-  j.extras={...j.extras,victoria:true,chloeNeck232:{source:'unchanged Harley body and original neck',customNeckVertices:0,headShift:sculpt.headShift||null,neckBase:neck.y,bodyTop:neck.top,neckVertices:sculpt.groups.filter(g=>g===7).length,weldedRim:seamIds.size,crownMoved:sculpt.crownMoved,mergedVertices:pos.length/3}};
+  j.extras={...j.extras,victoria:true,chloeNeck233:{source:'unchanged Harley body and original neck',customNeckVertices:0,headShift:sculpt.headShift||null,neckBase:neck.y,bodyTop:neck.top,neckVertices:sculpt.groups.filter(g=>g===7).length,weldedRim:seamIds.size,crownMoved:sculpt.crownMoved,mergedVertices:pos.length/3}};
   const bytes=new Uint8Array(end);for(const item of chunks)bytes.set(item.bytes,item.at);
   j.buffers[0].byteLength=end;return encodeRigGLB(j,bytes).buffer;
 }
