@@ -430,6 +430,8 @@ function plantWalkingFeet(scene, actor, joints) {
 // cloning a body mesh or reusing its index buffer. Interpolate skin weights at
 // the garment's cut edges so the new vertices follow the same rig.
 function makeHarleyCostume(mount,prefix){
+  const sharedSwim=prefix==='npc-'||prefix==='barbara-';
+  const garmentOwner=prefix==='npc-'?'ivy':prefix==='barbara-'?'barbara':'harley';
   // Independently tessellated sewing panels. The source body is a fitting
   // surface only; none of its faces or index ranges become garment faces.
   const VK=B.VertexBuffer,layers=[],materials=[],cuffs=[];
@@ -440,7 +442,8 @@ function makeHarleyCostume(mount,prefix){
   const p=source.getVerticesData(VK.PositionKind),j=source.getVerticesData(VK.MatricesIndicesKind),w=source.getVerticesData(VK.MatricesWeightsKind);
   if(!p||!j||!w)throw Error('Harley costume fitting attributes missing');
   const bones=source.skeleton.bones,names=new Map(bones.map((b,i)=>[b.getIndex()>=0?b.getIndex():i,b.name]));
-  const red=[.60,.012,.027],blue=[.015,.105,.53],redTrim=[.76,.028,.043],blueTrim=[.028,.18,.70];
+  const palette=prefix==='npc-'?[[.06,.38,.15],[.06,.38,.15],[.12,.55,.23],[.12,.55,.23]]:prefix==='barbara-'?[[.37,.14,.53],[.37,.14,.53],[.53,.25,.70],[.53,.25,.70]]:[[.60,.012,.027],[.015,.105,.53],[.76,.028,.043],[.028,.18,.70]];
+  const [red,blue,redTrim,blueTrim]=palette;
   const tau=2*Math.PI,cx=-.008,cz=-.015,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const rows=[];
   for(let i=0;i<p.length/3;i++){
@@ -522,7 +525,7 @@ function makeHarleyCostume(mount,prefix){
       if(source.rotationQuaternion)mesh.rotationQuaternion=source.rotationQuaternion.clone();else mesh.rotation.copyFrom(source.rotation);
       const data=new B.VertexData();data.positions=P;data.normals=N;data.colors=C;data.indices=I;data.matricesIndices=J;data.matricesWeights=W;data.applyToMesh(mesh);
       mesh.skeleton=source.skeleton;mesh.numBoneInfluencers=4;mesh.material=mat;mesh.useVertexColors=true;mesh.hasVertexAlpha=false;mesh.isPickable=false;mesh.alwaysSelectAsActiveMesh=true;
-      mesh.metadata={wardrobeItem:{id:'harley-'+name,slot,fitProfile:'harley-swim-v15',fabricThickness:.003,layer:0,transferable:true,collectible:true,category:'swimwear',futureLoot:true},tailoredPanels:true,construction:name==='bikini-bottom'?'single-fitted-shell':'tailored-panel'};
+      mesh.metadata={wardrobeItem:{id:garmentOwner+'-'+name,slot,fitProfile:garmentOwner+'-swim-v15',fabricThickness:.003,layer:0,transferable:true,collectible:true,category:'swimwear',futureLoot:true},tailoredPanels:true,construction:name==='bikini-bottom'?'single-fitted-shell':'tailored-panel'};
       mesh.setEnabled(true);layers.push(mesh);materials.push(mat);
       console.info('Harley tailored swimwear 183',{name,vertices:P.length/3,triangles:I.length/3,hemVertices:seam.size});
     }
@@ -657,6 +660,11 @@ function makeHarleyCostume(mount,prefix){
   for(const f of sewn)bottom.tri(...f.map(i=>remap.get(i)));
   console.info('Swimwear bottom 183',{construction:'single fitted shell',junction,triangles:sewn.length,discarded:fitFaces.length-sewn.length,components:components.size});
   bottom.finish('bikini-bottom','base-bottom');
+  // Shared-body partners use only the independent two-piece swimwear, not Harley's accessories or the legacy dark base overlay.
+  if(sharedSwim){
+    const show=()=>{for(const mesh of layers)mesh.setEnabled(true);};
+    return {set:show,setModelTest:show,dispose(){for(const mesh of layers)mesh.dispose();for(const mat of materials)mat.dispose();},count:layers.length};
+  }
   // Knee-high knit socks: fit a separate closed shell to the feet and
   // lower legs, clipping at the cuff in bind space and retaining skin weights.
   const socks=makeBuilder(),skinN=source.getVerticesData(VK.NormalKind),skinI=source.getIndices();
@@ -777,8 +785,8 @@ function addHarlequinPickupUI(){
   anchor.after(panel);document.addEventListener('game2-clothing-settings',render);render();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',addHarlequinPickupUI,{once:true});else addHarlequinPickupUI();
-function fixedBaseClothing(mount,actor,prefix,stature){
-  if(prefix==='third-')return makeHarleyCostume(mount,prefix);
+function fixedBaseClothing(mount,actor,prefix,stature,fittedPartner=false){
+  if(prefix==='third-'||prefix==='barbara-'||(prefix==='npc-'&&fittedPartner))return makeHarleyCostume(mount,prefix);
   const overlays=[];
   let fabric=null;
   const VK=B.VertexBuffer;
@@ -1193,7 +1201,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
   const animateSecondary = secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expressiveGait);
   const joints = new Map((instance.skeletons[0]?.bones || []).map(b => [b.name.replace(prefix, ''), b.getTransformNode()]));
   const footPlant = plantedWalk && naturalWalkSpeed===null ? plantWalkingFeet(s, actor, joints) : null;
-  const coverage=fixedBaseClothing(mount,actor,prefix,stature);
+  const coverage=fixedBaseClothing(mount,actor,prefix,stature,fittedPartner);
   return {
     setCoverage(on){coverage.set(on);},
     setModelTest(on){coverage.setModelTest?.(on);},
