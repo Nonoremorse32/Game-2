@@ -3552,28 +3552,46 @@ function sculptVictoriaTopology(p,idx,neck){
  // No artificial spherical minimum radius, which caused the bowl shape.
  const grid=Array.from({length:segments},(_,k)=>Array.from({length:97},(_,r)=>surface(k*TAU/segments,r*Math.PI/96)));
  const exactAt=(a,t)=>{const k=((a/TAU*segments)%segments+segments)%segments,i=Math.floor(k),u=k-i,q=Math.min(95.999,t/Math.PI*96),j=Math.floor(q),v=q-j;return (grid[i][j]*(1-v)+grid[i][j+1]*v)*(1-u)+(grid[(i+1)%segments][j]*(1-v)+grid[(i+1)%segments][j+1]*v)*u;};
- const fit=(a,t)=>{let sum=0,total=0;for(let k=-3;k<=3;k++)for(let j=-2;j<=2;j++){const w=Math.exp(-k*k/5-j*j/3);sum+=w*exactAt(a+k*TAU/segments,Math.max(0,Math.min(Math.PI,t+j*Math.PI/96)));total+=w;}return Math.max(exactAt(a,t)+.008,sum/total+.010);};
+ // Broad, continuous fit; never transfer the fine bumps of the old scalp.
+ const fit=(a,t)=>{let sum=0,total=0;for(let k=-12;k<=12;k+=3)for(let j=-6;j<=6;j+=2){const w=Math.exp(-k*k/60-j*j/15);const q=exactAt(a+k*TAU/segments,Math.max(0,Math.min(Math.PI,t+j*Math.PI/96)));sum+=w*q;total+=w;}return sum/total;};
+ const edgeAt=a=>{const front=Math.max(0,Math.cos(a)),rear=Math.max(0,-Math.cos(a)),side=Math.abs(Math.sin(a)),signed=wrap(a);
+  let fringe=0;for(const [c,dep,w] of [[-.78,.10,.21],[-.38,.16,.22],[.04,.18,.21],[.46,.11,.18],[.80,.06,.15]])fringe+=dep*Math.exp(-Math.pow(wrap(signed-c)/w,2));
+  const edgeY=.40+.25*front-.48*rear+.065*side+.10*Math.sin(a)*front-fringe*front;
+  return Math.acos(Math.max(-.97,Math.min(.97,(edgeY-.39)/.575)));
+ };
+ const radiusAt=(a,theta)=>{const dx=Math.sin(theta)*Math.sin(a),dy=Math.cos(theta),dz=Math.sin(theta)*Math.cos(a),front=Math.max(0,Math.cos(a)),rear=Math.max(0,-Math.cos(a)),t=Math.min(1,theta/edgeAt(a));
+  const flow=a+.54*Math.sin(theta*1.7)*Math.sin(a)+.76*theta*front+.12*Math.sin(2*a)*rear;
+  let ridge=0;for(const [c,w,h] of locks)ridge+=h*Math.exp(-Math.pow(wrap(flow-c)/w,2));
+  const detail=ridge*Math.pow(Math.sin(theta),.85)*(1-.70*Math.pow(t,10))+.0018*Math.cos(39*flow+2*theta)*Math.sin(theta);
+  const ell=1/Math.hypot(dx/.505,dy/.53,dz/(dz>0?.56:.475));
+  const root=Math.exp(-Math.pow((Math.abs(dx)-.87)/.22,2)-Math.pow((dy-.24)/.27,2)-Math.pow((dz+.22)/.36,2));
+  return Math.max(ell,fit(a,theta)+.010)+detail+.012*root;
+ };
  // Swept locks have unequal widths, curved trajectories, feathered tips.
  const locks=[[-2.88,.16,.013],[-2.44,.18,.017],[-1.98,.20,.017],[-1.54,.15,.016],[-1.03,.20,.018],[-.59,.14,.024],[-.22,.12,.025],[.13,.15,.023],[.49,.16,.020],[.91,.18,.017],[1.43,.19,.019],[1.93,.19,.017],[2.42,.18,.017],[2.92,.14,.014]];
  let hairFaces=[],last=null;
- const pole=append([cx,.39+fit(0,0)+.003,-.025],0);
+ // Fair ONLY old hair/scalp points underneath the replacement crown.
+ // Leave the face and neck coordinates byte-identical to the .219 base.
+ // The thin replacement is a real surface with room for the original head,
+ // not a minimum-radius shell that gets thicker to hide defects.
+ const protectedRim=new Set(jawRim);
+ for(const i of new Set(jaw.faces.flat())){
+  if(protectedRim.has(i))continue;
+  const v=verts[i],dx=v[0]-cx,dy=v[1]-.39,dz=v[2]+.025,rad=Math.hypot(dx,dy,dz);
+  if(rad<.01)continue;
+  const theta=Math.atan2(Math.hypot(dx,dz),dy),az=Math.atan2(dx,dz),edge=edgeAt(az);
+  // No changes to the face: the visible front cheek/eye/nose/lip surface
+  // is outside this strictly upper/rear hair-only region.
+  if(theta>edge-.035 || (v[2]>.25&&v[1]<.49))continue;
+  const limit=radiusAt(az,theta)-.018;
+  if(rad>limit){const q=limit/rad;v[0]=cx+dx*q;v[1]=.39+dy*q;v[2]=-.025+dz*q;}
+ }
+ const pole=append([cx,.39+radiusAt(0,0),-.025],0);
  for(let r=1;r<=rows;r++){
   const t=r/rows,ring=[];
   for(let k=0;k<segments;k++){
-   const a=k*TAU/segments,front=Math.max(0,Math.cos(a)),rear=Math.max(0,-Math.cos(a)),side=Math.abs(Math.sin(a)),signed=wrap(a);
-   // Expose the temples, sweep across the forehead and retain the long nape.
-   let fringe=0;for(const [c,dep,w] of [[-.78,.15,.15],[-.43,.18,.18],[-.04,.20,.17],[.35,.14,.15],[.72,.11,.12]])fringe+=dep*Math.exp(-Math.pow(wrap(signed-c)/w,2));
-   const edgeY=.40+.24*front-.53*rear+.045*side+.11*Math.sin(a)*front-fringe*front;
-   const theta=Math.acos(Math.max(-.97,Math.min(.97,(edgeY-.39)/.575)))*t;
-   const flow=a+.53*Math.sin(theta*1.7)*Math.sin(a)+.68*theta*front+.12*Math.sin(2*a)*rear;
-   let ridge=0;for(const [c,w,h] of locks)ridge+=h*Math.exp(-Math.pow(wrap(flow-c)/w,2));
-   const relief=ridge*Math.pow(Math.sin(theta),.85)*(1-.65*Math.pow(t,10));
-   const fine=.002*Math.cos(39*flow+2*theta)*Math.sin(theta);
-   // Maintain the old root geometry locally, so the bat ties and tails
-   // continue to meet the crown without changing the face or neck.
+   const a=k*TAU/segments,theta=edgeAt(a)*t,rad=radiusAt(a,theta);
    const dx=Math.sin(theta)*Math.sin(a),dy=Math.cos(theta),dz=Math.sin(theta)*Math.cos(a);
-   const nearRoot=Math.exp(-Math.pow((Math.abs(dx)-.87)/.22,2)-Math.pow((dy-.24)/.27,2)-Math.pow((dz+.22)/.36,2));
-   const rad=Math.max(.40,fit(a,theta))+relief+fine+.018*nearRoot;
    ring.push(append([cx+rad*dx,.39+rad*dy,-.025+rad*dz],0));
   }
   if(!last){for(let k=0;k<segments;k++)hairFaces.push([pole,ring[k],ring[(k+1)%segments]]);}
