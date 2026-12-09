@@ -985,13 +985,27 @@ function makeBathroomSplash(){
  const drops=Array.from({length:18},(_,i)=>{
   const mesh=B.MeshBuilder.CreateSphere('bathroom ground splash '+i,{diameter:.026,segments:5},s);mesh.parent=root;mesh.material=dropMat;mesh.isPickable=false;mesh.setEnabled(false);return mesh;
  });
- return {root,puddle,drops};
+ // Independent world-space effect above the wet patch, not attached to the avatar.
+ const jets=Array.from({length:12},(_,i)=>{
+   const mesh=B.MeshBuilder.CreateSphere('bathroom ambient downward water '+i,{diameter:.026,segments:6},s);
+   mesh.parent=root;mesh.material=dropMat;mesh.isPickable=false;mesh.setEnabled(false);return mesh;
+ });
+ return {root,puddle,drops,jets};
 }
 function updateBathroomSplash(t){
  const fx=bathroomSplash;if(!fx)return;
  const fill=bathroomSmooth((t-1.85)/6.0);
  fx.puddle.scaling.set(.012+.29*fill,.012+.22*fill,1);
  fx.puddle.setEnabled(t>=1.85);
+ for(let i=0;i<fx.jets.length;i++){
+   const mesh=fx.jets[i],start=1.85+i*.031;
+   const active=t>=start&&t<7.9;mesh.setEnabled(active);
+   if(!active)continue;
+   const phase=((t-start)%.36)/.36;
+   const spread=.012+.024*phase;
+   mesh.position.set(Math.sin(i*2.399)*spread,.012+.27*(1-phase*phase),Math.cos(i*2.399)*spread);
+   mesh.scaling.set(.68,1.25+.85*phase,.68);
+ }
  for(let i=0;i<fx.drops.length;i++){
   const mesh=fx.drops[i],start=1.85+i*.049;
   const active=t>=start&&t<7.9;mesh.setEnabled(active);
