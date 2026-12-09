@@ -51,12 +51,10 @@ def review(url, output, release):
         if release.get("victoriaHeadPath"):
             import base64
             for mode in ("static", "baseline", "no-contact"):
-                check = page
-                if mode != "static":
-                    check = browser.new_page(viewport={"width": 760, "height": 760}, device_scale_factor=1)
-                    check.add_init_script(f"globalThis.__chloeHairReviewMode = {json.dumps(mode)}")
-                    check.goto(url, wait_until="domcontentloaded")
-                    expect(check.locator("#status")).to_contain_text("Chloe ready", timeout=60000)
+                check = browser.new_page(viewport={"width": 760, "height": 760}, device_scale_factor=1)
+                check.add_init_script(f"globalThis.__chloeHairReviewMode = {json.dumps(mode)}")
+                check.goto(url, wait_until="domcontentloaded")
+                expect(check.locator("#status")).to_contain_text("Chloe ready", timeout=60000)
                 frames = check.evaluate("""() => {
                   const original=s.activeCamera, actor=actors[0], character=visuals[0].character;
                   const enabled=actors.map(a=>a.isEnabled());
@@ -84,8 +82,7 @@ def review(url, output, release):
                 }""")
                 for name, encoded in frames.items():
                     (output / f"chloe-{mode}-{name}.png").write_bytes(base64.b64decode(encoded))
-                if check is not page:
-                    check.close()
+                check.close()
         if release.get("victoriaHeadPath"):
             victoria = page.evaluate("""() => {
               const c=visuals[0]?.character;
