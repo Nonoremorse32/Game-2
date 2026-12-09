@@ -47,14 +47,27 @@ def review(url, output, release):
             expected_status = "Jade (player) + Ivy + Harley + Barbara ready"
         if release.get("victoriaHeadPath"):
             expected_status = "Chloe ready"
-        expect(page.locator("#status")).to_contain_text(expected_status, timeout=60_000)
+        if release.get("victoriaHeadPath"):
+            page.wait_for_function("""() => {
+              try {
+                const c=visuals[0]?.character;
+                return !!c?.joint("Head") && s.meshes.some(m=>m.name.startsWith("player-")&&m.material?.name==="Victoria original full-detail clay sculpt"&&m.isEnabled());
+              } catch (e) { return false; }
+            }""", timeout=120_000)
+        else:
+            expect(page.locator("#status")).to_contain_text(expected_status, timeout=60_000)
         if release.get("victoriaHeadPath"):
             import base64
             for mode in ("static", "baseline", "no-contact"):
                 check = browser.new_page(viewport={"width": 760, "height": 760}, device_scale_factor=1)
                 check.add_init_script(f"globalThis.__chloeHairReviewMode = {json.dumps(mode)}")
                 check.goto(url, wait_until="domcontentloaded")
-                expect(check.locator("#status")).to_contain_text("Chloe ready", timeout=60000)
+                check.wait_for_function("""() => {
+              try {
+                const c=visuals[0]?.character;
+                return !!c?.joint("Head") && s.meshes.some(m=>m.name.startsWith("player-")&&m.material?.name==="Victoria original full-detail clay sculpt"&&m.isEnabled());
+              } catch (e) { return false; }
+            }""", timeout=120_000)
                 frames = check.evaluate("""() => {
                   const original=s.activeCamera, actor=actors[0], character=visuals[0].character;
                   const enabled=actors.map(a=>a.isEnabled());
