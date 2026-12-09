@@ -3719,7 +3719,7 @@ function sculptVictoriaTopology(p,idx,neck){
  const edgeCounts=new Map();for(let i=0;i<indices.length;i+=3){for(let k=0;k<3;k++){const a=indices[i+k],b=indices[i+(k+1)%3],key=a<b?a+":"+b:b+":"+a;edgeCounts.set(key,(edgeCounts.get(key)||0)+1);}}
  const seam=base.map(i=>used.get(i)),seamEdges=new Set(seam.map((a,k)=>{const b=seam[(k+1)%seam.length];return a<b?a+":"+b:b+":"+a;}));
  if(positions.some(v=>!Number.isFinite(v))||indices.some(i=>i>=groups.length)||[...edgeCounts].some(([k,n])=>n!==(seamEdges.has(k)?1:2)))throw Error("Invalid sculpt geometry");
- return {positions:new Float32Array(positions),indices:new Uint32Array(indices),groups,paint,headShift,seam,crownMoved};
+ return {positions:new Float32Array(positions),indices:new Uint32Array(indices),groups,paint,headShift,seam,crownMoved,jawOpening:jawRim.map(i=>[verts[i][0]*.34,.535+(verts[i][1]+.37)*.34,verts[i][2]*.34-.018])};
 }
 function buildVictoriaRig(donor,head){
   const {json:j,bin}=readRigGLB(donor),raw=readRigGLB(head);
@@ -3902,9 +3902,28 @@ function buildVictoriaRig(donor,head){
   clothes.attributes.COLOR_0=add(costumeColors,'VEC4',5126,4);delete clothes.targets;
   j.meshes[0].primitives=[];
   const duplicateHarleyBody={...body,attributes:{...body.attributes}};
+  // Fit the actual donor neck rim to Chloe's actual jaw opening. No new geometry.
+  const mean3=points=>[0,1,2].map(k=>points.reduce((sum,p)=>sum+p[k],0)/points.length);
+  const plane=points=>{const c=mean3(points);let xx=0,zz=0,xz=0,xy=0,zy=0;for(const p of points){const x=p[0]-c[0],y=p[1]-c[1],z=p[2]-c[2];xx+=x*x;zz+=z*z;xz+=x*z;xy+=x*y;zy+=z*y;}const d=xx*zz-xz*xz;return {c,a:Math.abs(d)>1e-12?(xy*zz-zy*xz)/d:0,b:Math.abs(d)>1e-12?(zy*xx-xy*xz)/d:0};};
+  const from=plane(rim),to=plane(sculpt.jawOpening),clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+  const delta=to.c.map((x,k)=>x-from.c[k]);delta[1]+=.008;
+  const tiltX=clamp(to.a-from.a,-.35,.35),tiltZ=clamp(to.b-from.b,-.35,.35);
+  const radiusX=Math.max(...rim.map(p=>Math.abs(p[0]-from.c[0]))),radiusZ=Math.max(...rim.map(p=>Math.abs(p[2]-from.c[2])));
+  const fittedBody=new Float32Array(donorCut.pos.length*3);
+  for(let i=0;i<donorCut.pos.length;i++){
+    const p=donorCut.pos[i],x=p[0]-from.c[0],z=p[2]-from.c[2];
+    const nw=donorCut.ji[i].reduce((sum,id,k)=>sum+(id===neckJoint?donorCut.jw[i][k]:0),0);
+    const inRim=donorCut.rim.includes(i);
+    const t=inRim?1:smooth(clamp((p[1]-(neck.y-.06))/.06,0,1))*smooth(clamp(nw/.45,0,1))*smooth(clamp((1.7-Math.max(Math.abs(x)/Math.max(.001,radiusX),Math.abs(z)/Math.max(.001,radiusZ)))/.5,0,1));
+    fittedBody.set([p[0]+t*delta[0],p[1]+t*(delta[1]+tiltX*x+tiltZ*z),p[2]+t*delta[2]],i*3);
+  }
+  const fittedNormals=new Float32Array(fittedBody.length);
+  B.VertexData.ComputeNormals(fittedBody,donorCut.faces,fittedNormals);
+  duplicateHarleyBody.attributes.POSITION=add(fittedBody,'VEC3',5126,3,true);
+  duplicateHarleyBody.attributes.NORMAL=add(fittedNormals,'VEC3',5126,3);
   j.meshes[0].primitives=[duplicateHarleyBody,{attributes:{POSITION:add(pos,'VEC3',5126,3,true),NORMAL:add(normals,'VEC3',5126,3),COLOR_0:add(colors,'VEC4',5126,4),TEXCOORD_0:add(new Float32Array(uvList),'VEC2',5126,2),JOINTS_0:add(mergedJoints,'VEC4',5123,4),WEIGHTS_0:add(mergedWeights,'VEC4',5126,4)},indices:add(indices,'SCALAR',5125,1),material:face}];
   delete j.meshes[0].weights;
-  j.extras={...j.extras,victoria:true,chloeBody236:{source:'Complete uncut Harley donor body and neck; separate Chloe head; no generated neck bridge',customNeckVertices:0,headShift:sculpt.headShift||null,neckBase:neck.y,bodyTop:neck.top,neckVertices:sculpt.groups.filter(g=>g===7).length,weldedRim:seamIds.size,crownMoved:sculpt.crownMoved,mergedVertices:pos.length/3}};
+  j.extras={...j.extras,victoria:true,chloeBody237:{source:'Complete Harley donor body with upper neck rim aligned to Chloe jaw; no new faces',customNeckVertices:0,headShift:sculpt.headShift||null,neckBase:neck.y,bodyTop:neck.top,neckVertices:sculpt.groups.filter(g=>g===7).length,weldedRim:seamIds.size,crownMoved:sculpt.crownMoved,mergedVertices:pos.length/3}};
   const bytes=new Uint8Array(end);for(const item of chunks)bytes.set(item.bytes,item.at);
   j.buffers[0].byteLength=end;return encodeRigGLB(j,bytes).buffer;
 }
