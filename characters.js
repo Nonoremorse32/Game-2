@@ -3403,7 +3403,8 @@ async function restoreVictoria(donor,owner){
     if(token!==victoriaRevision||owner!==activeCharacters)return;
     if(!head){
       victoriaMessage('Select Victoria’s supplied GLB to finish her first-time setup.');
-      document.getElementById('tv-imports').open=true;document.getElementById('hud').hidden=false;return;
+      // Never open any menu or HUD automatically during gameplay.
+      statusLine.textContent='Victoria head not installed; select the GLB from Menu > Character imports.';return;
     }
     victoriaMessage('Fitting Victoria…');
     const rig=await loadRigAsset(harleyRigURL);
