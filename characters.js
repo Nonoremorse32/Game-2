@@ -3515,24 +3515,26 @@ function sculptVictoriaTopology(p,idx,neck){
   }
   stitch(f,prev,b);
  }
- // Delete obsolete shoulder locks and close their cut surfaces.
- let h=clip(faces[0],([x,y,z])=>Math.max(y+.125,.205-Math.abs(x+.026),z-.17),0);
- for(const l of h.loops)cap(h.faces,l,0);
+ // Use a planar, anatomical opening under the chin rather than the old
+ // multi-plane cut which produced a jagged and folded attachment.
+ const jaw=clip(faces[0],([x,y,z])=>y+.31,0);
+ const rank=l=>{const c=center(l);return c[2]-Math.abs(c[0]+.026)*1.6;};
+ jaw.loops.sort((a,b)=>rank(b)-rank(a));
+ const jawRim=jaw.loops.shift();if(!jawRim||jawRim.length<40)throw Error('Chloe throat opening missing');
+ for(const l of jaw.loops)cap(jaw.faces,l,0);
  const bridges=[];
- // Preserve the jaw/neck opening exactly. Remove the old fused scalp and
- // every old tail component; replace with one connected, newly built hair mesh.
- const jaw=clip(h.faces,([x,y,z])=>Math.max(y+.275,Math.abs(x+.026)-.19,z-.19,-.11-z),0),jawRim=primary(jaw,0);
- // Remove old pointed side locks without cutting the forehead, nose, lips,
- // or the welded neck opening. Keep the cut above the jaw and behind the cheeks.
- const clean=clip(jaw.faces,([x,y,z])=>{
-  const side=Math.abs(x+.026),front=z;
-  const lowerSide=Math.max(y-.24,-.26-y,front-.285,.36-side);
-  return Math.max(lowerSide, .13-front);
- },0);
- // Only adopt a trim when the measured jaw attachment is intact.
- if(jawRim.every(id=>clean.faces.some(tri=>tri.includes(id)))){
-  for(const loop of clean.loops)cap(clean.faces,loop,0);
-  jaw.faces=clean.faces;
+ // Fair the fused obsolete locks into the skull, not into the face.
+ // Keep the eye, nose, mouth, chin and front cheek surface unchanged.
+ const ease01=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v);};
+ const rimSet=new Set(jawRim);
+ for(const i of new Set(jaw.faces.flat())){
+   if(rimSet.has(i))continue;
+   const v=verts[i],x=v[0]+.026,y=v[1],z=v[2],side=Math.abs(x);
+   const w=ease01((.38-z)/.23)*ease01((.32-y)/.23)*ease01((side-.22)/.15);
+   const target=.26+.09*ease01((y+.20)/.55);
+   if(side>target)v[0]-=Math.sign(x)*(side-target)*w*.92;
+   const rear=ease01((.13-z)/.24)*ease01((.21-y)/.30);
+   if(z<-.15)v[2]+=( -.15-z)*rear*.65;
  }
  for(let g=1;g<faces.length;g++)faces[g]=[];
  // Continuous crown, swept fringe and nape. All circumferential seams share
@@ -3547,7 +3549,7 @@ function sculptVictoriaTopology(p,idx,neck){
  // max-per-bin field copied small bumps and made a corrugated crown.
  const radii=Array.from({length:segments},()=>new Float32Array(64));
  for(let k=0;k<segments;k++)for(let r=0;r<64;r++){
-  let m=.48;for(let j=-4;j<=4;j++)for(let q=-2;q<=2;q++)if(r+q>=0&&r+q<64)m=Math.max(m,envelope[(k+j+segments)%segments][r+q]);radii[k][r]=m;
+  let m=.39;for(let j=-3;j<=3;j++)for(let q=-1;q<=1;q++)if(r+q>=0&&r+q<64)m=Math.max(m,envelope[(k+j+segments)%segments][r+q]);radii[k][r]=m;
  }
  const smoothR=Array.from({length:segments},()=>new Float32Array(64));
  for(let k=0;k<segments;k++)for(let r=0;r<64;r++){
@@ -3555,7 +3557,7 @@ function sculptVictoriaTopology(p,idx,neck){
  }
  const shellRadius=(a,theta)=>{const v=((a+TAU)%TAU)/TAU*segments,k=Math.floor(v),f=v-k,y=Math.min(62.999,theta/Math.PI*64),r=Math.floor(y),t=y-r;return (smoothR[k][r]*(1-t)+smoothR[k][r+1]*t)*(1-f)+(smoothR[(k+1)%segments][r]*(1-t)+smoothR[(k+1)%segments][r+1]*t)*f;};
  let hairFaces=[],last=null;
- const pole=append([cx,.943,-.025],0);
+ const pole=append([cx,.929,-.025],0);
  for(let r=1;r<=rows;r++){
   const t=r/rows,ring=[];
   for(let k=0;k<segments;k++){
@@ -3564,9 +3566,9 @@ function sculptVictoriaTopology(p,idx,neck){
    const signed=a>Math.PI?a-TAU:a;
    const sweep=.075*Math.sin(a)*f;
    // Broad asymmetric side-swept fringe, with individually tapered ends.
-   const dips=[[-.82,.095,.105],[-.46,.125,.12],[-.10,.16,.13],[.27,.11,.12],[.64,.075,.10]];
+   const dips=[[-.86,.10,.095],[-.49,.16,.115],[-.12,.21,.12],[.23,.16,.105],[.62,.11,.10]];
    let bang=0;for(const [c,d,w] of dips)bang-=d*Math.exp(-Math.pow((signed-c)/w,2));
-   const edgeY=.25+.40*f-.31*rear-.065*side+sweep+bang*f+.028*Math.sin(3*a+.7)*side;
+   const edgeY=.39+.29*f-.46*rear+.012*side+sweep+bang*f+.04*Math.sin(3*a+.7)*side;
    const theta=Math.acos(Math.max(-.95,Math.min(.95,(edgeY-.39)/.575)))*t;
    // Locks travel from the part towards the sides and nape, changing width
    // and direction instead of repeating a constant pitch.
@@ -3577,8 +3579,8 @@ function sculptVictoriaTopology(p,idx,neck){
    const relief=(broad+fine)*Math.pow(Math.sin(theta),.9);
    const v=((a+TAU)%TAU)/TAU*segments,ri=Math.min(63,Math.floor(theta/Math.PI*64));
    let exact=0;for(let j=-1;j<=1;j++)for(let q=-1;q<=1;q++)if(ri+q>=0&&ri+q<64)exact=Math.max(exact,envelope[(Math.floor(v)+j+segments)%segments][ri+q]);
-   const baseRad=Math.max(.50,shellRadius(a,theta)+.018,exact+.012);
-   const rad=Math.max(exact+.009,baseRad+relief*(.75+.25*f));
+   const baseRad=Math.max(.43,shellRadius(a,theta)+.004,exact+.006);
+   const rad=Math.max(exact+.004,baseRad+relief*(.48+.38*f));
    const X=cx+rad*Math.sin(theta)*Math.sin(a);
    const Y=.39+rad*Math.cos(theta);
    const Z=-.025+rad*Math.sin(theta)*Math.cos(a);
@@ -3588,7 +3590,9 @@ function sculptVictoriaTopology(p,idx,neck){
   else stitch(hairFaces,last,ring);
   last=ring;
  }
- cap(hairFaces,last,0);
+ // Thin return edge instead of a broad flat disk at the visible hairline.
+ const inner=last.map(i=>{const [x,y,z]=verts[i];return append([cx+(x-cx)*.92,y+.025,-.025+(z+.025)*.92],0);});
+ stitch(hairFaces,last,inner);cap(hairFaces,inner,0);
  // High side ties grow directly out of openings in the crown. Smooth swept
  // cross sections make each tail a broad S-wave with a tapered curling tip.
  for(const [group,sign] of [[1,-1],[4,1]]){
@@ -3645,7 +3649,7 @@ function sculptVictoriaTopology(p,idx,neck){
  // .214: align the complete head to the measured donor neck, then sculpt a
  // fresh petite neck. All head and hair vertices retain their relative shape.
  const jc=center(jawRim);
- const headShift=[neck.cx-jc[0]*.34,neck.top+.052-(.535+(jc[1]+.37)*.34),neck.cz-(jc[2]*.34-.018)];
+ const headShift=[neck.cx-jc[0]*.34,neck.top+.066-(.535+(jc[1]+.37)*.34),neck.cz-(jc[2]*.34-.018)];
  // Sculpt rear crown and side roots without moving the face-facing vertices.
  const ss=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
  let crownMoved=0;
@@ -3662,9 +3666,12 @@ function sculptVictoriaTopology(p,idx,neck){
  // Sculpt a longer smooth transition with a shallow throat plane, paired
  // side contours and a broad base flare; exact jaw and donor rim preserved.
  const ac=center(a),baseX=sb.reduce((sum,v)=>sum+Math.abs(v[0]-cb[0]),0)/n,baseZ=sb.reduce((sum,v)=>sum+Math.abs(v[2]-cb[2]),0)/n;
+ // Arc-length matched boundary zipper. The old index zipper folded the
+ // surface when the uneven original ring met the regular new rings.
+ function arcStitch(f,a,b){const cumulative=l=>{const d=[0];for(let i=0;i<l.length;i++)d.push(d[i]+distance(verts[l[i]],verts[l[(i+1)%l.length]]));return d.map(x=>x/d[d.length-1]);};const A=cumulative(a),B=cumulative(b);let i=0,j=0;while(i<a.length||j<b.length){const ai=a[i%a.length],bj=b[j%b.length];if(j===b.length||(i<a.length&&A[i+1]<=B[j+1])){f.push([a[(i+1)%a.length],ai,bj]);i++;}else{f.push([ai,bj,b[(j+1)%b.length]]);j++;}}}
  for(let r=1;r<=22;r++){
   const t=r/23,ring=[],ease=t*t*(3-2*t),upper=ss(t/.39),lower=ss((t-.63)/.37);
-  const waist=1-.16*Math.pow(Math.sin(Math.PI*t),1.6);
+  const waist=1-.12*Math.pow(Math.sin(Math.PI*t),1.6);
   for(let q=0;q<n;q++){
    const from=sa[q],to=sb[q],cx=ac[0]*(1-ease)+cb[0]*ease,cz=ac[2]*(1-ease)+cb[2]*ease;
    const ox=to[0]-cb[0],oz=to[2]-cb[2],angle=Math.atan2(ox/(baseX||1),oz/(baseZ||1));
@@ -3674,9 +3681,9 @@ function sculptVictoriaTopology(p,idx,neck){
    const y=from[1]*(1-t)+to[1]*t;
    ring.push(append([x,y,z],7));
   }
-  stitch(jaw.faces,previous,ring);previous=ring;
+  if(r===1)arcStitch(jaw.faces,previous,ring);else stitch(jaw.faces,previous,ring);previous=ring;
  }
- stitch(jaw.faces,previous,b); // Leave the actual donor rim open for the weld.
+ arcStitch(jaw.faces,previous,b); // Leave the actual donor rim open for the weld.
  faces[0]=jaw.faces;
  const all=faces.flat().concat(bridges),used=new Map(),positions=[],groups=[],indices=[];
  for(const tri of all)for(const old of tri){if(!used.has(old)){used.set(old,groups.length);positions.push(...verts[old]);groups.push(tag[old]);}indices.push(used.get(old));}
