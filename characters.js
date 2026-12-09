@@ -3517,7 +3517,7 @@ function sculptVictoriaTopology(p,idx,neck){
  }
  // .222: retain only the central face from the old fused sculpt. Rebuild
  // the whole surrounding skull, rather than squeezing damaged hair into it.
- const facePatch=clip(faces[0],([x,y,z])=>Math.min(z-.20,1-Math.hypot((x+.026)/.45,(y-.125)/.51)),0);
+ const facePatch=clip(faces[0],([x,y,z])=>Math.min(z-.20,1-Math.hypot((x+.026)/.44,(y-.10)/.48),.51-y),0);
  facePatch.loops.sort((a,b)=>b.length-a.length);
  const faceRim=facePatch.loops.shift();if(!faceRim||faceRim.length<80)throw Error('Chloe face boundary missing');
  // Keep the connected facial surface, discard disconnected former hair.
@@ -3533,10 +3533,11 @@ function sculptVictoriaTopology(p,idx,neck){
  // Reconstruct an organic skull from the actual retained face contour.
  // A smooth angular parameter maps the irregular rim to a regular dome.
  const HN=192,HS=36,fr=sample(faceRim,HN);
- const angleOf=v=>Math.atan2((v[0]+.026)/.45,(v[1]-.125)/.51);
+ const angleOf=v=>Math.atan2((v[0]+.026)/.44,(v[1]-.10)/.48);
  let dir=0;
  for(let i=0;i<HN;i++){let d=angleOf(fr[(i+1)%HN])-angleOf(fr[i]);while(d>Math.PI)d-=Math.PI*2;while(d< -Math.PI)d+=Math.PI*2;dir+=d;}
- const sign=dir>=0?1:-1,phase=angleOf(fr[0]);
+ const sign=dir>=0?1:-1,phase=angleOf(fr[0]),angles=[phase];for(let i=1;i<HN;i++){let a=angleOf(fr[i]);while(a-angles[i-1]>Math.PI)a-=2*Math.PI;while(a-angles[i-1]<-Math.PI)a+=2*Math.PI;angles.push(a);}
+ function joinArc(f,a,b){const cumulative=l=>{const d=[0];for(let i=0;i<l.length;i++)d.push(d[i]+distance(verts[l[i]],verts[l[(i+1)%l.length]]));return d.map(x=>x/d[d.length-1]);};const A=cumulative(a),B=cumulative(b);let i=0,j=0;while(i<a.length||j<b.length){const ai=a[i%a.length],bj=b[j%b.length];if(j===b.length||(i<a.length&&A[i+1]<=B[j+1])){f.push([a[(i+1)%a.length],ai,bj]);i++;}else{f.push([ai,bj,b[(j+1)%b.length]]);j++;}}}
  const skullPoint=(theta,t)=>{
    const a=theta,wide=.44*Math.sin(t),high=.60*Math.sin(t);
    const x=-.026+wide*Math.sin(a),y=.23+high*Math.cos(a);
@@ -3547,14 +3548,14 @@ function sculptVictoriaTopology(p,idx,neck){
  for(let r=1;r<=HS;r++){
    const t=r/(HS+1),ring=[];
    const angle=Math.PI*.43+Math.PI*.56*t;
-   const join=ease01(t/.29);
+   const join=ease01(t/.40);
    for(let q=0;q<HN;q++){
-     const a=phase+sign*q*Math.PI*2/HN,from=fr[q],target=skullPoint(a,angle);
+     const uniform=phase+sign*q*Math.PI*2/HN,a=angles[q]*(1-join)+uniform*join,from=fr[q],target=skullPoint(a,angle);
      // Curved forehead and jaw transitions; none of the old scalp remains.
      const k=Math.min(1,t/.29),v=from.map((v,i)=>v*(1-join)+target[i]*join);
      ring.push(append(v,0));
    }
-   stitch(frontFaces,prevHead,ring);prevHead=ring;
+   if(r===1)joinArc(frontFaces,prevHead,ring);else stitch(frontFaces,prevHead,ring);prevHead=ring;
  }
  cap(frontFaces,prevHead,0);
  // Cut a new flat throat opening behind the chin, from the reconstructed head.
@@ -3585,17 +3586,17 @@ function sculptVictoriaTopology(p,idx,neck){
      // High temples, long individual swept fringe tips, narrow nape.
      let fringe=0;
      for(const [c,depth,width] of [[-.82,.09,.14],[-.43,.15,.17],[-.06,.22,.18],[.35,.14,.13],[.69,.075,.11]])fringe+=depth*Math.exp(-Math.pow(wrap(a-c)/width,2));
-     const edgeY=.46+.13*front-.47*rear+.05*side+.065*Math.sin(az)*front-fringe*front;
+     const edgeY=.46+.125*front-.47*rear+.035*side+.085*Math.sin(az)*front-fringe*front-.055*Math.exp(-Math.pow(wrap(a-Math.PI)/.35,2));
      const theta=Math.acos(Math.max(-.98,Math.min(.98,(edgeY-.23)/.60)))*t;
      const sx=Math.sin(theta)*Math.sin(az),sy=Math.cos(theta),sz=Math.sin(theta)*Math.cos(az);
      const ell=1/Math.hypot(sx/.448,sy/.615,sz/.468);
      // The locks follow bowed paths toward the roots; their width and
      // relief vary independently, and fade into the thin tapered hairline.
-     const flow=az+.34*Math.sin(theta*1.8)*Math.sin(az)+.43*theta*front;
+     const flow=az+.37*Math.sin(theta*1.8)*Math.sin(az)+.64*theta*front;
      let lock=0;
      for(const [c,w,h] of lockCenters){const d=wrap(flow-c);lock+=h*Math.exp(-Math.pow(d/w,2))*Math.pow(Math.sin(theta),.65);}
      const taper=1-.50*Math.pow(t,8),fine=.002*Math.cos(flow*39+theta*3)*Math.sin(theta);
-     const rad=Math.max(ell+.012,fitRadius(az,theta)+.010)+lock*taper+fine;
+     const rad=Math.max(ell+.022,fitRadius(az,theta)+.022)+lock*taper+fine;
      ring.push(append([cx+rad*sx,.23+rad*sy,-.015+rad*sz],0));
    }
    if(!last){for(let k=0;k<segments;k++)hairFaces.push([pole,ring[k],ring[(k+1)%segments]]);}
@@ -3681,9 +3682,9 @@ function sculptVictoriaTopology(p,idx,neck){
  function arcStitch(f,a,b){const cumulative=l=>{const d=[0];for(let i=0;i<l.length;i++)d.push(d[i]+distance(verts[l[i]],verts[l[(i+1)%l.length]]));return d.map(x=>x/d[d.length-1]);};const A=cumulative(a),B=cumulative(b);let i=0,j=0;while(i<a.length||j<b.length){const ai=a[i%a.length],bj=b[j%b.length];if(j===b.length||(i<a.length&&A[i+1]<=B[j+1])){f.push([a[(i+1)%a.length],ai,bj]);i++;}else{f.push([ai,bj,b[(j+1)%b.length]]);j++;}}}
  let previous=a;
  for(let r=1;r<=32;r++){
-   const t=r/33,ring=[],ease=ss(t),fromWeight=1-ss(t/.24),toWeight=ss((t-.72)/.28);
+   const t=r/33,ring=[],ease=ss(t),fromWeight=1-ss(t/.42),toWeight=ss((t-.60)/.40);
    const midX=ac[0]*(1-ease)+cb[0]*ease,midZ=ac[2]*(1-ease)+cb[2]*ease;
-   const rx=Math.min(arx,brx)*(.91+.09*Math.cos(Math.PI*t*2)),rz=Math.min(arz,brz)*(.94+.06*Math.cos(Math.PI*t*2));
+   const rx=(arx*(1-ease)+brx*ease)*(1-.11*Math.sin(Math.PI*t)),rz=(arz*(1-ease)+brz*ease)*(1-.075*Math.sin(Math.PI*t));
    for(let q=0;q<n;q++){
      const angle=theta0+direction*q*2*Math.PI/n,from=sa[q],to=sb[q];
      const oval=[midX+rx*Math.sin(angle),ac[1]*(1-t)+cb[1]*t,midZ+rz*Math.cos(angle)-.008*Math.sin(Math.PI*t)*Math.max(0,Math.cos(angle))];
@@ -3693,6 +3694,12 @@ function sculptVictoriaTopology(p,idx,neck){
    if(r===1)arcStitch(jaw.faces,previous,ring);else stitch(jaw.faces,previous,ring);previous=ring;
  }
  arcStitch(jaw.faces,previous,b);
+ // Fair the reconstructed skull and throat transitions together while
+ // locking the retained central facial features and original torso seam.
+ const faceIds=new Set(frontFaces.slice(0,keep.size).flat()),baseIds=new Set(base),neighbors=new Map();
+ for(const t of jaw.faces)for(let k=0;k<3;k++){const i=t[k],j=t[(k+1)%3];if(!neighbors.has(i))neighbors.set(i,new Set());if(!neighbors.has(j))neighbors.set(j,new Set());neighbors.get(i).add(j);neighbors.get(j).add(i);}
+ const weightsFair=new Map();for(const [i,links] of neighbors){if(baseIds.has(i))continue;const v=verts[i],x=v[0]-headShift[0]/.34,y=v[1]-headShift[1]/.34,z=v[2]-headShift[2]/.34;let w=1;if(faceIds.has(i)){const edge=Math.max(Math.abs(x+.026)/.44,Math.abs(y-.10)/.48);w=.025+.85*ease01((edge-.63)/.35);if(z>.42&&y<.40&&y>-.24)w*=.10;}if(tag[i]===7)w=.95;weightsFair.set(i,w);}
+ for(let pass=0;pass<15;pass++){const delta=new Map();for(const [i,w] of weightsFair){const links=neighbors.get(i),v=verts[i],avg=[0,0,0];for(const j of links)for(let k=0;k<3;k++)avg[k]+=verts[j][k]/links.size;const f=(pass%2===0?.47:-.22)*w;delta.set(i,v.map((x,k)=>x+f*(avg[k]-x)));}for(const [i,v] of delta)verts[i]=v;}
  faces[0]=jaw.faces;
  const all=faces.flat().concat(bridges),used=new Map(),positions=[],groups=[],indices=[];
  for(const tri of all)for(const old of tri){if(!used.has(old)){used.set(old,groups.length);positions.push(...verts[old]);groups.push(tag[old]);}indices.push(used.get(old));}
