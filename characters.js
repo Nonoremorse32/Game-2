@@ -3328,7 +3328,7 @@ async function importVictoria(file){
   try{
     const head=await file.arrayBuffer();readRigGLB(head);
     victoriaHead=head;
-    await savedPartner('put',head,'victoria-head').catch(e=>console.warn('Victoria local save failed',e));
+    await savedPartner('put',head,'victoria-head-v207').catch(e=>console.warn('Victoria local save failed',e));
     if(victoriaDonor)await restoreVictoria(victoriaDonor,activeCharacters);
     else victoriaMessage('Head selected · waiting for Harley rig');
   }catch(e){victoriaMessage('Victoria import failed: '+e.message);}
@@ -3347,94 +3347,14 @@ function buildVictoriaRig(donor,head){
     return out;
   };
   const p=read(source.attributes.POSITION,Float32Array,3);
-  // The new head has full-length rear pigtails below the old collar cutoff.
-  // Keep its complete topology intact and use neutral clay until the sculpt is approved.
-  let minY=Infinity,maxY=-Infinity;
-  for(let i=1;i<p.length;i+=3){minY=Math.min(minY,p[i]);maxY=Math.max(maxY,p[i]);}
-  const fullHair=p.length/3>12000&&minY<-1.2&&maxY>.55;
+  // .207: exact approved Victoria sculpt, including full-length lower-back pigtails.
+  // No reconstruction, decimation, smoothing, collar clipping or face repainting.
   const ia=raw.json.accessors[source.indices],idx=read(source.indices,ia.componentType===5125?Uint32Array:ia.componentType===5123?Uint16Array:Uint8Array,1);
-
-  // .205: reconstruct the supplied head from original front/back triangle intersections,
-  // rather than radial approximation or Laplacian smoothing.
-  const clamp=x=>Math.max(0,Math.min(1,x));
-  const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t);};
-  const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*clamp(t));
-  let verts=[],keep=[];
-  if(p.length/3===2758){
-    const front=["............aba..LNNMLKJIIZcdeffffedcaIJJKLMNNN.YYYY............","............aaZ.....KKJIHHacdeffgffecbXIIJKKK...XXXX............","............ZZY.......HHGGacefggggfedbYGHH.....UVWVV............","...........YZYX...........bdfghhhhgfecZ........TTUUUT...........","...........XYXW...........cegijkkjihfda.........STSST...........","...........WWVV..........afipqrssrrpnfc.........RRRRR...........","...........VVUU..........foqrsstttsrqpm.........PQQQ............","............UTSS........mopqrstuuttsrqpnk.......PPPP............","............TSQQ......knopqrsttuuutsrqqpnl......OOOO............","............RRPP....ilnopqqrsttuuutsrrqppnmj....NNNO............","............QPONN..ilnopqqrrstvvwvutsrqqppnmk..MMMNO............","............OONMM.hlnopqrrrstvwwwwvusrrqqqpnmj.LLMO.............",".............NMLTKknopqrrrrruvwwwwvvtrrrrrqpnliKKLO.............",".............NMLSjmopqrssssuvwxxxxxwutsssrrqonkJKLN.............","..............LTRlnpqrsstttuuvxyyxwvutttssrqpomjJL..............","..............QSimoqrssttttuuvwxxwwvuttttssrqpnkJUWW............","..............UWknpqrssttttuuvwyywvuuttttssrrpomhSUV............",".............TUYlopqrssttttuuxyzzyxvuttttssrrqomiXVUX...........","............SRUelopqrsssttttuxyzzzxvuttttssrrqomjYbUX...........","...........QQRThmnpqrrsssttttvyzzywutttsssrrqpomkYbUXR..........","..........PPPRTilnoqqrrssssstuwyyxvtssssssrrqpomkdbTXQQ.........","..........OOORghlnopssssssssstwxxwussstsssssqonljebTXPOP........",".........ONNNRghkmqqqrrssrrrrsvwwvtrrrrssrrqqqnlifdTYOOO........",".........MMMNOfhkpoprrssssrrrsvwwvtrrrsssssrpoolifcZXONNN.......","........MLLLMZehknoqrsttttsrrsvwwvtrrsstttsrqookiffZONMMMM......","........LKKLMbehknoqrsttttsrrtvvvvtrrsttttsrqonliffXOMMLLM......","........KKKLMbehlooqrsttttssrtvvwvtsssttttsrqonliffYOMLKKK......",".......KKJKLXdeioppqrstttsssstvwwvusssstttsrqppoifdYOMLKKKK.....",".......KJJKVeeejpqqqqrsssssssuvwwvutssssssrrqqqpjfebPNLKJJK.....",".......JJJKdghgknpsssrrssstttuvwwwutstsssrrrsspnjggeWNMKJJJ.....",".......JIJVfijilopqttttuuuttuvwwwwvuttuutttttqpojhigVOMLJJJJ....",".......JIJYfjlkjoqrssstttttuvvwwwwvvutttttsssrqpkjkjVSNLKJIJ....",".......IIYahkmmkpqrsttttuuuvvwwwwwwvvuuuttttsrqnkmmjXRPMKJIJ....",".......IJXcilnompqssttuuuvvvwwwxxwwwvvvuuuutsrqmlonkZ.ROMJJJ....",".......JKZdflnppqqqstuuuvvvwwwxxxxwwwvvvuuutsrqmppnlc..PNLJJ....",".......KNXeglnpqrrprtuuvvwwxwwxxxxwwxwwvvuutrpnqrqoidV...MLJ....",".........Wbeinprrssqstuvvwwwwwxxxxwwwwwwvutsqssssqnkfb..........","....WWWWYUXfkmprsttqrstuuvvwwwwwwwwwwvvuutsrqsttsqlhfbaY........","...UTTTTUUZgilorstuuqrstuvvvwwwwwwwwvvvuttsqtuutspmieXWUTS......","..TSRRRRRUTgjkpqstuvvrsttuvvvwwwwwwvvvuttsruvvutrokifXSRNO......","..RQPOPPQUReimmpstuvvvrsttuuvvvvvvvvuuutsrvwwvuspnljcWPONN......",".RQONNNOPTRejknqqtuvwwwrsttuuuvvvuuuuttsrwwwwutromkgZSRRQQQ.....",".QONMMMNTRQdhkloprtvwwxwwssttuvvuvuttsswxxxwvuspnkhdVTSSSSRR....",".QQNLLKTSNQZhikmqqsuvwxxxxxwwwwvvvwwxxxyxxwwutrqkjfbUTUUTTTSN...",".PNMLKJSRRTTeiklmrsuuwwxxxyyxxwwvvwxxxxxxwwvtsqlkhebXWUUUUUUQ...",".PMLKJJRRTUVbfhjkmrsuvwwxxyyxxwwuvwxxxxxwvvussmjigeZZXVVWWVUR...",".PMLKJSPRUVWWeghjkpstuvwwxxxxxwvuuwwxxwwwvutrlkjhdaaZYWWXWVUR...",".OLKJJSPSUWXXXhijklmptuvwwwwxwwuttvwwwwwvutrmljifdbbaYYYXXWVO...","..MNNNSPSVWXYYdfgjklmqsuvvwwwwutsstvvvvuutqmljhdbbbbaYYYYXXVTM..",".....KQQSUWXYYYYdhjklmprtuuuuutsqrsttttsromlihdbccbbZYZZYYXVTR..","......PRSTWXYYYYXdgijklnpqrsssrqpqrrrqqqnmligebbccbaYYZZYYXVTR..","......PRTTVXYYYYXWadfiklmnopqqpomnpppoonlkhgcabccbbZZYYYYYXWUR..","......NQSSTWXYYYXWTabegijlnnmmnljklmnmmljfecYabbbbZaZZYYXXWUS...","......LOSSTTVXXXWVTTRYdfhjkkkkihefijjiiggdYUVZaaaZZaaZZYWVUTR...",".......MRRSTUUVVVUUTSQNVadefgeeZ..ZdefedTNSVWWYYYZZaaaZYXUSQL...",".......IQRSTUUUUUUUTSQM.....U...........OOUVWXXXYZZaaaZYWUSQ....","........ORSUUUUUUUTTSQL..................OUVWXXYYZZaaZZYWTS.....",".........RTUUUUUUUTSRO...................OTUWWWXXYZZZZYXWSP.....",".........RSTTTTTTTSQQ....................QSUVWWXXYYZYYXWUR......",".........PRSTSTTTSRNN.....................QTUUVWXXXYXXWU........","..........QRRRSSRQJ........................LRSVWWWWWWVT.........","............PQRQO............................JTUUVUUS...........","................................................................","................................................................"],back=["............ZaZ..JIHGGFFEFHEEEEDEDEEEEEEFFGGHHI.XYXX............","............ZZY.....GFEEDDDCCCCCCCCCCDDDEEFGH...VWWW............","............ZYX.......GEDCCBBBBAAABBBCCDDF.....UUUUV............","...........XYXW...........ECBAAAAAABBCV........TSTTTT...........","...........WXVV...........TRQPOOOOPQRSU.........RRRRS...........","...........VVUU..........WTRQPKOOOPKRSU.........QQQQR...........","...........UUTT..........USRQJIIOJJJKST.........PPPP............","............TSRR........XTSQJIHHHHIJKRTVf.......OOOO............","............SRPP......dZUSRIHGGFFGHJKQSUXc......NNNN............","............QQOO....gbYVTRHGGFFFEFFGHPRSUXad....MMNN............","............PONMM..eaXUSRHGFEEEDEEEEFGPRSUWZc..LLLMN............","............ONMLL.daWTRIHGEECDDCCDDDEFGGHRSVZb.KLLM.............",".............MLKKKaWSQHGFFDDCCCBBBCCDEFFGHQRUZJJKKL.............",".............MLKJJXSQOGFEEDDCBBAAABCDDEEFGOPRVIIJKL.............","..............KJIITQGNMKDDDCBBAAA9ABCDDDEFGOPHHIIK..............","..............KIIHHGFFEDCCCBA999A89ABCDCDEFGGGHHIKVW............","..............KIHGGFEEDCCBAD98889899ABCCCEEFFFGHIJSU............",".............SJIGFFEDCCBAA99887877888ABCCCDEEEFGHVNSX...........","............QQJGFEEECBBA998877777778778AAABDDDFFHTMSR...........","...........PPPMGEDDDBAA988776766766776789DBBFDEEGNMRQQ..........","..........POOMOGDCCCA99877666666656776679AAAECCEGNOQPPP.........","..........NNNLKHDBBBC98876555555956655568899EABEFMOPWOOO........",".........NMMNLJGCAAAA8866644545565655455677799ACILQPONNN........",".........LLLMKJFB99987655433445465444445667788EBHJQPNNMMM.......","........LKKLMKIFA98977654333334444433344566878BBGIMONMLLLM......","........KKKKLKHEA88876543222233343332334555777ABFHJPNMLKKL......","........JJJKLIGD9777654322212233332222234456789ACGILNLLKJK......",".......KJJJKJIFC97776543222122233222122344466889CEHJNLKJJJK.....",".......JIIJKJHD987765433111111232211222334456789CDHJKLKJJJJ.....",".......IIIJKJFEB87665432111111222211222233446789BDFIKMLJJII.....",".......IIIJKJFEA87654432111111222111111233345678ACEILNLKJIIJ....",".......IIIKLJFDA87654332111011121111111222345678ACFHLOMKJIII....",".......IIJKQHFCA86653332111011121111112222345677ACFHOQNLJIII....",".......IIJMQHFB986644332111011122111112223345668ABEHJ.PMKJII....",".......IIKQHIFCA87644322211111222211112223345568ABEIK..OMKII....",".......JKNRHIFCA976443332111112222211122333445689BEHLU...MKJ....",".........RRKIFCA97654433212212223222121233444578ABFHKS..........","....VUUUVSRLHFDA97655433322222333322222233445678ABFILQYW........","...TSRSSQSSMIFDB98755433332222334322223333446678ACGIMVLLRQ......","..SQPPQQNQTMJGECA8765543333333344332233334556689ADGIOHHHMM......","..QPONOOLJQGFFECA9865554333334445433333444566789BDECCCDEFI......",".QPNMMMNKHEEDCCCB987655444444445554334444556789BBA999AABCFH.....",".POMLLLMGCB99999AA9876655544455565544445556778AB9888889ABCFH....",".ONMLKJJBA98777788998766555555677655545566788A9887777789ABCFM...",".NMLKJID987766666678987766666668876656666788A977666667789ABDH...",".NLKJIHA87665555555789887776667898777777889AA766555556789ABDF...",".MLKJIHA76555444445679A887777789A988778889AA76555444567899ACF...",".MLJJIG986544444445568BA9888889ABA9988999AC865544444557789ACF...","..KJIHFA86554334444567BBAA99999ACBAA99AABC9765444444456789ABEI..",".....HDA765443333344679CBABAAAABDDCBAAABCC9765433344556689ADEI..","......DA765443333344679EDCBABBCDFEDDCCCDEB9765433344455678BCDG..","......EA866543333445679FEDDDDDEFHGEEEDDEFB8755543344445678ACEG..","......GA876543334445689IHFEEEFGIKIHFEFFFGB9776544444556788ACE...","......IC98755444445678DKJIHHHHIKNMJIHHIIKDA77665444556679ACEF...",".......D9887555545568AFPNLKKKLNP..OMMLLMOFBA876555566778ABDGK...",".......HB887765556689AF.....U...........NFEB98766667789ABCFI....","........CA987776678ABDG..................GDDC988887889ABCEG.....",".........BA98888889ABD...................HFDDCBA9989AABCEHI.....",".........FBAAA999AACE....................MHFEDDCCBBBBCCFJL......",".........LGDCBBBBBDFI.....................KHFEDDDDDDDEHM........","..........KHGGDEFGI........................JIGFFFFFGGIN.........","............JHHHI............................JIIHHHIM...........","................................................................","................................................................"];
-    const chars='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_';
-    const depth=c=>-.52+1.04*chars.indexOf(c)/63;
-    const grid=new Int32Array(4096).fill(-1),edges=new Map();
-    function record(a,b){const k=a<b?a+':'+b:b+':'+a;if(edges.has(k))edges.delete(k);else edges.set(k,[a,b]);}
-    function tri(a,b,c){keep.push(a,b,c,a+1,c+1,b+1);record(a,b);record(b,c);record(c,a);}
-    for(let y=1;y<64;y++)for(let x=0;x<64;x++){
-      if(front[y][x]==='.')continue;
-      const px=-.73+1.42*x/63,py=-.39+1.37*y/63,zf=depth(front[y][x]),zb=depth(back[y][x]),mid=(zf+zb)*.5;
-      grid[y*64+x]=verts.length;verts.push([px,py,Math.max(zf,mid+.001)],[px,py,Math.min(zb,mid-.001)]);
-    }
-    for(let y=1;y<63;y++)for(let x=0;x<63;x++){
-      const a=grid[y*64+x],b=grid[y*64+x+1],c=grid[(y+1)*64+x+1],d=grid[(y+1)*64+x],ring=[a,b,c,d].filter(i=>i>=0);
-      if(ring.length===3)tri(...ring);
-      else if(ring.length===4){
-        if(Math.abs(verts[a][2]-verts[c][2])<=Math.abs(verts[b][2]-verts[d][2])){tri(a,b,c);tri(a,c,d);}
-        else{tri(a,b,d);tri(b,c,d);}
-      }
-    }
-    for(const [a,b] of edges.values())keep.push(b,a,a+1,b,a+1,b+1);
-  }else{
-    // Imported full-resolution GLBs retain the actual original mesh, not the proxy reconstruction.
-    const remap=new Map();
-    function original(i){if(!remap.has(i)){remap.set(i,verts.length);verts.push([p[i*3],p[i*3+1],p[i*3+2]]);}return remap.get(i);}
-    for(let i=0;i<idx.length;i+=3){const a=idx[i],b=idx[i+1],c=idx[i+2];if(fullHair||[a,b,c].every(v=>p[v*3+1]>=-.37))keep.push(original(a),original(b),original(c));}
-  }
-  if(keep.length<300)throw Error('Victoria sculpt has no usable triangles');
-  const P=[],C=[];
-  for(const v of verts){
-    const [x,y,z]=v;
-    P.push(x*.34,.535+(y+.37)*.34,z*.34-.018);
-    if(fullHair){C.push(.76,.73,.69,1);continue;}
-    const X=Math.abs(x),ear=X>.415&&y>-.055&&y<.40&&z>-.13;
-    const hairline=.47-.105*Math.exp(-((x-.035)**2/.012))-.10*smooth(.25,.40,X);
-    const hair=y>hairline||z<-.095||(X>.355&&y<-.065);
-    let col=[.91,.77,.74]; // porcelain vampire complexion, still warm and slightly rosy
-    if(hair&&!ear){
-      const strand=.5+.5*Math.sin(56*x+9*y+5*z);
-      col=mix([.016,.019,.029],[.049,.059,.079],.45*strand+.20*smooth(.30,.80,y));
-    }else if(ear){
-      col=mix([.88,.64,.64],[.70,.32,.38],.56*Math.exp(-((X-.51)**2/.009+(y-.16)**2/.055)));
-    }else if(z>.12){
-      const blush=.52*Math.exp(-((X-.25)**2/.019+(y-.008)**2/.025));
-      const nosePink=.34*Math.exp(-(x*x/.009+(y-.002)**2/.007));
-      col=mix(col,[.92,.46,.49],blush+nosePink);
-      // Eye painting follows the sculpted eye sockets, with soft liner, warm irises and catchlights.
-      const ex=(X-.207)/.137,ey=(y-.168)/.120,eye=Math.hypot(ex,ey);
-      if(eye<1.09){
-        const iris=Math.hypot(ex+.02,ey+.035);
-        let ec=mix([.95,.91,.88],[.42,.28,.27],smooth(.86,1.08,eye));
-        if(iris<.70){
-          const a=Math.atan2(ey,ex),fib=.5+.5*Math.sin(a*26+iris*20);
-          ec=mix([.27,.12,.055],[.68,.40,.19],.22+.52*fib+.17*smooth(.25,.58,iris));
-          ec=mix(ec,[.11,.064,.044],smooth(.58,.70,iris));
-          ec=mix(ec,[.013,.012,.018],1-smooth(.36,.43,iris));
-          const glint=Math.hypot(ex+.22,ey-.23);
-          ec=mix(ec,[1,.98,.94],1-smooth(.075,.16,glint));
-        }
-        col=mix(col,ec,(1-smooth(.99,1.09,eye))*smooth(.12,.22,z));
-        if(ey>.10)col=mix(col,[.07,.033,.043],(1-smooth(.055,.12,Math.abs(eye-.98)))*.78);
-      }
-      const browY=.321+.032*Math.exp(-((X-.19)**2/.012));
-      const brow=(1-smooth(.014,.033,Math.abs(y-browY)))*smooth(.075,.12,X)*(1-smooth(.27,.33,X));
-      col=mix(col,[.055,.033,.04],brow*.9);
-      const lipY=-.136+.035*(X/.15)**2;
-      const lip=(1-smooth(.015,.043,Math.abs(y-lipY)))*(1-smooth(.105,.151,X));
-      col=mix(col,[.64,.25,.30],lip*.85);
-      const seam=(1-smooth(.005,.017,Math.abs(y-lipY)))*(1-smooth(.10,.145,X));
-      col=mix(col,[.33,.10,.14],seam*.68);
-      const freckle=Math.max(0,Math.sin(x*233+y*137)*Math.sin(y*194-x*93));
-      const field=Math.exp(-((X-.16)**2/.027+(y-.046)**2/.009));
-      col=mix(col,[.58,.34,.32],smooth(.80,.98,freckle)*field*.37);
-    }
-    C.push(...col.map(clamp),1);
+  if(p.length/3<12000||idx.length%3!==0||idx.some(i=>i>=p.length/3))throw Error('Victoria full-detail sculpt is required');
+  const P=new Float32Array(p.length),C=new Float32Array(p.length/3*4),keep=idx;
+  for(let i=0;i<p.length;i+=3){
+    P[i]=p[i]*.34;P[i+1]=.535+(p[i+1]+.37)*.34;P[i+2]=p[i+2]*.34-.018;
+    C.set([.76,.73,.69,1],i/3*4);
   }
   const pos=new Float32Array(P),colors=new Float32Array(C),indices=new Uint32Array(keep),normals=new Float32Array(pos.length);
   B.VertexData.ComputeNormals(pos,indices,normals);
@@ -3449,7 +3369,7 @@ function buildVictoriaRig(donor,head){
     if(bounds){a.min=Array(width).fill(Infinity);a.max=Array(width).fill(-Infinity);for(let i=0;i<array.length;i++){const k=i%width;a.min[k]=Math.min(a.min[k],array[i]);a.max[k]=Math.max(a.max[k],array[i]);}}
     return j.accessors.push(a)-1;
   }
-  const face=j.materials.push({name:'Victoria opaque painted head',doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],metallicFactor:0,roughnessFactor:.75}})-1;
+  const face=j.materials.push({name:'Victoria original full-detail clay sculpt',doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],metallicFactor:0,roughnessFactor:.75}})-1;
   const suit=j.materials.push({name:'Victoria crimson and midnight vampire suit',doubleSided:true,alphaMode:'OPAQUE',pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],metallicFactor:0,roughnessFactor:.88}})-1;
   const clothes={...body,attributes:{...body.attributes},material:suit};
   // Permanent opaque costume; vertex colors supply the crimson collar and decorative trim.
@@ -3477,10 +3397,10 @@ async function restoreVictoria(donor,owner){
   victoriaDonor=donor;const token=++victoriaRevision;let asset=null,character=null,url=null;
   try{
     let head=victoriaHead;
-    if(!head)head=await savedPartner('get',null,'victoria-head').catch(()=>null);
     if(!head){
       try{const response=await fetch('assets/victoria-head.glb');if(response.ok){const candidate=await response.arrayBuffer();readRigGLB(candidate);head=candidate;victoriaHead=candidate;}}catch(e){console.info('Bundled Victoria head not present',e.message);}
     }
+    if(!head)head=await savedPartner('get',null,'victoria-head-v207').catch(()=>null);
     if(token!==victoriaRevision||owner!==activeCharacters)return;
     if(!head){
       victoriaMessage('Select Victoria’s supplied GLB to finish her first-time setup.');
