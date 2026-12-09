@@ -3521,7 +3521,7 @@ function sculptVictoriaTopology(p,idx,neck){
  const bridges=[];
  // Preserve the jaw/neck opening exactly. Remove the old fused scalp and
  // every old tail component; replace with one connected, newly built hair mesh.
- const jaw=clip(h.faces,([x,y,z])=>Math.max(y+.275,Math.abs(x+.026)-.19,z-.19,-.11-z),0),jawRim=primary(jaw,0);
+ const jaw=clip(h.faces,([x,y,z])=>y+.275-Math.min(.055,Math.max(0,z-.19)*.35),0),jawRim=primary(jaw,0);
  // Remove old pointed side locks without cutting the forehead, nose, lips,
  // or the welded neck opening. Keep the cut above the jaw and behind the cheeks.
  const clean=clip(jaw.faces,([x,y,z])=>{
@@ -3923,7 +3923,7 @@ function buildVictoriaRig(donor,head){
   clothes.attributes.COLOR_0=add(costumeColors,'VEC4',5126,4);delete clothes.targets;
   j.meshes[0].primitives=[{attributes:{POSITION:add(pos,'VEC3',5126,3,true),NORMAL:add(normals,'VEC3',5126,3),COLOR_0:add(colors,'VEC4',5126,4),TEXCOORD_0:add(new Float32Array(uvList),'VEC2',5126,2),JOINTS_0:add(mergedJoints,'VEC4',5123,4),WEIGHTS_0:add(mergedWeights,'VEC4',5126,4)},indices:add(indices,'SCALAR',5125,1),material:face}];
   delete j.meshes[0].weights;
-  j.extras={...j.extras,victoria:true,chloeNeck231:{source:'unchanged Harley body and original neck',customNeckVertices:0,headShift:sculpt.headShift||null,neckBase:neck.y,bodyTop:neck.top,neckVertices:sculpt.groups.filter(g=>g===7).length,weldedRim:seamIds.size,crownMoved:sculpt.crownMoved,mergedVertices:pos.length/3}};
+  j.extras={...j.extras,victoria:true,chloeNeck232:{source:'unchanged Harley body and original neck',customNeckVertices:0,headShift:sculpt.headShift||null,neckBase:neck.y,bodyTop:neck.top,neckVertices:sculpt.groups.filter(g=>g===7).length,weldedRim:seamIds.size,crownMoved:sculpt.crownMoved,mergedVertices:pos.length/3}};
   const bytes=new Uint8Array(end);for(const item of chunks)bytes.set(item.bytes,item.at);
   j.buffers[0].byteLength=end;return encodeRigGLB(j,bytes).buffer;
 }
