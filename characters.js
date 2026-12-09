@@ -2314,6 +2314,90 @@ function smoothHarleyTorso(buffer){
     }
   }
   console.info('Harley cross-section reconstruction 194',{reconstructionCounts194,reconstructedVertices194,maxReconstruction194,maxHipWidthDelta194});
+  // .195: upper medial thigh mesh quality and gait deformation.
+  // Keep the central pelvis, outer hip silhouette, clothing and rig intact.
+  const base195=cur.map(v=>v.slice()),target195=base195.map(v=>v.slice());
+  const gate195=base195.map(([x,y,z],i)=>{
+    if(pinned.has(i)||neighbors[i].size<3)return 0;
+    const a=Math.abs(x+.008);
+    return band(y,-.40,-.13,.055)*band(a,.030,.135,.035)*influence(i,/^(Thigh|Pelvis)/);
+  });
+  const n195=unique.map(()=>[0,0,0]);
+  for(const f of faces){
+    const n=cross(...f.map(i=>base195[i]));
+    for(const i of f)for(let k=0;k<3;k++)n195[i][k]+=n[k];
+  }
+  for(const n of n195){const length=Math.hypot(...n)||1;for(let k=0;k<3;k++)n[k]/=length;}
+  // Redistribute vertices in the tangent plane to relieve pinched triangles.
+  // Restrict neighbours to the same limb; never bridge the two thighs.
+  const adjacent195=base195.map((v,i)=>[...neighbors[i]].filter(k=>
+    (v[0]+.008)*(base195[k][0]+.008)>0&&Math.hypot(...base195[k].map((x,d)=>x-v[d]))<.055));
+  for(let pass=0;pass<4;pass++){
+    const next=target195.map(v=>v.slice());
+    for(let i=0;i<next.length;i++){
+      const g=gate195[i],ns=adjacent195[i];if(g<.02||ns.length<3)continue;
+      const v=target195[i],n=n195[i],avg=[0,0,0];
+      for(const j of ns)for(let k=0;k<3;k++)avg[k]+=target195[j][k]/ns.length;
+      const d=avg.map((x,k)=>x-v[k]),normal=d.reduce((s,x,k)=>s+x*n[k],0);
+      const step=d.map((x,k)=>.46*g*(x-.88*normal*n[k]));
+      for(let k=0;k<3;k++)next[i][k]+=step[k];
+      const offset=next[i].map((x,k)=>x-base195[i][k]),length=Math.hypot(...offset);
+      if(length>.008)for(let k=0;k<3;k++)next[i][k]=base195[i][k]+offset[k]*.008/length;
+      // No expansion of the outer hip or bridging across the leg centerline.
+      const side=base195[i][0]+.008<0?-1:1;
+      next[i][0]=-.008+side*Math.max(.028,side*(next[i][0]+.008));
+    }
+    for(let i=0;i<next.length;i++)target195[i]=next[i];
+  }
+  const unsafe195=f=>{
+    const before=cross(...f.map(i=>base195[i])),after=cross(...f.map(i=>target195[i]));
+    const area=before.reduce((s,x)=>s+x*x,0);
+    return area>1e-18&&before.reduce((s,x,k)=>s+x*after[k],0)<.55*area;
+  };
+  for(let p=0;p<12;p++){
+    const bad=new Set();for(const f of faces)if(unsafe195(f))for(const i of f)bad.add(i);
+    if(!bad.size)break;
+    for(const i of bad)target195[i]=base195[i].map((v,k)=>v+.3*(target195[i][k]-v));
+  }
+  let thighVertices195=0,maxThighShift195=0,thighWeights195=0;
+  if(!faces.some(unsafe195)){
+    cur=target195;
+    if(faces.some(unsafe))cur=base195;
+    else for(let i=0;i<cur.length;i++){
+      const d=Math.hypot(...cur[i].map((x,k)=>x-base195[i][k]));
+      if(d<1e-7)continue;
+      thighVertices195++;maxThighShift195=Math.max(maxThighShift195,d);
+      moved.add(i);formMask[i]=Math.max(formMask[i],gate195[i]);
+      for(const v of members[i])for(let k=0;k<3;k++)P.set(v,k,cur[i][k]);
+    }
+  }
+  // Smooth existing thigh/pelvis weight distributions along the same limb.
+  // Preserve joint IDs, the total influence and all unrelated weights.
+  if(J&&W&&wa.componentType===5126&&thighVertices195){
+    const weightMaps=members.map(group=>{
+      const out=new Map();
+      for(const v of group)for(let k=0;k<4;k++){const id=J.get(v,k);out.set(id,(out.get(id)||0)+W.get(v,k)/group.length);}
+      return out;
+    });
+    for(let i=0;i<unique.length;i++){
+      const g=gate195[i],ns=adjacent195[i];if(g<.08||ns.length<3)continue;
+      for(const v of members[i]){
+        const slots=[];
+        for(let k=0;k<4;k++){
+          const name=names[J.get(v,k)]||'';
+          if(name==='Pelvis'||(/^Thigh\\./.test(name)&&name.endsWith(base195[i][0]+.008<0?'.R':'.L')))slots.push(k);
+        }
+        if(slots.length!==2||J.get(v,slots[0])===J.get(v,slots[1]))continue;
+        const [k,l]=slots,total=W.get(v,k)+W.get(v,l);if(total<.45)continue;
+        const id=J.get(v,k),other=J.get(v,l);let ratio=0,used=0;
+        for(const q of ns){const m=weightMaps[q],a=m.get(id)||0,b=m.get(other)||0;if(a+b<.4)continue;ratio+=a/(a+b);used++;}
+        if(used<3)continue;
+        const old=W.get(v,k),value=old+(total*ratio/used-old)*.25*g;
+        W.set(v,k,value);W.set(v,l,total-value);thighWeights195++;
+      }
+    }
+  }
+  console.info('Harley upper thigh geometry 195',{thighVertices195,maxThighShift195,thighWeights195});
   const normal=unique.map(()=>[0,0,0]),affected=new Set(moved);
   for(const i of moved)for(const k of neighbors[i])affected.add(k);
   for(const [i,k,l] of faces){
@@ -2333,8 +2417,8 @@ function smoothHarleyTorso(buffer){
   }
   a.min=[Infinity,Infinity,Infinity];a.max=[-Infinity,-Infinity,-Infinity];
   for(let i=0;i<a.count;i++)for(let k=0;k<3;k++){const x=P.get(i,k);a.min[k]=Math.min(a.min[k],x);a.max[k]=Math.max(a.max[k],x);}
-  globalThis.game2HarleyFormReport={vertices:moved.size,maxDisplacement,regionCounts,pelvicCounts,broadCounts,pinnedRims:pinned.size,unsafeTriangles:faces.filter(unsafe).length,reconstructionCounts194,reconstructedVertices194,maxReconstruction194,maxHipWidthDelta194};
-  console.info('Harley cross-section anatomy 194',globalThis.game2HarleyFormReport);
+  globalThis.game2HarleyFormReport={vertices:moved.size,maxDisplacement,regionCounts,pelvicCounts,broadCounts,pinnedRims:pinned.size,unsafeTriangles:faces.filter(unsafe).length,reconstructionCounts194,reconstructedVertices194,maxReconstruction194,maxHipWidthDelta194,thighVertices195,maxThighShift195,thighWeights195};
+  console.info('Harley anatomy 195',globalThis.game2HarleyFormReport);
   return encodeRigGLB(j,bin).buffer;
 }
 let harleyCandidateToken=0;
