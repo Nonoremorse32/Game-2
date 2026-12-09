@@ -788,8 +788,9 @@ function addHarlequinPickupUI(){
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',addHarlequinPickupUI,{once:true});else addHarlequinPickupUI();
 function fixedBaseClothing(mount,actor,prefix,stature,fittedPartner=false){
   if(prefix==='third-'||prefix==='barbara-'||(prefix==='npc-'&&fittedPartner))return makeHarleyCostume(mount,prefix);
-  const overlays=[];
-  let fabric=null;
+  const overlays=[],playerSwim=[];
+  const playerOutfit=prefix==='player-';
+  let fabric=null,swimFabric=null;
   const VK=B.VertexBuffer;
   const female=actor.metadata?.gender!=='male';
   const harley=prefix==='third-';
@@ -821,7 +822,7 @@ function fixedBaseClothing(mount,actor,prefix,stature,fittedPartner=false){
           for(let k=0;k<4;k++){const j=ji[i*4+k],w=jw[i*4+k];if(upperBones.has(j))upper[i]+=w;if(lowerBones.has(j))lower[i]+=w;}
         }
       }
-      const cut=[];
+      const cut=[],swimCut=[];
       for(let t=0;t<indices.length;t+=3){
         const a=indices[t],b=indices[t+1],d=indices[t+2];
         const xx=(x[a]+x[b]+x[d])/3,yy=(y[a]+y[b]+y[d])/3;
@@ -839,11 +840,19 @@ function fixedBaseClothing(mount,actor,prefix,stature,fittedPartner=false){
         const shorts=lowerCut&&(harley||!ji||!jw||!lowerBones.size||hips>.22);
         const top=upperCut&&(harley||!ji||!jw||!upperBones.size||torso>.25);
         if(shorts||top)cut.push(a,b,d);
+        // Fit a two-piece recreational swimsuit to the player rig, without relying on
+        // the different bind-space proportions of the imported Harley model.
+        if(playerOutfit){
+          const swimBottom=shorts&&yy<=.535;
+          const swimTop=top&&yy>=.585&&
+            (yy<=.765||(ax>.075&&ax<.15));
+          if(swimBottom||swimTop)swimCut.push(a,b,d);
+        }
       }
       if(!cut.length)continue;
       if(!fabric){
         fabric=new B.PBRMaterial(prefix+(harley?'harlequin-costume':'casual-outfit'),s);
-        fabric.albedoColor=harley?new B.Color3(1,1,1):new B.Color3(.042,.075,.105);
+        fabric.albedoColor=harley?new B.Color3(1,1,1):playerOutfit?new B.Color3(.35,.49,.52):new B.Color3(.042,.075,.105);
         fabric.metallic=0;fabric.roughness=harley?.66:.95;fabric.backFaceCulling=false;
       }
       const layer=source.clone(prefix+'fixed-base-'+overlays.length,source.parent,true);
@@ -888,10 +897,38 @@ function fixedBaseClothing(mount,actor,prefix,stature,fittedPartner=false){
         layer.setVerticesData(VK.ColorKind,colors,false,4);
       }
       layer.isPickable=false;layer.setEnabled(true);
+      if(playerOutfit&&swimCut.length){
+        if(!swimFabric){
+          swimFabric=new B.PBRMaterial(prefix+'teal-swimwear',s);
+          swimFabric.albedoColor=new B.Color3(1,1,1);swimFabric.metallic=0;swimFabric.roughness=.82;swimFabric.backFaceCulling=false;
+        }
+        const swim=layer.clone(prefix+'two-piece-swimwear-'+playerSwim.length,layer.parent,true);
+        if(swim){
+          playerSwim.push(swim);swim.makeGeometryUnique();
+          swim.setIndices(swimCut,x.length);swim.releaseSubMeshes();
+          new B.SubMesh(0,0,x.length,0,swimCut.length,swim);swim.refreshBoundingInfo();
+          const colors=new Float32Array(x.length*4);
+          for(let i=0;i<x.length;i++){
+            const yy=y[i],edge=yy>.52&&yy<.54||yy>.585&&yy<.603||yy>.748&&yy<.77;
+            colors.set(edge?[.20,.76,.72,1]:[.035,.47,.46,1],i*4);
+          }
+          swim.setVerticesData(VK.ColorKind,colors,false,4);
+          swim.material=swimFabric;swim.skeleton=source.skeleton;swim.numBoneInfluencers=source.numBoneInfluencers;
+          swim.useVertexColors=true;swim.hasVertexAlpha=false;swim.isPickable=false;
+          swim.metadata={wardrobeItem:{id:'player-teal-bikini',category:'swimwear',slot:'base-outfit'}};
+        }
+      }
       if(harley)console.info('Harley outfit 165',{source:source.name,triangles:cut.length/3,enabled:layer.isEnabled(),subMeshes:layer.subMeshes.length});
     }
-  }catch(error){console.warn('Fixed base clothing could not be created',prefix,error);for(const layer of overlays)layer.dispose();overlays.length=0;fabric?.dispose();fabric=null;}
-  return {set(){for(const layer of overlays)layer.setEnabled(true);},dispose(){for(const layer of overlays)layer.dispose();fabric?.dispose();},count:overlays.length};
+  }catch(error){console.warn('Fixed base clothing could not be created',prefix,error);for(const layer of playerSwim)layer.dispose();playerSwim.length=0;swimFabric?.dispose();swimFabric=null;if(!playerOutfit){for(const layer of overlays)layer.dispose();overlays.length=0;fabric?.dispose();fabric=null;}}
+  function applyOutfit(){
+    const bikiniOn=playerOutfit&&playerSwim.length>0&&game2BikiniVisible;
+    // The neutral opaque outfit replaces the colored swimsuit while toggled off.
+    for(const layer of overlays)layer.setEnabled(!bikiniOn);
+    for(const layer of playerSwim)layer.setEnabled(bikiniOn);
+  }
+  applyOutfit();
+  return {set:applyOutfit,setModelTest:applyOutfit,dispose(){for(const layer of [...overlays,...playerSwim])layer.dispose();fabric?.dispose();swimFabric?.dispose();},count:overlays.length+playerSwim.length};
 }
 
 function instantiateActor(container, actor, prefix, custom, longHair = false, fittedPartner = false, stature = 1, naturalStance = false, relaxedArms = false, groundedWalk = false, expressiveGait = false, plantedWalk = false) {
