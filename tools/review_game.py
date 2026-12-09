@@ -49,6 +49,44 @@ def review(url, output, release):
             expected_status = "Chloe ready"
         expect(page.locator("#status")).to_contain_text(expected_status, timeout=60_000)
         if release.get("victoriaHeadPath"):
+            import base64
+            for mode in ("static", "baseline", "no-contact"):
+                check = page
+                if mode != "static":
+                    check = browser.new_page(viewport={"width": 760, "height": 760}, device_scale_factor=1)
+                    check.add_init_script(f"globalThis.__chloeHairReviewMode = {json.dumps(mode)}")
+                    check.goto(url, wait_until="domcontentloaded")
+                    expect(check.locator("#status")).to_contain_text("Chloe ready", timeout=60000)
+                frames = check.evaluate("""() => {
+                  const original=s.activeCamera, actor=actors[0], character=visuals[0].character;
+                  const enabled=actors.map(a=>a.isEnabled());
+                  actors.forEach(a=>a.setEnabled(a===actor));
+                  const camera=new B.ArcRotateCamera('chloe-review',0,Math.PI/2,1.65,B.Vector3.Zero(),s);
+                  camera.minZ=.025;camera.fov=.55;s.activeCamera=camera;
+                  const canvas=document.getElementById('view'),thumb=document.createElement('canvas');
+                  thumb.width=480;thumb.height=480;const ctx=thumb.getContext('2d');
+                  const result={};
+                  function shot(name,angle,radius,drop){
+                    const head=character.joint('Head');head.computeWorldMatrix(true);
+                    camera.target.copyFrom(head.getAbsolutePosition());camera.target.y-=drop;
+                    camera.alpha=angle-actor.rotation.y;camera.radius=radius;
+                    camera.beta=Math.PI/2;s.render();
+                    const size=Math.min(canvas.width,canvas.height);
+                    ctx.drawImage(canvas,(canvas.width-size)/2,(canvas.height-size)/2,size,size,0,0,480,480);
+                    result[name]=thumb.toDataURL('image/png').split(',')[1];
+                  }
+                  for(const [name,angle] of [['front',Math.PI/2],['left',0],['back',-Math.PI/2],['right',Math.PI]]){
+                    shot(name,angle,1.8,.19);
+                    shot(name+'-neck',angle,.88,.10);
+                  }
+                  s.activeCamera=original;camera.dispose();actors.forEach((a,i)=>a.setEnabled(enabled[i]));
+                  return result;
+                }""")
+                for name, encoded in frames.items():
+                    (output / f"chloe-{mode}-{name}.png").write_bytes(base64.b64decode(encoded))
+                if check is not page:
+                    check.close()
+        if release.get("victoriaHeadPath"):
             victoria = page.evaluate("""() => {
               const c=visuals[0]?.character;
               const neck=s.meshes.find(m=>m.name.startsWith("player-")&&m.material?.name==="Victoria original full-detail clay sculpt");
