@@ -3576,9 +3576,16 @@ function sculptVictoriaTopology(p,idx,neck){
  const lockCenters=[[-2.89,.18,.023],[-2.45,.20,.031],[-1.98,.22,.028],[-1.50,.18,.035],[-1.02,.17,.031],[-.56,.15,.038],[-.13,.15,.036],[.27,.14,.032],[.71,.17,.034],[1.17,.21,.031],[1.64,.18,.033],[2.10,.21,.027],[2.56,.19,.030],[3.04,.16,.025]];
  // Bins cover the retained face/skull, but their upper envelope is softly
  // interpolated. A small amount of clearance prevents forehead punch-through.
- const env=Array.from({length:120},()=>new Float32Array(48));
- for(const [x,y,z] of skull){const dx=x-cx,dy=y-.23,dz=z+.015,theta=Math.atan2(Math.hypot(dx,dz),dy),az=(Math.atan2(dx,dz)+TAU)%TAU,k=Math.floor(az/TAU*120),j=Math.min(47,Math.floor(theta/Math.PI*48));env[k][j]=Math.max(env[k][j],Math.hypot(dx,dy,dz));}
- const fitRadius=(az,theta)=>{const k=Math.floor(((az+TAU)%TAU)/TAU*120),j=Math.min(47,Math.floor(theta/Math.PI*48));let m=0;for(let u=-2;u<=2;u++)for(let v=-1;v<=1;v++)if(j+v>=0&&j+v<48)m=Math.max(m,env[(k+u+120)%120][j+v]);return m;};
+ // Ray-cast against the actual new skull triangles using a small BVH.
+ // Unlike the prior vertex-bin lookup, this finds the complete surface
+ // between vertices and keeps the fringe outside it.
+ const tris=jaw.faces.map(t=>{const p=t.map(i=>[verts[i][0]-cx,verts[i][1]-.23,verts[i][2]+.015]);const lo=[0,1,2].map(k=>Math.min(...p.map(v=>v[k]))),hi=[0,1,2].map(k=>Math.max(...p.map(v=>v[k])));return {p,lo,hi,c:lo.map((x,k)=>(x+hi[k])*.5)};});
+ const buildBVH=ts=>{const lo=[0,1,2].map(k=>ts.reduce((m,t)=>Math.min(m,t.lo[k]),Infinity)),hi=[0,1,2].map(k=>ts.reduce((m,t)=>Math.max(m,t.hi[k]),-Infinity));if(ts.length<=12)return {lo,hi,ts};let axis=0;for(let k=1;k<3;k++)if(hi[k]-lo[k]>hi[axis]-lo[axis])axis=k;ts.sort((a,b)=>a.c[axis]-b.c[axis]);const mid=ts.length>>1;return {lo,hi,left:buildBVH(ts.slice(0,mid)),right:buildBVH(ts.slice(mid))};};
+ const tree=buildBVH(tris);
+ const fitRadius=(az,theta)=>{const d=[Math.sin(theta)*Math.sin(az),Math.cos(theta),Math.sin(theta)*Math.cos(az)],todo=[tree];let hit=0;
+  while(todo.length){const node=todo.pop();let near=0,far=Infinity,ok=true;for(let k=0;k<3;k++){if(Math.abs(d[k])<1e-9){if(node.lo[k]>0||node.hi[k]<0){ok=false;break;}}else{let a=node.lo[k]/d[k],b=node.hi[k]/d[k];if(a>b){const x=a;a=b;b=x;}near=Math.max(near,a);far=Math.min(far,b);if(near>far){ok=false;break;}}}if(!ok||far<hit)continue;if(node.ts){for(const tr of node.ts){const [a,b,c]=tr.p,e=b.map((x,k)=>x-a[k]),f=c.map((x,k)=>x-a[k]),h=[d[1]*f[2]-d[2]*f[1],d[2]*f[0]-d[0]*f[2],d[0]*f[1]-d[1]*f[0]],det=e[0]*h[0]+e[1]*h[1]+e[2]*h[2];if(Math.abs(det)<1e-10)continue;const u=-(a[0]*h[0]+a[1]*h[1]+a[2]*h[2])/det;if(u<0||u>1)continue;const q=[-a[1]*e[2]+a[2]*e[1],-a[2]*e[0]+a[0]*e[2],-a[0]*e[1]+a[1]*e[0]],v=(d[0]*q[0]+d[1]*q[1]+d[2]*q[2])/det;if(v<0||u+v>1)continue;const t=(f[0]*q[0]+f[1]*q[1]+f[2]*q[2])/det;if(t>hit)hit=t;}}else todo.push(node.left,node.right);
+  }return hit;
+ };
  for(let r=1;r<=rows;r++){
    const t=r/rows,ring=[];
    for(let k=0;k<segments;k++){
@@ -3586,17 +3593,18 @@ function sculptVictoriaTopology(p,idx,neck){
      // High temples, long individual swept fringe tips, narrow nape.
      let fringe=0;
      for(const [c,depth,width] of [[-.82,.09,.14],[-.43,.15,.17],[-.06,.22,.18],[.35,.14,.13],[.69,.075,.11]])fringe+=depth*Math.exp(-Math.pow(wrap(a-c)/width,2));
-     const edgeY=.46+.125*front-.47*rear+.035*side+.085*Math.sin(az)*front-fringe*front-.055*Math.exp(-Math.pow(wrap(a-Math.PI)/.35,2));
+     const frame=.20*Math.exp(-Math.pow(wrap(a-1.00)/.18,2))+.24*Math.exp(-Math.pow(wrap(a+1.02)/.18,2));
+     const edgeY=.43+.115*front-.58*rear+.035*side+.095*Math.sin(az)*front-fringe*front-frame-.075*Math.exp(-Math.pow(wrap(a-Math.PI)/.38,2));
      const theta=Math.acos(Math.max(-.98,Math.min(.98,(edgeY-.23)/.60)))*t;
      const sx=Math.sin(theta)*Math.sin(az),sy=Math.cos(theta),sz=Math.sin(theta)*Math.cos(az);
      const ell=1/Math.hypot(sx/.448,sy/.615,sz/.468);
      // The locks follow bowed paths toward the roots; their width and
      // relief vary independently, and fade into the thin tapered hairline.
-     const flow=az+.37*Math.sin(theta*1.8)*Math.sin(az)+.64*theta*front;
+     const flow=az+.48*Math.sin(theta*1.7)*Math.sin(az)+.75*theta*front+.16*Math.sin(az*2)*rear*theta;
      let lock=0;
      for(const [c,w,h] of lockCenters){const d=wrap(flow-c);lock+=h*Math.exp(-Math.pow(d/w,2))*Math.pow(Math.sin(theta),.65);}
      const taper=1-.50*Math.pow(t,8),fine=.002*Math.cos(flow*39+theta*3)*Math.sin(theta);
-     const rad=Math.max(ell+.022,fitRadius(az,theta)+.022)+lock*taper+fine;
+     const rad=Math.max(ell+.018,fitRadius(az,theta)+.021)+lock*taper+fine;
      ring.push(append([cx+rad*sx,.23+rad*sy,-.015+rad*sz],0));
    }
    if(!last){for(let k=0;k<segments;k++)hairFaces.push([pole,ring[k],ring[(k+1)%segments]]);}
@@ -3610,10 +3618,10 @@ function sculptVictoriaTopology(p,idx,neck){
   const target=[cx+sign*.43,.56,-.15];
   const hole=clip(hairFaces,([x,y,z])=>Math.hypot((x-target[0])/.19,(y-target[1])/.145,(z-target[2])/.17)-1,0);
   const root=primary(hole,0);hairFaces=hole.faces;
-  const rootCenter=center(root),origin=[cx+sign*.54,rootCenter[1]+.025,rootCenter[2]],N=144,R=112;
+  const rootCenter=center(root),origin=[rootCenter[0]+sign*.055,rootCenter[1]+.035,rootCenter[2]],N=144,R=112;
   let prev=root;
   const path=t=>{
-   const reach=.23*(1-Math.exp(-t*14))+.105*Math.sin(t*TAU*1.25)+.145*Math.pow(t,6);
+   const reach=.16*(1-Math.exp(-t*10))+.10*Math.sin(t*TAU*1.25)+.135*Math.pow(t,6);
    return [origin[0]+sign*reach,origin[1]-2.03*t+.095*Math.sin(Math.PI*t)*Math.exp(-t*7)+.095*Math.pow(t,12),origin[2]-.19*Math.sin(Math.PI*t*.75)-.09*Math.sin(t*TAU*1.1)+.08*Math.pow(t,8)];
   };
   let phase=0,orientation=1;
@@ -3699,7 +3707,7 @@ function sculptVictoriaTopology(p,idx,neck){
  const faceIds=new Set(frontFaces.slice(0,keep.size).flat()),baseIds=new Set(base),neighbors=new Map();
  for(const t of jaw.faces)for(let k=0;k<3;k++){const i=t[k],j=t[(k+1)%3];if(!neighbors.has(i))neighbors.set(i,new Set());if(!neighbors.has(j))neighbors.set(j,new Set());neighbors.get(i).add(j);neighbors.get(j).add(i);}
  const weightsFair=new Map();for(const [i,links] of neighbors){if(baseIds.has(i))continue;const v=verts[i],x=v[0]-headShift[0]/.34,y=v[1]-headShift[1]/.34,z=v[2]-headShift[2]/.34;let w=1;if(faceIds.has(i)){const edge=Math.max(Math.abs(x+.026)/.44,Math.abs(y-.10)/.48);w=.025+.85*ease01((edge-.63)/.35);if(z>.42&&y<.40&&y>-.24)w*=.10;}if(tag[i]===7)w=.95;weightsFair.set(i,w);}
- for(let pass=0;pass<15;pass++){const delta=new Map();for(const [i,w] of weightsFair){const links=neighbors.get(i),v=verts[i],avg=[0,0,0];for(const j of links)for(let k=0;k<3;k++)avg[k]+=verts[j][k]/links.size;const f=(pass%2===0?.47:-.22)*w;delta.set(i,v.map((x,k)=>x+f*(avg[k]-x)));}for(const [i,v] of delta)verts[i]=v;}
+ for(let pass=0;pass<31;pass++){const delta=new Map();for(const [i,w] of weightsFair){const links=neighbors.get(i),v=verts[i],avg=[0,0,0];for(const j of links)for(let k=0;k<3;k++)avg[k]+=verts[j][k]/links.size;const f=(pass%2===0?.50:-.18)*w;delta.set(i,v.map((x,k)=>x+f*(avg[k]-x)));}for(const [i,v] of delta)verts[i]=v;}
  faces[0]=jaw.faces;
  const all=faces.flat().concat(bridges),used=new Map(),positions=[],groups=[],indices=[];
  for(const tri of all)for(const old of tri){if(!used.has(old)){used.set(old,groups.length);positions.push(...verts[old]);groups.push(tag[old]);}indices.push(used.get(old));}
