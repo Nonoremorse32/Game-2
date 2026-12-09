@@ -1032,8 +1032,8 @@ function createBackHairCollision(mount,prefix){
           let depth=d.push[side+b];
           for(let t=-2;t<=2;t++)if(b+t>=0&&b+t<bands)depth=Math.max(depth,d.push[side+b+t]*(1-.27*Math.abs(t)));
           // Keep the hair ties and scalp pinned; release the loose length below the nape.
-          const f=Math.max(0,Math.min(1,(.56-d.p[k+1])/.095));
-          const fade=f*f*(3-2*f);
+          const contactFade=Math.max(0,Math.min(1,(.56-d.p[k+1])/.095));
+          const fade=contactFade*contactFade*(3-2*contactFade);
           if(depth*fade<.0001)continue;
           skin(d,i,mat);
           const delta=-depth*fade,dx=inv[8]*delta,dy=inv[9]*delta,dz=inv[10]*delta;
