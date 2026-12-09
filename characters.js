@@ -3515,91 +3515,101 @@ function sculptVictoriaTopology(p,idx,neck){
   }
   stitch(f,prev,b);
  }
- // Use a planar, anatomical opening under the chin rather than the old
- // multi-plane cut which produced a jagged and folded attachment.
- const jaw=clip(faces[0],([x,y,z])=>y+.31,0);
- const rank=l=>{const c=center(l);return c[2]-Math.abs(c[0]+.026)*1.6;};
- jaw.loops.sort((a,b)=>rank(b)-rank(a));
- const jawRim=jaw.loops.shift();if(!jawRim||jawRim.length<40)throw Error('Chloe throat opening missing');
- for(const l of jaw.loops)cap(jaw.faces,l,0);
+ // .222: retain only the central face from the old fused sculpt. Rebuild
+ // the whole surrounding skull, rather than squeezing damaged hair into it.
+ const facePatch=clip(faces[0],([x,y,z])=>Math.min(z-.20,1-Math.hypot((x+.026)/.45,(y-.125)/.51)),0);
+ facePatch.loops.sort((a,b)=>b.length-a.length);
+ const faceRim=facePatch.loops.shift();if(!faceRim||faceRim.length<80)throw Error('Chloe face boundary missing');
+ // Keep the connected facial surface, discard disconnected former hair.
+ const incident=new Map();
+ facePatch.faces.forEach((t,i)=>{for(const v of t){if(!incident.has(v))incident.set(v,[]);incident.get(v).push(i);}});
+ const keep=new Set(),stack=[...(incident.get(faceRim[0])||[])];
+ while(stack.length){const i=stack.pop();if(keep.has(i))continue;keep.add(i);for(const v of facePatch.faces[i])for(const j of incident.get(v)||[])if(!keep.has(j))stack.push(j);}
+ const frontFaces=facePatch.faces.filter((t,i)=>keep.has(i));
+ const keptIds=new Set(frontFaces.flat());
+ for(const l of facePatch.loops)if(l.every(i=>keptIds.has(i)))cap(frontFaces,l,0);
  const bridges=[];
- // Fair the fused obsolete locks into the skull, not into the face.
- // Keep the eye, nose, mouth, chin and front cheek surface unchanged.
  const ease01=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v);};
- const rimSet=new Set(jawRim);
- for(const i of new Set(jaw.faces.flat())){
-   if(rimSet.has(i))continue;
-   const v=verts[i],x=v[0]+.026,y=v[1],z=v[2],side=Math.abs(x);
-   const w=ease01((.38-z)/.23)*ease01((.32-y)/.23)*ease01((side-.22)/.15);
-   const target=.26+.09*ease01((y+.20)/.55);
-   if(side>target)v[0]-=Math.sign(x)*(side-target)*w*.92;
-   const rear=ease01((.13-z)/.24)*ease01((.21-y)/.30);
-   if(z<-.15)v[2]+=( -.15-z)*rear*.65;
+ // Reconstruct an organic skull from the actual retained face contour.
+ // A smooth angular parameter maps the irregular rim to a regular dome.
+ const HN=192,HS=36,fr=sample(faceRim,HN);
+ const angleOf=v=>Math.atan2((v[0]+.026)/.45,(v[1]-.125)/.51);
+ let dir=0;
+ for(let i=0;i<HN;i++){let d=angleOf(fr[(i+1)%HN])-angleOf(fr[i]);while(d>Math.PI)d-=Math.PI*2;while(d< -Math.PI)d+=Math.PI*2;dir+=d;}
+ const sign=dir>=0?1:-1,phase=angleOf(fr[0]);
+ const skullPoint=(theta,t)=>{
+   const a=theta,wide=.44*Math.sin(t),high=.60*Math.sin(t);
+   const x=-.026+wide*Math.sin(a),y=.23+high*Math.cos(a);
+   const z=-.015+.46*Math.cos(t);
+   return [x,y,z];
+ };
+ let prevHead=faceRim;
+ for(let r=1;r<=HS;r++){
+   const t=r/(HS+1),ring=[];
+   const angle=Math.PI*.43+Math.PI*.56*t;
+   const join=ease01(t/.29);
+   for(let q=0;q<HN;q++){
+     const a=phase+sign*q*Math.PI*2/HN,from=fr[q],target=skullPoint(a,angle);
+     // Curved forehead and jaw transitions; none of the old scalp remains.
+     const k=Math.min(1,t/.29),v=from.map((v,i)=>v*(1-join)+target[i]*join);
+     ring.push(append(v,0));
+   }
+   stitch(frontFaces,prevHead,ring);prevHead=ring;
  }
+ cap(frontFaces,prevHead,0);
+ // Cut a new flat throat opening behind the chin, from the reconstructed head.
+ const jaw=clip(frontFaces,([x,y,z])=>y+.305+.055*ease01((z-.13)/.25),0);
+ jaw.loops.sort((a,b)=>b.length-a.length);
+ const jawRim=jaw.loops.shift();if(!jawRim||jawRim.length<25)throw Error('Chloe rebuilt throat opening missing');
+ for(const l of jaw.loops)cap(jaw.faces,l,0);
  for(let g=1;g<faces.length;g++)faces[g]=[];
  // Continuous crown, swept fringe and nape. All circumferential seams share
  // indices. The two tail sockets are cut from this same surface.
  const TAU=2*Math.PI,segments=240,rows=76,cx=-.026;
- // Measure the original head silhouette in angular bins. Crown vertices
- // are placed beyond the actual head surface, not an assumed ellipsoid.
- const skull=Array.from(new Set(jaw.faces.flat())).map(i=>verts[i]);
- const envelope=Array.from({length:segments},()=>new Float32Array(64));
- for(const [x,y,z] of skull){const dx=x-cx,dy=y-.39,dz=z+.025,angle=(Math.atan2(dx,dz)+TAU)%TAU,theta=Math.atan2(Math.hypot(dx,dz),dy),k=Math.floor(angle/TAU*segments)%segments,r=Math.min(63,Math.floor(theta/Math.PI*64)),rad=Math.hypot(dx,dy,dz);envelope[k][r]=Math.max(envelope[k][r],rad);}
- // Smooth the measured silhouette before constructing the shell. The old
- // max-per-bin field copied small bumps and made a corrugated crown.
- const radii=Array.from({length:segments},()=>new Float32Array(64));
- for(let k=0;k<segments;k++)for(let r=0;r<64;r++){
-  let m=.39;for(let j=-3;j<=3;j++)for(let q=-1;q<=1;q++)if(r+q>=0&&r+q<64)m=Math.max(m,envelope[(k+j+segments)%segments][r+q]);radii[k][r]=m;
- }
- const smoothR=Array.from({length:segments},()=>new Float32Array(64));
- for(let k=0;k<segments;k++)for(let r=0;r<64;r++){
-  let total=0,w=0;for(let j=-8;j<=8;j+=2)for(let q=-3;q<=3;q++){const t=Math.max(0,Math.min(63,r+q)),weight=Math.exp(-j*j/36-q*q/4);total+=weight*radii[(k+j+segments)%segments][t];w+=weight;}smoothR[k][r]=total/w;
- }
- const shellRadius=(a,theta)=>{const v=((a+TAU)%TAU)/TAU*segments,k=Math.floor(v),f=v-k,y=Math.min(62.999,theta/Math.PI*64),r=Math.floor(y),t=y-r;return (smoothR[k][r]*(1-t)+smoothR[k][r+1]*t)*(1-f)+(smoothR[(k+1)%segments][r]*(1-t)+smoothR[(k+1)%segments][r+1]*t)*f;};
+ // Fit a new lightweight crown to the rebuilt skull. Sculpt broad flowing
+ // lock volumes along asymmetric paths, with a split at the rear.
  let hairFaces=[],last=null;
- const pole=append([cx,.929,-.025],0);
+ const pole=append([cx,.858,-.015],0);
+ const skull=Array.from(new Set(jaw.faces.flat())).map(i=>verts[i]);
+ const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+ const lockCenters=[[-2.89,.18,.023],[-2.45,.20,.031],[-1.98,.22,.028],[-1.50,.18,.035],[-1.02,.17,.031],[-.56,.15,.038],[-.13,.15,.036],[.27,.14,.032],[.71,.17,.034],[1.17,.21,.031],[1.64,.18,.033],[2.10,.21,.027],[2.56,.19,.030],[3.04,.16,.025]];
+ // Bins cover the retained face/skull, but their upper envelope is softly
+ // interpolated. A small amount of clearance prevents forehead punch-through.
+ const env=Array.from({length:120},()=>new Float32Array(48));
+ for(const [x,y,z] of skull){const dx=x-cx,dy=y-.23,dz=z+.015,theta=Math.atan2(Math.hypot(dx,dz),dy),az=(Math.atan2(dx,dz)+TAU)%TAU,k=Math.floor(az/TAU*120),j=Math.min(47,Math.floor(theta/Math.PI*48));env[k][j]=Math.max(env[k][j],Math.hypot(dx,dy,dz));}
+ const fitRadius=(az,theta)=>{const k=Math.floor(((az+TAU)%TAU)/TAU*120),j=Math.min(47,Math.floor(theta/Math.PI*48));let m=0;for(let u=-2;u<=2;u++)for(let v=-1;v<=1;v++)if(j+v>=0&&j+v<48)m=Math.max(m,env[(k+u+120)%120][j+v]);return m;};
  for(let r=1;r<=rows;r++){
-  const t=r/rows,ring=[];
-  for(let k=0;k<segments;k++){
-   const a=k*TAU/segments,front=Math.cos(a),side=Math.abs(Math.sin(a));
-   const f=Math.max(0,front),rear=Math.max(0,-front);
-   const signed=a>Math.PI?a-TAU:a;
-   const sweep=.075*Math.sin(a)*f;
-   // Broad asymmetric side-swept fringe, with individually tapered ends.
-   const dips=[[-.86,.10,.095],[-.49,.16,.115],[-.12,.21,.12],[.23,.16,.105],[.62,.11,.10]];
-   let bang=0;for(const [c,d,w] of dips)bang-=d*Math.exp(-Math.pow((signed-c)/w,2));
-   const edgeY=.39+.29*f-.46*rear+.012*side+sweep+bang*f+.04*Math.sin(3*a+.7)*side;
-   const theta=Math.acos(Math.max(-.95,Math.min(.95,(edgeY-.39)/.575)))*t;
-   // Locks travel from the part towards the sides and nape, changing width
-   // and direction instead of repeating a constant pitch.
-   const flow=a+.30*Math.sin(theta*1.7)*Math.sin(a)+.30*theta*f+.075*Math.sin(3*a+theta);
-   const lock=.5+.5*Math.cos(9*flow+.7*Math.sin(2*flow+theta));
-   const broad=.018*Math.pow(lock,2.5)-.006+.007*Math.cos(17*flow-1.3*theta);
-   const fine=.0035*Math.cos(39*flow+2.2*theta)+.0018*Math.cos(77*flow-1.5*theta);
-   const relief=(broad+fine)*Math.pow(Math.sin(theta),.9);
-   const v=((a+TAU)%TAU)/TAU*segments,ri=Math.min(63,Math.floor(theta/Math.PI*64));
-   let exact=0;for(let j=-1;j<=1;j++)for(let q=-1;q<=1;q++)if(ri+q>=0&&ri+q<64)exact=Math.max(exact,envelope[(Math.floor(v)+j+segments)%segments][ri+q]);
-   const baseRad=Math.max(.43,shellRadius(a,theta)+.004,exact+.006);
-   const rad=Math.max(exact+.004,baseRad+relief*(.48+.38*f));
-   const X=cx+rad*Math.sin(theta)*Math.sin(a);
-   const Y=.39+rad*Math.cos(theta);
-   const Z=-.025+rad*Math.sin(theta)*Math.cos(a);
-   ring.push(append([X,Y,Z],0));
-  }
-  if(!last){for(let k=0;k<segments;k++)hairFaces.push([pole,ring[k],ring[(k+1)%segments]]);}
-  else stitch(hairFaces,last,ring);
-  last=ring;
+   const t=r/rows,ring=[];
+   for(let k=0;k<segments;k++){
+     const az=k*TAU/segments,front=Math.max(0,Math.cos(az)),rear=Math.max(0,-Math.cos(az)),side=Math.abs(Math.sin(az)),a=wrap(az);
+     // High temples, long individual swept fringe tips, narrow nape.
+     let fringe=0;
+     for(const [c,depth,width] of [[-.82,.09,.14],[-.43,.15,.17],[-.06,.22,.18],[.35,.14,.13],[.69,.075,.11]])fringe+=depth*Math.exp(-Math.pow(wrap(a-c)/width,2));
+     const edgeY=.46+.13*front-.47*rear+.05*side+.065*Math.sin(az)*front-fringe*front;
+     const theta=Math.acos(Math.max(-.98,Math.min(.98,(edgeY-.23)/.60)))*t;
+     const sx=Math.sin(theta)*Math.sin(az),sy=Math.cos(theta),sz=Math.sin(theta)*Math.cos(az);
+     const ell=1/Math.hypot(sx/.448,sy/.615,sz/.468);
+     // The locks follow bowed paths toward the roots; their width and
+     // relief vary independently, and fade into the thin tapered hairline.
+     const flow=az+.34*Math.sin(theta*1.8)*Math.sin(az)+.43*theta*front;
+     let lock=0;
+     for(const [c,w,h] of lockCenters){const d=wrap(flow-c);lock+=h*Math.exp(-Math.pow(d/w,2))*Math.pow(Math.sin(theta),.65);}
+     const taper=1-.50*Math.pow(t,8),fine=.002*Math.cos(flow*39+theta*3)*Math.sin(theta);
+     const rad=Math.max(ell+.012,fitRadius(az,theta)+.010)+lock*taper+fine;
+     ring.push(append([cx+rad*sx,.23+rad*sy,-.015+rad*sz],0));
+   }
+   if(!last){for(let k=0;k<segments;k++)hairFaces.push([pole,ring[k],ring[(k+1)%segments]]);}
+   else stitch(hairFaces,last,ring);last=ring;
  }
- // Thin return edge instead of a broad flat disk at the visible hairline.
- const inner=last.map(i=>{const [x,y,z]=verts[i];return append([cx+(x-cx)*.92,y+.025,-.025+(z+.025)*.92],0);});
+ const inner=last.map(i=>{const [x,y,z]=verts[i];return append([cx+(x-cx)*.95,y+.018,-.015+(z+.015)*.95],0);});
  stitch(hairFaces,last,inner);cap(hairFaces,inner,0);
  // High side ties grow directly out of openings in the crown. Smooth swept
  // cross sections make each tail a broad S-wave with a tapered curling tip.
  for(const [group,sign] of [[1,-1],[4,1]]){
-  const target=[cx+sign*.54,.55,-.15];
+  const target=[cx+sign*.43,.56,-.15];
   const hole=clip(hairFaces,([x,y,z])=>Math.hypot((x-target[0])/.19,(y-target[1])/.145,(z-target[2])/.17)-1,0);
   const root=primary(hole,0);hairFaces=hole.faces;
-  const rootCenter=center(root),origin=[cx+sign*.59,rootCenter[1],rootCenter[2]],N=144,R=112;
+  const rootCenter=center(root),origin=[cx+sign*.54,rootCenter[1]+.025,rootCenter[2]],N=144,R=112;
   let prev=root;
   const path=t=>{
    const reach=.23*(1-Math.exp(-t*14))+.105*Math.sin(t*TAU*1.25)+.145*Math.pow(t,6);
@@ -3657,33 +3667,32 @@ function sculptVictoriaTopology(p,idx,neck){
  // New crown geometry is final; do not distort it with the old crown correction.
  }v[0]+=headShift[0]/.34;v[1]+=headShift[1]/.34;v[2]+=headShift[2]/.34;}
  const base=neck.rim.map(v=>append([v[0]/.34,(v[1]-.535)/.34-.37,(v[2]+.018)/.34],7));
- // A neck-specific loft: taper the measured jaw rim into a smooth,
- // cylindrical throat with a petite waist and a gentle flare at its base.
- const a=jawRim,n=128,sa=sample(a,n);
+ // Completely new neck: use a smooth ellipse-based surface between the
+ // exact head and donor rims. Angle-matched sections avoid the old wrinkles.
+ const a=jawRim,n=128,sa=sample(a,n),ac=center(a);
  let b=[...base].reverse(),best=Infinity,chosen=b;
- for(let k=0;k<b.length;k++){const candidate=b.slice(k).concat(b.slice(0,k)),sb=sample(candidate,n);let error=0;for(let q=0;q<n;q++)error+=(sa[q][0]-sb[q][0])**2+(sa[q][2]-sb[q][2])**2;if(error<best){best=error;chosen=candidate;}}
- b=chosen;const sb=sample(b,n),cb=center(b);let previous=a;
- // Sculpt a longer smooth transition with a shallow throat plane, paired
- // side contours and a broad base flare; exact jaw and donor rim preserved.
- const ac=center(a),baseX=sb.reduce((sum,v)=>sum+Math.abs(v[0]-cb[0]),0)/n,baseZ=sb.reduce((sum,v)=>sum+Math.abs(v[2]-cb[2]),0)/n;
- // Arc-length matched boundary zipper. The old index zipper folded the
- // surface when the uneven original ring met the regular new rings.
+ for(let k=0;k<b.length;k++){const candidate=b.slice(k).concat(b.slice(0,k)),sb=sample(candidate,n);let e=0;for(let q=0;q<n;q++)e+=(sa[q][0]-sb[q][0])**2+(sa[q][2]-sb[q][2])**2;if(e<best){best=e;chosen=candidate;}}
+ b=chosen;const sb=sample(b,n),cb=center(b);
+ const avgRadius=(arr,c,k)=>Math.sqrt(arr.reduce((s,v)=>s+(v[k]-c[k])**2,0)/arr.length*2);
+ const arx=avgRadius(sa,ac,0),arz=avgRadius(sa,ac,2),brx=avgRadius(sb,cb,0),brz=avgRadius(sb,cb,2);
+ const thetaOf=v=>Math.atan2((v[0]-cb[0])/(brx||1),(v[2]-cb[2])/(brz||1));
+ let turn=0;for(let q=0;q<n;q++){let d=thetaOf(sb[(q+1)%n])-thetaOf(sb[q]);while(d>Math.PI)d-=2*Math.PI;while(d< -Math.PI)d+=2*Math.PI;turn+=d;}
+ const theta0=thetaOf(sb[0]),direction=turn>=0?1:-1;
  function arcStitch(f,a,b){const cumulative=l=>{const d=[0];for(let i=0;i<l.length;i++)d.push(d[i]+distance(verts[l[i]],verts[l[(i+1)%l.length]]));return d.map(x=>x/d[d.length-1]);};const A=cumulative(a),B=cumulative(b);let i=0,j=0;while(i<a.length||j<b.length){const ai=a[i%a.length],bj=b[j%b.length];if(j===b.length||(i<a.length&&A[i+1]<=B[j+1])){f.push([a[(i+1)%a.length],ai,bj]);i++;}else{f.push([ai,bj,b[(j+1)%b.length]]);j++;}}}
- for(let r=1;r<=22;r++){
-  const t=r/23,ring=[],ease=t*t*(3-2*t),upper=ss(t/.39),lower=ss((t-.63)/.37);
-  const waist=1-.12*Math.pow(Math.sin(Math.PI*t),1.6);
-  for(let q=0;q<n;q++){
-   const from=sa[q],to=sb[q],cx=ac[0]*(1-ease)+cb[0]*ease,cz=ac[2]*(1-ease)+cb[2]*ease;
-   const ox=to[0]-cb[0],oz=to[2]-cb[2],angle=Math.atan2(ox/(baseX||1),oz/(baseZ||1));
-   const midX=cx+ox*waist*(.95+.025*Math.cos(2*angle)),midZ=cz+oz*waist-.012*Math.sin(Math.PI*t)*Math.max(0,Math.cos(angle));
-   const x=(from[0]*(1-upper)+midX*upper)*(1-lower)+to[0]*lower;
-   const z=(from[2]*(1-upper)+midZ*upper)*(1-lower)+to[2]*lower;
-   const y=from[1]*(1-t)+to[1]*t;
-   ring.push(append([x,y,z],7));
-  }
-  if(r===1)arcStitch(jaw.faces,previous,ring);else stitch(jaw.faces,previous,ring);previous=ring;
+ let previous=a;
+ for(let r=1;r<=32;r++){
+   const t=r/33,ring=[],ease=ss(t),fromWeight=1-ss(t/.24),toWeight=ss((t-.72)/.28);
+   const midX=ac[0]*(1-ease)+cb[0]*ease,midZ=ac[2]*(1-ease)+cb[2]*ease;
+   const rx=Math.min(arx,brx)*(.91+.09*Math.cos(Math.PI*t*2)),rz=Math.min(arz,brz)*(.94+.06*Math.cos(Math.PI*t*2));
+   for(let q=0;q<n;q++){
+     const angle=theta0+direction*q*2*Math.PI/n,from=sa[q],to=sb[q];
+     const oval=[midX+rx*Math.sin(angle),ac[1]*(1-t)+cb[1]*t,midZ+rz*Math.cos(angle)-.008*Math.sin(Math.PI*t)*Math.max(0,Math.cos(angle))];
+     const v=oval.map((x,k)=>k===1?from[1]*(1-t)+to[1]*t:(x*(1-fromWeight)+from[k]*fromWeight)*(1-toWeight)+to[k]*toWeight);
+     ring.push(append(v,7));
+   }
+   if(r===1)arcStitch(jaw.faces,previous,ring);else stitch(jaw.faces,previous,ring);previous=ring;
  }
- arcStitch(jaw.faces,previous,b); // Leave the actual donor rim open for the weld.
+ arcStitch(jaw.faces,previous,b);
  faces[0]=jaw.faces;
  const all=faces.flat().concat(bridges),used=new Map(),positions=[],groups=[],indices=[];
  for(const tri of all)for(const old of tri){if(!used.has(old)){used.set(old,groups.length);positions.push(...verts[old]);groups.push(tag[old]);}indices.push(used.get(old));}
@@ -3759,7 +3768,20 @@ function buildVictoriaRig(donor,head){
  const seamIds=new Set(donorCut.rim.map(i=>usedIds.get(i))),seamCounts=new Map();
  for(let i=0;i<indices.length;i+=3)for(let k=0;k<3;k++){const a=indices[i+k],b=indices[i+(k+1)%3];if(seamIds.has(a)&&seamIds.has(b)){const key=a<b?a+':'+b:b+':'+a;seamCounts.set(key,(seamCounts.get(key)||0)+1);}}
  if(seamCounts.size!==seamIds.size||[...seamCounts.values()].some(n=>n!==2))throw Error('Neck weld validation failed');
-  B.VertexData.ComputeNormals(pos,indices,normals);
+  // Enforce consistent winding on each connected component, then compute
+  // right-handed GLTF normals. Babylon's default normal convention differs.
+  const edgeMap=new Map(),adj=Array.from({length:indices.length/3},()=>[]);
+  for(let i=0;i<indices.length;i+=3)for(let k=0;k<3;k++){
+    const a=indices[i+k],b=indices[i+(k+1)%3],key=a<b?a+':'+b:b+':'+a,sign=a<b?1:-1,old=edgeMap.get(key),tri=i/3;
+    if(old){adj[tri].push([old[0],sign===old[1]]);adj[old[0]].push([tri,sign===old[1]]);}else edgeMap.set(key,[tri,sign]);
+  }
+  const winding=new Int8Array(adj.length).fill(-1);
+  for(let seed=0;seed<adj.length;seed++){if(winding[seed]>=0)continue;winding[seed]=0;const stack=[seed],component=[];let volume=0;
+    while(stack.length){const t=stack.pop();component.push(t);const i=t*3,a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3;volume+=(winding[t]?-1:1)*(pos[a]*(pos[b+1]*pos[c+2]-pos[b+2]*pos[c+1])+pos[a+1]*(pos[b+2]*pos[c]-pos[b]*pos[c+2])+pos[a+2]*(pos[b]*pos[c+1]-pos[b+1]*pos[c]));for(const [u,flip] of adj[t])if(winding[u]<0){winding[u]=winding[t]^(flip?1:0);stack.push(u);}}
+    for(const t of component)if(winding[t]^(volume<0?1:0)){const i=t*3,x=indices[i+1];indices[i+1]=indices[i+2];indices[i+2]=x;}
+  }
+  for(let i=0;i<indices.length;i+=3){const a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3,ux=pos[b]-pos[a],uy=pos[b+1]-pos[a+1],uz=pos[b+2]-pos[a+2],vx=pos[c]-pos[a],vy=pos[c+1]-pos[a+1],vz=pos[c+2]-pos[a+2],x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx;for(const k of [a,b,c]){normals[k]+=x;normals[k+1]+=y;normals[k+2]+=z;}}
+  for(let i=0;i<normals.length;i+=3){const l=Math.hypot(normals[i],normals[i+1],normals[i+2])||1;normals[i]/=l;normals[i+1]/=l;normals[i+2]/=l;}
   const chunks=[{at:0,bytes:bin}];let end=bin.length;
   function add(array,type,componentType,width,bounds=false){
     const bytes=new Uint8Array(array.buffer,array.byteOffset,array.byteLength);
