@@ -662,7 +662,8 @@ function makeHarleyCostume(mount,prefix){
   bottom.finish('bikini-bottom','base-bottom');
   // Shared-body partners use only the independent two-piece swimwear, not Harley's accessories or the legacy dark base overlay.
   if(sharedSwim){
-    const show=()=>{for(const mesh of layers)mesh.setEnabled(true);};
+    const show=()=>{for(const mesh of layers)mesh.setEnabled(game2BikiniVisible);};
+    show();
     return {set:show,setModelTest:show,dispose(){for(const mesh of layers)mesh.dispose();for(const mat of materials)mat.dispose();},count:layers.length};
   }
   // Knee-high knit socks: fit a separate closed shell to the feet and
