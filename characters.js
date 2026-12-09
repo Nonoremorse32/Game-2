@@ -3694,19 +3694,7 @@ function sculptVictoriaTopology(p,idx,neck){
    scr.push(ring);
   }
   for(let i=0;i<T;i++)stitch(hairFaces,scr[i],scr[(i+1)%T]);
-  // Bat silhouette: two pointed ears, raised wings and scalloped lower edge.
-  const outline=[[0,.088],[.027,.121],[.039,.062],[.081,.062],[.155,.109],[.205,.095],[.176,.027],[.176,-.026],[.125,.002],[.088,-.053],[.053,-.024],[0,-.079],[-.053,-.024],[-.088,-.053],[-.125,.002],[-.176,-.026],[-.176,.027],[-.205,.095],[-.155,.109],[-.081,.062],[-.039,.062],[-.027,.121]];
-  const bx=at[0]+sign*.025,by=at[1]+.012,bz=at[2]+.134;
-  const loops=[[-.028,.84],[-.012,1],[.018,1],[.036,.83]].map(([z,scale])=>outline.map(([x,y])=>append([bx+x*scale,by+y*scale,bz+z],ag)));
-  cap(hairFaces,[...loops[0]].reverse(),ag);
-  for(let i=1;i<loops.length;i++)stitch(hairFaces,loops[i-1],loops[i]);
-  cap(hairFaces,loops[loops.length-1],ag);
-  // Keep the exact existing bat shape: black front/back, ivory outer bevel.
-  for(let l=0;l<loops.length;l++)for(const id of loops[l])batPaint.set(id,l===2?4:3);
-  // Both center vertices made by cap() must be black as well.
-  for(const tri of hairFaces.slice(-outline.length))for(const id of tri)if(!batPaint.has(id))batPaint.set(id,3);
-  // Back cap center is the first vertex appended after the four rings.
-  batPaint.set(loops[loops.length-1][outline.length-1]+1,3);
+  // .228: retain the red fabric band; omit all bat ornament geometry.
 
  }
  for(const face of hairFaces)bridges.push(face);for(const face of lockFaces)bridges.push(face);
@@ -3722,20 +3710,36 @@ function sculptVictoriaTopology(p,idx,neck){
  }v[0]+=headShift[0]/.34;v[1]+=headShift[1]/.34;v[2]+=headShift[2]/.34;}
  const hairPaintEnd=verts.length;
  const base=neck.rim.map(v=>append([v[0]/.34,(v[1]-.535)/.34-.37,(v[2]+.018)/.34],7));
- // A neck-specific loft: taper the measured jaw rim into a smooth,
- // cylindrical throat with a petite waist and a gentle flare at its base.
- const a=jawRim,n=96,sa=sample(a,n);
+ // .228: anatomical throat sculpt with a soft submandibular transition,
+ // continuous oval cross-sections, slight sternocleidomastoid relief and a
+ // gentle base flare. The head and the donor body rim remain fixed.
+ const a=jawRim,n=128,sa=sample(a,n);
  let b=[...base].reverse(),best=Infinity,chosen=b;
  for(let k=0;k<b.length;k++){const candidate=b.slice(k).concat(b.slice(0,k)),sb=sample(candidate,n);let error=0;for(let q=0;q<n;q++)error+=(sa[q][0]-sb[q][0])**2+(sa[q][2]-sb[q][2])**2;if(error<best){best=error;chosen=candidate;}}
- b=chosen;const sb=sample(b,n),cb=center(b);let previous=a;
- for(let r=1;r<=10;r++){
-  const t=r/11,ring=[],blend=Math.min(1,t/.46),e=blend*blend*(3-2*blend);
-  // Below the jaw, use the actual oval at the body opening, not an elongated jaw silhouette.
-  const waist=1-.24*Math.sin(Math.PI*t);
+ b=chosen;const sb=sample(b,n),cb=center(b),ca=center(a);let previous=a;
+ // Fair the uneven jaw contour progressively, not by moving the face.
+ const filtered=sa.map((v,q)=>v.map((x,k)=>{let sum=0,weight=0;for(let j=-5;j<=5;j++){const w=6-Math.abs(j);sum+=sa[(q+j+n)%n][k]*w;weight+=w;}return sum/weight;}));
+ const rx=Math.max(...sb.map(v=>Math.abs(v[0]-cb[0]))),rz=Math.max(...sb.map(v=>Math.abs(v[2]-cb[2])));
+ for(let r=1;r<=24;r++){
+  const t=r/25,ring=[];
+  // Converge into a rounded throat early enough to remove the jagged
+  // jaw-shaped collar, while retaining a smooth exact weld at either end.
+  const upper=ss(t/.34),lower=ss((t-.76)/.24);
+  const width=1.04-.09*Math.sin(Math.PI*t)+.035*Math.sin(Math.PI*t*2);
+  const depth=1.06-.075*Math.sin(Math.PI*t);
   for(let q=0;q<n;q++){
-   const from=sa[q],to=sb[q],cx=cb[0],cz=cb[2];
-   const targetX=cx+(to[0]-cx)*waist,targetZ=cz+(to[2]-cz)*waist;
-   ring.push(append([from[0]*(1-e)+targetX*e,from[1]*(1-t)+to[1]*t,from[2]*(1-e)+targetZ*e],7));
+   const from=sa[q],soft=filtered[q],to=sb[q];
+   const ax=(to[0]-cb[0])/Math.max(rx,1e-5),az=(to[2]-cb[2])/Math.max(rz,1e-5),angle=Math.atan2(az,ax);
+   const nx=Math.cos(angle),nz=Math.sin(angle);
+   const topFair=ss(t/.12),start=from.map((v,k)=>v+(soft[k]-v)*topFair*.86);
+   const centerX=cb[0]+(ca[0]-cb[0])*(1-t)*.25;
+   // A subtle posterior lean and two gentle diagonal side contours.
+   const centerZ=cb[2]+(ca[2]-cb[2])*(1-t)*.22-.012*Math.sin(Math.PI*t);
+   const relief=.012*Math.sin(Math.PI*t)**2*Math.exp(-Math.pow((Math.abs(nx)-(.79-.12*t))/.18,2))*Math.max(0,nz);
+   const targetX=centerX+nx*(rx*width+relief),targetZ=centerZ+nz*(rz*depth+relief);
+   const tx=targetX*(1-lower)+to[0]*lower,tz=targetZ*(1-lower)+to[2]*lower;
+   const y=(from[1]*(1-topFair*.65)+soft[1]*topFair*.65)*(1-t)+to[1]*t;
+   ring.push(append([start[0]*(1-upper)+tx*upper,y,start[2]*(1-upper)+tz*upper],7));
   }
   stitch(jaw.faces,previous,ring);previous=ring;
  }
