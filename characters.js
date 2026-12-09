@@ -3519,15 +3519,70 @@ function sculptVictoriaTopology(p,idx,neck){
  let h=clip(faces[0],([x,y,z])=>Math.max(y+.125,.205-Math.abs(x+.026),z-.17),0);
  for(const l of h.loops)cap(h.faces,l,0);
  const bridges=[];
- for(const [group,x] of [[1,-.29],[4,.238]]){
-  const hole=clip(h.faces,([X,y,z])=>Math.hypot((X-x)/.15,(y-.105)/.155,(z+.445)/.15)-1,0);
-  const scalp=primary(hole,0);h=hole;
-  const tail=clip(faces[group],([x,y,z])=>-.12-y,group),root=primary(tail,group);
-  faces[group]=tail.faces;
-  // New curved, fluted skin connects exposed scalp and tail edges.
-  const bridge=[];loft(bridge,scalp,root,group,.062,1);bridges.push(...bridge);
- }
+ // Preserve the jaw/neck opening exactly. Remove the old fused scalp and
+ // every old tail component; replace with one connected, newly built hair mesh.
  const jaw=clip(h.faces,([x,y,z])=>Math.max(y+.275,Math.abs(x+.026)-.19,z-.19,-.11-z),0),jawRim=primary(jaw,0);
+ const faceCut=clip(jaw.faces,([x,y,z])=>Math.max(-.135-y,Math.min(.465-y,z-.075)),0);
+ for(const loop of faceCut.loops)cap(faceCut.faces,loop,0);
+ jaw.faces=faceCut.faces;
+ for(let g=1;g<faces.length;g++)faces[g]=[];
+ // Continuous crown, swept fringe and nape. All circumferential seams share
+ // indices. The two tail sockets are cut from this same surface.
+ const TAU=2*Math.PI,segments=120,rows=45,cx=-.026;
+ let hairFaces=[],last=null;
+ const pole=append([cx,.965,-.025],0);
+ for(let r=1;r<=rows;r++){
+  const t=r/rows,ring=[];
+  for(let k=0;k<segments;k++){
+   const a=k*TAU/segments,front=Math.cos(a),side=Math.abs(Math.sin(a));
+   const f=Math.max(0,front),rear=Math.max(0,-front);
+   const sweep=.13*Math.sin(a)*f;
+   const bang=.060*Math.cos(5*a+.65)*f*f+.025*Math.cos(11*a-.4)*f*f;
+   const edgeY=.13+.25*f-.24*rear-.09*side+sweep+bang;
+   const theta=Math.acos(Math.max(-.95,Math.min(.95,(edgeY-.39)/.575)))*t;
+   const groove=(.010*Math.cos(26*a+2.2*Math.sin(theta*2)+.7*Math.sin(3*a))+.005*Math.cos(53*a+theta*3))*Math.sin(theta);
+   const X=cx+(.602+groove)*Math.sin(theta)*Math.sin(a);
+   const Y=.39+.575*Math.cos(theta)+groove*.35;
+   const Z=-.025+(.598+groove)*Math.sin(theta)*Math.cos(a);
+   ring.push(append([X,Y,Z],0));
+  }
+  if(!last){for(let k=0;k<segments;k++)hairFaces.push([pole,ring[k],ring[(k+1)%segments]]);}
+  else stitch(hairFaces,last,ring);
+  last=ring;
+ }
+ cap(hairFaces,last,0);
+ // High side ties grow directly out of openings in the crown. Smooth swept
+ // cross sections make each tail a broad S-wave with a tapered curling tip.
+ for(const [group,sign] of [[1,-1],[4,1]]){
+  const target=[cx+sign*.52,.55,-.15];
+  const hole=clip(hairFaces,([x,y,z])=>Math.hypot((x-target[0])/.19,(y-target[1])/.145,(z-target[2])/.17)-1,0);
+  const root=primary(hole,0);hairFaces=hole.faces;
+  const origin=center(root),N=80,R=76;
+  let prev=root;
+  const path=t=>{
+   const reach=.23*(1-Math.exp(-t*15))+.12*Math.sin(t*TAU*1.25)+.09*Math.pow(t,5);
+   return [origin[0]+sign*reach,origin[1]-2.03*t+.09*Math.sin(Math.PI*t)*Math.exp(-t*7),origin[2]-.18*Math.sin(Math.PI*t*.75)-.045*Math.sin(t*TAU*1.1)];
+  };
+  let phase=0,orientation=1;
+  for(let r=1;r<=R;r++){
+   const t=r/(R+1),mid=path(t),a0=path(Math.max(0,t-.004)),a1=path(Math.min(1,t+.004));
+   const dx=a1[0]-a0[0],dy=a1[1]-a0[1],len=Math.hypot(dx,dy)||1,ux=-dy/len,uy=dx/len;
+   // Tie is a shallow constriction, not a detached ring. Fuller wave lengths
+   // gradually taper to a curled point rather than a blunt end.
+   const tie=1-.42*Math.exp(-Math.pow((t-.085)/.036,2));
+   const width=(.15+.080*Math.sin(Math.PI*Math.min(1,t*1.5))+.030*Math.sin(t*TAU*2))*tie*Math.pow(1-t,.37);
+   const depth=width*.83;
+   const point=a=>{const groove=1+.062*Math.cos(12*a+3*t)+.035*Math.cos(23*a-2*t);return [mid[0]+ux*width*groove*Math.cos(a),mid[1]+uy*width*groove*Math.cos(a),mid[2]+depth*groove*Math.sin(a)];};
+   if(r===1){
+    const rr=sample(root,N);let best=Infinity;
+    for(const dir of [-1,1])for(let k=0;k<N;k++){let e=0;for(let q=0;q<N;q++){const b=point((k+dir*q)*TAU/N);e+=distance(rr[q],b)**2;}if(e<best){best=e;phase=k*TAU/N;orientation=dir;}}
+   }
+   const ring=Array.from({length:N},(_,q)=>append(point(phase+orientation*q*TAU/N),group));
+   stitch(hairFaces,prev,ring);prev=ring;
+  }
+  const tip=append(path(1),group);for(let k=0;k<prev.length;k++)hairFaces.push([prev[(k+1)%prev.length],prev[k],tip]);
+ }
+ bridges.push(...hairFaces);
  // .214: align the complete head to the measured donor neck, then sculpt a
  // fresh petite neck. All head and hair vertices retain their relative shape.
  const jc=center(jawRim);
@@ -3536,8 +3591,7 @@ function sculptVictoriaTopology(p,idx,neck){
  const ss=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
  let crownMoved=0;
  for(let i=0;i<verts.length;i++){const v=verts[i];if(tag[i]===0){const [x,y,z]=v;
- const fall=ss((-z-.19)/.22)*ss((y+.09)/.24)*ss((.65-y)/.25),sides=ss((Math.abs(x+.026)-.055)/.23);
- if(fall>0){v[2]-=fall*(.045+.028*sides);v[1]+=fall*.025;v[0]+=(x+.026)*fall*.045;crownMoved++;}
+ // New crown geometry is final; do not distort it with the old crown correction.
  }v[0]+=headShift[0]/.34;v[1]+=headShift[1]/.34;v[2]+=headShift[2]/.34;}
  const base=neck.rim.map(v=>append([v[0]/.34,(v[1]-.535)/.34-.37,(v[2]+.018)/.34],7));
  // A neck-specific loft: taper the measured jaw rim into a smooth,
@@ -3618,9 +3672,9 @@ function buildVictoriaRig(donor,head){
     else if(g>0){
       const [root,mid,tip]=chains[g<=3?'R':'L'];
       const originalY=y-(sculpt.headShift?.[1]||0)/.34;
-      if(originalY>-.52){a=joint;b=root;t=smooth((-.12-originalY)/.40);}
-      else if(originalY> -1.14){a=root;b=mid;t=smooth((-.52-originalY)/.62);}
-      else {a=mid;b=tip;t=smooth((-1.14-originalY)/.55);}
+      if(originalY>-.20){a=joint;b=root;t=smooth((.41-originalY)/.61);}
+      else if(originalY>-.94){a=root;b=mid;t=smooth((-.20-originalY)/.74);}
+      else {a=mid;b=tip;t=smooth((-.94-originalY)/.62);}
     }
     joints[v*4]=a;joints[v*4+1]=b;weights[v*4]=1-t;weights[v*4+1]=t;
   }
@@ -3654,16 +3708,15 @@ function buildVictoriaRig(donor,head){
     for(const side of ['R','L']){
       let parent=headWorld;
       const range=side==='R'?[15448,24926]:[24926,p.length/3];
-      const targets=[-.17,-.78,-1.42];
+      const targets=[.41,-.20,-.94];
       for(let k=0;k<3;k++){
         let world=[0,0,0],count=0;
-        for(let v=range[0];v<range[1];v++){
-          if(Math.abs(p[v*3+1]-targets[k])>.055)continue;
-          world[0]+=p[v*3]*.34;world[1]+=.535+(p[v*3+1]+.37)*.34;world[2]+=p[v*3+2]*.34-.018;
-          count++;
+        for(let v=0;v<sculpt.groups.length;v++){
+          if(sculpt.groups[v] !== (side==='R'?1:4) || Math.abs(sculpt.positions[v*3+1]-(targets[k]+(sculpt.headShift?.[1]||0)/.34))>.065)continue;
+          world[0]+=P[v*3];world[1]+=P[v*3+1];world[2]+=P[v*3+2];count++;
         }
         if(!count)throw Error('Victoria tail cross-section missing');
-        world=world.map((x,k)=>x/count+(sculpt.headShift?.[k]||0));
+        world=world.map(x=>x/count);
         const ji=chains[side][k],node=j.nodes[sk.joints[ji]];
         node.translation=world.map((x,a)=>x-parent[a]);
         inverse.set(world.map(x=>-x),ji*16+12);
