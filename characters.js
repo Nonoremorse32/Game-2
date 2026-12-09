@@ -855,8 +855,8 @@ function fixedBaseClothing(mount,actor,prefix,stature,fittedPartner=false){
       if(!cut.length)continue;
       if(!fabric){
         fabric=new B.PBRMaterial(prefix+(harley?'harlequin-costume':'casual-outfit'),s);
-        fabric.albedoColor=harley?new B.Color3(1,1,1):playerOutfit?new B.Color3(.35,.49,.52):new B.Color3(.042,.075,.105);
-        fabric.metallic=0;fabric.roughness=harley?.66:.95;fabric.backFaceCulling=false;
+        fabric.albedoColor=victoria?new B.Color3(.70,.70,.70):harley?new B.Color3(1,1,1):playerOutfit?new B.Color3(.35,.49,.52):new B.Color3(.042,.075,.105);
+        fabric.metallic=0;fabric.roughness=victoria?.75:harley?.66:.95;fabric.backFaceCulling=false;
       }
       const layer=source.clone(prefix+'fixed-base-'+overlays.length,source.parent,true);
       if(!layer)continue;
@@ -3483,21 +3483,24 @@ function buildVictoriaRig(donor,head){
     if(approvedLayout&&v<15448){
       // Fold the old dangling side locks up into the nape. Smooth falloffs
       // retain the closed original surface rather than cutting holes in it.
-      const legacy=smooth((-.055-y)/.22)*smooth((ax-.185)/.13)*smooth((.13-z)/.22);
-      // Retract the old shoulder locks into the nape instead of leaving a second hanging silhouette.
-      yy+=.35*legacy;xx+=( -.026-x)*.32*legacy;zz-=.075*legacy;
+      const outer=smooth((ax-.27)/.13),low=smooth((-.055-y)/.24);
+      const legacy=low*Math.max(outer,smooth((ax-.19)/.14)*smooth((.13-z)/.22));
+      // Pull the obsolete outer locks above the shoulders and back into the scalp.
+      yy+=.43*legacy;xx+=(-.026-x)*.48*legacy;zz-=.12*legacy;
     }else if(approvedLayout){
       // Extend the loose roots into the existing scalp; keep the actual
       // silhouette and length of the lower tails and their decorative bands.
       const root=smooth((y+.55)/.49);
       const center=sideOf(v)==='R'?-.29:.238;
-      yy+=.27*root;xx+=(center-x)*.23*root;zz-=.058*root;
+      yy+=.36*root;xx+=(center-x)*.20*root;zz-=.080*root;
+      // Keep the roots broad enough to overlap the crown instead of exposing a thin seam.
+      xx+=(x-center)*.18*root;zz+=.018*Math.sin((x-center)*14)*root*(1-root);
       // A subtle taper at the crown connects the new tail to the existing hair mass.
       const strand=Math.sin(72*(x-center)+11*y)*Math.cos(9*y);
       zz+=.005*strand*root*(1-root);
     }
     P[i]=xx*.34;P[i+1]=.535+(yy+.37)*.34;P[i+2]=zz*.34-.018;
-    C.set([.76,.73,.69,1],v*4);
+    C.set([.70,.70,.70,1],v*4);
   }
   const pos=new Float32Array(P),colors=new Float32Array(C),indices=new Uint32Array(keep),normals=new Float32Array(pos.length);
   B.VertexData.ComputeNormals(pos,indices,normals);
@@ -3529,22 +3532,42 @@ function buildVictoriaRig(donor,head){
     if(bounds){a.min=Array(width).fill(Infinity);a.max=Array(width).fill(-Infinity);for(let i=0;i<array.length;i++){const k=i%width;a.min[k]=Math.min(a.min[k],array[i]);a.max[k]=Math.max(a.max[k],array[i]);}}
     return j.accessors.push(a)-1;
   }
+  // Rebind the actual three hair pivots to the center of Victoria's sculpted tails.
+  // Harley's original pivots are far outside these lower-back pigtails.
+  if(approvedLayout){
+    const sk=j.skins[0],ma=j.accessors[sk.inverseBindMatrices],mv=j.bufferViews[ma.bufferView];
+    const start=(mv.byteOffset||0)+(ma.byteOffset||0);
+    if(ma.componentType!==5126||ma.type!=='MAT4'||(mv.byteStride&&mv.byteStride!==64))throw Error('Unsupported Victoria bind matrices');
+    const inverse=new Float32Array(bin.slice(start,start+ma.count*64).buffer);
+    const headWorld=[-inverse[joint*16+12],-inverse[joint*16+13],-inverse[joint*16+14]];
+    for(const side of ['R','L']){
+      let parent=headWorld;
+      const range=side==='R'?[15448,24926]:[24926,p.length/3];
+      const targets=[-.17,-.78,-1.42];
+      for(let k=0;k<3;k++){
+        let world=[0,0,0],count=0;
+        for(let v=range[0];v<range[1];v++){
+          if(Math.abs(p[v*3+1]-targets[k])>.055)continue;
+          for(let axis=0;axis<3;axis++)world[axis]+=P[v*3+axis];
+          count++;
+        }
+        if(!count)throw Error('Victoria tail cross-section missing');
+        world=world.map(x=>x/count);
+        const ji=chains[side][k],node=j.nodes[sk.joints[ji]];
+        node.translation=world.map((x,a)=>x-parent[a]);
+        inverse.set(world.map(x=>-x),ji*16+12);
+        parent=world;
+      }
+    }
+    sk.inverseBindMatrices=add(inverse,'MAT4',5126,16);
+  }
   const face=j.materials.push({name:'Victoria original full-detail clay sculpt',doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],metallicFactor:0,roughnessFactor:.75}})-1;
-  const suit=j.materials.push({name:'Victoria crimson and midnight vampire suit',doubleSided:true,alphaMode:'OPAQUE',pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],metallicFactor:0,roughnessFactor:.88}})-1;
+  const suit=j.materials.push({name:'Victoria crimson and midnight vampire suit',doubleSided:true,alphaMode:'OPAQUE',pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],metallicFactor:0,roughnessFactor:.75}})-1;
   const clothes={...body,attributes:{...body.attributes},material:suit};
-  // Permanent opaque costume; vertex colors supply the crimson collar and decorative trim.
+  // Neutral opaque sculpt-stage outfit, with no colored collar or trim.
   const pa=j.accessors[body.attributes.POSITION],pv=j.bufferViews[pa.bufferView],view=new DataView(bin.buffer,bin.byteOffset,bin.byteLength);
   const costumeColors=new Float32Array(pa.count*4);
-  for(let i=0;i<pa.count;i++){
-    const at=(pv.byteOffset||0)+(pa.byteOffset||0)+i*(pv.byteStride||12);
-    const x=view.getFloat32(at,true),y=view.getFloat32(at+4,true),z=view.getFloat32(at+8,true);
-    const ax=Math.abs(x+.012);
-    const collar=y>.365&&y<.48&&ax<.23&&z>-.09;
-    const trim=y>.245&&y<.365&&z>.018&&Math.abs(ax-(.06+(y-.245)*.34))<.012;
-    const cuffs=ax>.42&&y>-.12&&y<.31;
-    const tone=collar?[.36,.018,.035]:trim||cuffs?[.19,.009,.023]:[.025,.029,.047];
-    costumeColors.set([...tone,1],i*4);
-  }
+  for(let i=0;i<pa.count;i++)costumeColors.set([.70,.70,.70,1],i*4);
   clothes.attributes.COLOR_0=add(costumeColors,'VEC4',5126,4);delete clothes.targets;
   // Fit a small overlapping neck junction to the donor's upper neck rim.
   // It has its own blended Neck/Head weights so turning cannot open the seam.
@@ -3561,17 +3584,17 @@ function buildVictoriaRig(donor,head){
   const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
   const cx=(xb[0]+xb[1])/2,cz=(zb[0]+zb[1])/2;
   const rx=clamp((xb[1]-xb[0])*.5,.038,.09),rz=clamp((zb[1]-zb[0])*.5,.036,.075);
-  const y0=Number.isFinite(top)?Math.min(top-.034,.62):.515,y1=Math.max(.665,y0+.075);
+  const y0=Number.isFinite(top)?top-.025:.515,y1=Math.max(.690,y0+.13);
   const np=[],nc=[],nj=[],nw=[],ni=[],segments=40,rings=10;
   for(let ring=0;ring<=rings;ring++){
     const t=ring/rings,h=smooth(t),y=y0+(y1-y0)*t;
-    const rX=rx*(1-.10*Math.sin(Math.PI*t))*(1-.06*h);
-    const rZ=rz*(1-.09*Math.sin(Math.PI*t));
-    const x0=cx*(1-h)-.009*h,z0=cz*(1-h)-.025*h;
+    const rX=rx*(1-.08*Math.sin(Math.PI*t))*(1+.05*h);
+    const rZ=rz*(1-.06*Math.sin(Math.PI*t))*(1+.08*h);
+    const x0=cx*(1-h)-.009*h,z0=cz*(1-h)+.014*h;
     for(let k=0;k<segments;k++){
       const angle=2*Math.PI*k/segments;
       np.push(x0+rX*Math.cos(angle),y,z0+rZ*Math.sin(angle));
-      nc.push(.76,.73,.69,1);
+      nc.push(.70,.70,.70,1);
       nj.push(neckJoint,joint,0,0);nw.push(1-h,h,0,0);
       if(ring<rings){const a=ring*segments+k,b=ring*segments+(k+1)%segments;ni.push(a,a+segments,b,b,a+segments,b+segments);}
     }
