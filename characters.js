@@ -3790,47 +3790,82 @@ function buildVictoriaRig(donor,head){
  const donorCut=cutChloeBody(j,bin,body,neck.y);neck.rim=donorCut.rim.map(i=>donorCut.pos[i]);
  const sculpt=sculptVictoriaTopology(p,idx,neck);
   const P=new Float32Array(sculpt.positions.length),C=new Float32Array(sculpt.groups.length*4);
-  const weights=new Float32Array(sculpt.groups.length*4),joints=new Uint16Array(weights.length);
-  // Colors are authored in sRGB then converted to glTF linear RGB.
+  const weights=new Float32Array(sculpt.groups.length*4),joints=new Uint16Array(weights.length),UV=new Float32Array(sculpt.groups.length*2);
+  // .227: high-resolution surface texture for facial details. Vertex
+  // colors only separate the skin, hair, cloth and solid-white accessories.
   const linear=n=>{n/=255;return n<=.04045?n/12.92:Math.pow((n+.055)/1.055,2.4);};
   const rgb=(r,g,b)=>[linear(r),linear(g),linear(b),1];
-  const skin=rgb(238,222,228),hair=rgb(23,23,31),hairLight=rgb(39,40,50),band=rgb(174,25,47),bat=rgb(15,15,21),rimWhite=rgb(247,244,249);
-  const blush=rgb(224,142,158),lip=rgb(151,28,53),lipLight=rgb(205,76,100),brow=rgb(39,29,40),white=rgb(242,242,244),iris=rgb(65,132,140),irisDark=rgb(27,57,69),pupil=rgb(12,19,28);
-  const mix=(a,b,t)=>a.map((v,k)=>v+(b[k]-v)*t),gauss=(x,y,rx,ry)=>Math.exp(-((x/rx)**2+(y/ry)**2));
+  const skin=rgb(241,231,235),hair=rgb(25,24,33),hairLight=rgb(48,48,61),band=rgb(183,25,49),bat=rgb(250,248,245);
+  const mix=(a,b,t)=>a.map((v,k)=>v+(b[k]-v)*t);
+  const unshift=(x,y,z)=>[x-(sculpt.headShift?.[0]||0)/.34+.026,y-(sculpt.headShift?.[1]||0)/.34,z-(sculpt.headShift?.[2]||0)/.34];
+  const oldHair=(X,Y,Z)=>{const A=Math.abs(X);return (Z<.075&&Y>-.24)||(A>.385&&Y>.24)||(Y>.60&&Z<.51)||(A>.30&&Y>.48&&Z<.45)||(A>.34&&Y<.15&&Z<.27);};
   const palette=(v,x,y,z)=>{
    const role=sculpt.paint[v],g=sculpt.groups[v];
-   if(role===2)return band;if(role===3)return bat;if(role===4)return rimWhite;
-   if(role===1)return mix(hair,hairLight,.15+.20*(.5+.5*Math.sin(22*x+12*y+5*z)));
+   if(role===2)return band;if(role===3||role===4)return bat;
+   if(role===1)return mix(hair,hairLight,.22+.18*(.5+.5*Math.sin(16*x+9*y+5*z)));
    if(g===7)return skin;
-   // Coordinates are the original, unshifted face sculpt, not world positions.
-   const X=x-(sculpt.headShift?.[0]||0)/.34+.026,Y=y-(sculpt.headShift?.[1]||0)/.34,Z=z-(sculpt.headShift?.[2]||0)/.34,A=Math.abs(X);
-   // Remaining original hair around temples, ears, and back of the head.
-   const oldHair=(Z<.07&&Y>-.23)||(A>.385&&Y>.24)||(Y>.60&&Z<.51)||(A>.30&&Y>.48&&Z<.45);
-   if(oldHair)return hair;
-   let c=skin;
-   if(Z>.30){
-    const cheek=gauss(A-.255,Y-.075,.105,.085),nose=gauss(X,Y-.014,.075,.065);
-    c=mix(c,blush,Math.min(.65,.48*cheek+.28*nose));
-    const eyeX=A-.228,eyeY=Y-.269;
-    const eyeD=Math.hypot(eyeX/.143,eyeY/.112);
-    if(eyeD<1.04&&Z>.29){
-      const irisD=Math.hypot(eyeX/.085,(eyeY+.004)/.087);
-      c=mix(white,brow,smooth((eyeD-.91)/.12));
-      if(irisD<1){c=mix(iris,irisDark,smooth((irisD-.78)/.22));if(irisD<.46)c=mix(pupil,c,smooth((irisD-.39)/.07));}
-      if(gauss(eyeX+.026,eyeY-.032,.017,.015)>.48&&irisD<.85)c=white;
+   const [X,Y,Z]=unshift(x,y,z);
+   return oldHair(X,Y,Z)?hair:skin;
+  };
+  const facialUV=(v,x,y,z)=>{
+   const [X,Y,Z]=unshift(x,y,z);
+   if(sculpt.paint[v]!==0||sculpt.groups[v]===7||Z<.245||oldHair(X,Y,Z))return [.995,.995];
+   return [Math.max(.005,Math.min(.955,(X+.60)/1.20*.96)),Math.max(.005,Math.min(.955,(.85-Y)/1.30*.96))];
+  };
+  // Texture is a white multiplier outside each accurately bounded feature.
+  // Every pixel is independent of the original coarse facial triangulation.
+  const makeFaceTexture=()=>{
+    const N=1024,canvas=document.createElement('canvas');canvas.width=canvas.height=N;
+    const ctx=canvas.getContext('2d'),im=ctx.createImageData(N,N),D=im.data;
+    const clamp=t=>Math.max(0,Math.min(1,t)),ss=t=>{t=clamp(t);return t*t*(3-2*t);};
+    const mask=(d,w)=>1-ss((d-1+w)/(2*w));
+    const gauss=(x,y,rx,ry)=>Math.exp(-((x/rx)**2+(y/ry)**2));
+    const freckles=[];let seed=71;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
+    for(let k=0;k<68;k++){const side=k%2?1:-1;freckles.push([side*(.055+.25*rand()),.105+.045*(rand()-.5)-.08*rand(),.0023+.0027*rand(),.13+.12*rand()]);}
+    for(let py=0;py<N;py++)for(let px=0;px<N;px++){
+      const i=(py*N+px)*4,X=px/(N*.96)*1.2-.60,Y=.85-py/(N*.96)*1.30,A=Math.abs(X);
+      let c=[255,255,255];
+      const tint=(t,r,g,b)=>{t=clamp(t);c[0]+=(r-c[0])*t;c[1]+=(g-c[1])*t;c[2]+=(b-c[2])*t;};
+      if(px<N*.96&&py<N*.96){
+        const cheek=gauss(A-.254,Y-.095,.105,.062),nose=gauss(X,Y-.014,.059,.048);
+        tint(.24*cheek+.12*nose,244,180,190);
+        if(Y>.025&&Y<.155&&A<.33)for(const [fx,fy,r,a] of freckles){const d=((X-fx)/r)**2+((Y-fy)/r)**2;if(d<2)tint(a*Math.exp(-d*1.4),161,108,115);}
+        // Eye mask follows the sculpted almond rim; the iris is entirely
+        // inside the sclera, with small pupils and a pinpoint catchlight.
+        const ex=A-.227,ey=Y-.260,tilt=ey-.065*ex;
+        const ed=Math.hypot(ex/.137,tilt/.104),eye=mask(ed,.032);
+        if(ed<1.05){
+          tint(eye,250,254,254);
+          const id=Math.hypot((ex+.004)/.069,(ey+.002)/.076);
+          const ring=mask(id,.035)*eye;
+          const radial=.5+.5*Math.cos(Math.atan2(ey+.002,ex+.004)*21+id*17);
+          const edge=ss((id-.72)/.28);
+          tint(ring,73-29*edge+9*radial,147-54*edge+8*radial,159-47*edge+7*radial);
+          tint(mask(id/.48,.075)*eye,16,22,31);
+          tint(gauss(ex+.027,ey-.032,.010,.012)*eye,255,255,255);
+          const lash=gauss(ed-1,0,.028,1)*ss((ey+.018)/.09);
+          tint(.76*lash,49,39,49);
+        }
+        const bx=(A-.219)/.137,arch=.433+.027*(1-bx*bx)+.011*bx;
+        if(Math.abs(bx)<1){const w=.0135*Math.pow(1-bx*bx,.55);tint(.89*mask(Math.abs(Y-arch)/Math.max(w,.0001),.17),48,41,50);}
+        const mx=A/.168,smile=-.073+.050*mx*mx;
+        if(mx<1){
+          const dy=Y-smile,w=.017*Math.pow(1-mx*mx,.62);
+          const lip=mask(Math.abs(dy)/Math.max(w,.0001),.20);
+          tint(lip*.83,184,66,91);
+          tint(lip*.28*gauss(X,dy+.006,.11,.009),236,144,160);
+          tint(.32*gauss(dy,0,.0028,1)*Math.pow(1-mx*mx,.5),113,40,63);
+        }
+      }
+      D[i]=Math.round(c[0]);D[i+1]=Math.round(c[1]);D[i+2]=Math.round(c[2]);D[i+3]=255;
     }
-    const arch=.446+.026*(1-((A-.22)/.13)**2);
-    if(A>.085&&A<.35&&Math.abs(Y-arch)<.018*(1-.35*Math.abs(A-.22)/.135))c=brow;
-    const mouthY=-.073+.060*Math.pow(A/.18,2);
-    const mouthWidth=.173,dy=Y-mouthY;
-    if(A<mouthWidth&&Math.abs(dy)<.026*Math.pow(1-(A/mouthWidth)**2,.55))c=mix(lip,lipLight,smooth((.010-dy)/.025)*.5);
-   }
-   return c;
+    ctx.putImageData(im,0,0);const raw=atob(canvas.toDataURL('image/png').split(',')[1]);
+    return Uint8Array.from(raw,c=>c.charCodeAt(0));
   };
   for(let v=0;v<sculpt.groups.length;v++){
     const i=v*3,x=sculpt.positions[i],y=sculpt.positions[i+1],z=sculpt.positions[i+2],g=sculpt.groups[v];
     P[i]=x*.34;P[i+1]=.535+(y+.37)*.34;P[i+2]=z*.34-.018;
-    C.set(palette(v,x,y,z),v*4);
+    C.set(palette(v,x,y,z),v*4);UV.set(facialUV(v,x,y,z),v*2);
     let a=joint,b=joint,t=0;
     if(g===7){a=neckJoint;b=joint;t=smooth((P[i+1]-neck.y)/.055);}
     else if(g>0&&g!==8){
@@ -3843,10 +3878,10 @@ function buildVictoriaRig(donor,head){
     joints[v*4]=a;joints[v*4+1]=b;weights[v*4]=1-t;weights[v*4+1]=t;
   }
   // Shared indices along the seam; no overlapping cap or duplicated ring.
- const pp=donorCut.pos.flat(),jj=donorCut.ji.flat(),ww=donorCut.jw.flat(),cc=Array.from({length:donorCut.pos.length},()=>skin).flat(),remap=new Map(sculpt.seam.map((i,k)=>[i,donorCut.rim[k]]));
- for(let i=0;i<sculpt.groups.length;i++){if(remap.has(i))continue;remap.set(i,pp.length/3);pp.push(...P.slice(i*3,i*3+3));jj.push(...joints.slice(i*4,i*4+4));ww.push(...weights.slice(i*4,i*4+4));cc.push(...C.slice(i*4,i*4+4));}
- const merged=donorCut.faces.concat(Array.from(sculpt.indices,i=>remap.get(i))),usedIds=new Map(),posList=[],jointList=[],weightList=[],colorList=[];
- const compact=merged.map(i=>{if(!usedIds.has(i)){usedIds.set(i,posList.length/3);posList.push(...pp.slice(i*3,i*3+3));jointList.push(...jj.slice(i*4,i*4+4));weightList.push(...ww.slice(i*4,i*4+4));colorList.push(...cc.slice(i*4,i*4+4));}return usedIds.get(i);});
+ const pp=donorCut.pos.flat(),jj=donorCut.ji.flat(),ww=donorCut.jw.flat(),cc=Array.from({length:donorCut.pos.length},()=>skin).flat(),uvs=Array.from({length:donorCut.pos.length},()=>[.995,.995]).flat(),remap=new Map(sculpt.seam.map((i,k)=>[i,donorCut.rim[k]]));
+ for(let i=0;i<sculpt.groups.length;i++){if(remap.has(i))continue;remap.set(i,pp.length/3);pp.push(...P.slice(i*3,i*3+3));jj.push(...joints.slice(i*4,i*4+4));ww.push(...weights.slice(i*4,i*4+4));cc.push(...C.slice(i*4,i*4+4));uvs.push(...UV.slice(i*2,i*2+2));}
+ const merged=donorCut.faces.concat(Array.from(sculpt.indices,i=>remap.get(i))),usedIds=new Map(),posList=[],jointList=[],weightList=[],colorList=[],uvList=[];
+ const compact=merged.map(i=>{if(!usedIds.has(i)){usedIds.set(i,posList.length/3);posList.push(...pp.slice(i*3,i*3+3));jointList.push(...jj.slice(i*4,i*4+4));weightList.push(...ww.slice(i*4,i*4+4));colorList.push(...cc.slice(i*4,i*4+4));uvList.push(...uvs.slice(i*2,i*2+2));}return usedIds.get(i);});
  const pos=new Float32Array(posList),colors=new Float32Array(colorList),indices=new Uint32Array(compact),normals=new Float32Array(pos.length),mergedJoints=new Uint16Array(jointList),mergedWeights=new Float32Array(weightList);
  const seamIds=new Set(donorCut.rim.map(i=>usedIds.get(i))),seamCounts=new Map();
  for(let i=0;i<indices.length;i+=3)for(let k=0;k<3;k++){const a=indices[i+k],b=indices[i+(k+1)%3];if(seamIds.has(a)&&seamIds.has(b)){const key=a<b?a+':'+b:b+':'+a;seamCounts.set(key,(seamCounts.get(key)||0)+1);}}
@@ -3889,7 +3924,13 @@ function buildVictoriaRig(donor,head){
     }
     sk.inverseBindMatrices=add(inverse,'MAT4',5126,16);
   }
-  const face=j.materials.push({name:'Victoria original full-detail clay sculpt',doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],metallicFactor:0,roughnessFactor:.75}})-1;
+  const imageBytes=makeFaceTexture();end=(end+3)&~3;const textureAt=end;end+=imageBytes.length;chunks.push({at:textureAt,bytes:imageBytes});
+  const textureView=j.bufferViews.push({buffer:0,byteOffset:textureAt,byteLength:imageBytes.length})-1;
+  j.images??=[];j.textures??=[];j.samplers??=[];
+  const imageIndex=j.images.push({bufferView:textureView,mimeType:'image/png',name:'Chloe facial detail .227'})-1;
+  const sampler=j.samplers.push({magFilter:9729,minFilter:9987,wrapS:33071,wrapT:33071})-1;
+  const texture=j.textures.push({source:imageIndex,sampler})-1;
+  const face=j.materials.push({name:'Victoria original full-detail clay sculpt',doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],baseColorTexture:{index:texture,texCoord:0},metallicFactor:0,roughnessFactor:.64}})-1;
   const suit=j.materials.push({name:'Victoria crimson and midnight vampire suit',doubleSided:true,alphaMode:'OPAQUE',pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],metallicFactor:0,roughnessFactor:.75}})-1;
   const clothes={...body,attributes:{...body.attributes},material:suit};
   // Neutral opaque sculpt-stage outfit, with no colored collar or trim.
@@ -3897,7 +3938,7 @@ function buildVictoriaRig(donor,head){
   const costumeColors=new Float32Array(pa.count*4);
   for(let i=0;i<pa.count;i++)costumeColors.set([.70,.70,.70,1],i*4);
   clothes.attributes.COLOR_0=add(costumeColors,'VEC4',5126,4);delete clothes.targets;
-  j.meshes[0].primitives=[{attributes:{POSITION:add(pos,'VEC3',5126,3,true),NORMAL:add(normals,'VEC3',5126,3),COLOR_0:add(colors,'VEC4',5126,4),JOINTS_0:add(mergedJoints,'VEC4',5123,4),WEIGHTS_0:add(mergedWeights,'VEC4',5126,4)},indices:add(indices,'SCALAR',5125,1),material:face}];
+  j.meshes[0].primitives=[{attributes:{POSITION:add(pos,'VEC3',5126,3,true),NORMAL:add(normals,'VEC3',5126,3),COLOR_0:add(colors,'VEC4',5126,4),TEXCOORD_0:add(new Float32Array(uvList),'VEC2',5126,2),JOINTS_0:add(mergedJoints,'VEC4',5123,4),WEIGHTS_0:add(mergedWeights,'VEC4',5126,4)},indices:add(indices,'SCALAR',5125,1),material:face}];
   delete j.meshes[0].weights;
   j.extras={...j.extras,victoria:true,chloeNeck214:{headShift:sculpt.headShift||null,neckBase:neck.y,bodyTop:neck.top,neckVertices:sculpt.groups.filter(g=>g===7).length,weldedRim:seamIds.size,crownMoved:sculpt.crownMoved,mergedVertices:pos.length/3}};
   const bytes=new Uint8Array(end);for(const item of chunks)bytes.set(item.bytes,item.at);
