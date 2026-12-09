@@ -974,8 +974,8 @@ function bathroomSmooth(x){x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);}
 function makeBathroomSplash(){
  const root=new B.TransformNode('bathroom ground effect',s);
  root.position.copyFrom(bathroomStart);
- root.position.x+=Math.sin(player.rotation.y)*.48;
- root.position.z+=Math.cos(player.rotation.y)*.48;
+ root.position.x+=Math.sin(player.rotation.y)*.30;
+ root.position.z+=Math.cos(player.rotation.y)*.30;
  const onStone=stones.some(stone=>(stone.x-root.position.x)**2+(stone.z-root.position.z)**2<.67**2);
  root.position.y=onStone?.038:.008;
  const wet=mat('bathroom wet ground','#627f78'),dropMat=mat('bathroom splash droplet','#b3d5d3');
