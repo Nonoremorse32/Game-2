@@ -3710,40 +3710,41 @@ function sculptVictoriaTopology(p,idx,neck){
  }v[0]+=headShift[0]/.34;v[1]+=headShift[1]/.34;v[2]+=headShift[2]/.34;}
  const hairPaintEnd=verts.length;
  const base=neck.rim.map(v=>append([v[0]/.34,(v[1]-.535)/.34-.37,(v[2]+.018)/.34],7));
- // .228: anatomical throat sculpt with a soft submandibular transition,
- // continuous oval cross-sections, slight sternocleidomastoid relief and a
- // gentle base flare. The head and the donor body rim remain fixed.
- const a=jawRim,n=128,sa=sample(a,n);
- let b=[...base].reverse(),best=Infinity,chosen=b;
- for(let k=0;k<b.length;k++){const candidate=b.slice(k).concat(b.slice(0,k)),sb=sample(candidate,n);let error=0;for(let q=0;q<n;q++)error+=(sa[q][0]-sb[q][0])**2+(sa[q][2]-sb[q][2])**2;if(error<best){best=error;chosen=candidate;}}
- b=chosen;const sb=sample(b,n),cb=center(b),ca=center(a);let previous=a;
- // Fair the uneven jaw contour progressively, not by moving the face.
- const filtered=sa.map((v,q)=>v.map((x,k)=>{let sum=0,weight=0;for(let j=-5;j<=5;j++){const w=6-Math.abs(j);sum+=sa[(q+j+n)%n][k]*w;weight+=w;}return sum/weight;}));
- const rx=Math.max(...sb.map(v=>Math.abs(v[0]-cb[0]))),rz=Math.max(...sb.map(v=>Math.abs(v[2]-cb[2])));
- for(let r=1;r<=24;r++){
-  const t=r/25,ring=[];
-  // Converge into a rounded throat early enough to remove the jagged
-  // jaw-shaped collar, while retaining a smooth exact weld at either end.
-  const upper=ss(t/.34),lower=ss((t-.76)/.24);
-  const width=1.04-.09*Math.sin(Math.PI*t)+.035*Math.sin(Math.PI*t*2);
-  const depth=1.06-.075*Math.sin(Math.PI*t);
-  for(let q=0;q<n;q++){
-   const from=sa[q],soft=filtered[q],to=sb[q];
-   const ax=(to[0]-cb[0])/Math.max(rx,1e-5),az=(to[2]-cb[2])/Math.max(rz,1e-5),angle=Math.atan2(az,ax);
-   const nx=Math.cos(angle),nz=Math.sin(angle);
-   const topFair=ss(t/.12),start=from.map((v,k)=>v+(soft[k]-v)*topFair*.86);
-   const centerX=cb[0]+(ca[0]-cb[0])*(1-t)*.25;
-   // A subtle posterior lean and two gentle diagonal side contours.
-   const centerZ=cb[2]+(ca[2]-cb[2])*(1-t)*.22-.012*Math.sin(Math.PI*t);
-   const relief=.012*Math.sin(Math.PI*t)**2*Math.exp(-Math.pow((Math.abs(nx)-(.79-.12*t))/.18,2))*Math.max(0,nz);
-   const targetX=centerX+nx*(rx*width+relief),targetZ=centerZ+nz*(rz*depth+relief);
-   const tx=targetX*(1-lower)+to[0]*lower,tz=targetZ*(1-lower)+to[2]*lower;
-   const y=(from[1]*(1-topFair*.65)+soft[1]*topFair*.65)*(1-t)+to[1]*t;
-   ring.push(append([start[0]*(1-upper)+tx*upper,y,start[2]*(1-upper)+tz*upper],7));
-  }
-  stitch(jaw.faces,previous,ring);previous=ring;
+ // .229: discard the entire old neck loft, including its jaw-to-body
+ // vertex matching. Build a new standalone oval neck from the donor
+ // opening upwards, with its closed upper end buried inside the head.
+ // The original irregular jaw opening is closed separately.
+ const a=jawRim,b=[...base].reverse(),cb=center(b),ca=center(a),n=128;
+ const sb=sample(b,n),rx=Math.max(...sb.map(v=>Math.abs(v[0]-cb[0]))),rz=Math.max(...sb.map(v=>Math.abs(v[2]-cb[2])));
+ // Recess only the original cut rim inside the new neck, removing the
+ // exposed jagged collar without repositioning any visible facial feature.
+ for(const id of a){
+  const v=verts[id];v[0]=ca[0]+(v[0]-ca[0])*.69;v[2]=ca[2]+(v[2]-ca[2])*.69;v[1]+=.045;
  }
- stitch(jaw.faces,previous,b); // Leave the actual donor rim open for the weld.
+ cap(jaw.faces,a,0);
+ const topY=Math.max(...a.map(i=>verts[i][1]))+.065;
+ const bottomY=cb[1],height=topY-bottomY;
+ let previous=null;
+ for(let r=0;r<=28;r++){
+  const t=r/29; // top to bottom
+  const ring=[],blend=ss((t-.79)/.21);
+  // Soft, petite profile: broad at the hidden upper attachment,
+  // gently narrow in the middle, and smoothly flare to the shoulder.
+  const width=.88+.14*Math.pow(1-t,3)+.12*Math.pow(t,4);
+  const depth=.91+.12*Math.pow(1-t,3)+.10*Math.pow(t,4);
+  const centerX=cb[0]+(ca[0]-cb[0])*.20*(1-t);
+  const centerZ=cb[2]+(ca[2]-cb[2])*.33*(1-t)-.010*Math.sin(Math.PI*t);
+  for(let q=0;q<n;q++){
+   const to=sb[q],angle=Math.atan2((to[2]-cb[2])/Math.max(rz,1e-6),(to[0]-cb[0])/Math.max(rx,1e-6)),nx=Math.cos(angle),nz=Math.sin(angle);
+   const x=centerX+rx*width*nx,z=centerZ+rz*depth*nz;
+   // Use the actual body rim only at the final few rings.
+   ring.push(append([x+(to[0]-x)*blend,topY-height*t,z+(to[2]-z)*blend],7));
+  }
+  if(!previous)cap(jaw.faces,[...ring].reverse(),7);
+  else stitch(jaw.faces,previous,ring);
+  previous=ring;
+ }
+ stitch(jaw.faces,previous,b);
  faces[0]=jaw.faces;
  const all=faces.flat().concat(bridges),used=new Map(),positions=[],groups=[],paint=[],indices=[];
  for(const tri of all)for(const old of tri){if(!used.has(old)){used.set(old,groups.length);positions.push(...verts[old]);groups.push(tag[old]);paint.push(batPaint.get(old)??(tag[old]===8?2:old>=hairPaintStart&&old<hairPaintEnd?1:0));}indices.push(used.get(old));}
