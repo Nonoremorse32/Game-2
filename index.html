@@ -968,29 +968,47 @@ let time=0, greetHeld=false, jumpHeld=false, danceHeld=false, dragHeld=false, hu
 // In-world, non-graphic bathroom animation, with clothing kept on.
 const bathroomButton=document.getElementById('bathroom-emote'),bathroomStatus=document.getElementById('bathroom-status'),bathroomCount=document.getElementById('bathroom-count'),bathroomProgress=document.getElementById('bathroom-progress');
 const bathroomDuration=10000;
-let bathroomActive=false,bathroomStartedAt=0,bathroomStart=null,bathroomRig=[],bathroomFixture=null,bathroomMaterials=[];
+let bathroomActive=false,bathroomStartedAt=0,bathroomStart=null,bathroomRig=[],bathroomSplash=null,bathroomMaterials=[];
 function bathroomAvailable(){return !bathroomActive&&!paused&&!document.body.classList.contains('tv-watching')&&game2BikiniVisible&&!game2ModelTest&&!waterBusy()&&!fighters[0].gun&&!tapSession&&!hugSession&&!dragging&&!jumpTime&&!greeting&&!!visuals[0]?.character?.joint('Thigh.R');}
 function bathroomSmooth(x){x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);}
-function makeBathroomFixture(){
- const root=new B.TransformNode('bathroom temporary toilet',s);
- root.position.copyFrom(bathroomStart);root.rotation.y=player.rotation.y;
- const white=mat('bathroom porcelain','#e9efed'),seat=mat('bathroom seat','#ced8d4'),inside=mat('bathroom bowl inset','#819a9c');bathroomMaterials=[white,seat,inside];
- const piece=(mesh,m,x,y,z)=>{mesh.parent=root;mesh.material=m;mesh.position.set(x,y,z);return mesh;};
- piece(B.MeshBuilder.CreateCylinder('bathroom pedestal',{height:.33,diameterTop:.33,diameterBottom:.25,tessellation:24},s),white,0,.165,-.13);
- const bowl=piece(B.MeshBuilder.CreateSphere('bathroom bowl',{diameter:1,segments:20},s),white,0,.34,-.07);bowl.scaling.set(.46,.26,.59);
- const ring=piece(B.MeshBuilder.CreateTorus('bathroom seat ring',{diameter:.38,thickness:.055,tessellation:32},s),seat,0,.47,-.07);ring.scaling.z=1.27;
- const inset=piece(B.MeshBuilder.CreateSphere('bathroom bowl interior',{diameter:1,segments:16},s),inside,0,.438,-.07);inset.scaling.set(.32,.025,.40);
- piece(B.MeshBuilder.CreateBox('bathroom tank',{width:.43,height:.39,depth:.18},s),white,0,.56,-.42);
- piece(B.MeshBuilder.CreateBox('bathroom tank lid',{width:.46,height:.045,depth:.20},s),seat,0,.775,-.42);
- for(const mesh of root.getChildMeshes())mesh.isPickable=false;
- return root;
+function makeBathroomSplash(){
+ const root=new B.TransformNode('bathroom ground effect',s);
+ root.position.copyFrom(bathroomStart);
+ root.position.x+=Math.sin(player.rotation.y)*.48;
+ root.position.z+=Math.cos(player.rotation.y)*.48;
+ const onStone=stones.some(stone=>(stone.x-root.position.x)**2+(stone.z-root.position.z)**2<.67**2);
+ root.position.y=onStone?.038:.008;
+ const wet=mat('bathroom wet ground','#627f78'),dropMat=mat('bathroom splash droplet','#b3d5d3');
+ wet.alpha=.32;dropMat.alpha=.72;dropMat.specularColor=new B.Color3(.65,.65,.65);
+ bathroomMaterials=[wet,dropMat];
+ const puddle=B.MeshBuilder.CreateDisc('bathroom wet patch',{radius:1,tessellation:28},s);puddle.parent=root;puddle.rotation.x=Math.PI/2;puddle.position.y=.006;puddle.material=wet;puddle.isPickable=false;puddle.scaling.set(.01,.01,1);
+ const drops=Array.from({length:18},(_,i)=>{
+  const mesh=B.MeshBuilder.CreateSphere('bathroom ground splash '+i,{diameter:.026,segments:5},s);mesh.parent=root;mesh.material=dropMat;mesh.isPickable=false;mesh.setEnabled(false);return mesh;
+ });
+ return {root,puddle,drops};
+}
+function updateBathroomSplash(t){
+ const fx=bathroomSplash;if(!fx)return;
+ const fill=bathroomSmooth((t-1.2)/6.7);
+ fx.puddle.scaling.set(.012+.29*fill,.012+.22*fill,1);
+ fx.puddle.setEnabled(t>=1.2);
+ for(let i=0;i<fx.drops.length;i++){
+  const mesh=fx.drops[i],start=1.2+i*.049;
+  const active=t>=start&&t<8.2;mesh.setEnabled(active);
+  if(!active)continue;
+  const phase=((t-start)%(.48+i%3*.045)) / (.48+i%3*.045);
+  const angle=i*2.399+Math.floor((t-start)/.5)*.54;
+  const distance=phase*(.11+(i%5)*.029);
+  mesh.position.set(Math.cos(angle)*distance,.012+4*phase*(1-phase)*(.065+i%4*.021),Math.sin(angle)*distance);
+  mesh.scaling.setAll(1-.42*phase);
+ }
 }
 function finishBathroom(){
  if(!bathroomActive)return;
  bathroomActive=false;
  player.position.copyFrom(bathroomStart);player.gaitSpeed=0;
  for(const item of bathroomRig)item.node.rotationQuaternion=item.rest.clone();
- bathroomRig=[];bathroomFixture?.dispose();bathroomFixture=null;for(const m of bathroomMaterials)m.dispose();bathroomMaterials=[];
+ bathroomRig=[];bathroomSplash?.root.dispose();bathroomSplash=null;for(const m of bathroomMaterials)m.dispose();bathroomMaterials=[];
  keys={};joy.x=joy.y=0;running=false;knob.style.transform='';
  bathroomStatus.hidden=true;document.body.classList.remove('bathroom-active');
  bathroomButton.disabled=!bathroomAvailable();
@@ -999,8 +1017,8 @@ function finishBathroom(){
 function stepBathroom(now,dt){
  const elapsed=Math.min(10,Math.max(0,(now-bathroomStartedAt)/1000));
  const weight=bathroomSmooth(elapsed/1.6)*(1-bathroomSmooth((elapsed-8.35)/1.65));
- player.position.copyFrom(bathroomStart);player.position.y-=.39*weight;
- player.position.x-=Math.sin(player.rotation.y)*.07*weight;player.position.z-=Math.cos(player.rotation.y)*.07*weight;
+ player.position.copyFrom(bathroomStart);player.position.y-=.018*weight;
+ updateBathroomSplash(elapsed);
  bathroomProgress.value=elapsed;bathroomCount.textContent='Bathroom · '+Math.ceil(10-elapsed)+'s';
  visuals[0].character?.pose('idle',dt,1);
  updateGameCamera();s.render();
@@ -1020,9 +1038,9 @@ function startBathroom(){
  if(!bathroomAvailable())return;
  bathroomStart=player.position.clone();
  const character=visuals[0].character;
- const angles={Spine:[.17,0,0],Spine1:[.03,0,0],Head:[.03,0,0],'Thigh.R':[-1.35,0,0],'Thigh.L':[-1.35,0,0],'Shin.R':[1.45,0,0],'Shin.L':[1.45,0,0],'Foot.R':[-.10,0,0],'Foot.L':[-.10,0,0],'UpperArm.R':[-.22,0,-.08],'UpperArm.L':[-.22,0,.08],'Forearm.R':[-.43,0,0],'Forearm.L':[-.43,0,0]};
+ const angles={Spine:[.04,0,0],Spine1:[.02,0,0],Head:[.05,0,0],'Thigh.R':[-.055,0,0],'Thigh.L':[-.045,0,0],'Shin.R':[.08,0,0],'Shin.L':[.07,0,0],'Foot.R':[-.025,0,0],'Foot.L':[-.025,0,0],'UpperArm.R':[-.04,0,-.06],'UpperArm.L':[-.04,0,.06],'Forearm.R':[-.09,0,0],'Forearm.L':[-.09,0,0]};
  bathroomRig=Object.entries(angles).flatMap(([name,angles])=>{const node=character.joint(name);if(!node)return [];return [{name,node,angles,rest:(node.rotationQuaternion||B.Quaternion.FromEulerAngles(node.rotation.x,node.rotation.y,node.rotation.z)).clone().normalize()}];});
- bathroomFixture=makeBathroomFixture();
+ bathroomSplash=makeBathroomSplash();
  bathroomActive=true;bathroomStartedAt=performance.now();
  dancing=false;player.gaitSpeed=0;keys={};joy.x=joy.y=0;running=false;knob.style.transform='';
  bathroomButton.disabled=true;bathroomProgress.value=0;bathroomCount.textContent='Bathroom · 10s';
