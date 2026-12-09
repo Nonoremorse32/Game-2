@@ -3842,16 +3842,11 @@ function buildVictoriaRig(donor,head){
     joints[v*4]=a;joints[v*4+1]=b;weights[v*4]=1-t;weights[v*4+1]=t;
   }
   // Shared indices along the seam; no overlapping cap or duplicated ring.
- const pp=donorCut.pos.flat(),jj=donorCut.ji.flat(),ww=donorCut.jw.flat(),cc=Array.from({length:donorCut.pos.length},()=>skin).flat(),uvs=Array.from({length:donorCut.pos.length},()=>[.995,.995]).flat(),remap=new Map(sculpt.seam.map((i,k)=>[i,donorCut.rim[k]]));
- for(let i=0;i<sculpt.groups.length;i++){if(remap.has(i))continue;remap.set(i,pp.length/3);pp.push(...P.slice(i*3,i*3+3));jj.push(...joints.slice(i*4,i*4+4));ww.push(...weights.slice(i*4,i*4+4));cc.push(...C.slice(i*4,i*4+4));uvs.push(...UV.slice(i*2,i*2+2));}
- // Physically omit the central upper donor neck surface, only on Chloe.
- const donorNeckVertex=i=>{const [x,y,z]=donorCut.pos[i];return y>.445&&Math.abs(x-neck.cx)<.15&&Math.abs(z-neck.cz)<.15;};
- const donorWithoutNeck=donorCut.faces.filter((i,k,f)=>{const t=k-k%3;return ![f[t],f[t+1],f[t+2]].some(donorNeckVertex);});
- const merged=donorWithoutNeck.concat(Array.from(sculpt.indices,i=>remap.get(i))),usedIds=new Map(),posList=[],jointList=[],weightList=[],colorList=[],uvList=[];
- const compact=merged.map(i=>{if(!usedIds.has(i)){usedIds.set(i,posList.length/3);posList.push(...pp.slice(i*3,i*3+3));jointList.push(...jj.slice(i*4,i*4+4));weightList.push(...ww.slice(i*4,i*4+4));colorList.push(...cc.slice(i*4,i*4+4));uvList.push(...uvs.slice(i*2,i*2+2));}return usedIds.get(i);});
- const pos=new Float32Array(posList),colors=new Float32Array(colorList),indices=new Uint32Array(compact),normals=new Float32Array(pos.length),mergedJoints=new Uint16Array(jointList),mergedWeights=new Float32Array(weightList);
+ // Discard the previous combined body completely. The new head primitive
+ // contains only the head and hair; the complete donor body is copied separately.
+ if(sculpt.groups.includes(7))throw Error('Unexpected generated neck');
+ const pos=P,colors=C,indices=sculpt.indices,normals=new Float32Array(P.length),mergedJoints=joints,mergedWeights=weights,uvList=UV;
  const seamIds=new Set();
- if(sculpt.groups.includes(7)||!donorWithoutNeck.length||donorWithoutNeck.length===donorCut.faces.length)throw Error('Chloe neck removal validation failed');
   B.VertexData.ComputeNormals(pos,indices,normals);
   const chunks=[{at:0,bytes:bin}];let end=bin.length;
   function add(array,type,componentType,width,bounds=false){
@@ -3904,9 +3899,11 @@ function buildVictoriaRig(donor,head){
   const costumeColors=new Float32Array(pa.count*4);
   for(let i=0;i<pa.count;i++)costumeColors.set([.70,.70,.70,1],i*4);
   clothes.attributes.COLOR_0=add(costumeColors,'VEC4',5126,4);delete clothes.targets;
-  j.meshes[0].primitives=[{attributes:{POSITION:add(pos,'VEC3',5126,3,true),NORMAL:add(normals,'VEC3',5126,3),COLOR_0:add(colors,'VEC4',5126,4),TEXCOORD_0:add(new Float32Array(uvList),'VEC2',5126,2),JOINTS_0:add(mergedJoints,'VEC4',5123,4),WEIGHTS_0:add(mergedWeights,'VEC4',5126,4)},indices:add(indices,'SCALAR',5125,1),material:face}];
+  j.meshes[0].primitives=[];
+  const duplicateHarleyBody={...body,attributes:{...body.attributes}};
+  j.meshes[0].primitives=[duplicateHarleyBody,{attributes:{POSITION:add(pos,'VEC3',5126,3,true),NORMAL:add(normals,'VEC3',5126,3),COLOR_0:add(colors,'VEC4',5126,4),TEXCOORD_0:add(new Float32Array(uvList),'VEC2',5126,2),JOINTS_0:add(mergedJoints,'VEC4',5123,4),WEIGHTS_0:add(mergedWeights,'VEC4',5126,4)},indices:add(indices,'SCALAR',5125,1),material:face}];
   delete j.meshes[0].weights;
-  j.extras={...j.extras,victoria:true,chloeNeck233:{source:'Chloe neck isolation; donor neck faces and generated bridge removed',customNeckVertices:0,headShift:sculpt.headShift||null,neckBase:neck.y,bodyTop:neck.top,neckVertices:sculpt.groups.filter(g=>g===7).length,weldedRim:seamIds.size,crownMoved:sculpt.crownMoved,mergedVertices:pos.length/3}};
+  j.extras={...j.extras,victoria:true,chloeBody235:{source:'Complete uncut Harley donor body and neck; separate Chloe head; no generated neck bridge',customNeckVertices:0,headShift:sculpt.headShift||null,neckBase:neck.y,bodyTop:neck.top,neckVertices:sculpt.groups.filter(g=>g===7).length,weldedRim:seamIds.size,crownMoved:sculpt.crownMoved,mergedVertices:pos.length/3}};
   const bytes=new Uint8Array(end);for(const item of chunks)bytes.set(item.bytes,item.at);
   j.buffers[0].byteLength=end;return encodeRigGLB(j,bytes).buffer;
 }
