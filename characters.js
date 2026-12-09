@@ -932,6 +932,121 @@ function fixedBaseClothing(mount,actor,prefix,stature,fittedPartner=false){
   return {set:applyOutfit,setModelTest:applyOutfit,dispose(){for(const layer of [...overlays,...playerSwim])layer.dispose();fabric?.dispose();swimFabric?.dispose();},count:overlays.length+playerSwim.length};
 }
 
+
+/* .208: pose-aware hair/body contact. Project loose hair out of the
+   animated rear skin envelope; apply the correction before GPU skinning. */
+function createBackHairCollision(mount,prefix){
+  const VK=B.VertexBuffer;
+  const meshes=mount.getChildMeshes().filter(m=>m.skeleton&&m.getTotalVertices()>0);
+  const body=meshes.find(m=>/Fitted body skin|Victoria crimson and midnight vampire suit/i.test(m.material?.name||''));
+  if(!body||!['player-','npc-','third-'].includes(prefix))return null;
+  function data(mesh){
+    const p=mesh.getVerticesData(VK.PositionKind),w=mesh.getVerticesData(VK.MatricesWeightsKind),j=mesh.getVerticesData(VK.MatricesIndicesKind);
+    if(!p||!w||!j||w.length!==p.length/3*4||j.length!==w.length)return null;
+    return {mesh,p:new Float32Array(p),w,j};
+  }
+  const bd=data(body);if(!bd)return null;
+  const samples=[];
+  for(let i=0;i<bd.p.length/3;i+=3){const y=bd.p[i*3+1];if(y>-.44&&y<.565)samples.push(i);}
+  const hairs=[],bands=24,step=.05,base=-.65;
+  const band=(y)=>Math.max(0,Math.min(bands-1,Math.floor((y-base)/step)));
+  for(const mesh of meshes){
+    const mat=mesh.material?.name||'',vic=/Victoria original full-detail clay sculpt/i.test(mat);
+    if(!vic&&!/Copper waves|Blonde and dip-dyed locks/i.test(mat))continue;
+    const d=data(mesh);if(!d)continue;
+    const selected=[];
+    for(let i=0;i<d.p.length/3;i++){
+      const x=d.p[i*3],y=d.p[i*3+1],z=d.p[i*3+2];
+      if(vic?(i>=15448&&y<.56):(y<.54&&z<.018))selected.push(i);
+    }
+    if(!selected.length)continue;
+    mesh.makeGeometryUnique();
+    mesh.setVerticesData(VK.PositionKind,new Float32Array(d.p),true);
+    hairs.push({...d,selected,out:new Float32Array(d.p),push:new Float32Array(bands*2),vic});
+  }
+  if(!hairs.length||!samples.length)return null;
+  const cell=.025,NX=64,NY=64,X0=-.8,Y0=-.8;
+  const grid=new Float32Array(NX*NY),field=new Float32Array(grid.length);
+  const m=new Float64Array(12),q=new Float64Array(3);
+  function skin(d,i,mat){
+    m.fill(0);const k=i*4;
+    for(let v=0;v<4;v++){const w=d.w[k+v];if(w<=0)continue;const j=d.j[k+v]*16;
+      m[0]+=mat[j]*w;m[1]+=mat[j+4]*w;m[2]+=mat[j+8]*w;m[3]+=mat[j+12]*w;
+      m[4]+=mat[j+1]*w;m[5]+=mat[j+5]*w;m[6]+=mat[j+9]*w;m[7]+=mat[j+13]*w;
+      m[8]+=mat[j+2]*w;m[9]+=mat[j+6]*w;m[10]+=mat[j+10]*w;m[11]+=mat[j+14]*w;
+    }
+    const a=i*3,x=d.p[a],y=d.p[a+1],z=d.p[a+2];
+    q[0]=m[0]*x+m[1]*y+m[2]*z+m[3];q[1]=m[4]*x+m[5]*y+m[6]*z+m[7];q[2]=m[8]*x+m[9]*y+m[10]*z+m[11];
+  }
+  function envelope(x,y){
+    const fx=(x-X0)/cell-.5,fy=(y-Y0)/cell-.5,ix=Math.floor(fx),iy=Math.floor(fy);
+    if(ix<0||iy<0||ix>=NX-1||iy>=NY-1)return Infinity;
+    const tx=fx-ix,ty=fy-iy;let sum=0,total=0;
+    for(let b=0;b<2;b++)for(let a=0;a<2;a++){
+      const v=field[(iy+b)*NX+ix+a],w=(a?tx:1-tx)*(b?ty:1-ty);
+      if(Number.isFinite(v)){sum+=v*w;total+=w;}
+    }
+    return total>.12?sum/total:Infinity;
+  }
+  let tick=.04,failed=false,contacts=0;
+  const observer=s.onBeforeRenderObservable.add(()=>{
+    if(failed||mount.isDisposed()||!body.isEnabled())return;
+    tick+=Math.min(.1,engine.getDeltaTime()/1000);if(tick<.032)return;tick=0;
+    try{
+      const skeletons=new Set([body.skeleton,...hairs.map(h=>h.mesh.skeleton)]);
+      for(const sk of skeletons)sk.prepare(true);
+      const bm=body.skeleton.getTransformMatrices(body);if(!bm?.length)return;
+      grid.fill(Infinity);
+      for(const i of samples){
+        skin(bd,i,bm);const x=Math.floor((q[0]-X0)/cell),y=Math.floor((q[1]-Y0)/cell);
+        if(x<0||y<0||x>=NX||y>=NY)continue;
+        const k=y*NX+x;if(q[2]<grid[k])grid[k]=q[2];
+      }
+      field.fill(Infinity);
+      for(let y=1;y<NY-1;y++)for(let x=1;x<NX-1;x++){
+        let z=Infinity;for(let b=-1;b<=1;b++)for(let a=-1;a<=1;a++)z=Math.min(z,grid[(y+b)*NX+x+a]);
+        field[y*NX+x]=z;
+      }
+      const bodyInverse=body.computeWorldMatrix(true).clone().invert();
+      contacts=0;
+      for(const d of hairs){
+        const mat=d.mesh.skeleton.getTransformMatrices(d.mesh);if(!mat?.length)continue;
+        const rel=d.mesh.computeWorldMatrix(true).multiply(bodyInverse),r=rel.m,inv=rel.clone().invert().m;
+        d.out.set(d.p);d.push.fill(0);
+        // Solve each cross-section together to avoid compressing individual strands.
+        for(const i of d.selected){
+          skin(d,i,mat);
+          const x=q[0]*r[0]+q[1]*r[4]+q[2]*r[8]+r[12],
+                y=q[0]*r[1]+q[1]*r[5]+q[2]*r[9]+r[13],
+                z=q[0]*r[2]+q[1]*r[6]+q[2]*r[10]+r[14];
+          const surface=envelope(x,y);if(!Number.isFinite(surface))continue;
+          const depth=Math.max(0,z-surface+.022),k=i*3;
+          if(depth<=0)continue;
+          const group=(d.p[k]<0?0:bands)+band(d.p[k+1]);
+          d.push[group]=Math.max(d.push[group],depth);contacts++;
+        }
+        for(const i of d.selected){
+          const k=i*3,side=d.p[k]<0?0:bands,b=band(d.p[k+1]);
+          let depth=d.push[side+b];
+          for(let t=-2;t<=2;t++)if(b+t>=0&&b+t<bands)depth=Math.max(depth,d.push[side+b+t]*(1-.27*Math.abs(t)));
+          // Keep the hair ties and scalp pinned; release the loose length below the nape.
+          const fade=Math.max(0,Math.min(1,(.56-d.p[k+1])/.075));
+          if(depth*fade<.0001)continue;
+          skin(d,i,mat);
+          const delta=-depth*fade,dx=inv[8]*delta,dy=inv[9]*delta,dz=inv[10]*delta;
+          // Invert the blended skin matrix to express contact in bind coordinates.
+          const a=m[0],b1=m[1],c=m[2],e=m[4],f=m[5],g=m[6],h=m[8],j=m[9],l=m[10];
+          const A=f*l-g*j,Bb=c*j-b1*l,C=b1*g-c*f,D=g*h-e*l,E=a*l-c*h,F=c*e-a*g,G=e*j-f*h,H=b1*h-a*j,I=a*f-b1*e;
+          const det=a*A+b1*D+c*G;if(Math.abs(det)<.00001)continue;
+          d.out[k]+=(A*dx+Bb*dy+C*dz)/det;d.out[k+1]+=(D*dx+E*dy+F*dz)/det;d.out[k+2]+=(G*dx+H*dy+I*dz)/det;
+        }
+        d.mesh.updateVerticesData(VK.PositionKind,d.out,false,false);
+      }
+    }catch(error){failed=true;console.warn('Hair body collision disabled',prefix,error);}
+  });
+  return {get contacts(){return contacts;},dispose(){s.onBeforeRenderObservable.remove(observer);}};
+}
+
 function instantiateActor(container, actor, prefix, custom, longHair = false, fittedPartner = false, stature = 1, naturalStance = false, relaxedArms = false, groundedWalk = false, expressiveGait = false, plantedWalk = false) {
   const instance = container.instantiateModelsToScene(name => prefix + name, false, {doNotInstantiate: true});
   const mount = new B.TransformNode(prefix + 'mount', s);
@@ -1241,6 +1356,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
   const joints = new Map((instance.skeletons[0]?.bones || []).map(b => [b.name.replace(prefix, ''), b.getTransformNode()]));
   const footPlant = plantedWalk && naturalWalkSpeed===null ? plantWalkingFeet(s, actor, joints) : null;
   const coverage=fixedBaseClothing(mount,actor,prefix,stature,fittedPartner);
+  const hairCollision=createBackHairCollision(mount,prefix);
   return {
     setCoverage(on){coverage.set(on);},
     setModelTest(on){coverage.setModelTest?.(on);},
@@ -1248,6 +1364,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     get maskWorn(){return maskWorn;},
     get glassesCount(){return barbaraGlasses.length;},
     coverageCount:coverage.count,
+    get hairCollisionContacts(){return hairCollision?.contacts||0;},
     walkSpeed: naturalWalkSpeed ?? (custom ? 1.17 : 0.66),
     joint(name) { return joints.get(name); },
     openHand(side,weight) { animateSecondary.openHand?.(side,weight); },
@@ -1319,6 +1436,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     },
     dispose() {
       footPlant?.dispose();
+      hairCollision?.dispose();
       coverage.dispose();
       animateSecondary.dispose?.();
       faceMaterial?.dispose(false,false);
