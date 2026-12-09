@@ -184,7 +184,8 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expre
         h.segments.forEach(({angle, speed}, j) => {
           const {stiffness, damping, gain, pitch, twist, outward, inward} = tailTuning[j];
           const victoriaTail=prefix==='player-'&&actor.metadata?.victoria===true;
-          const springGain=victoriaTail?[.68,.93,1.12][j]:1;
+          const springGain=victoriaTail?[.40,.72,.94][j]:1;
+          const springDamping=victoriaTail?damping*1.55:damping;
           const phase = hairPhase + h.phase - .59*j;
           const swing = Math.sin(phase);
           const footfall = Math.cos(2*phase-.34);
@@ -205,7 +206,7 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expre
           // bending and settle after the ties have already slowed down.
           for (const [axis, target, min, max] of motion) {
             for (let i=0; i<steps; i++) {
-              speed[axis] += (stiffness*(target*springGain-angle[axis])-damping*speed[axis])*step;
+              speed[axis] += (stiffness*(target*springGain-angle[axis])-springDamping*speed[axis])*step;
               const next = angle[axis]+speed[axis]*step;
               angle[axis] = clamp(next, min, max);
               if (next !== angle[axis]) speed[axis] *= -.18;
@@ -940,7 +941,7 @@ function fixedBaseClothing(mount,actor,prefix,stature,fittedPartner=false){
 function createBackHairCollision(mount,prefix){
   const VK=B.VertexBuffer;
   const meshes=mount.getChildMeshes().filter(m=>m.skeleton&&m.getTotalVertices()>0);
-  const body=meshes.find(m=>/Fitted body skin|Victoria crimson and midnight vampire suit/i.test(m.material?.name||''));
+  const body=meshes.find(m=>/Fitted body skin|Chloe crimson and midnight vampire suit|Chloe welded body and hair sculpt/i.test(m.material?.name||''));
   if(!body||!['player-','npc-','third-'].includes(prefix))return null;
   function data(mesh){
     const p=mesh.getVerticesData(VK.PositionKind),w=mesh.getVerticesData(VK.MatricesWeightsKind),j=mesh.getVerticesData(VK.MatricesIndicesKind);
@@ -948,18 +949,20 @@ function createBackHairCollision(mount,prefix){
     return {mesh,p:new Float32Array(p),w,j};
   }
   const bd=data(body);if(!bd)return null;
-  const samples=[];
-  for(let i=0;i<bd.p.length/3;i+=2){const y=bd.p[i*3+1];if(y>-.53&&y<.59)samples.push(i);}
+  const hairBoneIds=mesh=>new Set(mesh.skeleton.bones.flatMap((bone,i)=>/Hair(?:Mid|Tip)?\.[RL]$/.test(bone.name)?[bone.getIndex?.()>=0?bone.getIndex():i]:[]));
+  const influence=(d,i,ids)=>{let w=0;for(let k=0;k<4;k++)if(ids.has(d.j[i*4+k]))w+=d.w[i*4+k];return w};
+  const bodyHair=hairBoneIds(body),samples=[];
+  for(let i=0;i<bd.p.length/3;i+=2){const y=bd.p[i*3+1];if(y>-.53&&y<.59&&influence(bd,i,bodyHair)<.025)samples.push(i);}
   const hairs=[],bands=24,step=.05,base=-.65;
   const band=(y)=>Math.max(0,Math.min(bands-1,Math.floor((y-base)/step)));
   for(const mesh of meshes){
-    const mat=mesh.material?.name||'',vic=/Victoria original full-detail clay sculpt/i.test(mat);
+    const mat=mesh.material?.name||'',vic=/Chloe original full-detail clay sculpt|Chloe welded body and hair sculpt/i.test(mat);
     if(!vic&&!/Copper waves|Blonde and dip-dyed locks/i.test(mat))continue;
     const d=data(mesh);if(!d)continue;
-    const selected=[];
+    const selected=[],hairIds=hairBoneIds(mesh);
     for(let i=0;i<d.p.length/3;i++){
       const x=d.p[i*3],y=d.p[i*3+1],z=d.p[i*3+2];
-      if(vic?(i>=15448&&y<.56):(y<.54&&z<.018))selected.push(i);
+      if(vic?(influence(d,i,hairIds)>.025&&y<.56):(y<.54&&z<.018))selected.push(i);
     }
     if(!selected.length)continue;
     mesh.makeGeometryUnique();
@@ -1929,7 +1932,7 @@ async function loadIvyPartner(buffer,persist=true){
     if(!character.joint('Hand.R')||!character.joint('Head')||!character.joint('HairTip.L'))throw Error('Fitted joints did not bind');
     owner.replacePartner(character,container);
     character=null;container=null;
-    statusLine.textContent='Victoria (player) + Ivy ready · shared mechanics';
+    statusLine.textContent='Chloe (player) + Ivy ready · shared mechanics';
     if(persist)try{await savedPartner('put',buffer);}catch(e){console.warn('Ivy save failed',e);statusLine.textContent+=' · not saved on device';}
   }catch(e){console.error('Ivy import',e);if(token===partnerImportToken)statusLine.textContent='Ivy import failed · '+e.message;}
   finally{character?.dispose();container?.dispose();if(objectURL)URL.revokeObjectURL(objectURL);}
@@ -2009,7 +2012,7 @@ async function loadCharacters(url, custom = false) {
         instances[0]=character;playerContainer=asset;visuals[0]={parts:[],limbs:[],character};character.pose('idle');
         old?.dispose();oldAsset?.dispose();
       },
-      resetPlayer(){void restoreVictoria(victoriaDonor,this);},
+      resetPlayer(){void restoreChloe(victoriaDonor,this);},
       replacePartner(character,asset){
         const old=instances[1],oldAsset=partnerContainer;
         instances[1]=character;partnerContainer=asset;
@@ -2020,7 +2023,7 @@ async function loadCharacters(url, custom = false) {
     };
     container = null;
     for (const actor of instances) actor.pose('idle');
-    statusLine.textContent = 'Victoria · loading character setup';
+    statusLine.textContent = 'Chloe · loading character setup';
     if(!custom){partnerRestoreStarted=false;partnerImportToken=0;void restoreIvy().then(restoreHarleyCandidate);}
   } catch (error) {
     instances.forEach(i => i.dispose());
@@ -2032,7 +2035,7 @@ async function loadCharacters(url, custom = false) {
 }
 document.getElementById('file').onchange = event => {
   const file = event.target.files[0];
-  if(file)void importVictoria(file);
+  if(file)void importChloe(file);
   event.target.value = '';
 };
 
@@ -2717,8 +2720,8 @@ async function loadHarleyCandidate(buffer,persist=true){
     candidate=instantiateActor(asset,thirdRoot,'third-',true,false,true,stature,fit?.naturalStance === true,fit?.relaxedArms || false,fit?.groundedWalk === true,fit?.expressiveGait === true,fit?.plantedWalk === true);
     if(!candidate.joint('Hand.R')||!candidate.joint('Head')||!candidate.joint('HairTip.L'))throw Error('Candidate joints missing');
     owner.replaceThird(candidate,asset);candidate=null;asset=null;
-    statusLine.textContent='Victoria setup + Ivy + Harley ready';
-    void restoreVictoria(sculpted,owner);
+    statusLine.textContent='Chloe setup + Ivy + Harley ready';
+    void restoreChloe(sculpted,owner);
     void restoreBarbara(sculpted,owner);
     if(persist||fitted!==buffer)try{await savedPartner('put',fitted,'harley-v2');}catch(e){statusLine.textContent+=' · not saved on device';}
   }finally{candidate?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
@@ -2729,7 +2732,7 @@ document.getElementById('harley-v2-file').onchange=async event=>{
 };
 document.getElementById('harley-v2-reset').onclick=async()=>{
   ++harleyCandidateToken;try{await savedPartner('put',false,'harley-v2');}catch(e){console.warn(e);}
-  activeCharacters?.removeThird?.();statusLine.textContent='Victoria (player) + Ivy ready · Harley removed';
+  activeCharacters?.removeThird?.();statusLine.textContent='Chloe (player) + Ivy ready · Harley removed';
 };
 async function restoreHarleyCandidate() {
   const token = harleyCandidateToken, owner = activeCharacters;
@@ -3427,7 +3430,7 @@ async function restoreBarbara(donor,owner){
     character=instantiateActor(asset,barbaraRoot,'barbara-',true,true,true,1,fit.naturalStance===true,fit.relaxedArms||false,fit.groundedWalk===true,fit.expressiveGait===true);
     if(!character.joint('Head')||!character.joint('Hand.R'))throw Error('Barbara rig not bound');
     owner.replaceBarbara(character,asset);character=null;asset=null;
-    statusLine.textContent='Victoria (player) + Ivy + Harley + Barbara ready';
+    statusLine.textContent='Chloe (player) + Ivy + Harley + Barbara ready';
     return true;
   }catch(e){console.warn('Barbara preview failed',e);if(owner===activeCharacters)statusLine.textContent='Cast ready · Barbara preview failed: '+e.message;return false;}
   finally{character?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
@@ -3445,16 +3448,53 @@ function victoriaPlaceholder(root){
     openHand(){},closeHand(){},chestCenters(){return [];},impactState(){return null;},kick(){return false;},
     walkSpeed:1.17,dispose(){v.parts.forEach(p=>p.dispose());v.limbs.forEach(p=>p.dispose());}};
 }
-async function importVictoria(file){
+async function importChloe(file){
   try{
     const head=await file.arrayBuffer();readRigGLB(head);
     victoriaHead=head;
-    await savedPartner('put',head,'victoria-head-v207').catch(e=>console.warn('Victoria local save failed',e));
-    if(victoriaDonor)await restoreVictoria(victoriaDonor,activeCharacters);
+    await savedPartner('put',head,'victoria-head-v207').catch(e=>console.warn('Chloe local save failed',e));
+    if(victoriaDonor)await restoreChloe(victoriaDonor,activeCharacters);
     else victoriaMessage('Head selected · waiting for Harley rig');
-  }catch(e){victoriaMessage('Victoria import failed: '+e.message);}
+  }catch(e){victoriaMessage('Chloe import failed: '+e.message);}
 }
-function sculptVictoriaTopology(p,idx,neck){
+// Chloe's neck cut uses actual body triangles, not an invented elliptical cap.
+function cutChloeBodyNeck(j,bin,body,cutY){
+ const read=(id,width)=>{
+  const a=j.accessors[id],v=j.bufferViews[a.bufferView],bytes={5121:1,5123:2,5125:4,5126:4}[a.componentType];
+  if(!bytes||a.sparse)throw Error('Unsupported Chloe body accessor');
+  const d=new DataView(bin.buffer,bin.byteOffset,bin.byteLength),offset=(v.byteOffset||0)+(a.byteOffset||0),stride=v.byteStride||width*bytes;
+  const out=[];for(let i=0;i<a.count;i++)for(let k=0;k<width;k++){const x=offset+i*stride+k*bytes;let n=a.componentType===5126?d.getFloat32(x,true):a.componentType===5125?d.getUint32(x,true):a.componentType===5123?d.getUint16(x,true):d.getUint8(x);if(a.normalized&&a.componentType!==5126)n/=2**(bytes*8)-1;out.push(n)}return out;
+ };
+ const p=read(body.attributes.POSITION,3),w=read(body.attributes.WEIGHTS_0,4),b=read(body.attributes.JOINTS_0,4),idx=read(body.indices,1);
+ const out=[],edges=new Map(),cuts=new Map(),cutIds=new Set();
+ const cross=(a,z)=>{
+  const t=(cutY-p[a*3+1])/(p[z*3+1]-p[a*3+1]);
+  const xyz=[0,1,2].map(k=>p[a*3+k]+(p[z*3+k]-p[a*3+k])*t);
+  const key=xyz.map(x=>Math.round(x*1e5)).join(':');
+  if(cuts.has(key))return cuts.get(key);
+  const weights=new Map();for(const [v,s] of [[a,1-t],[z,t]])for(let k=0;k<4;k++)weights.set(b[v*4+k],(weights.get(b[v*4+k])||0)+s*w[v*4+k]);
+  const pairs=[...weights].sort((a,b)=>b[1]-a[1]).slice(0,4),sum=pairs.reduce((s,x)=>s+x[1],0)||1;
+  const id=p.length/3;p.push(...xyz);for(let k=0;k<4;k++){b.push(pairs[k]?.[0]||0);w.push((pairs[k]?.[1]||0)/sum)}cuts.set(key,id);cutIds.add(id);return id;
+ };
+ for(let i=0;i<idx.length;i+=3){
+  const tri=idx.slice(i,i+3),poly=[];
+  for(let k=0;k<3;k++){const a=tri[k],z=tri[(k+1)%3],ia=p[a*3+1]<cutY,iz=p[z*3+1]<cutY;if(ia)poly.push(a);if(ia!==iz)poly.push(cross(a,z))}
+  if(poly.length<3)continue;
+  for(let k=1;k<poly.length-1;k++)if(new Set([poly[0],poly[k],poly[k+1]]).size===3)out.push(poly[0],poly[k],poly[k+1]);
+  for(let k=0;k<poly.length;k++){const a=poly[k],z=poly[(k+1)%poly.length];if(a===z||!cutIds.has(a)||!cutIds.has(z))continue;const key=a<z?a+':'+z:z+':'+a;if(edges.has(key))edges.delete(key);else edges.set(key,[a,z]);}
+ }
+ const next=new Map();for(const [a,z] of edges.values()){if(next.has(a))throw Error('Ambiguous body neck cut');next.set(a,z)}
+ const loops=[];while(next.size){const first=next.keys().next().value,loop=[];let a=first;do{loop.push(a);const z=next.get(a);if(z===undefined)throw Error('Open body neck cut');next.delete(a);a=z}while(a!==first);loops.push(loop)}
+ if(loops.length!==1||loops[0].length<12)throw Error('Expected one body neck rim, got '+loops.map(l=>l.length).join(','));
+ return {p,w,b,idx:out,rim:loops[0]};
+}
+function chloeTailOffset(y,g){
+ if(g<1||g>6)return [0,0,0];
+ const t=Math.max(0,Math.min(1,(-y-.06)/.9)),f=t*t*(3-2*t);
+ // Sweep the actual lower hair mass away from the back, with a gentle outward arc.
+ return [(g<=3?-1:1)*.095*f,0,-.17*f];
+}
+function sculptChloeTopology(p,idx,neck,bodyCut){
  const verts=[],tag=[],map=new Map(),ids=[];
  for(let i=0;i<p.length/3;i++){const xyz=Array.from(p.slice(i*3,i*3+3)),group=i<15448?0:i<23770?1:i<24348?2:i<24926?3:i<33248?4:i<33826?5:6,key=group+":"+xyz.map(x=>Math.round(x*1e5)).join(",");if(!map.has(key)){map.set(key,verts.length);verts.push(xyz);tag.push(group)}ids.push(map.get(key))}
  const faces=Array.from({length:7},()=>[]);
@@ -3482,7 +3522,7 @@ function sculptVictoriaTopology(p,idx,neck){
   for(let k=0;k<b.length;k++){const candidate=b.slice(k).concat(b.slice(0,k)),sb=sample(candidate,16);let error=0;for(let q=0;q<16;q++)error+=distance(ta[q],sb[q])**2;if(error<best){best=error;chosen=candidate;}}
   b=chosen;const sb=sample(b,n),ca=center(a),cb=center(b);let prev=a;
   for(let r=1;r<=8;r++){const t=r/9,arc=Math.sin(Math.PI*t),ring=[];
-   for(let q=0;q<n;q++){const mid=ca.map((x,k)=>x*(1-t)+cb[k]*t),mix=sa[q].map((x,k)=>x*(1-t)+sb[q][k]*t),ridge=1+arc*(.09+grooves*.035*Math.cos(q*2*Math.PI*12/n+t*.5));const v=mix.map((x,k)=>mid[k]+(x-mid[k])*ridge);v[2]-=bulge*arc;ring.push(append(v,g));}
+   for(let q=0;q<n;q++){const mid=ca.map((x,k)=>x*(1-t)+cb[k]*t),mix=sa[q].map((x,k)=>x*(1-t)+sb[q][k]*t),ridge=1+arc*(.13+grooves*.065*Math.cos(q*2*Math.PI*10/n+t*1.7));const v=mix.map((x,k)=>mid[k]+(x-mid[k])*ridge);v[2]-=bulge*arc;ring.push(append(v,g));}
    stitch(f,prev,ring);prev=ring;
   }
   stitch(f,prev,b);
@@ -3497,27 +3537,31 @@ function sculptVictoriaTopology(p,idx,neck){
   const tail=clip(faces[group],([x,y,z])=>-.12-y,group),root=primary(tail,group);
   faces[group]=tail.faces;
   // New curved, fluted skin connects exposed scalp and tail edges.
-  const bridge=[];loft(bridge,scalp,root,group,.095,1);bridges.push(...bridge);
+  const bridge=[];loft(bridge,scalp,root,group,.14,1);bridges.push(...bridge);
  }
  const jaw=clip(h.faces,([x,y,z])=>Math.max(y+.275,Math.abs(x+.026)-.19,z-.19,-.11-z),0),jawRim=primary(jaw,0);
- const base=[],segments=96;
- for(let q=0;q<segments;q++){const theta=2*Math.PI*q/segments;base.push(append([(neck.cx+neck.rx*Math.cos(theta))/.34,(neck.y-.535)/.34-.37,(neck.cz+neck.rz*Math.sin(theta)+.018)/.34],7));}
+ const base=[],segments=96,bodyMap=new Map();
+ if(bodyCut){
+  for(const id of bodyCut.rim){const i=append([bodyCut.p[id*3]/.34,(bodyCut.p[id*3+1]-.535)/.34-.37,(bodyCut.p[id*3+2]+.018)/.34],7);base.push(i);bodyMap.set(i,id)}
+ }else for(let q=0;q<segments;q++){const theta=2*Math.PI*q/segments;base.push(append([(neck.cx+neck.rx*Math.cos(theta))/.34,(neck.y-.535)/.34-.37,(neck.cz+neck.rz*Math.sin(theta)+.018)/.34],7));}
  const signed=l=>l.reduce((s,i,k)=>{const a=verts[i],b=verts[l[(k+1)%l.length]];return s+a[0]*b[2]-a[2]*b[0];},0);
  if(Math.sign(signed(base))===Math.sign(signed(jawRim)))base.reverse();
- loft(jaw.faces,jawRim,base,7,0,0);cap(jaw.faces,[...base].reverse(),7);
+ loft(jaw.faces,jawRim,base,7,0,0);if(!bodyCut)cap(jaw.faces,[...base].reverse(),7);
  faces[0]=jaw.faces;
  const all=faces.flat().concat(bridges),used=new Map(),positions=[],groups=[],indices=[];
  for(const tri of all)for(const old of tri){if(!used.has(old)){used.set(old,groups.length);positions.push(...verts[old]);groups.push(tag[old]);}indices.push(used.get(old));}
  const edgeCounts=new Map();for(let i=0;i<indices.length;i+=3){for(let k=0;k<3;k++){const a=indices[i+k],b=indices[i+(k+1)%3],key=a<b?a+":"+b:b+":"+a;edgeCounts.set(key,(edgeCounts.get(key)||0)+1);}}
- if(positions.some(v=>!Number.isFinite(v))||indices.some(i=>i>=groups.length)||[...edgeCounts.values()].some(n=>n!==2))throw Error("Invalid sculpt geometry");
- return {positions:new Float32Array(positions),indices:new Uint32Array(indices),groups};
+ const seam=new Map([...bodyMap].map(([h,b])=>[used.get(h),b]));
+ const open=new Set();if(bodyCut)for(let i=0;i<base.length;i++){const a=used.get(base[i]),b=used.get(base[(i+1)%base.length]);open.add(a<b?a+":"+b:b+":"+a)}
+ if(positions.some(v=>!Number.isFinite(v))||indices.some(i=>i>=groups.length)||[...edgeCounts].some(([k,n])=>n!==(open.has(k)?1:2)))throw Error("Invalid sculpt geometry");
+ return {positions:new Float32Array(positions),indices:new Uint32Array(indices),groups,seam};
 }
-function buildVictoriaRig(donor,head){
+function buildChloeRig(donor,head){
   const {json:j,bin}=readRigGLB(donor),raw=readRigGLB(head);
   const body=j.meshes[0].primitives.find(p=>j.materials[p.material]?.name==='Fitted body skin');
   const source=raw.json.meshes?.[0]?.primitives?.[0];
   const joint=j.skins[0].joints.findIndex(i=>j.nodes[i].name==='Head');
-  if(!body||!source||joint<0)throw Error('Victoria requires the Harley rig and head sculpt');
+  if(!body||!source||joint<0)throw Error('Chloe requires the Harley rig and head sculpt');
   const read=(id,Type,width)=>{
     const a=raw.json.accessors[id],v=raw.json.bufferViews[a.bufferView],n=Type.BYTES_PER_ELEMENT;
     if(a.sparse)throw Error('Unsupported sculpt accessor');
@@ -3526,9 +3570,9 @@ function buildVictoriaRig(donor,head){
     return out;
   };
   const p=read(source.attributes.POSITION,Float32Array,3);
-  // Preserve the approved full-detail Victoria face and long pigtail topology.
+  // Preserve the approved full-detail Chloe face and long pigtail topology.
   const ia=raw.json.accessors[source.indices],idx=read(source.indices,ia.componentType===5125?Uint32Array:ia.componentType===5123?Uint16Array:Uint8Array,1);
-  if(p.length/3<12000||idx.length%3!==0||idx.some(i=>i>=p.length/3))throw Error('Victoria full-detail sculpt is required');
+  if(p.length/3<12000||idx.length%3!==0||idx.some(i=>i>=p.length/3))throw Error('Chloe full-detail sculpt is required');
   // .209: retain the approved facial sculpt. Fair only the obsolete low side
   // locks and the new pigtail attachment zones, never the eyes, mouth or nose.
   const approvedLayout=p.length/3===34404;
@@ -3537,7 +3581,7 @@ function buildVictoriaRig(donor,head){
   const neckJoint=jointByName('Neck');
   const chainFor=side=>['Hair.','HairMid.','HairTip.'].map(n=>jointByName(n+side));
   const chains={R:chainFor('R'),L:chainFor('L')};
-  if(neckJoint<0||Object.values(chains).some(c=>c.some(k=>k<0)))throw Error('Victoria hair and neck joints missing');
+  if(neckJoint<0||Object.values(chains).some(c=>c.some(k=>k<0)))throw Error('Chloe hair and neck joints missing');
   const pa=j.accessors[body.attributes.POSITION],pv=j.bufferViews[pa.bufferView],view=new DataView(bin.buffer,bin.byteOffset,bin.byteLength);
   let top=-Infinity;const bodyPos=[];
   for(let i=0;i<pa.count;i++){
@@ -3550,12 +3594,19 @@ function buildVictoriaRig(donor,head){
   const xb=rim.length>4?bounds(0):[-.073,.051],zb=rim.length>4?bounds(2):[-.088,.030];
   const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
   const neck={cx:(xb[0]+xb[1])/2,cz:(zb[0]+zb[1])/2,rx:clamp((xb[1]-xb[0])*.5,.038,.073),rz:clamp((zb[1]-zb[0])*.5,.036,.068),y:Number.isFinite(top)?top-.018:.525};
-  const sculpt=approvedLayout?sculptVictoriaTopology(p,idx,neck):{positions:p,indices:idx,groups:Array(p.length/3).fill(0)};
+  let bodyCut=null,sculpt;
+ if(approvedLayout){
+  for(const depth of [.026,.036,.016,.046]){
+   try{const cut=cutChloeBodyNeck(j,bin,body,top-depth);const candidate=sculptChloeTopology(p,idx,{...neck,y:top-depth},cut);bodyCut=cut;neck.y=top-depth;sculpt=candidate;break}catch(e){console.warn('Chloe neck cut candidate rejected',depth,e.message)}
+  }
+  if(!sculpt){console.error('Chloe neck weld unavailable; retaining previous neck construction');sculpt=sculptChloeTopology(p,idx,neck,null);}
+ }else sculpt={positions:p,indices:idx,groups:Array(p.length/3).fill(0)};
   const P=new Float32Array(sculpt.positions.length),C=new Float32Array(sculpt.groups.length*4);
   const weights=new Float32Array(sculpt.groups.length*4),joints=new Uint16Array(weights.length);
   for(let v=0;v<sculpt.groups.length;v++){
     const i=v*3,x=sculpt.positions[i],y=sculpt.positions[i+1],z=sculpt.positions[i+2],g=sculpt.groups[v];
-    P[i]=x*.34;P[i+1]=.535+(y+.37)*.34;P[i+2]=z*.34-.018;
+    const offset=chloeTailOffset(y,g);
+    P[i]=(x+offset[0])*.34;P[i+1]=.535+(y+.37)*.34;P[i+2]=(z+offset[2])*.34-.018;
     C.set([.70,.70,.70,1],v*4);
     let a=joint,b=joint,t=0;
     if(g===7){a=neckJoint;b=joint;t=smooth((P[i+1]-neck.y)/.045);}
@@ -3567,7 +3618,16 @@ function buildVictoriaRig(donor,head){
     }
     joints[v*4]=a;joints[v*4+1]=b;weights[v*4]=1-t;weights[v*4+1]=t;
   }
-  const pos=P,colors=C,indices=new Uint32Array(sculpt.indices),normals=new Float32Array(pos.length);
+  let pos=P,colors=C,indices=new Uint32Array(sculpt.indices),meshJoints=joints,meshWeights=weights;
+  if(bodyCut){
+   const offset=P.length/3,remap=new Map([...sculpt.seam].map(([h,b])=>[b,h]));
+   const pp=Array.from(P),cc=Array.from(C),jj=Array.from(joints),ww=Array.from(weights),ii=Array.from(indices);
+   for(const [b,h] of remap){for(let k=0;k<4;k++){jj[h*4+k]=bodyCut.b[b*4+k];ww[h*4+k]=bodyCut.w[b*4+k]}}
+   for(const id of bodyCut.idx){if(!remap.has(id)){const v=pp.length/3;remap.set(id,v);pp.push(...bodyCut.p.slice(id*3,id*3+3));cc.push(.70,.70,.70,1);jj.push(...bodyCut.b.slice(id*4,id*4+4));ww.push(...bodyCut.w.slice(id*4,id*4+4));}ii.push(remap.get(id))}
+   pos=new Float32Array(pp);colors=new Float32Array(cc);indices=new Uint32Array(ii);meshJoints=new Uint16Array(jj);meshWeights=new Float32Array(ww);
+   console.info('Chloe welded neck', {seamVertices:sculpt.seam.size,headVertices:offset,combinedVertices:pos.length/3});
+  }
+  const normals=new Float32Array(pos.length);
   B.VertexData.ComputeNormals(pos,indices,normals);
   const chunks=[{at:0,bytes:bin}];let end=bin.length;
   function add(array,type,componentType,width,bounds=false){
@@ -3578,12 +3638,12 @@ function buildVictoriaRig(donor,head){
     if(bounds){a.min=Array(width).fill(Infinity);a.max=Array(width).fill(-Infinity);for(let i=0;i<array.length;i++){const k=i%width;a.min[k]=Math.min(a.min[k],array[i]);a.max[k]=Math.max(a.max[k],array[i]);}}
     return j.accessors.push(a)-1;
   }
-  // Rebind the actual three hair pivots to the center of Victoria's sculpted tails.
+  // Rebind the actual three hair pivots to the center of Chloe's sculpted tails.
   // Harley's original pivots are far outside these lower-back pigtails.
   if(approvedLayout){
     const sk=j.skins[0],ma=j.accessors[sk.inverseBindMatrices],mv=j.bufferViews[ma.bufferView];
     const start=(mv.byteOffset||0)+(ma.byteOffset||0);
-    if(ma.componentType!==5126||ma.type!=='MAT4'||(mv.byteStride&&mv.byteStride!==64))throw Error('Unsupported Victoria bind matrices');
+    if(ma.componentType!==5126||ma.type!=='MAT4'||(mv.byteStride&&mv.byteStride!==64))throw Error('Unsupported Chloe bind matrices');
     const inverse=new Float32Array(bin.slice(start,start+ma.count*64).buffer);
     const headWorld=[-inverse[joint*16+12],-inverse[joint*16+13],-inverse[joint*16+14]];
     for(const side of ['R','L']){
@@ -3594,10 +3654,11 @@ function buildVictoriaRig(donor,head){
         let world=[0,0,0],count=0;
         for(let v=range[0];v<range[1];v++){
           if(Math.abs(p[v*3+1]-targets[k])>.055)continue;
-          world[0]+=p[v*3]*.34;world[1]+=.535+(p[v*3+1]+.37)*.34;world[2]+=p[v*3+2]*.34-.018;
+          const off=chloeTailOffset(p[v*3+1],side==='R'?1:4);
+          world[0]+=(p[v*3]+off[0])*.34;world[1]+=.535+(p[v*3+1]+.37)*.34;world[2]+=(p[v*3+2]+off[2])*.34-.018;
           count++;
         }
-        if(!count)throw Error('Victoria tail cross-section missing');
+        if(!count)throw Error('Chloe tail cross-section missing');
         world=world.map(x=>x/count);
         const ji=chains[side][k],node=j.nodes[sk.joints[ji]];
         node.translation=world.map((x,a)=>x-parent[a]);
@@ -3607,48 +3668,50 @@ function buildVictoriaRig(donor,head){
     }
     sk.inverseBindMatrices=add(inverse,'MAT4',5126,16);
   }
-  const face=j.materials.push({name:'Victoria original full-detail clay sculpt',doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],metallicFactor:0,roughnessFactor:.75}})-1;
-  const suit=j.materials.push({name:'Victoria crimson and midnight vampire suit',doubleSided:true,alphaMode:'OPAQUE',pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],metallicFactor:0,roughnessFactor:.75}})-1;
+  const face=j.materials.push({name:'Chloe original full-detail clay sculpt',doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],metallicFactor:0,roughnessFactor:.75}})-1;
+  const suit=j.materials.push({name:'Chloe crimson and midnight vampire suit',doubleSided:true,alphaMode:'OPAQUE',pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],metallicFactor:0,roughnessFactor:.75}})-1;
   const clothes={...body,attributes:{...body.attributes},material:suit};
   // Neutral opaque sculpt-stage outfit, with no colored collar or trim.
   
   const costumeColors=new Float32Array(pa.count*4);
   for(let i=0;i<pa.count;i++)costumeColors.set([.70,.70,.70,1],i*4);
   clothes.attributes.COLOR_0=add(costumeColors,'VEC4',5126,4);delete clothes.targets;
-  j.meshes[0].primitives=[clothes,{attributes:{POSITION:add(pos,'VEC3',5126,3,true),NORMAL:add(normals,'VEC3',5126,3),COLOR_0:add(colors,'VEC4',5126,4),JOINTS_0:add(joints,'VEC4',5123,4),WEIGHTS_0:add(weights,'VEC4',5126,4)},indices:add(indices,'SCALAR',5125,1),material:face}];
+  const combined={attributes:{POSITION:add(pos,'VEC3',5126,3,true),NORMAL:add(normals,'VEC3',5126,3),COLOR_0:add(colors,'VEC4',5126,4),JOINTS_0:add(meshJoints,'VEC4',5123,4),WEIGHTS_0:add(meshWeights,'VEC4',5126,4)},indices:add(indices,'SCALAR',5125,1),material:bodyCut?suit:face};
+  if(bodyCut)j.materials[suit].name='Chloe welded body and hair sculpt';
+  j.meshes[0].primitives=bodyCut?[combined]:[clothes,combined];
   delete j.meshes[0].weights;
   j.extras={...j.extras,victoria:true};
   const bytes=new Uint8Array(end);for(const item of chunks)bytes.set(item.bytes,item.at);
   j.buffers[0].byteLength=end;return encodeRigGLB(j,bytes).buffer;
 }
-async function restoreVictoria(donor,owner){
+async function restoreChloe(donor,owner){
   if(!donor||!owner)return;
   victoriaDonor=donor;const token=++victoriaRevision;let asset=null,character=null,url=null;
   try{
     let head=victoriaHead;
     if(!head){
-      try{const response=await fetch('assets/victoria-head.glb');if(response.ok){const candidate=await response.arrayBuffer();readRigGLB(candidate);head=candidate;victoriaHead=candidate;}}catch(e){console.info('Bundled Victoria head not present',e.message);}
+      try{const response=await fetch('assets/victoria-head.glb');if(response.ok){const candidate=await response.arrayBuffer();readRigGLB(candidate);head=candidate;victoriaHead=candidate;}}catch(e){console.info('Bundled Chloe head not present',e.message);}
     }
     if(!head)head=await savedPartner('get',null,'victoria-head-v207').catch(()=>null);
     if(token!==victoriaRevision||owner!==activeCharacters)return;
     if(!head){
-      victoriaMessage('Select Victoria’s supplied GLB to finish her first-time setup.');
+      victoriaMessage('Select Chloe’s supplied GLB to finish her first-time setup.');
       // Never open any menu or HUD automatically during gameplay.
-      statusLine.textContent='Victoria head not installed; select the GLB from Menu > Character imports.';return;
+      statusLine.textContent='Chloe head not installed; select the GLB from Menu > Character imports.';return;
     }
-    victoriaMessage('Fitting Victoria…');
+    victoriaMessage('Fitting Chloe…');
     const rig=await loadRigAsset(harleyRigURL);
-    const fitted=buildVictoriaRig(donor,head),animated=attachHarleyClips(fitted,rig);
+    const fitted=buildChloeRig(donor,head),animated=attachHarleyClips(fitted,rig);
     if(token!==victoriaRevision||owner!==activeCharacters)return;
     url=URL.createObjectURL(new Blob([animated],{type:'model/gltf-binary'}));
     asset=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');
     if(token!==victoriaRevision||owner!==activeCharacters)return;
     actors[0].metadata={...actors[0].metadata,victoria:true};
     character=instantiateActor(asset,actors[0],'player-',true,true,true,1,true);
-    if(!character.joint('Head')||!character.joint('Hand.R')||!character.coverageCount)throw Error('Victoria rig or opaque coverage unavailable');
+    if(!character.joint('Head')||!character.joint('Hand.R')||!character.coverageCount)throw Error('Chloe rig or opaque coverage unavailable');
     owner.replacePlayer(character,asset);character=null;asset=null;
-    victoriaMessage('Victoria ready');statusLine.textContent='Victoria ready';
-  }catch(e){console.warn('Victoria setup failed',e);victoriaMessage('Victoria setup failed: '+e.message);}
+    victoriaMessage('Chloe ready');statusLine.textContent='Chloe ready';
+  }catch(e){console.warn('Chloe setup failed',e);victoriaMessage('Chloe setup failed: '+e.message);}
   finally{character?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
 }
 

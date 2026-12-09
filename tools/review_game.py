@@ -46,13 +46,13 @@ def review(url, output, release):
         if release.get("barbaraHeadPath"):
             expected_status = "Jade (player) + Ivy + Harley + Barbara ready"
         if release.get("victoriaHeadPath"):
-            expected_status = "Victoria ready"
+            expected_status = "Chloe ready"
         expect(page.locator("#status")).to_contain_text(expected_status, timeout=60_000)
         if release.get("victoriaHeadPath"):
             victoria = page.evaluate("""() => {
               const c=visuals[0]?.character;
-              const neck=s.meshes.find(m=>m.name.startsWith("player-")&&m.material?.name==="Victoria neck junction");
-              const sculpt=s.meshes.find(m=>m.name.startsWith("player-")&&m.material?.name==="Victoria original full-detail clay sculpt");
+              const neck=s.meshes.find(m=>m.name.startsWith("player-")&&m.material?.name==="Chloe welded body and hair sculpt");
+              const sculpt=s.meshes.find(m=>m.name.startsWith("player-")&&/Chloe (?:original full-detail clay|welded body and hair) sculpt/.test(m.material?.name||""));
               return {neck:!!neck?.skeleton,vertices:sculpt?.getTotalVertices()||0,head:!!c?.joint("Head"),tails:["R","L"].every(side=>["Hair.","HairMid.","HairTip."].every(n=>!!c?.joint(n+side)))};
             }""")
             assert victoria["neck"] and victoria["vertices"]>=12000 and victoria["head"] and victoria["tails"], victoria
