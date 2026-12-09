@@ -3500,17 +3500,39 @@ function sculptVictoriaTopology(p,idx,neck){
   const bridge=[];loft(bridge,scalp,root,group,.095,1);bridges.push(...bridge);
  }
  const jaw=clip(h.faces,([x,y,z])=>Math.max(y+.275,Math.abs(x+.026)-.19,z-.19,-.11-z),0),jawRim=primary(jaw,0);
+ // .214: align the complete head to the measured donor neck, then sculpt a
+ // fresh petite neck. All head and hair vertices retain their relative shape.
+ const jc=center(jawRim);
+ const headShift=[neck.cx-jc[0]*.34,neck.top+.052-(.535+(jc[1]+.37)*.34),neck.cz-(jc[2]*.34-.018)];
+ for(const v of verts){v[0]+=headShift[0]/.34;v[1]+=headShift[1]/.34;v[2]+=headShift[2]/.34;}
  const base=[],segments=96;
  for(let q=0;q<segments;q++){const theta=2*Math.PI*q/segments;base.push(append([(neck.cx+neck.rx*Math.cos(theta))/.34,(neck.y-.535)/.34-.37,(neck.cz+neck.rz*Math.sin(theta)+.018)/.34],7));}
  const signed=l=>l.reduce((s,i,k)=>{const a=verts[i],b=verts[l[(k+1)%l.length]];return s+a[0]*b[2]-a[2]*b[0];},0);
  if(Math.sign(signed(base))===Math.sign(signed(jawRim)))base.reverse();
- loft(jaw.faces,jawRim,base,7,0,0);cap(jaw.faces,[...base].reverse(),7);
+ // A neck-specific loft: taper the measured jaw rim into a smooth,
+ // cylindrical throat with a petite waist and a gentle flare at its base.
+ const a=jawRim,n=96,sa=sample(a,n);
+ let b=[...base].reverse(),best=Infinity,chosen=b;
+ for(let k=0;k<b.length;k++){const candidate=b.slice(k).concat(b.slice(0,k)),sb=sample(candidate,n);let error=0;for(let q=0;q<n;q++)error+=(sa[q][0]-sb[q][0])**2+(sa[q][2]-sb[q][2])**2;if(error<best){best=error;chosen=candidate;}}
+ b=chosen;const sb=sample(b,n),cb=center(b);let previous=a;
+ for(let r=1;r<=10;r++){
+  const t=r/11,ring=[],blend=Math.min(1,t/.46),e=blend*blend*(3-2*blend);
+  // Below the jaw, use the actual oval at the body opening, not an elongated jaw silhouette.
+  const waist=1-.16*Math.sin(Math.PI*t);
+  for(let q=0;q<n;q++){
+   const from=sa[q],to=sb[q],cx=cb[0],cz=cb[2];
+   const targetX=cx+(to[0]-cx)*waist,targetZ=cz+(to[2]-cz)*waist;
+   ring.push(append([from[0]*(1-e)+targetX*e,from[1]*(1-t)+to[1]*t,from[2]*(1-e)+targetZ*e],7));
+  }
+  stitch(jaw.faces,previous,ring);previous=ring;
+ }
+ stitch(jaw.faces,previous,b);cap(jaw.faces,[...b].reverse(),7);
  faces[0]=jaw.faces;
  const all=faces.flat().concat(bridges),used=new Map(),positions=[],groups=[],indices=[];
  for(const tri of all)for(const old of tri){if(!used.has(old)){used.set(old,groups.length);positions.push(...verts[old]);groups.push(tag[old]);}indices.push(used.get(old));}
  const edgeCounts=new Map();for(let i=0;i<indices.length;i+=3){for(let k=0;k<3;k++){const a=indices[i+k],b=indices[i+(k+1)%3],key=a<b?a+":"+b:b+":"+a;edgeCounts.set(key,(edgeCounts.get(key)||0)+1);}}
  if(positions.some(v=>!Number.isFinite(v))||indices.some(i=>i>=groups.length)||[...edgeCounts.values()].some(n=>n!==2))throw Error("Invalid sculpt geometry");
- return {positions:new Float32Array(positions),indices:new Uint32Array(indices),groups};
+ return {positions:new Float32Array(positions),indices:new Uint32Array(indices),groups,headShift};
 }
 function buildVictoriaRig(donor,head){
   const {json:j,bin}=readRigGLB(donor),raw=readRigGLB(head);
@@ -3549,7 +3571,7 @@ function buildVictoriaRig(donor,head){
   const bounds=k=>[Math.min(...rim.map(v=>v[k])),Math.max(...rim.map(v=>v[k]))];
   const xb=rim.length>4?bounds(0):[-.073,.051],zb=rim.length>4?bounds(2):[-.088,.030];
   const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
-  const neck={cx:(xb[0]+xb[1])/2,cz:(zb[0]+zb[1])/2,rx:clamp((xb[1]-xb[0])*.5,.038,.073),rz:clamp((zb[1]-zb[0])*.5,.036,.068),y:Number.isFinite(top)?top-.018:.525};
+  const neck={cx:(xb[0]+xb[1])/2,cz:(zb[0]+zb[1])/2,rx:clamp((xb[1]-xb[0])*.5,.038,.065),rz:clamp((zb[1]-zb[0])*.5,.036,.058),top:Number.isFinite(top)?top:.543,y:Number.isFinite(top)?top-.008:.535};
   const sculpt=approvedLayout?sculptVictoriaTopology(p,idx,neck):{positions:p,indices:idx,groups:Array(p.length/3).fill(0)};
   const P=new Float32Array(sculpt.positions.length),C=new Float32Array(sculpt.groups.length*4);
   const weights=new Float32Array(sculpt.groups.length*4),joints=new Uint16Array(weights.length);
@@ -3558,12 +3580,13 @@ function buildVictoriaRig(donor,head){
     P[i]=x*.34;P[i+1]=.535+(y+.37)*.34;P[i+2]=z*.34-.018;
     C.set([.70,.70,.70,1],v*4);
     let a=joint,b=joint,t=0;
-    if(g===7){a=neckJoint;b=joint;t=smooth((P[i+1]-neck.y)/.045);}
+    if(g===7){a=neckJoint;b=joint;t=smooth((P[i+1]-neck.y)/.055);}
     else if(g>0){
       const [root,mid,tip]=chains[g<=3?'R':'L'];
-      if(y>-.52){a=joint;b=root;t=smooth((-.12-y)/.40);}
-      else if(y> -1.14){a=root;b=mid;t=smooth((-.52-y)/.62);}
-      else {a=mid;b=tip;t=smooth((-1.14-y)/.55);}
+      const originalY=y-(sculpt.headShift?.[1]||0)/.34;
+      if(originalY>-.52){a=joint;b=root;t=smooth((-.12-originalY)/.40);}
+      else if(originalY> -1.14){a=root;b=mid;t=smooth((-.52-originalY)/.62);}
+      else {a=mid;b=tip;t=smooth((-1.14-originalY)/.55);}
     }
     joints[v*4]=a;joints[v*4+1]=b;weights[v*4]=1-t;weights[v*4+1]=t;
   }
@@ -3598,7 +3621,7 @@ function buildVictoriaRig(donor,head){
           count++;
         }
         if(!count)throw Error('Victoria tail cross-section missing');
-        world=world.map(x=>x/count);
+        world=world.map((x,k)=>x/count+(sculpt.headShift?.[k]||0));
         const ji=chains[side][k],node=j.nodes[sk.joints[ji]];
         node.translation=world.map((x,a)=>x-parent[a]);
         inverse.set(world.map(x=>-x),ji*16+12);
@@ -3617,7 +3640,7 @@ function buildVictoriaRig(donor,head){
   clothes.attributes.COLOR_0=add(costumeColors,'VEC4',5126,4);delete clothes.targets;
   j.meshes[0].primitives=[clothes,{attributes:{POSITION:add(pos,'VEC3',5126,3,true),NORMAL:add(normals,'VEC3',5126,3),COLOR_0:add(colors,'VEC4',5126,4),JOINTS_0:add(joints,'VEC4',5123,4),WEIGHTS_0:add(weights,'VEC4',5126,4)},indices:add(indices,'SCALAR',5125,1),material:face}];
   delete j.meshes[0].weights;
-  j.extras={...j.extras,victoria:true};
+  j.extras={...j.extras,victoria:true,chloeNeck214:{headShift:sculpt.headShift||null,neckBase:neck.y,bodyTop:neck.top,neckVertices:sculpt.groups.filter(g=>g===7).length}};
   const bytes=new Uint8Array(end);for(const item of chunks)bytes.set(item.bytes,item.at);
   j.buffers[0].byteLength=end;return encodeRigGLB(j,bytes).buffer;
 }

@@ -51,9 +51,10 @@ def review(url, output, release):
         if release.get("victoriaHeadPath"):
             victoria = page.evaluate("""() => {
               const c=visuals[0]?.character;
-              const neck=s.meshes.find(m=>m.name.startsWith("player-")&&m.material?.name==="Victoria neck junction");
+              const neck=s.meshes.find(m=>m.name.startsWith("player-")&&m.material?.name==="Victoria original full-detail clay sculpt");
               const sculpt=s.meshes.find(m=>m.name.startsWith("player-")&&m.material?.name==="Victoria original full-detail clay sculpt");
-              return {neck:!!neck?.skeleton,vertices:sculpt?.getTotalVertices()||0,head:!!c?.joint("Head"),tails:["R","L"].every(side=>["Hair.","HairMid.","HairTip."].every(n=>!!c?.joint(n+side)))};
+              const bone=neck?.skeleton?.bones.find(b=>b.name.endsWith("Neck")),idx=bone?.getIndex?.(),ji=neck?.getVerticesData(B.VertexBuffer.MatricesIndicesKind),jw=neck?.getVerticesData(B.VertexBuffer.MatricesWeightsKind);let neckVertices=0;if(ji&&jw&&idx>=0)for(let i=0;i<ji.length;i++)if(ji[i]===idx&&jw[i]>.05)neckVertices++;
+              return {neck:neckVertices>20,neckVertices,vertices:sculpt?.getTotalVertices()||0,head:!!c?.joint("Head"),tails:["R","L"].every(side=>["Hair.","HairMid.","HairTip."].every(n=>!!c?.joint(n+side)))};
             }""")
             assert victoria["neck"] and victoria["vertices"]>=12000 and victoria["head"] and victoria["tails"], victoria
             print("Victoria neck and hair rig:", victoria, flush=True)
