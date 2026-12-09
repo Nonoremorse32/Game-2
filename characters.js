@@ -3348,30 +3348,88 @@ function buildVictoriaRig(donor,head){
   };
   const p=read(source.attributes.POSITION,Float32Array,3);
   const ia=raw.json.accessors[source.indices],idx=read(source.indices,ia.componentType===5125?Uint32Array:ia.componentType===5123?Uint16Array:Uint8Array,1);
-  const keep=[],map=new Int32Array(p.length/3).fill(-1),P=[],C=[];
+  // Refine the existing sculpt: one welded subdivision, bounded smoothing and localized face shaping.
+  // All coordinates are in the supplied sculpt space; the Harley rig transform stays unchanged.
   const clamp=x=>Math.max(0,Math.min(1,x));
-  function vertex(i){
-    if(map[i]>=0)return map[i];
-    const x=p[i*3],y=p[i*3+1],z=p[i*3+2],k=P.length/3;map[i]=k;
-    P.push(x*.34,.535+(y+.37)*.34,z*.34-.018);
-    const hair=y>.65||z<-.10||Math.abs(x)>.47&&y>.40||Math.abs(x)>.28&&y<-.25;
-    const ear=Math.abs(x)>.43&&y>-.03&&y<.38&&z>-.02;
-    const eye=Math.hypot((Math.abs(x)-.23)/.145,(y-.10)/.16);
-    let col=hair&&!ear?[.018,.022,.032]:[.86,.59,.55];
-    if(ear)col=[.79,.29,.31];
-    if(!hair&&z>.19&&y>-.12&&y<.29&&eye<1)col=eye<.48?[.025,.029,.041]:eye<.70?[.13,.17,.23]:[.91,.89,.86];
-    else if(!hair&&z>.15){
-      const blush=.35*Math.exp(-((Math.abs(x)-.24)**2/.022+(y+.12)**2/.035));
-      col=[clamp(col[0]+blush*.13),clamp(col[1]-blush*.32),clamp(col[2]-blush*.22)];
-      if(Math.abs(x)<.12&&y<-.16&&y>-.23)col=[.67,.30,.34];
-    }
-    C.push(...col,1);return k;
+  const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t);};
+  const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*clamp(t));
+  const sourceVerts=[],tri=[],remap=new Map();
+  function original(i){
+    if(!remap.has(i)){remap.set(i,sourceVerts.length);sourceVerts.push([p[i*3],p[i*3+1],p[i*3+2]]);}
+    return remap.get(i);
   }
   for(let i=0;i<idx.length;i+=3){
-    const a=idx[i],b=idx[i+1],d=idx[i+2];
-    if([a,b,d].every(v=>p[v*3+1]>=-.37))keep.push(vertex(a),vertex(b),vertex(d));
+    const a=idx[i],b=idx[i+1],c=idx[i+2];
+    if([a,b,c].every(v=>p[v*3+1]>=-.37))tri.push(original(a),original(b),original(c));
   }
-  if(keep.length<300)throw Error('Victoria head mesh is empty after collar trim');
+  if(tri.length<300)throw Error('Victoria head mesh is empty after collar trim');
+  const neighbors=Array.from(sourceVerts,()=>new Set()),edgeCounts=new Map();
+  function edge(a,b){const k=a<b?a+':'+b:b+':'+a;edgeCounts.set(k,(edgeCounts.get(k)||0)+1);neighbors[a].add(b);neighbors[b].add(a);}
+  for(let i=0;i<tri.length;i+=3){const [a,b,c]=tri.slice(i,i+3);edge(a,b);edge(b,c);edge(c,a);}
+  const boundary=new Set();for(const [key,count] of edgeCounts)if(count===1){for(const i of key.split(':'))boundary.add(+i);}
+  const verts=sourceVerts.map((v,i)=>{
+    const nn=[...neighbors[i]];if(boundary.has(i)||!nn.length)return v.slice();
+    const avg=[0,0,0];for(const n of nn)for(let k=0;k<3;k++)avg[k]+=sourceVerts[n][k]/nn.length;
+    const face=smooth(.08,.30,v[2])*(1-smooth(.33,.50,Math.abs(v[0])))*(1-smooth(.42,.58,v[1]));
+    return mix(v,avg,.20+.12*face);
+  });
+  const mids=new Map(),keep=[];
+  function midpoint(a,b){const k=a<b?a+':'+b:b+':'+a;if(!mids.has(k)){mids.set(k,verts.length);verts.push(mix(verts[a],verts[b],.5));}return mids.get(k);}
+  for(let i=0;i<tri.length;i+=3){const [a,b,c]=tri.slice(i,i+3),ab=midpoint(a,b),bc=midpoint(b,c),ca=midpoint(c,a);keep.push(a,ab,ca,ab,b,bc,ca,bc,c,ab,bc,ca);}
+  const P=[],C=[];
+  for(const v of verts){
+    let [x,y,z]=v;
+    const ax=Math.abs(x),front=smooth(.10,.29,z);
+    const face=front*(1-smooth(.32,.47,ax))*(1-smooth(.43,.55,y))*smooth(-.32,-.22,y);
+    const cheeks=Math.exp(-((ax-.25)**2/.016+(y-.005)**2/.022))*face;
+    const jaw=Math.exp(-((y+.18)**2/.018))*face;
+    const nose=Math.exp(-(x*x/.010+(y-.015)**2/.012))*face;
+    // Softer cheeks, a shorter delicate nose and a less angular chin.
+    x*=1+.045*cheeks-.045*jaw; y+=.014*jaw; z+=.018*cheeks-.018*nose;
+    P.push(x*.34,.535+(y+.37)*.34,z*.34-.018);
+    const X=Math.abs(x),ear=X>.415&&y>-.055&&y<.40&&z>-.13;
+    const hairline=.47-.105*Math.exp(-((x-.035)**2/.012))-.10*smooth(.25,.40,X);
+    const hair=y>hairline||z<-.095||(X>.355&&y<-.065);
+    let col=[.91,.77,.74]; // porcelain vampire complexion, still warm and slightly rosy
+    if(hair&&!ear){
+      const strand=.5+.5*Math.sin(56*x+9*y+5*z);
+      col=mix([.016,.019,.029],[.049,.059,.079],.45*strand+.20*smooth(.30,.80,y));
+    }else if(ear){
+      col=mix([.88,.64,.64],[.70,.32,.38],.56*Math.exp(-((X-.51)**2/.009+(y-.16)**2/.055)));
+    }else if(z>.12){
+      const blush=.52*Math.exp(-((X-.25)**2/.019+(y-.008)**2/.025));
+      const nosePink=.34*Math.exp(-(x*x/.009+(y-.002)**2/.007));
+      col=mix(col,[.92,.46,.49],blush+nosePink);
+      // Eye painting follows the sculpted eye sockets, with soft liner, warm irises and catchlights.
+      const ex=(X-.207)/.137,ey=(y-.168)/.120,eye=Math.hypot(ex,ey);
+      if(eye<1.09){
+        const iris=Math.hypot(ex+.02,ey+.035);
+        let ec=mix([.95,.91,.88],[.42,.28,.27],smooth(.86,1.08,eye));
+        if(iris<.70){
+          const a=Math.atan2(ey,ex),fib=.5+.5*Math.sin(a*26+iris*20);
+          ec=mix([.27,.12,.055],[.68,.40,.19],.22+.52*fib+.17*smooth(.25,.58,iris));
+          ec=mix(ec,[.11,.064,.044],smooth(.58,.70,iris));
+          ec=mix(ec,[.013,.012,.018],1-smooth(.36,.43,iris));
+          const glint=Math.hypot(ex+.22,ey-.23);
+          ec=mix(ec,[1,.98,.94],1-smooth(.075,.16,glint));
+        }
+        col=mix(col,ec,(1-smooth(.99,1.09,eye))*smooth(.12,.22,z));
+        if(ey>.10)col=mix(col,[.07,.033,.043],(1-smooth(.055,.12,Math.abs(eye-.98)))*.78);
+      }
+      const browY=.321+.032*Math.exp(-((X-.19)**2/.012));
+      const brow=(1-smooth(.014,.033,Math.abs(y-browY)))*smooth(.075,.12,X)*(1-smooth(.27,.33,X));
+      col=mix(col,[.055,.033,.04],brow*.9);
+      const lipY=-.136+.035*(X/.15)**2;
+      const lip=(1-smooth(.015,.043,Math.abs(y-lipY)))*(1-smooth(.105,.151,X));
+      col=mix(col,[.64,.25,.30],lip*.85);
+      const seam=(1-smooth(.005,.017,Math.abs(y-lipY)))*(1-smooth(.10,.145,X));
+      col=mix(col,[.33,.10,.14],seam*.68);
+      const freckle=Math.max(0,Math.sin(x*233+y*137)*Math.sin(y*194-x*93));
+      const field=Math.exp(-((X-.16)**2/.027+(y-.046)**2/.009));
+      col=mix(col,[.58,.34,.32],smooth(.80,.98,freckle)*field*.37);
+    }
+    C.push(...col.map(clamp),1);
+  }
   const pos=new Float32Array(P),colors=new Float32Array(C),indices=new Uint32Array(keep),normals=new Float32Array(pos.length);
   B.VertexData.ComputeNormals(pos,indices,normals);
   const weights=new Float32Array(P.length/3*4),joints=new Uint16Array(weights.length);
