@@ -3589,10 +3589,10 @@ function sculptVictoriaTopology(p,idx,neck){
  // .225: A thin fitted foundation plus independently sculpted tapered locks.
  // The entire rear surface extends down to the nape and has a curved profile.
  const rearFactor=a=>{const v=Math.max(0,-Math.cos(a));return v*v*(3-2*v);};
- const edge225=a=>{const w=rearFactor(a);return edgeAt(a)*(1-w)+(2.78-.12*Math.abs(Math.sin(a)))*w;};
+ const edge225=a=>{const w=rearFactor(a);return edgeAt(a)*(1-w)+(2.88-.10*Math.abs(Math.sin(a)))*w;};
  const rad225=(a,theta)=>{
   const w=rearFactor(a),dx=Math.sin(theta)*Math.sin(a),dy=Math.cos(theta),dz=Math.sin(theta)*Math.cos(a);
-  const ell=1/Math.hypot(dx/.50,dy/(dy>=0?.53:.665),dz/(dz>=0?.56:.51));
+  const ell=1/Math.hypot(dx/.50,dy/(dy>=0?.53:.705),dz/(dz>=0?.56:.51));
   const fitRear=Math.max(ell,fit(a,theta)+.021,exactAt(a,theta)+.012);
   const old=radiusAt(a,Math.min(theta,edgeAt(a)));
   return old*(1-w)+fitRear*w;
@@ -3621,7 +3621,7 @@ function sculptVictoriaTopology(p,idx,neck){
      const radial=[mid[0]-cx,mid[1]-.39,mid[2]+.025],dot=radial.reduce((v,x,k)=>v+x*T[k],0);
      let U=radial.map((x,k)=>x-dot*T[k]),ul=Math.hypot(...U)||1;U=U.map(x=>x/ul);
      const V=[T[1]*U[2]-T[2]*U[1],T[2]*U[0]-T[0]*U[2],T[0]*U[1]-T[1]*U[0]];
-     const taper=.055+.945*Math.pow(Math.sin(Math.PI*t),.58),w=width*taper,h=height*taper;
+     const taper=(.62+.38*Math.sin(Math.PI*t))*(1-.89*Math.pow(t,7)),w=width*taper,h=height*Math.sin(Math.PI*t*.96)*taper;
      const ring=[];
      for(let k=0;k<N;k++){
        const q=k*TAU/N,c=Math.cos(q),v=Math.sin(q),ridge=1+.07*Math.cos(q*5+t*2);
@@ -3636,18 +3636,18 @@ function sculptVictoriaTopology(p,idx,neck){
  const lerp=(a,b,t)=>a+(b-a)*t;
  for(const sign of [-1,1]){
    for(let k=0;k<7;k++){
-     const j=k/6,startA=sign*(Math.PI-.065-.24*j),startT=.98-.66*j;
-     const endA=sign*1.87,endT=.57+.12*j;
+     const j=k/6,startA=sign*(Math.PI-.016-.025*j),startT=.985-.79*j;
+     const endA=sign*1.81,endT=.67-.13*j;
      const path=t=>{
-       const e=t*t*(3-2*t),a=lerp(startA,endA,e)+sign*.12*Math.sin(Math.PI*t)*(1-j);
-       const v=lerp(startT,endT,e)+.065*Math.sin(Math.PI*t)*(1-j);
-       return surf225(a,Math.max(.05,Math.min(1,v)),.008+.012*Math.sin(Math.PI*t));
+       const e=t*t*(3-2*t),a=lerp(startA,endA,e)+sign*.045*Math.sin(Math.PI*t)*(1-j);
+       const v=lerp(startT,endT,e)-.045*Math.sin(Math.PI*t)*(1-j);
+       return surf225(a,Math.max(.05,Math.min(1,v)),-.009+.006*Math.sin(Math.PI*t));
      };
-     sculptLock(path,.062+.018*Math.sin(j*Math.PI),.027+.005*Math.sin(j*Math.PI));
+     sculptLock(path,.078+.022*Math.sin(j*Math.PI),.020+.004*Math.sin(j*Math.PI));
    }
    for(let k=0;k<3;k++){
-     const j=k/2,startA=sign*(2.52-.30*j),startT=.99-.035*j;
-     sculptLock(t=>{const e=t*t*(3-2*t);return surf225(lerp(startA,sign*1.86,e),lerp(startT,.65+.09*j,e),.009+.008*Math.sin(Math.PI*t));},.062,.025);
+     const j=k/2,startA=sign*(2.62-.31*j),startT=.995-.045*j;
+     sculptLock(t=>{const e=t*t*(3-2*t);return surf225(lerp(startA,sign*1.86,e),lerp(startT,.65+.09*j,e),-.008+.005*Math.sin(Math.PI*t));},.070,.019);
    }
  }
  // High side ties grow directly out of openings in the crown. Smooth swept
