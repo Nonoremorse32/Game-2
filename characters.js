@@ -3586,70 +3586,80 @@ function sculptVictoriaTopology(p,idx,neck){
   const limit=radiusAt(az,theta)-.018;
   if(rad>limit){const q=limit/rad;v[0]=cx+dx*q;v[1]=.39+dy*q;v[2]=-.025+dz*q;}
  }
- // .224: sculpt only the OUTER crown. All existing head/scalp fairing above
- // remains exactly as in .223; no new changes to the underlying face/neck.
- const crownEdge=a=>{
-  const rear=Math.max(0,-Math.cos(a)),front=Math.max(0,Math.cos(a)),side=Math.abs(Math.sin(a));
-  return Math.min(Math.PI*.91,edgeAt(a)+.14*rear*rear+.045*side-.035*front);
- };
- const crownRad=(a,theta)=>{
-  const dx=Math.sin(theta)*Math.sin(a),dy=Math.cos(theta),dz=Math.sin(theta)*Math.cos(a);
-  const front=Math.max(0,Math.cos(a)),rear=Math.max(0,-Math.cos(a));
-  const t=Math.min(1,theta/crownEdge(a));
-  // A round occipital profile, blended into the old slim front silhouette.
-  // The back is not a plane: bulge in depth across the middle of the skull,
-  // taper to a soft nape and never inflate the forehead or temples.
+ // .225: A thin fitted foundation plus independently sculpted tapered locks.
+ // The entire rear surface extends down to the nape and has a curved profile.
+ const rearFactor=a=>{const v=Math.max(0,-Math.cos(a));return v*v*(3-2*v);};
+ const edge225=a=>{const w=rearFactor(a);return edgeAt(a)*(1-w)+(2.78-.12*Math.abs(Math.sin(a)))*w;};
+ const rad225=(a,theta)=>{
+  const w=rearFactor(a),dx=Math.sin(theta)*Math.sin(a),dy=Math.cos(theta),dz=Math.sin(theta)*Math.cos(a);
+  const ell=1/Math.hypot(dx/.50,dy/(dy>=0?.53:.665),dz/(dz>=0?.56:.51));
+  const fitRear=Math.max(ell,fit(a,theta)+.021,exactAt(a,theta)+.012);
   const old=radiusAt(a,Math.min(theta,edgeAt(a)));
-  const oval=1/Math.hypot(dx/.510,dy/.540,dz/(dz>0?.56:.532));
-  const rearWeight=rear*rear*(.35+.65*Math.pow(Math.sin(theta),.55));
-  const rearShape=oval+.012*Math.sin(theta)*Math.sin(theta);
-  const base=old*(1-rearWeight)+rearShape*rearWeight;
-  const fullness=.012*rearWeight*Math.sin(Math.PI*t)*Math.sin(Math.PI*t);
-  // Each rear half has curved locks sweeping upward and sideways toward its
-  // own tie, instead of parallel vertical flutes across a flat panel.
-  const sideSign=Math.sin(a)>=0?1:-1;
-  const flow=a-sideSign*.56*rear*Math.sin(Math.PI*t*.83)+.38*Math.sin(theta*1.45)*Math.sin(a)+.82*theta*front;
-  let layers=0;
-  for(const [c,w,h] of locks){
-   const d=wrap(flow-c),amp=h*(.54+1.17*rear+.25*front);
-   layers+=amp*Math.exp(-Math.pow(d/(w*.78),2));
-  }
-  const separation=(layers-.009)*Math.pow(Math.sin(theta),.65)*(1-.65*Math.pow(t,9));
-  const gathered=.021*Math.exp(-Math.pow((Math.abs(dx)-.85)/.17,2)-Math.pow((dy-.25)/.24,2)-Math.pow((dz+.27)/.23,2));
-  const part=.008*Math.exp(-Math.pow(wrap(a-Math.PI)/.075,2))*rearWeight*Math.sin(Math.PI*t);
-  return base+fullness+separation+gathered-part;
+  return old*(1-w)+fitRear*w;
  };
- const pole=append([cx,.39+crownRad(0,0),-.025],0);
+ const surf225=(a,t,offset=0)=>{
+   const theta=edge225(a)*t,rad=rad225(a,theta)+offset;
+   return [cx+rad*Math.sin(theta)*Math.sin(a),.39+rad*Math.cos(theta),-.025+rad*Math.sin(theta)*Math.cos(a)];
+ };
+ const pole=append([cx,.39+radiusAt(0,0),-.025],0);
  for(let r=1;r<=rows;r++){
   const t=r/rows,ring=[];
-  for(let k=0;k<segments;k++){
-   const a=k*TAU/segments,theta=crownEdge(a)*t,rad=crownRad(a,theta);
-   const dx=Math.sin(theta)*Math.sin(a),dy=Math.cos(theta),dz=Math.sin(theta)*Math.cos(a);
-   ring.push(append([cx+rad*dx,.39+rad*dy,-.025+rad*dz],0));
-  }
+  for(let k=0;k<segments;k++)ring.push(append(surf225(k*TAU/segments,t),0));
   if(!last){for(let k=0;k<segments;k++)hairFaces.push([pole,ring[k],ring[(k+1)%segments]]);}
   else stitch(hairFaces,last,ring);last=ring;
  }
- // Roll the hairline inward along its own radial surface rather than
- // ending the visible nape on a hard flat edge.
- let prevEdge=last;
- for(let r=1;r<=4;r++){
-  const t=r/4,ring=last.map((i,k)=>{const [x,y,z]=verts[i],a=k*TAU/segments,rear=Math.max(0,-Math.cos(a)),f=1-.038*t;
-   return append([cx+(x-cx)*f,y+.018*t*(.4+.6*rear),-.025+(z+.025)*f],0);
-  });
-  stitch(hairFaces,prevEdge,ring);prevEdge=ring;
+ const inner=last.map(i=>{const [x,y,z]=verts[i];return append([cx+(x-cx)*.95,y+.018,-.025+(z+.025)*.95],0);});
+ stitch(hairFaces,last,inner);cap(hairFaces,inner,0);
+ // Closed, gently flattened ribbon volumes. Each lock has its own curve,
+ // width, height, taper, orientation and root; their edges overlap.
+ const lockFaces=[];
+ function sculptLock(path,width,height){
+   const N=16,R=32,loops=[];
+   for(let r=0;r<=R;r++){
+     const t=r/R,mid=path(t),lo=path(Math.max(0,t-.003)),hi=path(Math.min(1,t+.003));
+     const d=hi.map((x,k)=>x-lo[k]),dl=Math.hypot(...d)||1,T=d.map(x=>x/dl);
+     const radial=[mid[0]-cx,mid[1]-.39,mid[2]+.025],dot=radial.reduce((v,x,k)=>v+x*T[k],0);
+     let U=radial.map((x,k)=>x-dot*T[k]),ul=Math.hypot(...U)||1;U=U.map(x=>x/ul);
+     const V=[T[1]*U[2]-T[2]*U[1],T[2]*U[0]-T[0]*U[2],T[0]*U[1]-T[1]*U[0]];
+     const taper=.055+.945*Math.pow(Math.sin(Math.PI*t),.58),w=width*taper,h=height*taper;
+     const ring=[];
+     for(let k=0;k<N;k++){
+       const q=k*TAU/N,c=Math.cos(q),v=Math.sin(q),ridge=1+.07*Math.cos(q*5+t*2);
+       ring.push(append(mid.map((x,j)=>x+V[j]*w*c+U[j]*h*v*ridge),0));
+     }
+     loops.push(ring);
+   }
+   cap(lockFaces,[...loops[0]].reverse(),0);
+   for(let i=1;i<loops.length;i++)stitch(lockFaces,loops[i-1],loops[i]);
+   cap(lockFaces,loops[loops.length-1],0);
  }
- cap(hairFaces,prevEdge,0);
+ const lerp=(a,b,t)=>a+(b-a)*t;
+ for(const sign of [-1,1]){
+   for(let k=0;k<7;k++){
+     const j=k/6,startA=sign*(Math.PI-.065-.24*j),startT=.98-.66*j;
+     const endA=sign*1.87,endT=.57+.12*j;
+     const path=t=>{
+       const e=t*t*(3-2*t),a=lerp(startA,endA,e)+sign*.12*Math.sin(Math.PI*t)*(1-j);
+       const v=lerp(startT,endT,e)+.065*Math.sin(Math.PI*t)*(1-j);
+       return surf225(a,Math.max(.05,Math.min(1,v)),.008+.012*Math.sin(Math.PI*t));
+     };
+     sculptLock(path,.062+.018*Math.sin(j*Math.PI),.027+.005*Math.sin(j*Math.PI));
+   }
+   for(let k=0;k<3;k++){
+     const j=k/2,startA=sign*(2.52-.30*j),startT=.99-.035*j;
+     sculptLock(t=>{const e=t*t*(3-2*t);return surf225(lerp(startA,sign*1.86,e),lerp(startT,.65+.09*j,e),.009+.008*Math.sin(Math.PI*t));},.062,.025);
+   }
+ }
  // High side ties grow directly out of openings in the crown. Smooth swept
  // cross sections make each tail a broad S-wave with a tapered curling tip.
  for(const [group,sign] of [[1,-1],[4,1]]){
   const target=[cx+sign*.52,.55,-.15];
   const hole=clip(hairFaces,([x,y,z])=>Math.hypot((x-target[0])/.19,(y-target[1])/.145,(z-target[2])/.17)-1,0);
   const root=primary(hole,0);hairFaces=hole.faces;
-  const rootCenter=center(root),origin=[cx+sign*.59,rootCenter[1],rootCenter[2]],N=144,R=112;
+  const rootCenter=center(root),origin=[rootCenter[0]+sign*.035,rootCenter[1]+.008,rootCenter[2]-.018],N=144,R=112;
   let prev=root;
   const path=t=>{
-   const reach=.23*(1-Math.exp(-t*14))+.105*Math.sin(t*TAU*1.25)+.145*Math.pow(t,6);
+   const reach=.13*(1-Math.exp(-t*9))+.085*Math.sin(t*TAU*1.25)+.145*Math.pow(t,6);
    return [origin[0]+sign*reach,origin[1]-2.03*t+.095*Math.sin(Math.PI*t)*Math.exp(-t*7)+.095*Math.pow(t,12),origin[2]-.19*Math.sin(Math.PI*t*.75)-.09*Math.sin(t*TAU*1.1)+.08*Math.pow(t,8)];
   };
   let phase=0,orientation=1;
@@ -3668,7 +3678,7 @@ function sculptVictoriaTopology(p,idx,neck){
     const rr=sample(root,N);let best=Infinity;
     for(const dir of [-1,1])for(let k=0;k<N;k++){let e=0;for(let q=0;q<N;q++){const b=point((k+dir*q)*TAU/N);e+=distance(rr[q],b)**2;}if(e<best){best=e;phase=k*TAU/N;orientation=dir;}}
    }
-   const rootSample=sample(root,N),blend=Math.min(1,t/.105),ease=blend*blend*(3-2*blend);
+   const rootSample=sample(root,N),blend=Math.min(1,t/.068),ease=blend*blend*(3-2*blend);
    const ring=Array.from({length:N},(_,q)=>{const v=point(phase+orientation*q*TAU/N);return append(v.map((x,k)=>rootSample[q][k]*(1-ease)+x*ease),group);});
    stitch(hairFaces,prev,ring);prev=ring;
   }
@@ -3692,7 +3702,7 @@ function sculptVictoriaTopology(p,idx,neck){
   cap(hairFaces,loops[loops.length-1],ag);
 
  }
- bridges.push(...hairFaces);
+ for(const face of hairFaces)bridges.push(face);for(const face of lockFaces)bridges.push(face);
  // .214: align the complete head to the measured donor neck, then sculpt a
  // fresh petite neck. All head and hair vertices retain their relative shape.
  const jc=center(jawRim);
