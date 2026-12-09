@@ -3601,6 +3601,7 @@ function sculptVictoriaTopology(p,idx,neck){
    const theta=edge225(a)*t,rad=rad225(a,theta)+offset;
    return [cx+rad*Math.sin(theta)*Math.sin(a),.39+rad*Math.cos(theta),-.025+rad*Math.sin(theta)*Math.cos(a)];
  };
+ const hairPaintStart=verts.length,batPaint=new Map();
  const pole=append([cx,.39+radiusAt(0,0),-.025],0);
  for(let r=1;r<=rows;r++){
   const t=r/rows,ring=[];
@@ -3700,6 +3701,12 @@ function sculptVictoriaTopology(p,idx,neck){
   cap(hairFaces,[...loops[0]].reverse(),ag);
   for(let i=1;i<loops.length;i++)stitch(hairFaces,loops[i-1],loops[i]);
   cap(hairFaces,loops[loops.length-1],ag);
+  // Keep the exact existing bat shape: black front/back, ivory outer bevel.
+  for(let l=0;l<loops.length;l++)for(const id of loops[l])batPaint.set(id,l===2?4:3);
+  // Both center vertices made by cap() must be black as well.
+  for(const tri of hairFaces.slice(-outline.length))for(const id of tri)if(!batPaint.has(id))batPaint.set(id,3);
+  // Back cap center is the first vertex appended after the four rings.
+  batPaint.set(loops[loops.length-1][outline.length-1]+1,3);
 
  }
  for(const face of hairFaces)bridges.push(face);for(const face of lockFaces)bridges.push(face);
@@ -3713,6 +3720,7 @@ function sculptVictoriaTopology(p,idx,neck){
  for(let i=0;i<verts.length;i++){const v=verts[i];if(tag[i]===0){const [x,y,z]=v;
  // New crown geometry is final; do not distort it with the old crown correction.
  }v[0]+=headShift[0]/.34;v[1]+=headShift[1]/.34;v[2]+=headShift[2]/.34;}
+ const hairPaintEnd=verts.length;
  const base=neck.rim.map(v=>append([v[0]/.34,(v[1]-.535)/.34-.37,(v[2]+.018)/.34],7));
  // A neck-specific loft: taper the measured jaw rim into a smooth,
  // cylindrical throat with a petite waist and a gentle flare at its base.
@@ -3733,12 +3741,12 @@ function sculptVictoriaTopology(p,idx,neck){
  }
  stitch(jaw.faces,previous,b); // Leave the actual donor rim open for the weld.
  faces[0]=jaw.faces;
- const all=faces.flat().concat(bridges),used=new Map(),positions=[],groups=[],indices=[];
- for(const tri of all)for(const old of tri){if(!used.has(old)){used.set(old,groups.length);positions.push(...verts[old]);groups.push(tag[old]);}indices.push(used.get(old));}
+ const all=faces.flat().concat(bridges),used=new Map(),positions=[],groups=[],paint=[],indices=[];
+ for(const tri of all)for(const old of tri){if(!used.has(old)){used.set(old,groups.length);positions.push(...verts[old]);groups.push(tag[old]);paint.push(batPaint.get(old)??(tag[old]===8?2:old>=hairPaintStart&&old<hairPaintEnd?1:0));}indices.push(used.get(old));}
  const edgeCounts=new Map();for(let i=0;i<indices.length;i+=3){for(let k=0;k<3;k++){const a=indices[i+k],b=indices[i+(k+1)%3],key=a<b?a+":"+b:b+":"+a;edgeCounts.set(key,(edgeCounts.get(key)||0)+1);}}
  const seam=base.map(i=>used.get(i)),seamEdges=new Set(seam.map((a,k)=>{const b=seam[(k+1)%seam.length];return a<b?a+":"+b:b+":"+a;}));
  if(positions.some(v=>!Number.isFinite(v))||indices.some(i=>i>=groups.length)||[...edgeCounts].some(([k,n])=>n!==(seamEdges.has(k)?1:2)))throw Error("Invalid sculpt geometry");
- return {positions:new Float32Array(positions),indices:new Uint32Array(indices),groups,headShift,seam,crownMoved};
+ return {positions:new Float32Array(positions),indices:new Uint32Array(indices),groups,paint,headShift,seam,crownMoved};
 }
 function buildVictoriaRig(donor,head){
   const {json:j,bin}=readRigGLB(donor),raw=readRigGLB(head);
@@ -3783,10 +3791,46 @@ function buildVictoriaRig(donor,head){
  const sculpt=sculptVictoriaTopology(p,idx,neck);
   const P=new Float32Array(sculpt.positions.length),C=new Float32Array(sculpt.groups.length*4);
   const weights=new Float32Array(sculpt.groups.length*4),joints=new Uint16Array(weights.length);
+  // Colors are authored in sRGB then converted to glTF linear RGB.
+  const linear=n=>{n/=255;return n<=.04045?n/12.92:Math.pow((n+.055)/1.055,2.4);};
+  const rgb=(r,g,b)=>[linear(r),linear(g),linear(b),1];
+  const skin=rgb(238,222,228),hair=rgb(23,23,31),hairLight=rgb(39,40,50),band=rgb(174,25,47),bat=rgb(15,15,21),rimWhite=rgb(247,244,249);
+  const blush=rgb(224,142,158),lip=rgb(151,28,53),lipLight=rgb(205,76,100),brow=rgb(39,29,40),white=rgb(242,242,244),iris=rgb(65,132,140),irisDark=rgb(27,57,69),pupil=rgb(12,19,28);
+  const mix=(a,b,t)=>a.map((v,k)=>v+(b[k]-v)*t),gauss=(x,y,rx,ry)=>Math.exp(-((x/rx)**2+(y/ry)**2));
+  const palette=(v,x,y,z)=>{
+   const role=sculpt.paint[v],g=sculpt.groups[v];
+   if(role===2)return band;if(role===3)return bat;if(role===4)return rimWhite;
+   if(role===1)return mix(hair,hairLight,.15+.20*(.5+.5*Math.sin(22*x+12*y+5*z)));
+   if(g===7)return skin;
+   // Coordinates are the original, unshifted face sculpt, not world positions.
+   const X=x-(sculpt.headShift?.[0]||0)/.34+.026,Y=y-(sculpt.headShift?.[1]||0)/.34,Z=z-(sculpt.headShift?.[2]||0)/.34,A=Math.abs(X);
+   // Remaining original hair around temples, ears, and back of the head.
+   const oldHair=(Z<.07&&Y>-.23)||(A>.385&&Y>.24)||(Y>.60&&Z<.51)||(A>.30&&Y>.48&&Z<.45);
+   if(oldHair)return hair;
+   let c=skin;
+   if(Z>.30){
+    const cheek=gauss(A-.255,Y-.12,.105,.095),nose=gauss(X,Y-.18,.09,.08);
+    c=mix(c,blush,Math.min(.65,.48*cheek+.45*nose));
+    const eyeX=A-.215,eyeY=Y-.405;
+    const eyeD=Math.hypot(eyeX/.144,eyeY/.104);
+    if(eyeD<1.04&&Z>.35){
+      const irisD=Math.hypot(eyeX/.085,(eyeY+.004)/.087);
+      c=mix(white,brow,smooth((eyeD-.91)/.12));
+      if(irisD<1){c=mix(iris,irisDark,smooth((irisD-.78)/.22));if(irisD<.46)c=mix(pupil,c,smooth((irisD-.39)/.07));}
+      if(gauss(eyeX+.026,eyeY-.032,.017,.015)>.48&&irisD<.85)c=white;
+    }
+    const arch=.555+.025*(1-((A-.22)/.13)**2);
+    if(A>.085&&A<.35&&Math.abs(Y-arch)<.018*(1-.35*Math.abs(A-.22)/.135))c=brow;
+    const mouthY=-.005+.095*Math.pow(A/.18,2);
+    const mouthWidth=.173,dy=Y-mouthY;
+    if(A<mouthWidth&&Math.abs(dy)<.026*Math.pow(1-(A/mouthWidth)**2,.55))c=mix(lip,lipLight,smooth((.010-dy)/.025)*.5);
+   }
+   return c;
+  };
   for(let v=0;v<sculpt.groups.length;v++){
     const i=v*3,x=sculpt.positions[i],y=sculpt.positions[i+1],z=sculpt.positions[i+2],g=sculpt.groups[v];
     P[i]=x*.34;P[i+1]=.535+(y+.37)*.34;P[i+2]=z*.34-.018;
-    C.set(g===8?[.43,.43,.43,1]:[.70,.70,.70,1],v*4);
+    C.set(palette(v,x,y,z),v*4);
     let a=joint,b=joint,t=0;
     if(g===7){a=neckJoint;b=joint;t=smooth((P[i+1]-neck.y)/.055);}
     else if(g>0&&g!==8){
@@ -3799,7 +3843,7 @@ function buildVictoriaRig(donor,head){
     joints[v*4]=a;joints[v*4+1]=b;weights[v*4]=1-t;weights[v*4+1]=t;
   }
   // Shared indices along the seam; no overlapping cap or duplicated ring.
- const pp=donorCut.pos.flat(),jj=donorCut.ji.flat(),ww=donorCut.jw.flat(),cc=Array.from({length:donorCut.pos.length},()=>[.70,.70,.70,1]).flat(),remap=new Map(sculpt.seam.map((i,k)=>[i,donorCut.rim[k]]));
+ const pp=donorCut.pos.flat(),jj=donorCut.ji.flat(),ww=donorCut.jw.flat(),cc=Array.from({length:donorCut.pos.length},()=>skin).flat(),remap=new Map(sculpt.seam.map((i,k)=>[i,donorCut.rim[k]]));
  for(let i=0;i<sculpt.groups.length;i++){if(remap.has(i))continue;remap.set(i,pp.length/3);pp.push(...P.slice(i*3,i*3+3));jj.push(...joints.slice(i*4,i*4+4));ww.push(...weights.slice(i*4,i*4+4));cc.push(...C.slice(i*4,i*4+4));}
  const merged=donorCut.faces.concat(Array.from(sculpt.indices,i=>remap.get(i))),usedIds=new Map(),posList=[],jointList=[],weightList=[],colorList=[];
  const compact=merged.map(i=>{if(!usedIds.has(i)){usedIds.set(i,posList.length/3);posList.push(...pp.slice(i*3,i*3+3));jointList.push(...jj.slice(i*4,i*4+4));weightList.push(...ww.slice(i*4,i*4+4));colorList.push(...cc.slice(i*4,i*4+4));}return usedIds.get(i);});
