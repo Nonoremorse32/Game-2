@@ -3458,28 +3458,28 @@ async function importVictoria(file){
     else victoriaMessage('Head selected · waiting for Harley rig');
   }catch(e){victoriaMessage('Chloe import failed: '+e.message);}
 }
-// Cut the donor at the real neck opening, interpolating the original rig weights.
-function cutChloeBody(j,bin,body,y){
+// .231: copy Harley's complete body and original neck, without cutting,
+ // smoothing, or regenerating any of its vertices, triangles or rig weights.
+function copyHarleyNeck(j,bin,body){
  const dv=new DataView(bin.buffer,bin.byteOffset,bin.byteLength);
  const read=(id,w)=>{const a=j.accessors[id],v=j.bufferViews[a.bufferView],n={5126:4,5125:4,5123:2,5121:1}[a.componentType],fn={5126:'getFloat32',5125:'getUint32',5123:'getUint16',5121:'getUint8'}[a.componentType];return Array.from({length:a.count},(_,i)=>Array.from({length:w},(_,k)=>dv[fn]((v.byteOffset||0)+(a.byteOffset||0)+i*(v.byteStride||w*n)+k*n,true)));};
- const pos=read(body.attributes.POSITION,3),ji=read(body.attributes.JOINTS_0,4),jw=read(body.attributes.WEIGHTS_0,4),idx=read(body.indices,1).flat(),faces=[],cache=new Map(),edge=new Map();
- function split(a,b){
-  const key=a<b?a+':'+b:b+':'+a;if(cache.has(key))return cache.get(key);
-  const t=(y-pos[a][1])/(pos[b][1]-pos[a][1]),v=pos[a].map((x,k)=>x+(pos[b][k]-x)*t),weights=new Map();
-  for(const [i,s] of [[a,1-t],[b,t]])for(let k=0;k<4;k++)weights.set(ji[i][k],(weights.get(ji[i][k])||0)+jw[i][k]*s);
-  const w=[...weights].sort((a,b)=>b[1]-a[1]).slice(0,4);while(w.length<4)w.push([0,0]);const total=w.reduce((s,x)=>s+x[1],0);
-  const n=pos.length;pos.push(v);ji.push(w.map(x=>x[0]));jw.push(w.map(x=>x[1]/total));cache.set(key,n);return n;
+ const pos=read(body.attributes.POSITION,3),ji=read(body.attributes.JOINTS_0,4),jw=read(body.attributes.WEIGHTS_0,4),faces=read(body.indices,1).flat();
+ const top=Math.max(...pos.filter(v=>Math.abs(v[0])<.15&&v[1]>.45).map(v=>v[1]));
+ const edges=new Map();
+ for(let i=0;i<faces.length;i+=3)for(let k=0;k<3;k++){
+  const a=faces[i+k],b=faces[i+(k+1)%3];
+  if(pos[a][1]<top-.025||pos[b][1]<top-.025)continue;
+  const key=a<b?a+':'+b:b+':'+a;
+  if(edges.has(key))edges.delete(key);else edges.set(key,[a,b]);
  }
- const original=pos.length;
- for(let i=0;i<idx.length;i+=3){
-  const tri=idx.slice(i,i+3),poly=[];
-  for(let k=0;k<3;k++){const a=tri[k],b=tri[(k+1)%3],ka=pos[a][1]<y,kb=pos[b][1]<y;if(ka)poly.push(a);if(ka!==kb)poly.push(split(a,b));}
-  for(let k=1;k<poly.length-1;k++)faces.push(poly[0],poly[k],poly[k+1]);
-  for(let k=0;k<poly.length;k++){const a=poly[k],b=poly[(k+1)%poly.length];if(a>=original&&b>=original){if(edge.has(a))throw Error('Ambiguous body opening');edge.set(a,b);}}
+ const next=new Map(edges.values()),loops=[];
+ while(next.size){
+  const start=next.keys().next().value,loop=[];let v=start;
+  while(next.has(v)){loop.push(v);const n=next.get(v);next.delete(v);v=n;if(v===start)break;}
+  if(v===start&&loop.length>=12)loops.push(loop);
  }
- const rim=[],start=edge.keys().next().value;let n=start;
- do{rim.push(n);n=edge.get(n);if(n===undefined||rim.length>edge.size)throw Error('Open donor rim');}while(n!==start);
- if(rim.length!==edge.size||rim.length<40)throw Error('Multiple or missing donor neck rims');
+ const rim=loops.sort((a,b)=>b.length-a.length)[0];
+ if(!rim||rim.some(i=>Math.abs(pos[i][0])>.15))throw Error('Harley original neck opening missing');
  return {pos,ji,jw,faces,rim};
 }
 function sculptVictoriaTopology(p,idx,neck){
@@ -3701,7 +3701,7 @@ function sculptVictoriaTopology(p,idx,neck){
  // .214: align the complete head to the measured donor neck, then sculpt a
  // fresh petite neck. All head and hair vertices retain their relative shape.
  const jc=center(jawRim);
- const headShift=[neck.cx-jc[0]*.34,neck.y+.047-(.535+(jc[1]+.37)*.34),neck.cz-(jc[2]*.34-.018)];
+ const headShift=[neck.cx-jc[0]*.34,neck.y+.010-(.535+(jc[1]+.37)*.34),neck.cz-(jc[2]*.34-.018)];
  // Sculpt rear crown and side roots without moving the face-facing vertices.
  const ss=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
  let crownMoved=0;
@@ -3710,41 +3710,27 @@ function sculptVictoriaTopology(p,idx,neck){
  }v[0]+=headShift[0]/.34;v[1]+=headShift[1]/.34;v[2]+=headShift[2]/.34;}
  const hairPaintEnd=verts.length;
  const base=neck.rim.map(v=>append([v[0]/.34,(v[1]-.535)/.34-.37,(v[2]+.018)/.34],7));
- // .230: remove the separate capped neck and reconstruct a single
- // continuous, short neck joining the actual jaw and torso boundaries.
- // Each end shares its original mesh indices; neither end is a hidden cap.
- const a=jawRim,cb=center(base),ca=center(a),n=128;
- const ta=sample(a,n);
+ // The complete Harley neck is already present in the copied body.
+ // Only fit Chloe's cut jaw boundary to its upper rim. No neck loft,
+ // replacement cylinder, rings or previous custom neck survive.
+ const a=jawRim,ca=center(a),cb=center(base),n=a.length;
  let b=[...base].reverse(),best=Infinity,chosen=b;
+ const ta=sample(a,64);
  for(let k=0;k<b.length;k++){
-  const candidate=b.slice(k).concat(b.slice(0,k)),q=sample(candidate,n);
+  const candidate=b.slice(k).concat(b.slice(0,k)),q=sample(candidate,64);
   let error=0;
-  for(let i=0;i<n;i+=4)error+=(ta[i][0]-ca[0]-q[i][0]+cb[0])**2+(ta[i][2]-ca[2]-q[i][2]+cb[2])**2;
+  for(let i=0;i<64;i++)error+=(ta[i][0]-ca[0]-q[i][0]+cb[0])**2+(ta[i][2]-ca[2]-q[i][2]+cb[2])**2;
   if(error<best){best=error;chosen=candidate;}
  }
  b=chosen;
- const sb=sample(b,n);
- const rx=(Math.max(...sb.map(v=>v[0]))-Math.min(...sb.map(v=>v[0])))*.5;
- const rz=(Math.max(...sb.map(v=>v[2]))-Math.min(...sb.map(v=>v[2])))*.5;
- const bx=(Math.max(...sb.map(v=>v[0]))+Math.min(...sb.map(v=>v[0])))*.5;
- const bz=(Math.max(...sb.map(v=>v[2]))+Math.min(...sb.map(v=>v[2])))*.5;
- let previous=a;
- for(let r=1;r<=24;r++){
-  const t=r/25,ring=[],upper=1-ss(t/.30),lower=ss((t-.66)/.34);
-  // Oval, petite throat with a subtle inward curve at mid-height.
-  const width=1-.21*Math.sin(Math.PI*t),depth=1-.16*Math.sin(Math.PI*t);
-  const cx=ca[0]*(1-t)+bx*t,cz=ca[2]*(1-t)+bz*t-.012*Math.sin(Math.PI*t);
-  for(let q=0;q<n;q++){
-   const from=ta[q],to=sb[q],angle=Math.atan2((to[2]-bz)/Math.max(rz,1e-6),(to[0]-bx)/Math.max(rx,1e-6));
-   let x=cx+rx*width*Math.cos(angle),z=cz+rz*depth*Math.sin(angle);
-   x=x*(1-upper)+from[0]*upper;z=z*(1-upper)+from[2]*upper;
-   x=x*(1-lower)+to[0]*lower;z=z*(1-lower)+to[2]*lower;
-   const y=from[1]*(1-t)+to[1]*t;
-   ring.push(append([x,y,z],7));
-  }
-  stitch(jaw.faces,previous,ring);previous=ring;
+ const rimSample=sample(b,n);
+ // Fit only the cut boundary of Chloe's head, just above the original
+ // neck. Preserve the visible face and all original Harley neck vertices.
+ for(let i=0;i<n;i++){
+  const v=verts[a[i]],to=rimSample[i];
+  v[0]=to[0];v[1]=to[1]+.012;v[2]=to[2];
  }
- stitch(jaw.faces,previous,b);
+ stitch(jaw.faces,a,b);
  faces[0]=jaw.faces;
  const all=faces.flat().concat(bridges),used=new Map(),positions=[],groups=[],paint=[],indices=[];
  for(const tri of all)for(const old of tri){if(!used.has(old)){used.set(old,groups.length);positions.push(...verts[old]);groups.push(tag[old]);paint.push(batPaint.get(old)??(tag[old]===8?2:old>=hairPaintStart&&old<hairPaintEnd?1:0));}indices.push(used.get(old));}
@@ -3779,30 +3765,13 @@ function buildVictoriaRig(donor,head){
   const chainFor=side=>['Hair.','HairMid.','HairTip.'].map(n=>jointByName(n+side));
   const chains={R:chainFor('R'),L:chainFor('L')};
   if(neckJoint<0||Object.values(chains).some(c=>c.some(k=>k<0)))throw Error('Victoria hair and neck joints missing');
-  const pa=j.accessors[body.attributes.POSITION],pv=j.bufferViews[pa.bufferView],view=new DataView(bin.buffer,bin.byteOffset,bin.byteLength);
-  let top=-Infinity;const bodyPos=[];
-  for(let i=0;i<pa.count;i++){
-    const at=(pv.byteOffset||0)+(pa.byteOffset||0)+i*(pv.byteStride||12);
-    const x=view.getFloat32(at,true),y=view.getFloat32(at+4,true),z=view.getFloat32(at+8,true);
-    if(Math.abs(x)<.10&&y>.45){top=Math.max(top,y);bodyPos.push([x,y,z]);}
-  }
-  const rim=bodyPos.filter(v=>v[1]>top-.014);
-  const bounds=k=>[Math.min(...rim.map(v=>v[k])),Math.max(...rim.map(v=>v[k]))];
-  const xb=rim.length>4?bounds(0):[-.073,.051],zb=rim.length>4?bounds(2):[-.088,.030];
-  const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
-  const neck={cx:(xb[0]+xb[1])/2,cz:(zb[0]+zb[1])/2,rx:clamp((xb[1]-xb[0])*.5,.038,.065),rz:clamp((zb[1]-zb[0])*.5,.036,.058),top:Number.isFinite(top)?top:.543,y:Number.isFinite(top)?top-.008:.535};
-  if(!approvedLayout)throw Error('Chloe approved sculpt required for welded neck');
- let donorCut;
- // Excise the old donor neck lower down, without cutting into separate
- // shoulder/arm components. The cut routine rejects multiple openings.
- for(const drop of [.028,.020,.014,.008]){
-  const y=neck.top-drop;
-  try{donorCut=cutChloeBody(j,bin,body,y);neck.y=y;break;}catch(error){if(drop===.008)throw error;}
- }
- neck.rim=donorCut.rim.map(i=>donorCut.pos[i]);
- neck.cx=(Math.min(...neck.rim.map(v=>v[0]))+Math.max(...neck.rim.map(v=>v[0])))*.5;
- neck.cz=(Math.min(...neck.rim.map(v=>v[2]))+Math.max(...neck.rim.map(v=>v[2])))*.5;
- const sculpt=sculptVictoriaTopology(p,idx,neck);
+  const pa=j.accessors[body.attributes.POSITION];
+  if(!approvedLayout)throw Error('Chloe approved sculpt required');
+  const donorCut=copyHarleyNeck(j,bin,body);
+  const rim=donorCut.rim.map(i=>donorCut.pos[i]),bounds=k=>[Math.min(...rim.map(v=>v[k])),Math.max(...rim.map(v=>v[k]))];
+  const xb=bounds(0),yb=bounds(1),zb=bounds(2);
+  const neck={cx:(xb[0]+xb[1])/2,cz:(zb[0]+zb[1])/2,top:yb[1],y:(yb[0]+yb[1])/2,rim};
+  const sculpt=sculptVictoriaTopology(p,idx,neck);
   const P=new Float32Array(sculpt.positions.length),C=new Float32Array(sculpt.groups.length*4);
   const weights=new Float32Array(sculpt.groups.length*4),joints=new Uint16Array(weights.length),UV=new Float32Array(sculpt.groups.length*2);
   // .227: high-resolution surface texture for facial details. Vertex
@@ -3954,7 +3923,7 @@ function buildVictoriaRig(donor,head){
   clothes.attributes.COLOR_0=add(costumeColors,'VEC4',5126,4);delete clothes.targets;
   j.meshes[0].primitives=[{attributes:{POSITION:add(pos,'VEC3',5126,3,true),NORMAL:add(normals,'VEC3',5126,3),COLOR_0:add(colors,'VEC4',5126,4),TEXCOORD_0:add(new Float32Array(uvList),'VEC2',5126,2),JOINTS_0:add(mergedJoints,'VEC4',5123,4),WEIGHTS_0:add(mergedWeights,'VEC4',5126,4)},indices:add(indices,'SCALAR',5125,1),material:face}];
   delete j.meshes[0].weights;
-  j.extras={...j.extras,victoria:true,chloeNeck230:{headShift:sculpt.headShift||null,neckBase:neck.y,bodyTop:neck.top,neckVertices:sculpt.groups.filter(g=>g===7).length,weldedRim:seamIds.size,crownMoved:sculpt.crownMoved,mergedVertices:pos.length/3}};
+  j.extras={...j.extras,victoria:true,chloeNeck231:{source:'unchanged Harley body and original neck',customNeckVertices:0,headShift:sculpt.headShift||null,neckBase:neck.y,bodyTop:neck.top,neckVertices:sculpt.groups.filter(g=>g===7).length,weldedRim:seamIds.size,crownMoved:sculpt.crownMoved,mergedVertices:pos.length/3}};
   const bytes=new Uint8Array(end);for(const item of chunks)bytes.set(item.bytes,item.at);
   j.buffers[0].byteLength=end;return encodeRigGLB(j,bytes).buffer;
 }
