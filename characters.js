@@ -3347,6 +3347,11 @@ function buildVictoriaRig(donor,head){
     return out;
   };
   const p=read(source.attributes.POSITION,Float32Array,3);
+  // The new head has full-length rear pigtails below the old collar cutoff.
+  // Keep its complete topology intact and use neutral clay until the sculpt is approved.
+  let minY=Infinity,maxY=-Infinity;
+  for(let i=1;i<p.length;i+=3){minY=Math.min(minY,p[i]);maxY=Math.max(maxY,p[i]);}
+  const fullHair=p.length/3>12000&&minY<-1.2&&maxY>.55;
   const ia=raw.json.accessors[source.indices],idx=read(source.indices,ia.componentType===5125?Uint32Array:ia.componentType===5123?Uint16Array:Uint8Array,1);
 
   // .205: reconstruct the supplied head from original front/back triangle intersections,
@@ -3380,13 +3385,14 @@ function buildVictoriaRig(donor,head){
     // Imported full-resolution GLBs retain the actual original mesh, not the proxy reconstruction.
     const remap=new Map();
     function original(i){if(!remap.has(i)){remap.set(i,verts.length);verts.push([p[i*3],p[i*3+1],p[i*3+2]]);}return remap.get(i);}
-    for(let i=0;i<idx.length;i+=3){const a=idx[i],b=idx[i+1],c=idx[i+2];if([a,b,c].every(v=>p[v*3+1]>=-.37))keep.push(original(a),original(b),original(c));}
+    for(let i=0;i<idx.length;i+=3){const a=idx[i],b=idx[i+1],c=idx[i+2];if(fullHair||[a,b,c].every(v=>p[v*3+1]>=-.37))keep.push(original(a),original(b),original(c));}
   }
   if(keep.length<300)throw Error('Victoria sculpt has no usable triangles');
   const P=[],C=[];
   for(const v of verts){
     const [x,y,z]=v;
     P.push(x*.34,.535+(y+.37)*.34,z*.34-.018);
+    if(fullHair){C.push(.76,.73,.69,1);continue;}
     const X=Math.abs(x),ear=X>.415&&y>-.055&&y<.40&&z>-.13;
     const hairline=.47-.105*Math.exp(-((x-.035)**2/.012))-.10*smooth(.25,.40,X);
     const hair=y>hairline||z<-.095||(X>.355&&y<-.065);
@@ -3471,10 +3477,10 @@ async function restoreVictoria(donor,owner){
   victoriaDonor=donor;const token=++victoriaRevision;let asset=null,character=null,url=null;
   try{
     let head=victoriaHead;
+    if(!head)head=await savedPartner('get',null,'victoria-head').catch(()=>null);
     if(!head){
       try{const response=await fetch('assets/victoria-head.glb');if(response.ok){const candidate=await response.arrayBuffer();readRigGLB(candidate);head=candidate;victoriaHead=candidate;}}catch(e){console.info('Bundled Victoria head not present',e.message);}
     }
-    if(!head)head=await savedPartner('get',null,'victoria-head').catch(()=>null);
     if(token!==victoriaRevision||owner!==activeCharacters)return;
     if(!head){
       victoriaMessage('Select Victoria’s supplied GLB to finish her first-time setup.');
