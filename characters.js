@@ -3522,28 +3522,38 @@ function sculptVictoriaTopology(p,idx,neck){
  // Preserve the jaw/neck opening exactly. Remove the old fused scalp and
  // every old tail component; replace with one connected, newly built hair mesh.
  const jaw=clip(h.faces,([x,y,z])=>Math.max(y+.275,Math.abs(x+.026)-.19,z-.19,-.11-z),0),jawRim=primary(jaw,0);
- const faceCut=clip(jaw.faces,([x,y,z])=>Math.max(-.135-y,Math.min(.465-y,z-.075)),0);
- for(const loop of faceCut.loops)cap(faceCut.faces,loop,0);
- jaw.faces=faceCut.faces;
+ // .218: keep the full original facial and skull surface. The previous
+ // faceCut removed temples and upper forehead; no face clipping here.
  for(let g=1;g<faces.length;g++)faces[g]=[];
  // Continuous crown, swept fringe and nape. All circumferential seams share
  // indices. The two tail sockets are cut from this same surface.
- const TAU=2*Math.PI,segments=120,rows=45,cx=-.026;
+ const TAU=2*Math.PI,segments=240,rows=76,cx=-.026;
+ // Measure the original head silhouette in angular bins. Crown vertices
+ // are placed beyond the actual head surface, not an assumed ellipsoid.
+ const skull=Array.from(new Set(jaw.faces.flat())).map(i=>verts[i]);
+ const envelope=Array.from({length:segments},()=>new Float32Array(64));
+ for(const [x,y,z] of skull){const dx=x-cx,dy=y-.39,dz=z+.025,angle=(Math.atan2(dx,dz)+TAU)%TAU,theta=Math.atan2(Math.hypot(dx,dz),dy),k=Math.floor(angle/TAU*segments)%segments,r=Math.min(63,Math.floor(theta/Math.PI*64)),rad=Math.hypot(dx,dy,dz);envelope[k][r]=Math.max(envelope[k][r],rad);}
+ const shellRadius=(a,theta)=>{const k=Math.floor(((a+TAU)%TAU)/TAU*segments),r=Math.min(63,Math.floor(theta/Math.PI*64));let result=0;for(let j=-5;j<=5;j++)for(let q=-2;q<=2;q++)if(r+q>=0&&r+q<64)result=Math.max(result,envelope[(k+j+segments)%segments][r+q]);return result;};
  let hairFaces=[],last=null;
- const pole=append([cx,.965,-.025],0);
+ const pole=append([cx,1.015,-.025],0);
  for(let r=1;r<=rows;r++){
   const t=r/rows,ring=[];
   for(let k=0;k<segments;k++){
    const a=k*TAU/segments,front=Math.cos(a),side=Math.abs(Math.sin(a));
    const f=Math.max(0,front),rear=Math.max(0,-front);
-   const sweep=.13*Math.sin(a)*f;
-   const bang=.060*Math.cos(5*a+.65)*f*f+.025*Math.cos(11*a-.4)*f*f;
-   const edgeY=.13+.25*f-.24*rear-.09*side+sweep+bang;
+   const sweep=.10*Math.sin(a)*f;
+   const bang=.085*Math.cos(5*a+.65)*f*f+.030*Math.cos(11*a-.4)*f*f;
+   const edgeY=.10+.25*f-.20*rear-.055*side+sweep+bang;
    const theta=Math.acos(Math.max(-.95,Math.min(.95,(edgeY-.39)/.575)))*t;
-   const groove=(.010*Math.cos(26*a+2.2*Math.sin(theta*2)+.7*Math.sin(3*a))+.005*Math.cos(53*a+theta*3))*Math.sin(theta);
-   const X=cx+(.602+groove)*Math.sin(theta)*Math.sin(a);
-   const Y=.39+.575*Math.cos(theta)+groove*.35;
-   const Z=-.025+(.598+groove)*Math.sin(theta)*Math.cos(a);
+   const flow=a+.22*Math.sin(theta*1.8)*Math.sin(a)+.14*theta*f;
+   const broad=.020*Math.cos(10*flow+.55*theta)+.011*Math.cos(19*flow-1.8*theta);
+   const fine=.005*Math.cos(44*flow+2.2*theta)+.0025*Math.cos(83*flow-1.5*theta);
+   const relief=(broad+fine)*Math.sin(theta);
+   const baseRad=Math.max(.626,shellRadius(a,theta)+.050);
+   const rad=baseRad+relief;
+   const X=cx+rad*Math.sin(theta)*Math.sin(a);
+   const Y=.39+rad*Math.cos(theta);
+   const Z=-.025+rad*Math.sin(theta)*Math.cos(a);
    ring.push(append([X,Y,Z],0));
   }
   if(!last){for(let k=0;k<segments;k++)hairFaces.push([pole,ring[k],ring[(k+1)%segments]]);}
@@ -3554,10 +3564,10 @@ function sculptVictoriaTopology(p,idx,neck){
  // High side ties grow directly out of openings in the crown. Smooth swept
  // cross sections make each tail a broad S-wave with a tapered curling tip.
  for(const [group,sign] of [[1,-1],[4,1]]){
-  const target=[cx+sign*.52,.55,-.15];
+  const target=[cx+sign*.59,.55,-.15];
   const hole=clip(hairFaces,([x,y,z])=>Math.hypot((x-target[0])/.19,(y-target[1])/.145,(z-target[2])/.17)-1,0);
   const root=primary(hole,0);hairFaces=hole.faces;
-  const origin=center(root),N=80,R=76;
+  const origin=center(root),N=144,R=112;
   let prev=root;
   const path=t=>{
    const reach=.23*(1-Math.exp(-t*15))+.12*Math.sin(t*TAU*1.25)+.09*Math.pow(t,5);
@@ -3569,10 +3579,10 @@ function sculptVictoriaTopology(p,idx,neck){
    const dx=a1[0]-a0[0],dy=a1[1]-a0[1],len=Math.hypot(dx,dy)||1,ux=-dy/len,uy=dx/len;
    // Tie is a shallow constriction, not a detached ring. Fuller wave lengths
    // gradually taper to a curled point rather than a blunt end.
-   const tie=1-.42*Math.exp(-Math.pow((t-.085)/.036,2));
+   const tie=1-.38*Math.exp(-Math.pow((t-.085)/.036,2))+.10*Math.exp(-Math.pow((t-.085)/.044,2))*Math.cos((t-.085)*250);
    const width=(.15+.080*Math.sin(Math.PI*Math.min(1,t*1.5))+.030*Math.sin(t*TAU*2))*tie*Math.pow(1-t,.37);
    const depth=width*.83;
-   const point=a=>{const groove=1+.062*Math.cos(12*a+3*t)+.035*Math.cos(23*a-2*t);return [mid[0]+ux*width*groove*Math.cos(a),mid[1]+uy*width*groove*Math.cos(a),mid[2]+depth*groove*Math.sin(a)];};
+   const point=a=>{const groove=1+.14*Math.cos(7*a+3*t)+.075*Math.cos(13*a-3*t)+.035*Math.cos(29*a+5*t)+.018*Math.cos(49*a-4*t);return [mid[0]+ux*width*groove*Math.cos(a),mid[1]+uy*width*groove*Math.cos(a),mid[2]+depth*groove*Math.sin(a)];};
    if(r===1){
     const rr=sample(root,N);let best=Infinity;
     for(const dir of [-1,1])for(let k=0;k<N;k++){let e=0;for(let q=0;q<N;q++){const b=point((k+dir*q)*TAU/N);e+=distance(rr[q],b)**2;}if(e<best){best=e;phase=k*TAU/N;orientation=dir;}}
