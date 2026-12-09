@@ -3590,7 +3590,7 @@ function sculptVictoriaTopology(p,idx,neck){
  // remains exactly as in .223; no new changes to the underlying face/neck.
  const crownEdge=a=>{
   const rear=Math.max(0,-Math.cos(a)),front=Math.max(0,Math.cos(a)),side=Math.abs(Math.sin(a));
-  return Math.min(Math.PI*.91,edgeAt(a)+.18*rear*rear+.045*side-.035*front);
+  return Math.min(Math.PI*.91,edgeAt(a)+.14*rear*rear+.045*side-.035*front);
  };
  const crownRad=(a,theta)=>{
   const dx=Math.sin(theta)*Math.sin(a),dy=Math.cos(theta),dz=Math.sin(theta)*Math.cos(a);
@@ -3600,20 +3600,21 @@ function sculptVictoriaTopology(p,idx,neck){
   // The back is not a plane: bulge in depth across the middle of the skull,
   // taper to a soft nape and never inflate the forehead or temples.
   const old=radiusAt(a,Math.min(theta,edgeAt(a)));
-  const oval=1/Math.hypot(dx/.510,dy/.540,dz/(dz>0?.56:.555));
-  const rearWeight=rear*rear*Math.pow(Math.sin(theta),.7);
-  const base=old*(1-rearWeight)+Math.max(oval,fit(a,theta)+.016)*rearWeight;
-  const fullness=.031*rearWeight*Math.sin(Math.PI*t)*Math.sin(Math.PI*t);
+  const oval=1/Math.hypot(dx/.510,dy/.540,dz/(dz>0?.56:.532));
+  const rearWeight=rear*rear*(.35+.65*Math.pow(Math.sin(theta),.55));
+  const rearShape=oval+.012*Math.sin(theta)*Math.sin(theta);
+  const base=old*(1-rearWeight)+rearShape*rearWeight;
+  const fullness=.012*rearWeight*Math.sin(Math.PI*t)*Math.sin(Math.PI*t);
   // Each rear half has curved locks sweeping upward and sideways toward its
   // own tie, instead of parallel vertical flutes across a flat panel.
   const sideSign=Math.sin(a)>=0?1:-1;
-  const flow=a-sideSign*.39*rear*Math.sin(Math.PI*t)+.38*Math.sin(theta*1.45)*Math.sin(a)+.82*theta*front;
+  const flow=a-sideSign*.56*rear*Math.sin(Math.PI*t*.83)+.38*Math.sin(theta*1.45)*Math.sin(a)+.82*theta*front;
   let layers=0;
   for(const [c,w,h] of locks){
-   const d=wrap(flow-c),amp=h*(.54+.78*rear+.25*front);
+   const d=wrap(flow-c),amp=h*(.54+1.17*rear+.25*front);
    layers+=amp*Math.exp(-Math.pow(d/(w*.78),2));
   }
-  const separation=(layers-.009)*Math.pow(Math.sin(theta),.65)*(1-.82*Math.pow(t,9));
+  const separation=(layers-.009)*Math.pow(Math.sin(theta),.65)*(1-.65*Math.pow(t,9));
   const gathered=.021*Math.exp(-Math.pow((Math.abs(dx)-.85)/.17,2)-Math.pow((dy-.25)/.24,2)-Math.pow((dz+.27)/.23,2));
   const part=.008*Math.exp(-Math.pow(wrap(a-Math.PI)/.075,2))*rearWeight*Math.sin(Math.PI*t);
   return base+fullness+separation+gathered-part;
