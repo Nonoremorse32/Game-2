@@ -3586,19 +3586,59 @@ function sculptVictoriaTopology(p,idx,neck){
   const limit=radiusAt(az,theta)-.018;
   if(rad>limit){const q=limit/rad;v[0]=cx+dx*q;v[1]=.39+dy*q;v[2]=-.025+dz*q;}
  }
- const pole=append([cx,.39+radiusAt(0,0),-.025],0);
+ // .224: sculpt only the OUTER crown. All existing head/scalp fairing above
+ // remains exactly as in .223; no new changes to the underlying face/neck.
+ const crownEdge=a=>{
+  const rear=Math.max(0,-Math.cos(a)),front=Math.max(0,Math.cos(a)),side=Math.abs(Math.sin(a));
+  return Math.min(Math.PI*.91,edgeAt(a)+.18*rear*rear+.045*side-.035*front);
+ };
+ const crownRad=(a,theta)=>{
+  const dx=Math.sin(theta)*Math.sin(a),dy=Math.cos(theta),dz=Math.sin(theta)*Math.cos(a);
+  const front=Math.max(0,Math.cos(a)),rear=Math.max(0,-Math.cos(a));
+  const t=Math.min(1,theta/crownEdge(a));
+  // A round occipital profile, blended into the old slim front silhouette.
+  // The back is not a plane: bulge in depth across the middle of the skull,
+  // taper to a soft nape and never inflate the forehead or temples.
+  const old=radiusAt(a,Math.min(theta,edgeAt(a)));
+  const oval=1/Math.hypot(dx/.510,dy/.540,dz/(dz>0?.56:.555));
+  const rearWeight=rear*rear*Math.pow(Math.sin(theta),.7);
+  const base=old*(1-rearWeight)+Math.max(oval,fit(a,theta)+.016)*rearWeight;
+  const fullness=.031*rearWeight*Math.sin(Math.PI*t)*Math.sin(Math.PI*t);
+  // Each rear half has curved locks sweeping upward and sideways toward its
+  // own tie, instead of parallel vertical flutes across a flat panel.
+  const sideSign=Math.sin(a)>=0?1:-1;
+  const flow=a-sideSign*.39*rear*Math.sin(Math.PI*t)+.38*Math.sin(theta*1.45)*Math.sin(a)+.82*theta*front;
+  let layers=0;
+  for(const [c,w,h] of locks){
+   const d=wrap(flow-c),amp=h*(.54+.78*rear+.25*front);
+   layers+=amp*Math.exp(-Math.pow(d/(w*.78),2));
+  }
+  const separation=(layers-.009)*Math.pow(Math.sin(theta),.65)*(1-.82*Math.pow(t,9));
+  const gathered=.021*Math.exp(-Math.pow((Math.abs(dx)-.85)/.17,2)-Math.pow((dy-.25)/.24,2)-Math.pow((dz+.27)/.23,2));
+  const part=.008*Math.exp(-Math.pow(wrap(a-Math.PI)/.075,2))*rearWeight*Math.sin(Math.PI*t);
+  return base+fullness+separation+gathered-part;
+ };
+ const pole=append([cx,.39+crownRad(0,0),-.025],0);
  for(let r=1;r<=rows;r++){
   const t=r/rows,ring=[];
   for(let k=0;k<segments;k++){
-   const a=k*TAU/segments,theta=edgeAt(a)*t,rad=radiusAt(a,theta);
+   const a=k*TAU/segments,theta=crownEdge(a)*t,rad=crownRad(a,theta);
    const dx=Math.sin(theta)*Math.sin(a),dy=Math.cos(theta),dz=Math.sin(theta)*Math.cos(a);
    ring.push(append([cx+rad*dx,.39+rad*dy,-.025+rad*dz],0));
   }
   if(!last){for(let k=0;k<segments;k++)hairFaces.push([pole,ring[k],ring[(k+1)%segments]]);}
   else stitch(hairFaces,last,ring);last=ring;
  }
- const inner=last.map(i=>{const [x,y,z]=verts[i];return append([cx+(x-cx)*.965,y+.008,-.025+(z+.025)*.965],0);});
- stitch(hairFaces,last,inner);cap(hairFaces,inner,0);
+ // Roll the hairline inward along its own radial surface rather than
+ // ending the visible nape on a hard flat edge.
+ let prevEdge=last;
+ for(let r=1;r<=4;r++){
+  const t=r/4,ring=last.map((i,k)=>{const [x,y,z]=verts[i],a=k*TAU/segments,rear=Math.max(0,-Math.cos(a)),f=1-.038*t;
+   return append([cx+(x-cx)*f,y+.018*t*(.4+.6*rear),-.025+(z+.025)*f],0);
+  });
+  stitch(hairFaces,prevEdge,ring);prevEdge=ring;
+ }
+ cap(hairFaces,prevEdge,0);
  // High side ties grow directly out of openings in the crown. Smooth swept
  // cross sections make each tail a broad S-wave with a tapered curling tip.
  for(const [group,sign] of [[1,-1],[4,1]]){
@@ -3627,7 +3667,7 @@ function sculptVictoriaTopology(p,idx,neck){
     const rr=sample(root,N);let best=Infinity;
     for(const dir of [-1,1])for(let k=0;k<N;k++){let e=0;for(let q=0;q<N;q++){const b=point((k+dir*q)*TAU/N);e+=distance(rr[q],b)**2;}if(e<best){best=e;phase=k*TAU/N;orientation=dir;}}
    }
-   const rootSample=sample(root,N),blend=Math.min(1,t/.075),ease=blend*blend*(3-2*blend);
+   const rootSample=sample(root,N),blend=Math.min(1,t/.105),ease=blend*blend*(3-2*blend);
    const ring=Array.from({length:N},(_,q)=>{const v=point(phase+orientation*q*TAU/N);return append(v.map((x,k)=>rootSample[q][k]*(1-ease)+x*ease),group);});
    stitch(hairFaces,prev,ring);prev=ring;
   }
