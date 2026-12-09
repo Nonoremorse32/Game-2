@@ -90,6 +90,9 @@ characters = replaceMarker(characters, "'assets/harley-v2.glb'", `'${harleyV2Pat
 const barbaraHead = await readFile('assets/barbara-head.glb');
 const barbaraHeadPath = 'assets/' + digestName('barbara-head', 'glb', barbaraHead);
 characters = replaceMarker(characters, "'assets/barbara-head.glb'", `'${barbaraHeadPath}'`);
+const victoriaHead = await readFile('assets/victoria-head.glb').catch(e=>{if(e.code==='ENOENT')return null;throw e;});
+const victoriaHeadPath = victoriaHead ? 'assets/' + digestName('victoria-head','glb',victoriaHead) : null;
+if(victoriaHeadPath)characters=replaceMarker(characters,"'assets/victoria-head.glb'",`'${victoriaHeadPath}'`);
 const characterPath = digestName('characters', 'js', characters);
 const motionPath = digestName('motion', 'js', motion);
 let html = replaceMarker(htmlSource, 'src="characters.js"', `src="${characterPath}"`);
@@ -97,7 +100,7 @@ html = replaceMarker(html, 'src="motion.js"', `src="${motionPath}"`);
 html = replaceMarker(html, '<button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button>',
   `<button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud" data-commit="${commit}" data-model="${digest(model)}" data-barbara="${digest(barbaraHead)}">${version}</button>`);
 
-const release = { version, commit, barbaraHeadPath, barbaraHeadSha256: digest(barbaraHead), modelPath, modelSha256: digest(model), harleyV2Path, harleyV2Sha256: digest(harleyV2), ...(ivyPath ? {ivyPath,ivySha256:digest(ivy)} : {}) };
+const release = { version, commit, barbaraHeadPath, barbaraHeadSha256: digest(barbaraHead), modelPath, modelSha256: digest(model), harleyV2Path, harleyV2Sha256: digest(harleyV2), ...(ivyPath ? {ivyPath,ivySha256:digest(ivy)} : {}), ...(victoriaHeadPath ? {victoriaHeadPath,victoriaHeadSha256:digest(victoriaHead)} : {}) };
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist/assets', { recursive: true });
 await Promise.all([
@@ -113,6 +116,7 @@ await Promise.all([
   writeFile('dist/' + harleyV2Path, harleyV2),
   writeFile('dist/' + barbaraHeadPath, barbaraHead),
   ...(ivyPath ? [writeFile('dist/' + ivyPath, ivy)] : []),
+  ...(victoriaHeadPath ? [writeFile('dist/' + victoriaHeadPath, victoriaHead)] : []),
   writeFile('dist/release.json', JSON.stringify(release, null, 2) + '\n'),
   writeFile('dist/_headers', '/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n'),
 ]);

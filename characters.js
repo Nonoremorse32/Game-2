@@ -3399,7 +3399,11 @@ async function restoreVictoria(donor,owner){
   if(!donor||!owner)return;
   victoriaDonor=donor;const token=++victoriaRevision;let asset=null,character=null,url=null;
   try{
-    const head=victoriaHead||await savedPartner('get',null,'victoria-head').catch(()=>null);
+    let head=victoriaHead;
+    if(!head){
+      try{const response=await fetch('assets/victoria-head.glb');if(response.ok){const candidate=await response.arrayBuffer();readRigGLB(candidate);head=candidate;victoriaHead=candidate;}}catch(e){console.info('Bundled Victoria head not present',e.message);}
+    }
+    if(!head)head=await savedPartner('get',null,'victoria-head').catch(()=>null);
     if(token!==victoriaRevision||owner!==activeCharacters)return;
     if(!head){
       victoriaMessage('Select Victoria’s supplied GLB to finish her first-time setup.');
@@ -3417,7 +3421,7 @@ async function restoreVictoria(donor,owner){
     character=instantiateActor(asset,actors[0],'player-',true,false,true,1,true);
     if(!character.joint('Head')||!character.joint('Hand.R')||!character.coverageCount)throw Error('Victoria rig or opaque coverage unavailable');
     owner.replacePlayer(character,asset);character=null;asset=null;
-    victoriaMessage('Victoria ready · stored on this device');statusLine.textContent='Victoria ready';
+    victoriaMessage('Victoria ready');statusLine.textContent='Victoria ready';
   }catch(e){console.warn('Victoria setup failed',e);victoriaMessage('Victoria setup failed: '+e.message);}
   finally{character?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
 }
