@@ -940,7 +940,7 @@ function fixedBaseClothing(mount,actor,prefix,stature,fittedPartner=false){
 function createBackHairCollision(mount,prefix){
   const VK=B.VertexBuffer;
   const meshes=mount.getChildMeshes().filter(m=>m.skeleton&&m.getTotalVertices()>0);
-  const body=meshes.find(m=>/Fitted body skin|Victoria crimson and midnight vampire suit/i.test(m.material?.name||''));
+  const body=meshes.find(m=>/Fitted body skin|Victoria crimson and midnight vampire suit|Victoria original full-detail clay sculpt/i.test(m.material?.name||''));
   if(!body||!['player-','npc-','third-'].includes(prefix))return null;
   function data(mesh){
     const p=mesh.getVerticesData(VK.PositionKind),w=mesh.getVerticesData(VK.MatricesWeightsKind),j=mesh.getVerticesData(VK.MatricesIndicesKind);
@@ -948,8 +948,10 @@ function createBackHairCollision(mount,prefix){
     return {mesh,p:new Float32Array(p),w,j};
   }
   const bd=data(body);if(!bd)return null;
-  const samples=[];
-  for(let i=0;i<bd.p.length/3;i+=2){const y=bd.p[i*3+1];if(y>-.53&&y<.59)samples.push(i);}
+  const hairBoneIds=new Set(body.skeleton.bones.filter(b=>/Hair(?:Mid|Tip)?\.[RL]$/.test(b.name)).map(b=>b.getIndex()));
+ const hairWeight=(d,i)=>{let w=0;for(let k=0;k<4;k++)if(hairBoneIds.has(d.j[i*4+k]))w+=d.w[i*4+k];return w;};
+ const samples=[];
+ for(let i=0;i<bd.p.length/3;i+=2){const y=bd.p[i*3+1];if(y>-.53&&y<.59&&hairWeight(bd,i)<.01)samples.push(i);}
   const hairs=[],bands=24,step=.05,base=-.65;
   const band=(y)=>Math.max(0,Math.min(bands-1,Math.floor((y-base)/step)));
   for(const mesh of meshes){
@@ -959,7 +961,7 @@ function createBackHairCollision(mount,prefix){
     const selected=[];
     for(let i=0;i<d.p.length/3;i++){
       const x=d.p[i*3],y=d.p[i*3+1],z=d.p[i*3+2];
-      if(vic?(i>=15448&&y<.56):(y<.54&&z<.018))selected.push(i);
+      if(vic?(hairWeight(d,i)>.15&&y<.56):(y<.54&&z<.018))selected.push(i);
     }
     if(!selected.length)continue;
     mesh.makeGeometryUnique();
@@ -3454,6 +3456,30 @@ async function importVictoria(file){
     else victoriaMessage('Head selected · waiting for Harley rig');
   }catch(e){victoriaMessage('Chloe import failed: '+e.message);}
 }
+// Cut the donor at the real neck opening, interpolating the original rig weights.
+function cutChloeBody(j,bin,body,y){
+ const dv=new DataView(bin.buffer,bin.byteOffset,bin.byteLength);
+ const read=(id,w)=>{const a=j.accessors[id],v=j.bufferViews[a.bufferView],n={5126:4,5125:4,5123:2,5121:1}[a.componentType],fn={5126:'getFloat32',5125:'getUint32',5123:'getUint16',5121:'getUint8'}[a.componentType];return Array.from({length:a.count},(_,i)=>Array.from({length:w},(_,k)=>dv[fn]((v.byteOffset||0)+(a.byteOffset||0)+i*(v.byteStride||w*n)+k*n,true)));};
+ const pos=read(body.attributes.POSITION,3),ji=read(body.attributes.JOINTS_0,4),jw=read(body.attributes.WEIGHTS_0,4),idx=read(body.indices,1).flat(),faces=[],cache=new Map(),edge=new Map();
+ function split(a,b){
+  const key=a<b?a+':'+b:b+':'+a;if(cache.has(key))return cache.get(key);
+  const t=(y-pos[a][1])/(pos[b][1]-pos[a][1]),v=pos[a].map((x,k)=>x+(pos[b][k]-x)*t),weights=new Map();
+  for(const [i,s] of [[a,1-t],[b,t]])for(let k=0;k<4;k++)weights.set(ji[i][k],(weights.get(ji[i][k])||0)+jw[i][k]*s);
+  const w=[...weights].sort((a,b)=>b[1]-a[1]).slice(0,4);while(w.length<4)w.push([0,0]);const total=w.reduce((s,x)=>s+x[1],0);
+  const n=pos.length;pos.push(v);ji.push(w.map(x=>x[0]));jw.push(w.map(x=>x[1]/total));cache.set(key,n);return n;
+ }
+ const original=pos.length;
+ for(let i=0;i<idx.length;i+=3){
+  const tri=idx.slice(i,i+3),poly=[];
+  for(let k=0;k<3;k++){const a=tri[k],b=tri[(k+1)%3],ka=pos[a][1]<y,kb=pos[b][1]<y;if(ka)poly.push(a);if(ka!==kb)poly.push(split(a,b));}
+  for(let k=1;k<poly.length-1;k++)faces.push(poly[0],poly[k],poly[k+1]);
+  for(let k=0;k<poly.length;k++){const a=poly[k],b=poly[(k+1)%poly.length];if(a>=original&&b>=original){if(edge.has(a))throw Error('Ambiguous body opening');edge.set(a,b);}}
+ }
+ const rim=[],start=edge.keys().next().value;let n=start;
+ do{rim.push(n);n=edge.get(n);if(n===undefined||rim.length>edge.size)throw Error('Open donor rim');}while(n!==start);
+ if(rim.length!==edge.size||rim.length<40)throw Error('Multiple or missing donor neck rims');
+ return {pos,ji,jw,faces,rim};
+}
 function sculptVictoriaTopology(p,idx,neck){
  const verts=[],tag=[],map=new Map(),ids=[];
  for(let i=0;i<p.length/3;i++){const xyz=Array.from(p.slice(i*3,i*3+3)),group=i<15448?0:i<23770?1:i<24348?2:i<24926?3:i<33248?4:i<33826?5:6,key=group+":"+xyz.map(x=>Math.round(x*1e5)).join(",");if(!map.has(key)){map.set(key,verts.length);verts.push(xyz);tag.push(group)}ids.push(map.get(key))}
@@ -3482,7 +3508,7 @@ function sculptVictoriaTopology(p,idx,neck){
   for(let k=0;k<b.length;k++){const candidate=b.slice(k).concat(b.slice(0,k)),sb=sample(candidate,16);let error=0;for(let q=0;q<16;q++)error+=distance(ta[q],sb[q])**2;if(error<best){best=error;chosen=candidate;}}
   b=chosen;const sb=sample(b,n),ca=center(a),cb=center(b);let prev=a;
   for(let r=1;r<=8;r++){const t=r/9,arc=Math.sin(Math.PI*t),ring=[];
-   for(let q=0;q<n;q++){const mid=ca.map((x,k)=>x*(1-t)+cb[k]*t),mix=sa[q].map((x,k)=>x*(1-t)+sb[q][k]*t),ridge=1+arc*(.09+grooves*.035*Math.cos(q*2*Math.PI*12/n+t*.5));const v=mix.map((x,k)=>mid[k]+(x-mid[k])*ridge);v[2]-=bulge*arc;ring.push(append(v,g));}
+   for(let q=0;q<n;q++){const mid=ca.map((x,k)=>x*(1-t)+cb[k]*t),mix=sa[q].map((x,k)=>x*(1-t)+sb[q][k]*t),ridge=1+arc*(.09+grooves*.035*Math.cos(q*2*Math.PI*12/n+t*.5));const v=mix.map((x,k)=>mid[k]+(x-mid[k])*(1+arc*(.025+grooves*.023*Math.cos(q*2*Math.PI*12/n+t*.5))));v[2]-=bulge*arc*(.55+.45*Math.cos(Math.PI*t/2));v[0]+=(cb[0]-ca[0])*.18*arc;ring.push(append(v,g));}
    stitch(f,prev,ring);prev=ring;
   }
   stitch(f,prev,b);
@@ -3497,18 +3523,21 @@ function sculptVictoriaTopology(p,idx,neck){
   const tail=clip(faces[group],([x,y,z])=>-.12-y,group),root=primary(tail,group);
   faces[group]=tail.faces;
   // New curved, fluted skin connects exposed scalp and tail edges.
-  const bridge=[];loft(bridge,scalp,root,group,.095,1);bridges.push(...bridge);
+  const bridge=[];loft(bridge,scalp,root,group,.062,1);bridges.push(...bridge);
  }
  const jaw=clip(h.faces,([x,y,z])=>Math.max(y+.275,Math.abs(x+.026)-.19,z-.19,-.11-z),0),jawRim=primary(jaw,0);
  // .214: align the complete head to the measured donor neck, then sculpt a
  // fresh petite neck. All head and hair vertices retain their relative shape.
  const jc=center(jawRim);
  const headShift=[neck.cx-jc[0]*.34,neck.top+.052-(.535+(jc[1]+.37)*.34),neck.cz-(jc[2]*.34-.018)];
- for(const v of verts){v[0]+=headShift[0]/.34;v[1]+=headShift[1]/.34;v[2]+=headShift[2]/.34;}
- const base=[],segments=96;
- for(let q=0;q<segments;q++){const theta=2*Math.PI*q/segments;base.push(append([(neck.cx+neck.rx*Math.cos(theta))/.34,(neck.y-.535)/.34-.37,(neck.cz+neck.rz*Math.sin(theta)+.018)/.34],7));}
- const signed=l=>l.reduce((s,i,k)=>{const a=verts[i],b=verts[l[(k+1)%l.length]];return s+a[0]*b[2]-a[2]*b[0];},0);
- if(Math.sign(signed(base))===Math.sign(signed(jawRim)))base.reverse();
+ // Sculpt rear crown and side roots without moving the face-facing vertices.
+ const ss=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
+ let crownMoved=0;
+ for(let i=0;i<verts.length;i++){const v=verts[i];if(tag[i]===0){const [x,y,z]=v;
+ const fall=ss((-z-.19)/.22)*ss((y+.09)/.24)*ss((.65-y)/.25),sides=ss((Math.abs(x+.026)-.055)/.23);
+ if(fall>0){v[2]-=fall*(.045+.028*sides);v[1]+=fall*.025;v[0]+=(x+.026)*fall*.045;crownMoved++;}
+ }v[0]+=headShift[0]/.34;v[1]+=headShift[1]/.34;v[2]+=headShift[2]/.34;}
+ const base=neck.rim.map(v=>append([v[0]/.34,(v[1]-.535)/.34-.37,(v[2]+.018)/.34],7));
  // A neck-specific loft: taper the measured jaw rim into a smooth,
  // cylindrical throat with a petite waist and a gentle flare at its base.
  const a=jawRim,n=96,sa=sample(a,n);
@@ -3518,7 +3547,7 @@ function sculptVictoriaTopology(p,idx,neck){
  for(let r=1;r<=10;r++){
   const t=r/11,ring=[],blend=Math.min(1,t/.46),e=blend*blend*(3-2*blend);
   // Below the jaw, use the actual oval at the body opening, not an elongated jaw silhouette.
-  const waist=1-.16*Math.sin(Math.PI*t);
+  const waist=1-.24*Math.sin(Math.PI*t);
   for(let q=0;q<n;q++){
    const from=sa[q],to=sb[q],cx=cb[0],cz=cb[2];
    const targetX=cx+(to[0]-cx)*waist,targetZ=cz+(to[2]-cz)*waist;
@@ -3526,13 +3555,14 @@ function sculptVictoriaTopology(p,idx,neck){
   }
   stitch(jaw.faces,previous,ring);previous=ring;
  }
- stitch(jaw.faces,previous,b);cap(jaw.faces,[...b].reverse(),7);
+ stitch(jaw.faces,previous,b); // Leave the actual donor rim open for the weld.
  faces[0]=jaw.faces;
  const all=faces.flat().concat(bridges),used=new Map(),positions=[],groups=[],indices=[];
  for(const tri of all)for(const old of tri){if(!used.has(old)){used.set(old,groups.length);positions.push(...verts[old]);groups.push(tag[old]);}indices.push(used.get(old));}
  const edgeCounts=new Map();for(let i=0;i<indices.length;i+=3){for(let k=0;k<3;k++){const a=indices[i+k],b=indices[i+(k+1)%3],key=a<b?a+":"+b:b+":"+a;edgeCounts.set(key,(edgeCounts.get(key)||0)+1);}}
- if(positions.some(v=>!Number.isFinite(v))||indices.some(i=>i>=groups.length)||[...edgeCounts.values()].some(n=>n!==2))throw Error("Invalid sculpt geometry");
- return {positions:new Float32Array(positions),indices:new Uint32Array(indices),groups,headShift};
+ const seam=base.map(i=>used.get(i)),seamEdges=new Set(seam.map((a,k)=>{const b=seam[(k+1)%seam.length];return a<b?a+":"+b:b+":"+a;}));
+ if(positions.some(v=>!Number.isFinite(v))||indices.some(i=>i>=groups.length)||[...edgeCounts].some(([k,n])=>n!==(seamEdges.has(k)?1:2)))throw Error("Invalid sculpt geometry");
+ return {positions:new Float32Array(positions),indices:new Uint32Array(indices),groups,headShift,seam,crownMoved};
 }
 function buildVictoriaRig(donor,head){
   const {json:j,bin}=readRigGLB(donor),raw=readRigGLB(head);
@@ -3572,7 +3602,9 @@ function buildVictoriaRig(donor,head){
   const xb=rim.length>4?bounds(0):[-.073,.051],zb=rim.length>4?bounds(2):[-.088,.030];
   const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
   const neck={cx:(xb[0]+xb[1])/2,cz:(zb[0]+zb[1])/2,rx:clamp((xb[1]-xb[0])*.5,.038,.065),rz:clamp((zb[1]-zb[0])*.5,.036,.058),top:Number.isFinite(top)?top:.543,y:Number.isFinite(top)?top-.008:.535};
-  const sculpt=approvedLayout?sculptVictoriaTopology(p,idx,neck):{positions:p,indices:idx,groups:Array(p.length/3).fill(0)};
+  if(!approvedLayout)throw Error('Chloe approved sculpt required for welded neck');
+ const donorCut=cutChloeBody(j,bin,body,neck.y);neck.rim=donorCut.rim.map(i=>donorCut.pos[i]);
+ const sculpt=sculptVictoriaTopology(p,idx,neck);
   const P=new Float32Array(sculpt.positions.length),C=new Float32Array(sculpt.groups.length*4);
   const weights=new Float32Array(sculpt.groups.length*4),joints=new Uint16Array(weights.length);
   for(let v=0;v<sculpt.groups.length;v++){
@@ -3590,7 +3622,15 @@ function buildVictoriaRig(donor,head){
     }
     joints[v*4]=a;joints[v*4+1]=b;weights[v*4]=1-t;weights[v*4+1]=t;
   }
-  const pos=P,colors=C,indices=new Uint32Array(sculpt.indices),normals=new Float32Array(pos.length);
+  // Shared indices along the seam; no overlapping cap or duplicated ring.
+ const pp=donorCut.pos.flat(),jj=donorCut.ji.flat(),ww=donorCut.jw.flat(),cc=Array.from({length:donorCut.pos.length},()=>[.70,.70,.70,1]).flat(),remap=new Map(sculpt.seam.map((i,k)=>[i,donorCut.rim[k]]));
+ for(let i=0;i<sculpt.groups.length;i++){if(remap.has(i))continue;remap.set(i,pp.length/3);pp.push(...P.slice(i*3,i*3+3));jj.push(...joints.slice(i*4,i*4+4));ww.push(...weights.slice(i*4,i*4+4));cc.push(...C.slice(i*4,i*4+4));}
+ const merged=donorCut.faces.concat(Array.from(sculpt.indices,i=>remap.get(i))),usedIds=new Map(),posList=[],jointList=[],weightList=[],colorList=[];
+ const compact=merged.map(i=>{if(!usedIds.has(i)){usedIds.set(i,posList.length/3);posList.push(...pp.slice(i*3,i*3+3));jointList.push(...jj.slice(i*4,i*4+4));weightList.push(...ww.slice(i*4,i*4+4));colorList.push(...cc.slice(i*4,i*4+4));}return usedIds.get(i);});
+ const pos=new Float32Array(posList),colors=new Float32Array(colorList),indices=new Uint32Array(compact),normals=new Float32Array(pos.length),mergedJoints=new Uint16Array(jointList),mergedWeights=new Float32Array(weightList);
+ const seamIds=new Set(donorCut.rim.map(i=>usedIds.get(i))),seamCounts=new Map();
+ for(let i=0;i<indices.length;i+=3)for(let k=0;k<3;k++){const a=indices[i+k],b=indices[i+(k+1)%3];if(seamIds.has(a)&&seamIds.has(b)){const key=a<b?a+':'+b:b+':'+a;seamCounts.set(key,(seamCounts.get(key)||0)+1);}}
+ if(seamCounts.size!==seamIds.size||[...seamCounts.values()].some(n=>n!==2))throw Error('Neck weld validation failed');
   B.VertexData.ComputeNormals(pos,indices,normals);
   const chunks=[{at:0,bytes:bin}];let end=bin.length;
   function add(array,type,componentType,width,bounds=false){
@@ -3638,9 +3678,9 @@ function buildVictoriaRig(donor,head){
   const costumeColors=new Float32Array(pa.count*4);
   for(let i=0;i<pa.count;i++)costumeColors.set([.70,.70,.70,1],i*4);
   clothes.attributes.COLOR_0=add(costumeColors,'VEC4',5126,4);delete clothes.targets;
-  j.meshes[0].primitives=[clothes,{attributes:{POSITION:add(pos,'VEC3',5126,3,true),NORMAL:add(normals,'VEC3',5126,3),COLOR_0:add(colors,'VEC4',5126,4),JOINTS_0:add(joints,'VEC4',5123,4),WEIGHTS_0:add(weights,'VEC4',5126,4)},indices:add(indices,'SCALAR',5125,1),material:face}];
+  j.meshes[0].primitives=[{attributes:{POSITION:add(pos,'VEC3',5126,3,true),NORMAL:add(normals,'VEC3',5126,3),COLOR_0:add(colors,'VEC4',5126,4),JOINTS_0:add(mergedJoints,'VEC4',5123,4),WEIGHTS_0:add(mergedWeights,'VEC4',5126,4)},indices:add(indices,'SCALAR',5125,1),material:face}];
   delete j.meshes[0].weights;
-  j.extras={...j.extras,victoria:true,chloeNeck214:{headShift:sculpt.headShift||null,neckBase:neck.y,bodyTop:neck.top,neckVertices:sculpt.groups.filter(g=>g===7).length}};
+  j.extras={...j.extras,victoria:true,chloeNeck214:{headShift:sculpt.headShift||null,neckBase:neck.y,bodyTop:neck.top,neckVertices:sculpt.groups.filter(g=>g===7).length,weldedRim:seamIds.size,crownMoved:sculpt.crownMoved,mergedVertices:pos.length/3}};
   const bytes=new Uint8Array(end);for(const item of chunks)bytes.set(item.bytes,item.at);
   j.buffers[0].byteLength=end;return encodeRigGLB(j,bytes).buffer;
 }
