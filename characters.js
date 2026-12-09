@@ -2417,8 +2417,30 @@ function smoothHarleyTorso(buffer){
   }
   a.min=[Infinity,Infinity,Infinity];a.max=[-Infinity,-Infinity,-Infinity];
   for(let i=0;i<a.count;i++)for(let k=0;k<3;k++){const x=P.get(i,k);a.min[k]=Math.min(a.min[k],x);a.max[k]=Math.max(a.max[k],x);}
-  globalThis.game2HarleyFormReport={vertices:moved.size,maxDisplacement,regionCounts,pelvicCounts,broadCounts,pinnedRims:pinned.size,unsafeTriangles:faces.filter(unsafe).length,reconstructionCounts194,reconstructedVertices194,maxReconstruction194,maxHipWidthDelta194,thighVertices195,maxThighShift195,thighWeights195};
-  console.info('Harley anatomy 195',globalThis.game2HarleyFormReport);
+  // .196: faint warm tint on the lower abdomen and outer upper thighs only.
+  // Keep the central pelvis, inner thighs, geometry and costume unchanged.
+  const ca196=j.accessors[p.attributes.COLOR_0];
+  let tintVertices196=0;
+  if(ca196?.componentType===5126&&ca196.type==='VEC3'&&ca196.count===a.count&&!ca196.sparse){
+    const C196=reader(ca196,3);
+    for(let i=0;i<unique.length;i++){
+      const [x,y,z]=cur[i],side=Math.abs(x+.008);
+      const abdomen=band(y,.13,.24,.045)*smooth((.14-side)/.055)*smooth((z-.045)/.05)*influence(i,/^Spine/);
+      const outerThigh=band(y,-.39,-.18,.055)*band(side,.145,.26,.04)*influence(i,/^Thigh/);
+      const weight=.055*Math.max(abdomen,outerThigh);
+      if(weight<.0005)continue;
+      for(const v of members[i]){
+        const red=C196.get(v,0),green=C196.get(v,1),blue=C196.get(v,2);
+        C196.set(v,0,Math.min(1,red+(1-red)*weight*.45));
+        C196.set(v,1,Math.max(0,green*(1-weight*.70)));
+        C196.set(v,2,Math.max(0,Math.min(1,blue+(red-blue)*weight*.15)));
+        tintVertices196++;
+      }
+    }
+  }
+  console.info('Harley subtle skin warmth 196',{tintVertices196});
+  globalThis.game2HarleyFormReport={vertices:moved.size,maxDisplacement,regionCounts,pelvicCounts,broadCounts,pinnedRims:pinned.size,unsafeTriangles:faces.filter(unsafe).length,reconstructionCounts194,reconstructedVertices194,maxReconstruction194,maxHipWidthDelta194,thighVertices195,maxThighShift195,thighWeights195,tintVertices196};
+  console.info('Harley anatomy 196',globalThis.game2HarleyFormReport);
   return encodeRigGLB(j,bin).buffer;
 }
 let harleyCandidateToken=0;
