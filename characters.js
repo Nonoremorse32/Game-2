@@ -3386,9 +3386,22 @@ function buildVictoriaRig(donor,head){
     return j.accessors.push(a)-1;
   }
   const face=j.materials.push({name:'Victoria opaque painted head',doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],metallicFactor:0,roughnessFactor:.75}})-1;
-  const suit=j.materials.push({name:'Victoria opaque base suit',doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[.055,.065,.085,1],metallicFactor:0,roughnessFactor:.95}})-1;
+  const suit=j.materials.push({name:'Victoria crimson and midnight vampire suit',doubleSided:true,alphaMode:'OPAQUE',pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],metallicFactor:0,roughnessFactor:.88}})-1;
   const clothes={...body,attributes:{...body.attributes},material:suit};
-  delete clothes.attributes.COLOR_0;delete clothes.targets;
+  // Permanent opaque costume; vertex colors supply the crimson collar and decorative trim.
+  const pa=j.accessors[body.attributes.POSITION],pv=j.bufferViews[pa.bufferView],view=new DataView(bin.buffer,bin.byteOffset,bin.byteLength);
+  const costumeColors=new Float32Array(pa.count*4);
+  for(let i=0;i<pa.count;i++){
+    const at=(pv.byteOffset||0)+(pa.byteOffset||0)+i*(pv.byteStride||12);
+    const x=view.getFloat32(at,true),y=view.getFloat32(at+4,true),z=view.getFloat32(at+8,true);
+    const ax=Math.abs(x+.012);
+    const collar=y>.365&&y<.48&&ax<.23&&z>-.09;
+    const trim=y>.245&&y<.365&&z>.018&&Math.abs(ax-(.06+(y-.245)*.34))<.012;
+    const cuffs=ax>.42&&y>-.12&&y<.31;
+    const tone=collar?[.36,.018,.035]:trim||cuffs?[.19,.009,.023]:[.025,.029,.047];
+    costumeColors.set([...tone,1],i*4);
+  }
+  clothes.attributes.COLOR_0=add(costumeColors,'VEC4',5126,4);delete clothes.targets;
   j.meshes[0].primitives=[clothes,{attributes:{POSITION:add(pos,'VEC3',5126,3,true),NORMAL:add(normals,'VEC3',5126,3),COLOR_0:add(colors,'VEC4',5126,4),JOINTS_0:add(joints,'VEC4',5123,4),WEIGHTS_0:add(weights,'VEC4',5126,4)},indices:add(indices,'SCALAR',5125,1),material:face}];
   delete j.meshes[0].weights;
   j.extras={...j.extras,victoria:true};
