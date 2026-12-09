@@ -61,6 +61,7 @@ def review(url, output, release):
             assert all(n > 0 for n in anatomy["regionCounts"].values()), anatomy
             assert all(n > 0 for n in anatomy["pelvicCounts"].values()), anatomy
             assert all(n > 0 for n in anatomy["broadCounts"].values()), anatomy
+            assert all(n > 0 for n in anatomy["torsoCounts"].values()), anatomy
             print("Harley anatomy geometry:", anatomy, flush=True)
             clothing = page.evaluate("""() => {
               const protect=document.getElementById('clothing-protection'),test=document.getElementById('model-test-mode');
