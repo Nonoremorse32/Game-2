@@ -183,6 +183,8 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expre
       for (const h of hair) {
         h.segments.forEach(({angle, speed}, j) => {
           const {stiffness, damping, gain, pitch, twist, outward, inward} = tailTuning[j];
+          const victoriaTail=prefix==='player-'&&actor.metadata?.victoria===true;
+          const springGain=victoriaTail?[.68,.93,1.12][j]:1;
           const phase = hairPhase + h.phase - .59*j;
           const swing = Math.sin(phase);
           const footfall = Math.cos(2*phase-.34);
@@ -203,7 +205,7 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expre
           // bending and settle after the ties have already slowed down.
           for (const [axis, target, min, max] of motion) {
             for (let i=0; i<steps; i++) {
-              speed[axis] += (stiffness*(target-angle[axis])-damping*speed[axis])*step;
+              speed[axis] += (stiffness*(target*springGain-angle[axis])-damping*speed[axis])*step;
               const next = angle[axis]+speed[axis]*step;
               angle[axis] = clamp(next, min, max);
               if (next !== angle[axis]) speed[axis] *= -.18;
@@ -947,7 +949,7 @@ function createBackHairCollision(mount,prefix){
   }
   const bd=data(body);if(!bd)return null;
   const samples=[];
-  for(let i=0;i<bd.p.length/3;i+=3){const y=bd.p[i*3+1];if(y>-.44&&y<.565)samples.push(i);}
+  for(let i=0;i<bd.p.length/3;i+=2){const y=bd.p[i*3+1];if(y>-.53&&y<.59)samples.push(i);}
   const hairs=[],bands=24,step=.05,base=-.65;
   const band=(y)=>Math.max(0,Math.min(bands-1,Math.floor((y-base)/step)));
   for(const mesh of meshes){
@@ -1020,7 +1022,7 @@ function createBackHairCollision(mount,prefix){
                 y=q[0]*r[1]+q[1]*r[5]+q[2]*r[9]+r[13],
                 z=q[0]*r[2]+q[1]*r[6]+q[2]*r[10]+r[14];
           const surface=envelope(x,y);if(!Number.isFinite(surface))continue;
-          const depth=Math.max(0,z-surface+.022),k=i*3;
+          const depth=Math.max(0,z-surface+.029),k=i*3;
           if(depth<=0)continue;
           const group=(d.p[k]<0?0:bands)+band(d.p[k+1]);
           d.push[group]=Math.max(d.push[group],depth);contacts++;
@@ -1030,7 +1032,8 @@ function createBackHairCollision(mount,prefix){
           let depth=d.push[side+b];
           for(let t=-2;t<=2;t++)if(b+t>=0&&b+t<bands)depth=Math.max(depth,d.push[side+b+t]*(1-.27*Math.abs(t)));
           // Keep the hair ties and scalp pinned; release the loose length below the nape.
-          const fade=Math.max(0,Math.min(1,(.56-d.p[k+1])/.075));
+          const f=Math.max(0,Math.min(1,(.56-d.p[k+1])/.095));
+          const fade=f*f*(3-2*f);
           if(depth*fade<.0001)continue;
           skin(d,i,mat);
           const delta=-depth*fade,dx=inv[8]*delta,dy=inv[9]*delta,dz=inv[10]*delta;
@@ -3480,16 +3483,18 @@ function buildVictoriaRig(donor,head){
     if(approvedLayout&&v<15448){
       // Fold the old dangling side locks up into the nape. Smooth falloffs
       // retain the closed original surface rather than cutting holes in it.
-      const legacy=smooth((-.075-y)/.23)*smooth((ax-.19)/.14)*smooth((.13-z)/.22);
-      yy+=.27*legacy;xx+=( -.026-x)*.22*legacy;zz-=.055*legacy;
+      const legacy=smooth((-.055-y)/.22)*smooth((ax-.185)/.13)*smooth((.13-z)/.22);
+      // Retract the old shoulder locks into the nape instead of leaving a second hanging silhouette.
+      yy+=.35*legacy;xx+=( -.026-x)*.32*legacy;zz-=.075*legacy;
     }else if(approvedLayout){
       // Extend the loose roots into the existing scalp; keep the actual
       // silhouette and length of the lower tails and their decorative bands.
       const root=smooth((y+.55)/.49);
       const center=sideOf(v)==='R'?-.29:.238;
-      yy+=.24*root;xx+=(center-x)*.17*root;zz-=.075*root;
+      yy+=.27*root;xx+=(center-x)*.23*root;zz-=.058*root;
+      // A subtle taper at the crown connects the new tail to the existing hair mass.
       const strand=Math.sin(72*(x-center)+11*y)*Math.cos(9*y);
-      zz+=.004*strand*root*(1-root);
+      zz+=.005*strand*root*(1-root);
     }
     P[i]=xx*.34;P[i+1]=.535+(yy+.37)*.34;P[i+2]=zz*.34-.018;
     C.set([.76,.73,.69,1],v*4);
@@ -3509,7 +3514,7 @@ function buildVictoriaRig(donor,head){
       const [root,mid,tip]=chains[sideOf(v)];
       // Anchor the attachment to the head, then progressively transfer
       // the loose hair to the three existing independent spring joints.
-      if(y>-.52){a=joint;b=root;t=smooth((-.12-y)/.40);}
+      if(y>-.52){a=joint;b=root;t=smooth((-.25-y)/.27);}
       else if(y> -1.14){a=root;b=mid;t=smooth((-.52-y)/.62);}
       else {a=mid;b=tip;t=smooth((-1.14-y)/.55);}
     }
@@ -3556,12 +3561,12 @@ function buildVictoriaRig(donor,head){
   const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
   const cx=(xb[0]+xb[1])/2,cz=(zb[0]+zb[1])/2;
   const rx=clamp((xb[1]-xb[0])*.5,.038,.09),rz=clamp((zb[1]-zb[0])*.5,.036,.075);
-  const y0=Number.isFinite(top)?top-.027:.515,y1=.665;
+  const y0=Number.isFinite(top)?Math.min(top-.034,.62):.515,y1=Math.max(.665,y0+.075);
   const np=[],nc=[],nj=[],nw=[],ni=[],segments=40,rings=10;
   for(let ring=0;ring<=rings;ring++){
     const t=ring/rings,h=smooth(t),y=y0+(y1-y0)*t;
-    const rX=rx*(1-.13*Math.sin(Math.PI*t))*(1-.08*h);
-    const rZ=rz*(1-.12*Math.sin(Math.PI*t));
+    const rX=rx*(1-.10*Math.sin(Math.PI*t))*(1-.06*h);
+    const rZ=rz*(1-.09*Math.sin(Math.PI*t));
     const x0=cx*(1-h)-.009*h,z0=cz*(1-h)-.025*h;
     for(let k=0;k<segments;k++){
       const angle=2*Math.PI*k/segments;

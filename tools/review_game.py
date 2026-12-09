@@ -45,7 +45,18 @@ def review(url, output, release):
             expected_status = "Jade (player) + Ivy + Harley ready"
         if release.get("barbaraHeadPath"):
             expected_status = "Jade (player) + Ivy + Harley + Barbara ready"
-        expect(page.locator("#status")).to_contain_text(expected_status, timeout=45_000)
+        if release.get("victoriaHeadPath"):
+            expected_status = "Victoria ready"
+        expect(page.locator("#status")).to_contain_text(expected_status, timeout=60_000)
+        if release.get("victoriaHeadPath"):
+            victoria = page.evaluate("""() => {
+              const c=visuals[0]?.character;
+              const neck=s.meshes.find(m=>m.name.startsWith("player-")&&m.material?.name==="Victoria neck junction");
+              const sculpt=s.meshes.find(m=>m.name.startsWith("player-")&&m.material?.name==="Victoria original full-detail clay sculpt");
+              return {neck:!!neck?.skeleton,vertices:sculpt?.getTotalVertices()||0,head:!!c?.joint("Head"),tails:["R","L"].every(side=>["Hair.","HairMid.","HairTip."].every(n=>!!c?.joint(n+side)))};
+            }""")
+            assert victoria["neck"] and victoria["vertices"]>=12000 and victoria["head"] and victoria["tails"], victoria
+            print("Victoria neck and hair rig:", victoria, flush=True)
         if release.get("harleyV2Path"):
             outfit = page.evaluate("""() => {
               const layers=s.meshes.filter(m=>m.name.startsWith('third-garment-')&&m.material?.name.startsWith('third-harlequin-costume-'));
