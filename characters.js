@@ -3547,15 +3547,15 @@ function sculptVictoriaTopology(p,idx,neck){
  // max-per-bin field copied small bumps and made a corrugated crown.
  const radii=Array.from({length:segments},()=>new Float32Array(64));
  for(let k=0;k<segments;k++)for(let r=0;r<64;r++){
-  let m=.60;for(let j=-7;j<=7;j++)for(let q=-3;q<=3;q++)if(r+q>=0&&r+q<64)m=Math.max(m,envelope[(k+j+segments)%segments][r+q]);radii[k][r]=m;
+  let m=.48;for(let j=-4;j<=4;j++)for(let q=-2;q<=2;q++)if(r+q>=0&&r+q<64)m=Math.max(m,envelope[(k+j+segments)%segments][r+q]);radii[k][r]=m;
  }
  const smoothR=Array.from({length:segments},()=>new Float32Array(64));
  for(let k=0;k<segments;k++)for(let r=0;r<64;r++){
-  let total=0,w=0;for(let j=-12;j<=12;j+=2)for(let q=-4;q<=4;q++){const t=Math.max(0,Math.min(63,r+q)),weight=Math.exp(-j*j/65-q*q/7);total+=weight*radii[(k+j+segments)%segments][t];w+=weight;}smoothR[k][r]=total/w;
+  let total=0,w=0;for(let j=-8;j<=8;j+=2)for(let q=-3;q<=3;q++){const t=Math.max(0,Math.min(63,r+q)),weight=Math.exp(-j*j/36-q*q/4);total+=weight*radii[(k+j+segments)%segments][t];w+=weight;}smoothR[k][r]=total/w;
  }
  const shellRadius=(a,theta)=>{const v=((a+TAU)%TAU)/TAU*segments,k=Math.floor(v),f=v-k,y=Math.min(62.999,theta/Math.PI*64),r=Math.floor(y),t=y-r;return (smoothR[k][r]*(1-t)+smoothR[k][r+1]*t)*(1-f)+(smoothR[(k+1)%segments][r]*(1-t)+smoothR[(k+1)%segments][r+1]*t)*f;};
  let hairFaces=[],last=null;
- const pole=append([cx,1.035,-.025],0);
+ const pole=append([cx,.943,-.025],0);
  for(let r=1;r<=rows;r++){
   const t=r/rows,ring=[];
   for(let k=0;k<segments;k++){
@@ -3564,19 +3564,21 @@ function sculptVictoriaTopology(p,idx,neck){
    const signed=a>Math.PI?a-TAU:a;
    const sweep=.075*Math.sin(a)*f;
    // Broad asymmetric side-swept fringe, with individually tapered ends.
-   const dips=[[-.72,.080,.16],[-.36,.115,.15],[.08,.135,.17],[.40,.088,.16],[.72,.057,.14]];
+   const dips=[[-.82,.095,.105],[-.46,.125,.12],[-.10,.16,.13],[.27,.11,.12],[.64,.075,.10]];
    let bang=0;for(const [c,d,w] of dips)bang-=d*Math.exp(-Math.pow((signed-c)/w,2));
-   const edgeY=.15+.43*f-.22*rear-.10*side+sweep+bang*f;
+   const edgeY=.25+.40*f-.31*rear-.065*side+sweep+bang*f+.028*Math.sin(3*a+.7)*side;
    const theta=Math.acos(Math.max(-.95,Math.min(.95,(edgeY-.39)/.575)))*t;
    // Locks travel from the part towards the sides and nape, changing width
    // and direction instead of repeating a constant pitch.
    const flow=a+.30*Math.sin(theta*1.7)*Math.sin(a)+.30*theta*f+.075*Math.sin(3*a+theta);
    const lock=.5+.5*Math.cos(9*flow+.7*Math.sin(2*flow+theta));
-   const broad=.027*Math.pow(lock,2.0)-.009+.012*Math.cos(17*flow-1.3*theta);
+   const broad=.018*Math.pow(lock,2.5)-.006+.007*Math.cos(17*flow-1.3*theta);
    const fine=.0035*Math.cos(39*flow+2.2*theta)+.0018*Math.cos(77*flow-1.5*theta);
    const relief=(broad+fine)*Math.pow(Math.sin(theta),.9);
-   const baseRad=Math.max(.633,shellRadius(a,theta)+.050);
-   const rad=baseRad+relief;
+   const v=((a+TAU)%TAU)/TAU*segments,ri=Math.min(63,Math.floor(theta/Math.PI*64));
+   let exact=0;for(let j=-1;j<=1;j++)for(let q=-1;q<=1;q++)if(ri+q>=0&&ri+q<64)exact=Math.max(exact,envelope[(Math.floor(v)+j+segments)%segments][ri+q]);
+   const baseRad=Math.max(.50,shellRadius(a,theta)+.018,exact+.012);
+   const rad=Math.max(exact+.009,baseRad+relief*(.75+.25*f));
    const X=cx+rad*Math.sin(theta)*Math.sin(a);
    const Y=.39+rad*Math.cos(theta);
    const Z=-.025+rad*Math.sin(theta)*Math.cos(a);
@@ -3590,10 +3592,10 @@ function sculptVictoriaTopology(p,idx,neck){
  // High side ties grow directly out of openings in the crown. Smooth swept
  // cross sections make each tail a broad S-wave with a tapered curling tip.
  for(const [group,sign] of [[1,-1],[4,1]]){
-  const target=[cx+sign*.59,.55,-.15];
+  const target=[cx+sign*.54,.55,-.15];
   const hole=clip(hairFaces,([x,y,z])=>Math.hypot((x-target[0])/.19,(y-target[1])/.145,(z-target[2])/.17)-1,0);
   const root=primary(hole,0);hairFaces=hole.faces;
-  const origin=center(root),N=144,R=112;
+  const rootCenter=center(root),origin=[cx+sign*.59,rootCenter[1],rootCenter[2]],N=144,R=112;
   let prev=root;
   const path=t=>{
    const reach=.23*(1-Math.exp(-t*14))+.105*Math.sin(t*TAU*1.25)+.145*Math.pow(t,6);
@@ -3653,18 +3655,24 @@ function sculptVictoriaTopology(p,idx,neck){
  const base=neck.rim.map(v=>append([v[0]/.34,(v[1]-.535)/.34-.37,(v[2]+.018)/.34],7));
  // A neck-specific loft: taper the measured jaw rim into a smooth,
  // cylindrical throat with a petite waist and a gentle flare at its base.
- const a=jawRim,n=96,sa=sample(a,n);
+ const a=jawRim,n=128,sa=sample(a,n);
  let b=[...base].reverse(),best=Infinity,chosen=b;
  for(let k=0;k<b.length;k++){const candidate=b.slice(k).concat(b.slice(0,k)),sb=sample(candidate,n);let error=0;for(let q=0;q<n;q++)error+=(sa[q][0]-sb[q][0])**2+(sa[q][2]-sb[q][2])**2;if(error<best){best=error;chosen=candidate;}}
  b=chosen;const sb=sample(b,n),cb=center(b);let previous=a;
- for(let r=1;r<=10;r++){
-  const t=r/11,ring=[],blend=Math.min(1,t/.46),e=blend*blend*(3-2*blend);
-  // Below the jaw, use the actual oval at the body opening, not an elongated jaw silhouette.
-  const waist=1-.24*Math.sin(Math.PI*t);
+ // Sculpt a longer smooth transition with a shallow throat plane, paired
+ // side contours and a broad base flare; exact jaw and donor rim preserved.
+ const ac=center(a),baseX=sb.reduce((sum,v)=>sum+Math.abs(v[0]-cb[0]),0)/n,baseZ=sb.reduce((sum,v)=>sum+Math.abs(v[2]-cb[2]),0)/n;
+ for(let r=1;r<=22;r++){
+  const t=r/23,ring=[],ease=t*t*(3-2*t),upper=ss(t/.39),lower=ss((t-.63)/.37);
+  const waist=1-.16*Math.pow(Math.sin(Math.PI*t),1.6);
   for(let q=0;q<n;q++){
-   const from=sa[q],to=sb[q],cx=cb[0],cz=cb[2];
-   const targetX=cx+(to[0]-cx)*waist,targetZ=cz+(to[2]-cz)*waist;
-   ring.push(append([from[0]*(1-e)+targetX*e,from[1]*(1-t)+to[1]*t,from[2]*(1-e)+targetZ*e],7));
+   const from=sa[q],to=sb[q],cx=ac[0]*(1-ease)+cb[0]*ease,cz=ac[2]*(1-ease)+cb[2]*ease;
+   const ox=to[0]-cb[0],oz=to[2]-cb[2],angle=Math.atan2(ox/(baseX||1),oz/(baseZ||1));
+   const midX=cx+ox*waist*(.95+.025*Math.cos(2*angle)),midZ=cz+oz*waist-.012*Math.sin(Math.PI*t)*Math.max(0,Math.cos(angle));
+   const x=(from[0]*(1-upper)+midX*upper)*(1-lower)+to[0]*lower;
+   const z=(from[2]*(1-upper)+midZ*upper)*(1-lower)+to[2]*lower;
+   const y=from[1]*(1-t)+to[1]*t;
+   ring.push(append([x,y,z],7));
   }
   stitch(jaw.faces,previous,ring);previous=ring;
  }
