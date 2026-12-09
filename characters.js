@@ -3701,7 +3701,8 @@ function sculptVictoriaTopology(p,idx,neck){
  // .214: align the complete head to the measured donor neck, then sculpt a
  // fresh petite neck. All head and hair vertices retain their relative shape.
  const jc=center(jawRim);
- const headShift=[neck.cx-jc[0]*.34,neck.y+.045-(.535+(jc[1]+.37)*.34),neck.cz-(jc[2]*.34-.018)];
+ // Seat the jaw directly on the intact Harley neck, with a small overlap.
+ const headShift=[neck.cx-jc[0]*.34,neck.top-.004-(.535+(jc[1]+.37)*.34),neck.cz-(jc[2]*.34-.018)];
  // Sculpt rear crown and side roots without moving the face-facing vertices.
  const ss=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
  let crownMoved=0;
@@ -3903,7 +3904,7 @@ function buildVictoriaRig(donor,head){
   const duplicateHarleyBody={...body,attributes:{...body.attributes}};
   j.meshes[0].primitives=[duplicateHarleyBody,{attributes:{POSITION:add(pos,'VEC3',5126,3,true),NORMAL:add(normals,'VEC3',5126,3),COLOR_0:add(colors,'VEC4',5126,4),TEXCOORD_0:add(new Float32Array(uvList),'VEC2',5126,2),JOINTS_0:add(mergedJoints,'VEC4',5123,4),WEIGHTS_0:add(mergedWeights,'VEC4',5126,4)},indices:add(indices,'SCALAR',5125,1),material:face}];
   delete j.meshes[0].weights;
-  j.extras={...j.extras,victoria:true,chloeBody235:{source:'Complete uncut Harley donor body and neck; separate Chloe head; no generated neck bridge',customNeckVertices:0,headShift:sculpt.headShift||null,neckBase:neck.y,bodyTop:neck.top,neckVertices:sculpt.groups.filter(g=>g===7).length,weldedRim:seamIds.size,crownMoved:sculpt.crownMoved,mergedVertices:pos.length/3}};
+  j.extras={...j.extras,victoria:true,chloeBody236:{source:'Complete uncut Harley donor body and neck; separate Chloe head; no generated neck bridge',customNeckVertices:0,headShift:sculpt.headShift||null,neckBase:neck.y,bodyTop:neck.top,neckVertices:sculpt.groups.filter(g=>g===7).length,weldedRim:seamIds.size,crownMoved:sculpt.crownMoved,mergedVertices:pos.length/3}};
   const bytes=new Uint8Array(end);for(const item of chunks)bytes.set(item.bytes,item.at);
   j.buffers[0].byteLength=end;return encodeRigGLB(j,bytes).buffer;
 }
