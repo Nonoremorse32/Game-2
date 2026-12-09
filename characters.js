@@ -3709,28 +3709,9 @@ function sculptVictoriaTopology(p,idx,neck){
  // New crown geometry is final; do not distort it with the old crown correction.
  }v[0]+=headShift[0]/.34;v[1]+=headShift[1]/.34;v[2]+=headShift[2]/.34;}
  const hairPaintEnd=verts.length;
- const base=neck.rim.map(v=>append([v[0]/.34,(v[1]-.535)/.34-.37,(v[2]+.018)/.34],7));
- // The complete Harley neck is already present in the copied body.
- // Join the trimmed jaw to the preserved Harley rim with a short visible
- // upper-neck transition. The donor neck vertices remain untouched.
- const a=jawRim,ca=center(a),cb=center(base),n=a.length;
- let b=[...base].reverse(),best=Infinity,chosen=b;
- const ta=sample(a,64);
- for(let k=0;k<b.length;k++){
-  const candidate=b.slice(k).concat(b.slice(0,k)),q=sample(candidate,64);
-  let error=0;
-  for(let i=0;i<64;i++)error+=(ta[i][0]-ca[0]-q[i][0]+cb[0])**2+(ta[i][2]-ca[2]-q[i][2]+cb[2])**2;
-  if(error<best){best=error;chosen=candidate;}
- }
- b=chosen;
- const rimSample=sample(b,n);
- // Lift the trimmed jaw boundary by 0.0357 rig units above the donor rim.
- // The stitched transition is the upper neck; keep the original Harley neck.
- for(let i=0;i<n;i++){
-  const v=verts[a[i]],to=rimSample[i];
-  v[0]=to[0];v[1]=to[1]+.105;v[2]=to[2];
- }
- stitch(jaw.faces,a,b);
+ // Neck isolation: no donor-to-jaw bridge or jaw reshaping.
+ cap(jaw.faces,jawRim,0);
+ const base=[];
  faces[0]=jaw.faces;
  const all=faces.flat().concat(bridges),used=new Map(),positions=[],groups=[],paint=[],indices=[];
  for(const tri of all)for(const old of tri){if(!used.has(old)){used.set(old,groups.length);positions.push(...verts[old]);groups.push(tag[old]);paint.push(batPaint.get(old)??(tag[old]===8?2:old>=hairPaintStart&&old<hairPaintEnd?1:0));}indices.push(used.get(old));}
@@ -3863,12 +3844,14 @@ function buildVictoriaRig(donor,head){
   // Shared indices along the seam; no overlapping cap or duplicated ring.
  const pp=donorCut.pos.flat(),jj=donorCut.ji.flat(),ww=donorCut.jw.flat(),cc=Array.from({length:donorCut.pos.length},()=>skin).flat(),uvs=Array.from({length:donorCut.pos.length},()=>[.995,.995]).flat(),remap=new Map(sculpt.seam.map((i,k)=>[i,donorCut.rim[k]]));
  for(let i=0;i<sculpt.groups.length;i++){if(remap.has(i))continue;remap.set(i,pp.length/3);pp.push(...P.slice(i*3,i*3+3));jj.push(...joints.slice(i*4,i*4+4));ww.push(...weights.slice(i*4,i*4+4));cc.push(...C.slice(i*4,i*4+4));uvs.push(...UV.slice(i*2,i*2+2));}
- const merged=donorCut.faces.concat(Array.from(sculpt.indices,i=>remap.get(i))),usedIds=new Map(),posList=[],jointList=[],weightList=[],colorList=[],uvList=[];
+ // Physically omit the central upper donor neck surface, only on Chloe.
+ const donorNeckVertex=i=>{const [x,y,z]=donorCut.pos[i];return y>.445&&Math.abs(x-neck.cx)<.15&&Math.abs(z-neck.cz)<.15;};
+ const donorWithoutNeck=donorCut.faces.filter((i,k,f)=>{const t=k-k%3;return ![f[t],f[t+1],f[t+2]].some(donorNeckVertex);});
+ const merged=donorWithoutNeck.concat(Array.from(sculpt.indices,i=>remap.get(i))),usedIds=new Map(),posList=[],jointList=[],weightList=[],colorList=[],uvList=[];
  const compact=merged.map(i=>{if(!usedIds.has(i)){usedIds.set(i,posList.length/3);posList.push(...pp.slice(i*3,i*3+3));jointList.push(...jj.slice(i*4,i*4+4));weightList.push(...ww.slice(i*4,i*4+4));colorList.push(...cc.slice(i*4,i*4+4));uvList.push(...uvs.slice(i*2,i*2+2));}return usedIds.get(i);});
  const pos=new Float32Array(posList),colors=new Float32Array(colorList),indices=new Uint32Array(compact),normals=new Float32Array(pos.length),mergedJoints=new Uint16Array(jointList),mergedWeights=new Float32Array(weightList);
- const seamIds=new Set(donorCut.rim.map(i=>usedIds.get(i))),seamCounts=new Map();
- for(let i=0;i<indices.length;i+=3)for(let k=0;k<3;k++){const a=indices[i+k],b=indices[i+(k+1)%3];if(seamIds.has(a)&&seamIds.has(b)){const key=a<b?a+':'+b:b+':'+a;seamCounts.set(key,(seamCounts.get(key)||0)+1);}}
- if(seamCounts.size!==seamIds.size||[...seamCounts.values()].some(n=>n!==2))throw Error('Neck weld validation failed');
+ const seamIds=new Set();
+ if(sculpt.groups.includes(7)||!donorWithoutNeck.length||donorWithoutNeck.length===donorCut.faces.length)throw Error('Chloe neck removal validation failed');
   B.VertexData.ComputeNormals(pos,indices,normals);
   const chunks=[{at:0,bytes:bin}];let end=bin.length;
   function add(array,type,componentType,width,bounds=false){
@@ -3923,7 +3906,7 @@ function buildVictoriaRig(donor,head){
   clothes.attributes.COLOR_0=add(costumeColors,'VEC4',5126,4);delete clothes.targets;
   j.meshes[0].primitives=[{attributes:{POSITION:add(pos,'VEC3',5126,3,true),NORMAL:add(normals,'VEC3',5126,3),COLOR_0:add(colors,'VEC4',5126,4),TEXCOORD_0:add(new Float32Array(uvList),'VEC2',5126,2),JOINTS_0:add(mergedJoints,'VEC4',5123,4),WEIGHTS_0:add(mergedWeights,'VEC4',5126,4)},indices:add(indices,'SCALAR',5125,1),material:face}];
   delete j.meshes[0].weights;
-  j.extras={...j.extras,victoria:true,chloeNeck233:{source:'unchanged Harley body and original neck',customNeckVertices:0,headShift:sculpt.headShift||null,neckBase:neck.y,bodyTop:neck.top,neckVertices:sculpt.groups.filter(g=>g===7).length,weldedRim:seamIds.size,crownMoved:sculpt.crownMoved,mergedVertices:pos.length/3}};
+  j.extras={...j.extras,victoria:true,chloeNeck233:{source:'Chloe neck isolation; donor neck faces and generated bridge removed',customNeckVertices:0,headShift:sculpt.headShift||null,neckBase:neck.y,bodyTop:neck.top,neckVertices:sculpt.groups.filter(g=>g===7).length,weldedRim:seamIds.size,crownMoved:sculpt.crownMoved,mergedVertices:pos.length/3}};
   const bytes=new Uint8Array(end);for(const item of chunks)bytes.set(item.bytes,item.at);
   j.buffers[0].byteLength=end;return encodeRigGLB(j,bytes).buffer;
 }
