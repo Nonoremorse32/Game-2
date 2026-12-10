@@ -3944,7 +3944,7 @@ async function restoreVictoria(donor,owner){
     }
     victoriaMessage('Fitting Chloe…');
     const rig=await loadRigAsset(harleyRigURL);
-    const fitted=buildVictoriaRig(donor,head),animated=attachHarleyClips(fitted,rig);
+    const fitted=await loadRigAsset('assets/chloe-blender.glb'),animated=attachHarleyClips(fitted,rig);
     if(token!==victoriaRevision||owner!==activeCharacters)return;
     url=URL.createObjectURL(new Blob([animated],{type:'model/gltf-binary'}));
     asset=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');
