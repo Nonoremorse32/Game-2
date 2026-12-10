@@ -110,6 +110,8 @@ await Promise.all([
   readFile('assets/tv-test-license.txt').then(bytes=>writeFile('dist/tv-test-license.txt',bytes)),
   readFile('belly-590.js').then(bytes=>writeFile('dist/belly-590.js',bytes)),
   readFile('asset-studio.html').then(bytes => writeFile('dist/asset-studio.html', bytes)),
+  readFile('chloe-lab.html').then(bytes => writeFile('dist/chloe-lab.html', bytes)),
+  readFile('chloe-lab-model.js').then(bytes => writeFile('dist/chloe-lab-model.js', bytes)),
   writeFile('dist/' + characterPath, characters),
   writeFile('dist/' + motionPath, motion),
   writeFile('dist/' + modelPath, model),
