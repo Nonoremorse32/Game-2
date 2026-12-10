@@ -22,7 +22,7 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expre
       segments: [node, ...chain].map(part => ({part, angle: B.Vector3.Zero(), speed: B.Vector3.Zero(),
         rest: (part.rotationQuaternion || B.Quaternion.Identity()).clone()}))};
   }).filter(Boolean);
-  const chloeHairMode = prefix==='player-'&&actor.metadata?.victoria===true ? (globalThis.__chloeHairReviewMode || 'static') : 'baseline';
+  const chloeHairMode = prefix==='player-'&&actor.metadata?.victoria===true ? (globalThis.__chloeHairReviewMode || 'baseline') : 'baseline';
   const hairDrive = B.Vector3.Zero();
   const headVelocity = B.Vector3.Zero();
   const previousHeadOffset = B.Vector3.Zero();
@@ -1363,7 +1363,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
   const footPlant = plantedWalk && naturalWalkSpeed===null ? plantWalkingFeet(s, actor, joints) : null;
   const coverage=fixedBaseClothing(mount,actor,prefix,stature,fittedPartner);
   const chloe=prefix==='player-'&&actor.metadata?.victoria===true;
-  const hairCollision=(!chloe||globalThis.__chloeHairReviewMode==='baseline')?createBackHairCollision(mount,prefix):null;
+  const hairCollision=(!chloe||(globalThis.__chloeHairReviewMode||'baseline')==='baseline')?createBackHairCollision(mount,prefix):null;
   return {
     setCoverage(on){coverage.set(on);},
     setModelTest(on){coverage.setModelTest?.(on);},
