@@ -1,0 +1,53 @@
+name: Blender model inbox
+on:
+  push:
+    branches: [chloe-blender-lab]
+    paths:
+      - '.github/workflows/blender-model-inbox.yml'
+      - 'blender-inbox/*.glb'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blender
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y blender
+          blender --version
+      - name: Import models into separate Blender projects
+        run: |
+          mkdir -p blender-inbox-output
+          cat > /tmp/import_models.py <<'PY'
+          import bpy
+          from pathlib import Path
+          from mathutils import Vector
+          output = Path.cwd() / "blender-inbox-output"
+          sources = sorted(Path("blender-inbox").glob("*.glb"))
+          for source in sources:
+              bpy.ops.wm.read_factory_settings(use_empty=True)
+              bpy.ops.import_scene.gltf(filepath=str(source.resolve()))
+              meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+              if not meshes:
+                  raise RuntimeError(f"No editable meshes: {source.name}")
+              report = [f"Source: {source.name}"]
+              for obj in meshes:
+                  report.append(f"{obj.name}: {len(obj.data.vertices)} vertices, {len(obj.data.polygons)} faces")
+              bpy.ops.wm.save_as_mainfile(filepath=str(output / (source.stem + ".blend")))
+              (output / (source.stem + "-mesh-report.txt")).write_text("\n".join(report))
+          if not sources:
+              bpy.ops.wm.read_factory_settings(use_empty=True)
+              bpy.ops.mesh.primitive_cube_add()
+              bpy.ops.wm.save_as_mainfile(filepath=str(output / "blender-smoke-test.blend"))
+              (output / "status.txt").write_text("Blender ran successfully; no GLB in blender-inbox yet.")
+          PY
+          env -u PYTHONHOME -u PYTHONPATH blender -b --python-exit-code 1 --python /tmp/import_models.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blender-inbox-projects
+          path: blender-inbox-output/
+          if-no-files-found: error
