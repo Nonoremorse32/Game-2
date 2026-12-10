@@ -1,7 +1,26 @@
-import bpy, os, json, math
+import bpy, os, json, math, struct, tempfile
 from mathutils import Vector
 bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.ops.import_scene.gltf(filepath=os.path.abspath('assets/harley-v2.glb'))
+# Isolate the original body primitive before Blender combines material slots.
+source=open('assets/harley-v2.glb','rb').read()
+n,kind=struct.unpack_from('<II',source,12)
+assert kind==0x4e4f534a
+doc=json.loads(source[20:20+n])
+binary=source[20+n:]
+count=0
+for mesh in doc['meshes']:
+    keep=[p for p in mesh['primitives'] if doc['materials'][p.get('material',-1)]['name']=='Fitted body skin']
+    if keep:
+        mesh['primitives']=keep
+        count+=len(keep)
+assert count==1, f'Expected one donor body primitive, found {count}'
+raw=json.dumps(doc,separators=(',',':')).encode()
+raw+=b' '*((-len(raw))%4)
+payload=struct.pack('<III',0x46546c67,2,20+len(raw)+len(binary))+struct.pack('<II',len(raw),0x4e4f534a)+raw+binary
+with tempfile.TemporaryDirectory() as tmp:
+    name=os.path.join(tmp,'body.glb')
+    open(name,'wb').write(payload)
+    bpy.ops.import_scene.gltf(filepath=name)
 meshes=[o for o in bpy.context.scene.objects if o.type=='MESH']
 print('Imported meshes:',[(o.name,[m.name for m in o.data.materials]) for o in meshes])
 body=[o for o in meshes if any(m and m.name=='Fitted body skin' for m in o.data.materials)]
@@ -22,8 +41,9 @@ center=(lo+hi)/2; height=hi.z-lo.z
 target=Vector((center.x,center.y,hi.z-height*.075))
 scene=bpy.context.scene; scene.render.engine='BLENDER_WORKBENCH'; scene.render.resolution_x=800;scene.render.resolution_y=800;scene.render.resolution_percentage=100
 sh=scene.display.shading;sh.light='STUDIO';sh.color_type='MATERIAL';sh.show_shadows=True;sh.show_cavity=True;sh.cavity_type='BOTH';sh.background_type='WORLD'
+scene.world=bpy.data.worlds.new('Study environment')
 scene.world.color=(.12,.12,.12)
-bpy.ops.object.camera_add(); cam=bpy.context.object;scene.camera=cam;cam.data.type='ORTHO';cam.data.ortho_scale=height*.29
+bpy.ops.object.camera_add(); cam=bpy.context.object;scene.camera=cam;cam.data.type='ORTHO';cam.data.ortho_scale=height*.18
 for name,direction in [('front',(0,-1,.04)),('side',(1,0,.04)),('back',(0,1,.04))]:
     cam.location=target+Vector(direction)*height*2
     cam.rotation_euler=(target-cam.location).to_track_quat('-Z','Y').to_euler()
