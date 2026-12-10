@@ -1,0 +1,24 @@
+name: Blender Harley body study
+on:
+  push:
+    branches: [chloe-blender-lab]
+    paths:
+      - 'tools/blender-harley-study.py'
+      - '.github/workflows/blender-harley-study.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blender
+        run: sudo apt-get update -qq && sudo apt-get install -y blender xvfb
+      - name: Import original body and render in Blender
+        run: xvfb-run -a blender -b --python-exit-code 1 --python tools/blender-harley-study.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harley-body-neck-study
+          path: blender-output/
