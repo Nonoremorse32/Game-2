@@ -15,9 +15,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install Blender
-        run: sudo apt-get update -qq && sudo apt-get install -y blender xvfb
+        run: sudo apt-get update -qq && sudo apt-get install -y blender xvfb python3-numpy
       - name: Import original body and render in Blender
-        run: xvfb-run -a blender -b --python-exit-code 1 --python tools/blender-harley-study.py
+        run: env -u PYTHONHOME -u PYTHONPATH PATH=/usr/bin:/bin xvfb-run -a blender -b --python-exit-code 1 --python tools/blender-harley-study.py
       - uses: actions/upload-artifact@v4
         with:
           name: harley-body-neck-study
