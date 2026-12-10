@@ -27,15 +27,16 @@ function repair(j,bin,dj,dbin){
  let hr=rings[0],hc=center(H,hr);
  // Lower the full head only enough to meet the existing donor neck;
  // the new surface is the underside of the jaw, not a replacement neck.
- const shift=[dc[0]-hc[0],dc[1]+.010-hc[1],dc[2]-hc[2]];
- if(Math.abs(shift[0])>.025||Math.abs(shift[1])>.075||Math.abs(shift[2])>.025)throw Error("Head attachment shift out of range");
+ const neckLift=.032;
+ const shift=[dc[0]-hc[0],dc[1]+.010+neckLift-hc[1],dc[2]-hc[2]];
+ if(Math.abs(shift[0])>.025||Math.abs(shift[1])>.11||Math.abs(shift[2])>.025)throw Error("Head attachment shift out of range");
  const area=(a,r)=>r.reduce((s,id,i)=>{let p=a[id],q=a[r[(i+1)%r.length]];return s+p[0]*q[2]-q[0]*p[2];},0);
  if(Math.sign(area(H,hr))!==Math.sign(area(D,dr)))throw Error("Seam orientation mismatch");
  function angular(a,r,c){const ang=r.map(i=>Math.atan2(a[i][2]-c[2],a[i][0]-c[0])),step=ang.map((v,k)=>Math.atan2(Math.sin(ang[(k+1)%ang.length]-v),Math.cos(ang[(k+1)%ang.length]-v))),total=step.reduce((s,v)=>s+v,0);if(Math.abs(Math.abs(total)-2*Math.PI)>.01||step.some(v=>v*Math.sign(total)<-.01))throw Error("Folded attachment loop");return ang;}
  const ha=angular(H,hr,hc),da=angular(D,dr,dc);let start=0,best=Infinity;for(let k=0;k<da.length;k++){let e=Math.abs(Math.atan2(Math.sin(ha[0]-da[k]),Math.cos(ha[0]-da[k])));if(e<best){best=e;start=k;}}dr=dr.slice(start).concat(dr.slice(0,start));
  const arc=(a,r)=>{let s=[0];for(let i=0;i<r.length;i++)s.push(s[i]+Math.hypot(...a[r[i]].map((v,k)=>v-a[r[(i+1)%r.length]][k])));return s.map(x=>x/s[s.length-1]);},ht=arc(H,hr),dt=arc(D,dr);
  const rimSet=new Set(dr);let restored=0,maxBodyShift=0;
- for(let i=0;i<P.length;i++){let a=P[i],b=D[i],t=rimSet.has(i)?1:smooth((b[1]-.505)/.03)*smooth((.15-Math.abs(b[0]-dc[0]))/.045);if(!t)continue;BA.POSITION[i]=mix(a,b,t);BA.NORMAL[i]=norm(mix(BA.NORMAL[i],DA.NORMAL[i],t));if(t>.999){BA.JOINTS_0[i]=DA.JOINTS_0[i].slice();BA.WEIGHTS_0[i]=DA.WEIGHTS_0[i].slice();restored++;}maxBodyShift=Math.max(maxBodyShift,Math.hypot(...a.map((v,k)=>v-BA.POSITION[i][k])));}
+ for(let i=0;i<P.length;i++){let a=P[i],b=D[i],t=rimSet.has(i)?1:smooth((b[1]-.505)/.03)*smooth((.15-Math.abs(b[0]-dc[0]))/.045);if(!t)continue;BA.POSITION[i]=mix(a,b,t); const stretch=rimSet.has(i)?1:smooth((b[1]-.505)/Math.max(.001,dc[1]-.505))*smooth((.15-Math.abs(b[0]-dc[0]))/.045); BA.POSITION[i][1]+=neckLift*stretch;BA.NORMAL[i]=norm(mix(BA.NORMAL[i],DA.NORMAL[i],t).map((v,k)=>k===1?v/(1+neckLift/Math.max(.001,dc[1]-.505)):v));if(t>.999){BA.JOINTS_0[i]=DA.JOINTS_0[i].slice();BA.WEIGHTS_0[i]=DA.WEIGHTS_0[i].slice();restored++;}maxBodyShift=Math.max(maxBodyShift,Math.hypot(...a.map((v,k)=>v-BA.POSITION[i][k])));}
  HA.POSITION=H.map(p=>p.map((v,k)=>v+shift[k]));
  // The clean head cut is preserved. Add only a narrow, measured jaw
  // transition terminating in the actual donor rim, not an artificial neck.
@@ -59,11 +60,11 @@ function repair(j,bin,dj,dbin){
  for(const key of Object.keys(compact)){let a=j.accessors[head.attributes[key]];head.attributes[key]=add(compact[key],a.type,a.componentType);}
  head.indices=add(I.map(id=>[remap.get(id)]),"SCALAR",5125);sk.inverseBindMatrices=add(ib,"MAT4",5126);j.meshes[0].primitives=j.meshes[0].primitives.filter(p=>p!==old);
  const report={removedOldNeckVertices:j.accessors[old.attributes.POSITION].count,removedMalformedJawVertices:removed.size,cleanJawRimVertices:hr.length,donorRimVertices:dr.length,headShift:shift,exactDonorNeckVertices:restored,matchedSeamError:seamError,maxJawTransitionEdge:maxJoin,maxBodyShift,remainingPrimitives:j.meshes[0].primitives.length};
- if(seamError>1e-7||compact.POSITION.some(p=>p.some(x=>!Number.isFinite(x)))||I.some(x=>!remap.has(x)))throw Error("Invalid repaired mesh");j.extras={...j.extras,chloeNeck242:report};delete j.extras.blenderNeck;const out=new Uint8Array(end);for(const c of chunks)out.set(c.b,c.at);j.buffers[0].byteLength=out.length;return {j,bin:out,report};
+ if(seamError>1e-7||compact.POSITION.some(p=>p.some(x=>!Number.isFinite(x)))||I.some(x=>!remap.has(x)))throw Error("Invalid repaired mesh");j.extras={...j.extras,chloeNeck243:{...report,neckLift}};delete j.extras.blenderNeck;const out=new Uint8Array(end);for(const c of chunks)out.set(c.b,c.at);j.buffers[0].byteLength=out.length;return {j,bin:out,report};
 }
 export function repairChloeNeck(chloe,harley){
  const parse=b=>{const l=b.readUInt32LE(12);return {j:JSON.parse(b.subarray(20,20+l).toString('utf8')),bin:b.subarray(28+l,28+l+b.readUInt32LE(20+l))};};
  const c=parse(chloe),d=parse(harley),r=repair(c.j,c.bin,d.j,d.bin);
  const raw=Buffer.from(JSON.stringify(r.j),'utf8'),size=(raw.length+3)&~3,binSize=(r.bin.length+3)&~3,out=Buffer.alloc(28+size+binSize);
- out.writeUInt32LE(0x46546c67,0);out.writeUInt32LE(2,4);out.writeUInt32LE(out.length,8);out.writeUInt32LE(size,12);out.writeUInt32LE(0x4e4f534a,16);out.fill(32,20,20+size);raw.copy(out,20);out.writeUInt32LE(binSize,20+size);out.writeUInt32LE(0x004e4942,24+size);out.set(r.bin,28+size);console.log('Chloe neck .242',JSON.stringify(r.report));return out;
+ out.writeUInt32LE(0x46546c67,0);out.writeUInt32LE(2,4);out.writeUInt32LE(out.length,8);out.writeUInt32LE(size,12);out.writeUInt32LE(0x4e4f534a,16);out.fill(32,20,20+size);raw.copy(out,20);out.writeUInt32LE(binSize,20+size);out.writeUInt32LE(0x004e4942,24+size);out.set(r.bin,28+size);console.log('Chloe neck .243',JSON.stringify(r.report));return out;
 }
