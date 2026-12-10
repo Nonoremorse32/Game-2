@@ -1,0 +1,68 @@
+name: Build and install Blender Chloe
+on:
+  push:
+    branches: [chloe-blender-lab]
+    paths:
+      - '.github/workflows/blender-chloe.yml'
+      - 'tools/chloe-offline-base.py'
+      - 'tools/chloe-blender-fit.py'
+      - 'tools/install-blender-chloe.py'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: blender-chloe
+  cancel-in-progress: false
+jobs:
+  fit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install Blender and browser
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y blender xvfb python3-numpy
+          python -m pip install playwright==1.65.3
+          python -m playwright install --with-deps chromium
+      - name: Prepare original head and body
+        run: python tools/chloe-offline-base.py
+      - name: Construct and save neck in Blender
+        run: env -u PYTHONHOME -u PYTHONPATH PATH=/usr/bin:/bin xvfb-run -a blender -b --python-exit-code 1 --python tools/chloe-blender-fit.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fitted-chloe-blender
+          path: blender-output/
+      - name: Integrate completed model into Game 2
+        run: |
+          git fetch origin dave-preview
+          git worktree add --detach ../game-target origin/dave-preview
+          python tools/install-blender-chloe.py ../game-target
+          cd ../game-target
+          node --check characters.js
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/chloe-blender.glb characters.js tools/build-release.mjs BUILD_VERSION
+          git commit -m "Install completed Blender Chloe model"
+          node tools/build-release.mjs
+          git push origin HEAD:refs/heads/dave-preview
+      - name: Trigger existing Cloudflare deployment
+        env:
+          DEPLOY_HOOK: ${{ secrets.CLOUDFLARE_DEPLOY_HOOK }}
+        run: |
+          python - <<'PY'
+          import json,os,re,urllib.request
+          hook=os.environ.get('DEPLOY_HOOK','')
+          assert re.fullmatch(r'https://api\.cloudflare\.com/client/v4/workers/builds/deploy_hooks/[0-9a-fA-F-]{36}',hook)
+          try:
+              with urllib.request.urlopen(urllib.request.Request(hook,method='POST'),timeout=30) as response:
+                  assert json.load(response).get('success')
+          except Exception:
+              raise SystemExit('Deploy hook failed') from None
+          PY
+      - name: Verify live release
+        run: |
+          cd ../game-target
+          python tools/verify_release.py https://dave-preview-game-2.snowy-mouse-86e5.workers.dev/ --attempts 28
