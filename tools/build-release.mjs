@@ -96,6 +96,9 @@ if(victoriaHeadPath)characters=replaceMarker(characters,"'assets/victoria-head.g
 const chloeBlender = await readFile('assets/chloe-blender.glb');
 const chloeBlenderPath = 'assets/' + digestName('chloe-blender','glb',chloeBlender);
 characters = replaceMarker(characters, "'assets/chloe-blender.glb'", "'"+chloeBlenderPath+"'");
+const swimDraft = await readFile('assets/swim-draft.glb');
+const swimDraftPath = 'assets/' + digestName('swim-draft','glb',swimDraft);
+characters = replaceMarker(characters,"'assets/swim-draft.glb'", "'"+swimDraftPath+"'");
 const characterPath = digestName('characters', 'js', characters);
 const motionPath = digestName('motion', 'js', motion);
 let html = replaceMarker(htmlSource, 'src="characters.js"', `src="${characterPath}"`);
@@ -121,6 +124,7 @@ await Promise.all([
   writeFile('dist/' + harleyV2Path, harleyV2),
   writeFile('dist/' + barbaraHeadPath, barbaraHead),
   writeFile('dist/' + chloeBlenderPath, chloeBlender),
+  writeFile('dist/' + swimDraftPath, swimDraft),
   ...(ivyPath ? [writeFile('dist/' + ivyPath, ivy)] : []),
   ...(victoriaHeadPath ? [writeFile('dist/' + victoriaHeadPath, victoriaHead)] : []),
   writeFile('dist/release.json', JSON.stringify(release, null, 2) + '\n'),

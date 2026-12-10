@@ -3959,3 +3959,57 @@ async function restoreVictoria(donor,owner){
 }
 
 loadCharacters('assets/character.glb');
+
+
+/* Independent, permanently covered Blender draft. Existing cast is unchanged. */
+async function loadSwimDraft(){
+  let asset,root;
+  try {
+    asset=await B.SceneLoader.LoadAssetContainerAsync('', 'assets/swim-draft.glb',s,null,'.glb');
+    root=new B.TransformNode('swim-draft-npc',s);
+    const mount=new B.TransformNode('swim-draft-mount',s);
+    const instance=asset.instantiateModelsToScene(n=>'swim-draft-'+n,false,{doNotInstantiate:true});
+    for(const node of instance.rootNodes)node.parent=mount;
+    mount.computeWorldMatrix(true);
+    for(const mesh of mount.getChildMeshes())mesh.computeWorldMatrix(true);
+    const {min,max}=mount.getHierarchyBoundingVectors();
+    const scale=1.8/Math.max(.001,max.y-min.y);
+    const all=mount.getDescendants(false);
+    const find=n=>all.find(o=>o.name==='swim-draft-'+n);
+    function pivot(name,anchor,parts){
+      const origin=find(anchor);if(!origin)return null;
+      origin.computeWorldMatrix(true);
+      const p=new B.TransformNode(name,s);p.parent=mount;p.position.copyFrom(origin.getAbsolutePosition());
+      p.computeWorldMatrix(true);
+      for(const n of parts){const obj=find(n);if(obj)obj.setParent(p);}
+      return p;
+    }
+    const arms=[],legs=[];
+    for(const suffix of ['', '.001']){
+      arms.push(pivot('draft-arm'+suffix,'Shoulder'+suffix,['Shoulder','Upper arm','Elbow','Forearm','Hand'].map(n=>n+suffix)));
+      legs.push(pivot('draft-leg'+suffix,'Swim bottom side'+suffix,['Upper leg','Knee','Lower leg','Foot','Sandal sole','Sandal strap'].map(n=>n+suffix)));
+    }
+    mount.scaling.setAll(scale);mount.position.set(-(min.x+max.x)*scale/2,-min.y*scale,-(min.z+max.z)*scale/2);
+    mount.parent=root;root.position.set(3.5,0,-2.4);
+    let phase=0,elapsed=0;
+    const visual={limbs:[],parts:[],character:{walkSpeed:1.1,pose(state,dt,cadence){
+      const moving=state==='walk'||state==='run';
+      if(moving)phase+=dt*7*cadence;
+      const target=moving?Math.sin(phase)*.24:0;
+      for(let i=0;i<2;i++){const sign=i===0?1:-1;
+        if(arms[i]){arms[i].rotation.x+=(sign*target*.65-arms[i].rotation.x)*Math.min(1,dt*12);}
+        if(legs[i]){legs[i].rotation.x+=(-sign*target-legs[i].rotation.x)*Math.min(1,dt*12);}
+      }
+    }}};
+    s.onBeforeRenderObservable.add(()=>{
+      if(typeof paused!=='undefined'&&paused)return;
+      const dt=Math.min(.05,s.getEngine().getDeltaTime()/1000);
+      if(!dt)return;
+      elapsed+=dt;const angle=elapsed*.13+1.6;
+      const tx=3.4*Math.cos(angle),tz=3.4*Math.sin(angle);
+      walk(root,visual,tx-root.position.x,tz-root.position.z,.85,dt);
+    });
+    console.info('Game 2: swimwear Blender draft loaded');
+  }catch(error){console.error('Swimwear draft failed',error);root?.dispose();asset?.dispose();}
+}
+void loadSwimDraft();
