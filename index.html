@@ -1576,7 +1576,7 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
 })();
 </script><script>
 
-/* Test Island Batmobile .260: source geometry, separate wheel axles and tuned paint. */
+/* Test Island Batmobile .261: clean continuous body finish and surface-conforming accents. */
 (function(){
  const size=.89,halfX=2.5*size,halfZ=1.14*size;
  const vehicle=new B.TransformNode('Test Island Batmobile',s);
@@ -1605,16 +1605,16 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    const offset=28+len;
    const source=new Float32Array(bytes,offset+json.bufferViews[0].byteOffset,9921*3);
    const normals=new Float32Array(bytes,offset+json.bufferViews[1].byteOffset,9921*3);
-   const mats=[paint('satin graphite body','#292c32',.16),paint('sculpted graphite armor','#353940',.20),
-     paint('rubber tires','#17191d',.035),paint('dark machined alloy','#30353b',.25),
-     paint('brushed steel bat insignia','#747a81',.35),paint('smoked teal window glass','#19424e',.38),
-     paint('recessed cyan optical elements','#36c9e5',.10),paint('dark ventilation recesses','#1d2026',.07)];
+   const mats=[paint('uniform satin graphite body','#292b32',.19),paint('matching satin graphite armor','#292b32',.19),
+     paint('rubber tires','#16181b',.025),paint('dark machined alloy','#343840',.24),
+     paint('brushed steel bat insignia','#858991',.27),paint('smoked teal window glass','#163a49',.33),
+     paint('recessed cyan optical elements','#39cde1',.08),paint('dark ventilation recesses','#202229',.055)];
    mats[5].alpha=.76;mats[5].transparencyMode=B.Material.MATERIAL_ALPHABLEND;
    mats[5].needDepthPrePass=true;mats[5].emissiveColor=new B.Color3(0,0,0);
-   mats[6].emissiveColor=new B.Color3(.025,.46,.59);
+   mats[6].emissiveColor=new B.Color3(.025,.36,.47);
    const glow=new B.GlowLayer('Batmobile restrained cyan halo',s,{mainTextureRatio:.5,blurKernelSize:8});
-   glow.intensity=.23;glow.isEnabled=!onIslandOne;window.testBatmobileGlow=glow;
-   const buckets=new Map();
+   glow.intensity=.14;glow.isEnabled=!onIslandOne;window.testBatmobileGlow=glow;
+   const buckets=new Map(),staticFaces=[];
    for(const x of [-1.2,1.445])for(const side of [-1,1]){
      const pivot=new B.TransformNode('Batmobile steering knuckle',s);pivot.parent=vehicle;pivot.position.set(x,.515,side*.91);
      const roll=new B.TransformNode('Batmobile rolling axle',s);roll.parent=pivot;
@@ -1645,19 +1645,13 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
          if(y>1.025||mat===5)continue;
          group=k;w.count++;
          // Tire tread stays black; the hub retains its inset sculpt and dark alloy.
-         m=mat===4&&r<.21?4:r>.395||Math.abs(z)<.84?2:3;
+         m=r>.385||Math.abs(z)<.84?2:3;
          break;
        }
        if(group<0){
-         if(mat===2||mat===3)m=7;
-         if(mat===6){
-           // Restrict emissive paint to coherent lamp regions, not broad body panels.
-           const front=x<-1.86&&y>.43&&y<.86;
-           const sill=x>-.72&&x<.38&&y>.13&&y<.36&&Math.abs(z)>.76;
-           const rear=x>2.15&&y>.42&&y<.99;
-           m=front||sill||rear?6:0;
-         }
-         if(mat===4&&(Math.abs(x)>.48||y<.48||y>.94))m=0;
+         // Every opaque body triangle receives the SAME finish; no remnant of the old region masks.
+         m=mat===5?5:0;
+         if(m===0)staticFaces.push(tri.map(k=>[source[k*3],source[k*3+1],-source[k*3+2]]));
        }
        addFace(group,m,tri);
      }
@@ -1668,6 +1662,90 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
      mesh.parent=q.group<0?vehicle:wheels[q.group].roll;mesh.material=mats[q.mat];mesh.isPickable=true;
      if(q.mat===6)glow.addIncludedOnlyMesh(mesh);
    }
+   // Clean vector artwork is projected onto the ACTUAL body triangles. Each decal triangle
+   // is clipped in 2D and lifted back to the source surface by barycentric interpolation.
+   // This eliminates jagged per-face paint masks and avoids placing flat panels over curved bodywork.
+   function signedArea(p){return p.reduce((a,b,i)=>{const c=p[(i+1)%p.length];return a+b[0]*c[1]-b[1]*c[0];},0);}
+   function edge(p,a,b){return (b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);}
+   function intersect(poly,a,b){
+     const result=[];
+     for(let i=0;i<poly.length;i++){
+       const p=poly[i],q=poly[(i+1)%poly.length],f=edge(p,a,b),g=edge(q,a,b);
+       const inside=f>=-1e-8,next=g>=-1e-8;
+       if(inside)result.push(p);
+       if(inside!==next&&Math.abs(f-g)>1e-12){const t=f/(f-g);result.push([p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t]);}
+     }
+     return result;
+   }
+   function triangulate(poly){
+     const p=signedArea(poly)<0?[...poly].reverse():poly.slice(),out=[];
+     let guard=0;
+     while(p.length>3&&guard++<100){
+       let found=false;
+       for(let i=0;i<p.length;i++){
+         const a=p[(i+p.length-1)%p.length],b=p[i],c=p[(i+1)%p.length];
+         if(edge(c,a,b)<=1e-8)continue;
+         if(p.some((q,j)=>j!==i&&j!==(i+p.length-1)%p.length&&j!==(i+1)%p.length&&edge(q,a,b)>1e-8&&edge(q,b,c)>1e-8&&edge(q,c,a)>1e-8))continue;
+         out.push([a,b,c]);p.splice(i,1);found=true;break;
+       }
+       if(!found)break;
+     }
+     if(p.length===3)out.push(p);
+     return out;
+   }
+   function decal(name,shapes,side,material,axis='side'){
+     const pos=[],ind=[],normal=[];
+     const templates=shapes.flatMap(triangulate);
+     const project=p=>axis==='side'?[p[0],p[1]]:[p[2],p[1]];
+     const depth=p=>axis==='side'?p[2]:p[0];
+     for(const face of staticFaces){
+       if(face.some(p=>depth(p)*side<(axis==='side'?.63:1.82)))continue;
+       const f=face.map(project),det=edge(f[2],f[0],f[1]);
+       if(Math.abs(det)<.000001)continue;
+       const a=face[0],b=face[1],c=face[2],ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2],vx=c[0]-a[0],vy=c[1]-a[1],vz=c[2]-a[2];
+       const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,nl=Math.hypot(nx,ny,nz);
+       // Only surfaces with meaningful projection area; the depth buffer hides interior faces.
+       if(nl<1e-9||Math.abs(axis==='side'?nz:nx)/nl<.28)continue;
+       const bounds=[Math.min(...f.map(p=>p[0])),Math.max(...f.map(p=>p[0])),Math.min(...f.map(p=>p[1])),Math.max(...f.map(p=>p[1]))];
+       for(const shape of templates){
+         if(shape.every(p=>p[0]<bounds[0])||shape.every(p=>p[0]>bounds[1])||shape.every(p=>p[1]<bounds[2])||shape.every(p=>p[1]>bounds[3]))continue;
+         let q=f.slice();for(let j=0;j<3&&q.length>=3;j++)q=intersect(q,shape[j],shape[(j+1)%3]);
+         if(q.length<3||Math.abs(signedArea(q))<1e-9)continue;
+         const base=pos.length/3;
+         for(const p of q){
+           const w1=edge(p,f[0],f[2])/-det,w2=edge(p,f[0],f[1])/det,w0=1-w1-w2;
+           const pt=[0,1,2].map(k=>w0*a[k]+w1*b[k]+w2*c[k]);
+           pt[axis==='side'?2:0]+=side*.0025;
+           pos.push(...pt);normal.push(nx/nl,ny/nl,nz/nl);
+         }
+         for(let j=1;j<q.length-1;j++)ind.push(base,base+j,base+j+1);
+       }
+     }
+     if(!ind.length)return 0;
+     const mesh=new B.Mesh(name,s),data=new B.VertexData();Object.assign(data,{positions:pos,normals:normal,indices:ind});data.applyToMesh(mesh);
+     mesh.parent=vehicle;mesh.material=material;mesh.isPickable=false;
+     if(material===mats[6])glow.addIncludedOnlyMesh(mesh);
+     return ind.length/3;
+   }
+   const badge=[[-.48,.80],[-.36,.91],[-.22,.94],[-.17,.89],[-.10,.87],[-.07,.96],[-.035,.91],[.035,.91],[.07,.96],[.10,.87],[.17,.89],[.22,.94],[.36,.91],[.48,.80],[.34,.82],[.25,.78],[.20,.72],[.12,.78],[.055,.74],[0,.66],[-.055,.74],[-.12,.78],[-.20,.72],[-.25,.78],[-.34,.82]];
+   const emblem=badge.map(([x,y])=>[x*.72+.02,(y-.80)*.82+.79]);
+   const sill=Array.from({length:3},(_,i)=>{const x=-.58+i*.22;return [[x,.195],[x+.105,.195],[x+.205,.32],[x+.10,.32]];});
+   const headlamp=[[-2.33,.64],[-2.04,.74],[-1.91,.72],[-2.04,.60],[-2.26,.56]];
+   const rearLamp=[[1.92,.88],[2.18,.87],[2.26,.81],[1.99,.81]];
+   const frontSplitter=[[-2.37,.20],[-2.02,.19],[-1.91,.27],[-1.94,.31],[-2.06,.23],[-2.39,.24]];
+   const tally=[];
+   for(const side of [-1,1]){
+     tally.push(decal('Clean metallic bat door emblem',[emblem],side,mats[4]));
+     tally.push(decal('Crisp cyan headlamp and rocker accent',[headlamp,frontSplitter,...sill,rearLamp],side,mats[6]));
+   }
+   // Rear thruster illumination follows a thin annulus projected onto the rear-facing sculpture.
+   const rearSegments=[];
+   for(let i=0;i<24;i++){
+     const a=i*Math.PI/12,b=(i+.72)*Math.PI/12,r=.35,inner=.29;
+     rearSegments.push([[Math.cos(a)*r,.72+Math.sin(a)*r],[Math.cos(b)*r,.72+Math.sin(b)*r],[Math.cos(b)*inner,.72+Math.sin(b)*inner],[Math.cos(a)*inner,.72+Math.sin(a)*inner]]);
+   }
+   tally.push(decal('Rear turbine cyan optical trim',rearSegments,1,mats[6],'rear'));
+   console.info('Batmobile surface-conforming paint triangles',tally);
    // Continuous optical rings fixed to each wheel hub, never floating outside the tire.
    for(const w of wheels){
      if(w.count<100)throw Error('Wheel segmentation insufficient');
@@ -1690,7 +1768,7 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    }
    seat('dashboard',-.43,1.13,0,.24,.16,1.12);
    vehicle.computeWorldMatrix(true);ready=true;
-   console.info('Batmobile .260 ready; four wheel face counts',wheels.map(w=>w.count));
+   console.info('Batmobile .261 ready; four wheel face counts',wheels.map(w=>w.count));
  }
  function legal(x,z,yaw){
    const c=Math.cos(yaw),t=Math.sin(yaw);
@@ -1777,6 +1855,6 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    cam.alpha=Math.PI/2;cam.radius=7.4;cam.beta=1.30;cam.target.copyFrom(player.position.add(new B.Vector3(0,1,0)));
    islandLocation.textContent='Test Island';
  }
- install().catch(e=>console.error('Batmobile .260 setup failed',e));
+ install().catch(e=>console.error('Batmobile .261 setup failed',e));
 })();
 </script></body></html>
