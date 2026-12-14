@@ -12,12 +12,13 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const digestName = (name, extension, bytes) =>
   `${name}.${digest(bytes).slice(0, 20)}.${extension}`;
 const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-const [sourceModel, motion, characterSource, htmlSource, buildSource] = await Promise.all([
+const [sourceModel, motion, characterSource, htmlSource, buildSource, islandOne] = await Promise.all([
   readFile('assets/character.glb'),
   readFile('motion.js'),
   readFile('characters.js', 'utf8'),
   readFile('index.html', 'utf8'),
   readFile('BUILD_VERSION', 'utf8'),
+  readFile('island-one.js'),
 ]);
 
 function recolorSkin(j,bin) {
@@ -102,7 +103,9 @@ const swimDraftPath = 'assets/' + digestName('swim-draft','glb',swimDraft);
 characters = replaceMarker(characters,"'assets/swim-draft.glb'", "'"+swimDraftPath+"'");
 const characterPath = digestName('characters', 'js', characters);
 const motionPath = digestName('motion', 'js', motion);
+const islandPath = digestName('island-one', 'js', islandOne);
 let html = replaceMarker(htmlSource, 'src="characters.js"', `src="${characterPath}"`);
+html = replaceMarker(html, 'src="island-one.js"', `src="${islandPath}"`);
 html = replaceMarker(html, 'src="motion.js"', `src="${motionPath}"`);
 html = replaceMarker(html, '<button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button>',
   `<button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud" data-commit="${commit}" data-model="${digest(model)}" data-barbara="${digest(barbaraHead)}">${version}</button>`);
@@ -121,6 +124,7 @@ await Promise.all([
   readFile('chloe-lab-model.js').then(bytes => writeFile('dist/chloe-lab-model.js', bytes)),
   writeFile('dist/' + characterPath, characters),
   writeFile('dist/' + motionPath, motion),
+  writeFile('dist/' + islandPath, islandOne),
   writeFile('dist/' + modelPath, model),
   writeFile('dist/' + harleyV2Path, harleyV2),
   writeFile('dist/' + barbaraHeadPath, barbaraHead),

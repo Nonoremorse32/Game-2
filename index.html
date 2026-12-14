@@ -16,8 +16,16 @@ body.tv-watching #hud,body.tv-watching #pad,body.tv-watching #run,body.tv-watchi
 #pause-overlay>div{max-height:100%;overflow:auto;touch-action:pan-y}
 
 #release{position:absolute;top:12px;left:12px;z-index:10;display:block;width:auto;margin:0;padding:5px 8px;font:12px system-ui;color:#e7f4ec;background:#14251ddb;border-radius:6px;touch-action:manipulation}#hud{top:44px}#hud[hidden]{display:none!important}#pause-overlay[hidden]{display:none!important}#pause-overlay #hud{position:static!important;width:100%!important;max-width:100%!important}body.tv-watching #pause-overlay #hud{visibility:visible}#release:empty{display:none}
+#island-location,#island-hint{position:fixed;z-index:6;pointer-events:none;color:#ffe6b5;text-shadow:0 1px 4px #03111e}
+#island-location{left:12px;top:43px;font:600 12px system-ui}
+#island-hint{left:50%;transform:translateX(-50%);bottom:166px;text-align:center;width:max-content;max-width:70vw;background:#152134e8;border-radius:7px;padding:6px 11px;font:12px system-ui}
+#island-action{position:absolute;right:24px;bottom:122px;z-index:7;background:#6d4b27;padding:12px;touch-action:manipulation}
+#island-action[hidden],#island-hint[hidden]{display:none}
+body.island-one :is(#greet,#drag,#hug,#embrace,#bathroom-emote,#playtap,#tv-prop-button){display:none}
+body.island-driving :is(#jump,#dance,#run){display:none}
+body.tv-watching :is(#island-location,#island-hint,#island-action){display:none}
 #bathroom-emote{position:absolute;left:24px;bottom:172px;z-index:7;padding:12px;touch-action:manipulation}body.tv-watching #bathroom-emote{visibility:hidden}#bathroom-emote:disabled{opacity:.45}#bathroom-status[hidden]{display:none!important}#bathroom-status{position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:15;pointer-events:none;padding:7px 12px;border-radius:9px;background:#14251ddb;color:#fff;font:13px system-ui;text-align:center}#bathroom-status progress{display:block;width:120px;height:6px;accent-color:#a8c9b2;margin-top:5px}body.bathroom-active>button,body.bathroom-active #hud,body.bathroom-active #pad{pointer-events:none;opacity:.45}
-</style></head><body><canvas id="view"></canvas><button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button><script>document.getElementById("release").addEventListener("click",function(){ /* Version badge never opens an overlay. */ });</script><div id="hud" hidden><b>GAME 2 · Character Lab · Bruce natural movement</b><div id="status">Loading character…</div><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import Chloe head GLB<input type="file" id="file" accept=".glb"></label><small id="victoria-import-status" style="display:block;color:#c4dacc">Chloe: select the supplied head model once.</small><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="bathroom-emote" type="button" title="Bathroom emote (U); clothing stays on">Bathroom</button><div id="bathroom-status" hidden role="status"><span id="bathroom-count">10 seconds</span><progress id="bathroom-progress" max="10" value="0" aria-label="Bathroom break progress"></progress></div><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="embrace" title="Friendly 10-second shoulder embrace (J)" disabled hidden>Embrace</button><button id="playtap" disabled>Slap</button><script>
+</style></head><body><canvas id="view"></canvas><button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button><script>document.getElementById("release").addEventListener("click",function(){ /* Version badge never opens an overlay. */ });</script><div id="hud" hidden><b>GAME 2 · Character Lab · Bruce natural movement</b><div id="status">Loading character…</div><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import Chloe head GLB<input type="file" id="file" accept=".glb"></label><small id="victoria-import-status" style="display:block;color:#c4dacc">Chloe: select the supplied head model once.</small><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="bathroom-emote" type="button" title="Bathroom emote (U); clothing stays on">Bathroom</button><div id="bathroom-status" hidden role="status"><span id="bathroom-count">10 seconds</span><progress id="bathroom-progress" max="10" value="0" aria-label="Bathroom break progress"></progress></div><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="embrace" title="Friendly 10-second shoulder embrace (J)" disabled hidden>Embrace</button><button id="playtap" disabled>Slap</button><script src="island-one.js"></script><script>
 const B=BABYLON, canvas=document.getElementById('view'),engine=new B.Engine(canvas,true,{adaptToDeviceRatio:false});let densityLimit = 1.75;
 let sampleSeconds = 0, sampleFrames = 0, fastWindows = 0;
 function resizeGame() {
@@ -48,7 +56,9 @@ function trackRenderTime(seconds) {
 }
 const s=new B.Scene(engine);s.clearColor=new B.Color4(.57,.72,.81,1);const cam=new B.ArcRotateCamera('camera',Math.PI*.43,1.32,5.3,new B.Vector3(0,1,0),s);cam.fov=.60;cam.lowerRadiusLimit=4;cam.upperRadiusLimit=12;cam.attachControl(canvas,true);const light=new B.HemisphericLight('sky',new B.Vector3(.2,1,.3),s);light.intensity=.9;const sun=new B.DirectionalLight('sun',new B.Vector3(-.6,-1,.5),s);sun.intensity=1.1;
 function mat(n,c){let m=new B.StandardMaterial(n,s);m.diffuseColor=B.Color3.FromHexString(c);m.specularColor=new B.Color3(.12,.12,.12);return m}
-const grass=mat('grass','#76995d'),wood=mat('wood','#79513c'),leaf=mat('leaf','#355f3b'),stone=mat('stone','#b1a994');let g=B.MeshBuilder.CreateGround('ground',{width:32,height:32},s);g.material=grass;for(let i=0;i<18;i++){let a=i*2.399,r=10+i%4;let x=Math.cos(a)*r,z=Math.sin(a)*r;let t=B.MeshBuilder.CreateCylinder('trunk',{height:2.6,diameter:.32,tessellation:8},s);t.position.set(x,1.3,z);t.material=wood;let f=B.MeshBuilder.CreateSphere('crown',{diameter:2.6,segments:8},s);f.position.set(x,3,z);f.scaling.y=1.2;f.material=leaf}for(let i=0;i<9;i++){let p=B.MeshBuilder.CreateCylinder('path',{height:.035,diameter:1.4,tessellation:8},s);p.position.set(0,.018,i*1.5-6);p.material=stone}
+const testIslandRoot=new B.TransformNode('Test Island',s);
+let islandOne=null,onIslandOne=false,drivingIslandCar=false;
+const grass=mat('grass','#76995d'),wood=mat('wood','#79513c'),leaf=mat('leaf','#355f3b'),stone=mat('stone','#b1a994');let g=B.MeshBuilder.CreateGround('ground',{width:32,height:32},s);g.material=grass;g.parent=testIslandRoot;for(let i=0;i<18;i++){let a=i*2.399,r=10+i%4;let x=Math.cos(a)*r,z=Math.sin(a)*r;let t=B.MeshBuilder.CreateCylinder('trunk',{height:2.6,diameter:.32,tessellation:8},s);t.position.set(x,1.3,z);t.material=wood;t.parent=testIslandRoot;let f=B.MeshBuilder.CreateSphere('crown',{diameter:2.6,segments:8},s);f.position.set(x,3,z);f.scaling.y=1.2;f.material=leaf;f.parent=testIslandRoot}for(let i=0;i<9;i++){let p=B.MeshBuilder.CreateCylinder('path',{height:.035,diameter:1.4,tessellation:8},s);p.position.set(0,.018,i*1.5-6);p.material=stone;p.parent=testIslandRoot}
 const player=new B.TransformNode('player',s),ivyRoot=new B.TransformNode('npc',s),thirdRoot=new B.TransformNode('third',s);let npc=ivyRoot;npc.position.set(2.1,0,2.4);thirdRoot.position.set(-2.1,0,2.4);thirdRoot.practicePartner=true;thirdRoot.setEnabled(false);let actors=[player,npc],visuals=[],keys={},joy={x:0,y:0},running=false;
 function placeholder(root){let parts=[];const skin=mat('skin','#dba98a'),cloth=mat('cloth','#694e80'),boots=mat('boots','#343039');function ell(n,x,y,z,dx,dy,dz,m,parent=root){let o=B.MeshBuilder.CreateSphere(n,{diameter:1,segments:12},s);o.parent=parent;o.position.set(x,y,z);o.scaling.set(dx,dy,dz);o.material=m;parts.push(o);return o}ell('head',0,1.66,0,.29,.35,.29,skin);ell('body',0,1.12,0,.43,.65,.28,cloth);let limbs=[];for(let sign of [-1,1]){let p=new B.TransformNode('leg',s);p.parent=root;p.position.set(sign*.12,.83,0);ell('leg',0,-.32,0,.17,.65,.18,cloth,p);ell('boot',0,-.69,.04,.19,.25,.3,boots,p);let a=new B.TransformNode('arm',s);a.parent=root;a.position.set(sign*.25,1.39,0);ell('arm',0,-.25,0,.13,.55,.14,skin,a);limbs.push(p,a)}return {parts,limbs,groups:[]}}
 visuals=actors.map(placeholder);
@@ -56,7 +66,7 @@ visuals=actors.map(placeholder);
 addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);let pad=document.getElementById('pad'),knob=document.getElementById('knob');function move(e){let r=pad.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,d=Math.max(1,Math.hypot(x,y)/45);joy.x=x/d/45;joy.y=y/d/45;knob.style.transform='translate('+joy.x*45+'px,'+joy.y*45+'px)'}pad.onpointerdown=e=>{pad.setPointerCapture(e.pointerId);move(e)};pad.onpointermove=e=>{if(pad.hasPointerCapture(e.pointerId))move(e)};pad.onpointerup=pad.onpointercancel=()=>{joy.x=joy.y=0;knob.style.transform=''};let run=document.getElementById('run');run.onpointerdown=e=>{run.setPointerCapture(e.pointerId);running=true};run.onpointerup=run.onpointercancel=()=>running=false;
 
 
-const propButton=document.createElement('button');propButton.textContent='Pick up';propButton.disabled=true;propButton.style.cssText='position:absolute;right:24px;bottom:422px;padding:12px';document.body.append(propButton);
+const propButton=document.createElement('button');propButton.id='tv-prop-button';propButton.textContent='Pick up';propButton.disabled=true;propButton.style.cssText='position:absolute;right:24px;bottom:422px;padding:12px';document.body.append(propButton);
 const propStatus=document.createElement('div');propStatus.style.cssText='font-size:11px;max-width:230px';document.getElementById('hud').append(propStatus);
 const guns=[],fighters=actors.map(makeFighter);function makeFighter(root,i){return {root,i,gun:null,pick:null,wet:0,hits:0,down:0,react:0,angry:false,cooldown:0,shot:false,aim:0,baseY:0,wetMeshes:[],wetMaterials:[],materialOwner:null};}
 function targetFighter(f){if(f.i!==0)return fighters[0];return fighters[actors.indexOf(npc)]||fighters[1];}
@@ -69,13 +79,13 @@ const waterForward=root=>new B.Vector3(Math.sin(root.rotation.y),0,Math.cos(root
 const waterRight=root=>new B.Vector3(Math.cos(root.rotation.y),0,-Math.sin(root.rotation.y));
 function nearestGun(f,range=1.05){return guns.filter(g=>g.owner===null&&g.reserved===null&&Math.hypot(g.root.position.x-f.root.position.x,g.root.position.z-f.root.position.z)<=range).sort((a,b)=>B.Vector3.DistanceSquared(a.root.position,f.root.position)-B.Vector3.DistanceSquared(b.root.position,f.root.position))[0]}
 function startWaterPickup(f,g){if(!g||g.reserved!==null||f.gun||f.pick||f.down||!visuals[f.i].character?.joint('Hand.R'))return false;g.reserved=f.i;f.pick={g,t:0,start:f.root.position.clone(),ground:g.root.position.clone(),groundY:Math.max(0,f.root.position.y),contact:0};f.groundOffset=0;f.root.gaitSpeed=0;if(f.i===0){dancing=false;greeting=0}return true}
-function waterBusy(){const f=fighters[0];return (typeof paused!=='undefined'&&paused)||!!f.pick||!!f.down||f.aim>0}
+function waterBusy(){if(onIslandOne)return drivingIslandCar;const f=fighters[0];return (typeof paused!=='undefined'&&paused)||!!f.pick||!!f.down||f.aim>0}
 let noiseBuffer=null;
 function waterAudio(kind){try{if(kind==='laugh')return;const A=window.AudioContext||window.webkitAudioContext;if(!A)return;waterSound??=new A();if(waterSound.state!=='running')return;const ctx=waterSound,now=ctx.currentTime;
 if(!noiseBuffer){noiseBuffer=ctx.createBuffer(1,Math.floor(ctx.sampleRate*.4),ctx.sampleRate);const data=noiseBuffer.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1}
 const source=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();source.buffer=noiseBuffer;filter.type='bandpass';filter.Q=.7;const splash=kind==='splash';filter.frequency.setValueAtTime(splash?2100:3100,now);filter.frequency.exponentialRampToValueAtTime(splash?450:1050,now+.16);gain.gain.setValueAtTime(.001,now);gain.gain.linearRampToValueAtTime(splash?.09:.045,now+.018);gain.gain.exponentialRampToValueAtTime(.001,now+.20);source.connect(filter);filter.connect(gain);gain.connect(ctx.destination);source.start();source.stop(now+.22)}catch{}}
 function requestShot(f){if(paused||!f.gun||f.pick||f.down||f.cooldown>0)return;f.aim=.48;f.shot=true;f.cooldown=.67}
-function useProp(){if(paused)return;try{const A=window.AudioContext||window.webkitAudioContext;if(A){waterSound??=new A();waterSound.resume().catch(()=>{})}}catch{}const f=fighters[0];if(f.down||f.pick||tapSession||hugSession||dragging||jumpTime)return;if(f.gun){dancing=false;greeting=0;requestShot(f)}else startWaterPickup(f,nearestGun(f))}
+function useProp(){if(paused||onIslandOne)return;try{const A=window.AudioContext||window.webkitAudioContext;if(A){waterSound??=new A();waterSound.resume().catch(()=>{})}}catch{}const f=fighters[0];if(f.down||f.pick||tapSession||hugSession||dragging||jumpTime)return;if(f.gun){dancing=false;greeting=0;requestShot(f)}else startWaterPickup(f,nearestGun(f))}
 propButton.onclick=useProp;addEventListener('keydown',e=>{if(e.code==='KeyQ'&&!e.repeat)useProp()});
 function addDrop(p,v,life,size=.014,material=waterMat){if(droplets.length>=170)return;const mesh=B.MeshBuilder.CreateSphere('water-drop',{diameter:size,segments:4},s);mesh.material=material;mesh.isPickable=false;mesh.position.copyFrom(p);droplets.push({mesh,v,life})}
 function splashAt(p,normal=B.Vector3.Up()){waterAudio('splash');for(let i=0;i<12;i++){const a=i*2.399;const v=new B.Vector3(Math.cos(a)*(.35+Math.random()*.8),.3+Math.random()*1.1,Math.sin(a)*(.35+Math.random()*.8)).add(normal.scale(.45));addDrop(p,v,.26+Math.random()*.30,.019,waterPuff)}
@@ -100,7 +110,7 @@ const n=targetFighter(p);
 propButton.textContent=p.down?'Laughing…':p.gun?'Squirt':'Pick up';propButton.disabled=!!p.down||!!p.pick||(!p.gun&&!nearestGun(p))||!!tapSession||!!hugSession;
 propStatus.textContent='You '+p.hits+'/6'+(p.wet?' · Wet '+Math.ceil(p.wet)+'s':'')+' | Friend '+n.hits+'/6'+(n.wet?' · Wet '+Math.ceil(n.wet)+'s':'')+(p.down?' · Laughing '+Math.ceil(Math.min(10,p.down))+'s':n.down?' · Friend laughing '+Math.ceil(Math.min(10,n.down))+'s':n.angry?' · Water fight!':'');
 }
-function waterMotion(root,dt){const f=fighters.find(x=>x.root===root);if(!f)return null;if(f.down){root.position.y=f.baseY;return 'water-laugh'}if(f.pick){root.position.y=f.pick.groundY;return 'pickup'}
+function waterMotion(root,dt){const f=fighters.find(x=>x.root===root);if(!f||onIslandOne)return null;if(f.down){root.position.y=f.baseY;return 'water-laugh'}if(f.pick){root.position.y=f.pick.groundY;return 'pickup'}
 if(f.i!==0&&f.angry&&f.gun&&!tapSession&&!hugSession&&!dragging){const d=player.position.subtract(root.position);d.y=0;const range=d.length();if(range>.01){const toward=d.normalize(),side=new B.Vector3(toward.z,0,-toward.x);const radial=range>3.2?1:range<1.65?-.85:0;const strafe=Math.sin(time*.65)>0?1:-1;const move=toward.scale(radial).add(side.scale(.85*strafe));if(move.lengthSquared()>.01){move.normalize();moveOnGround(root,move.x*1.12*dt,move.z*1.12*dt)}face(root,d.x,d.z,dt*2);return 'walk'}}
 if(f.aim>0||f.shot){if(f.i===0&&firstPerson){const look=firstLook();face(root,look.x,look.z,dt*4)}else{const other=targetFighter(f),d=other.root.position.subtract(root.position);const flat=new B.Vector3(d.x,0,d.z);if(flat.length()>.35&&flat.length()<5.3&&B.Vector3.Dot(waterForward(root),flat.normalize())>.90)face(root,d.x,d.z,dt*2)}return 'water-aim';}if(f.react>0)return 'water-giggle';return null}
 function drawProp(dt){stepWaterShots(dt)}
@@ -110,7 +120,7 @@ const axis=m.normalizeToNew(),up=a.subtract(b);up.subtractInPlace(axis.scale(B.V
 function orientPalm(hand,basis,forward,up){const inv=hand.parent?hand.parent.computeWorldMatrix(true).clone().invert():B.Matrix.Identity();const x=B.Vector3.TransformNormal(forward,inv).normalize();const y=B.Vector3.TransformNormal(up,inv);y.subtractInPlace(x.scale(B.Vector3.Dot(y,x)));y.normalize();const z=B.Vector3.Cross(x,y).normalize();const target=B.Matrix.Identity();B.Matrix.FromXYZAxesToRef(x,y,z,target);const rot=basis.matrix.clone().invert().multiply(target);hand.rotationQuaternion=B.Quaternion.FromRotationMatrix(rot).normalize();hand.computeWorldMatrix(true)}
 function waterGround(f,char){if(!f.pick&&!f.down)return;const root=f.root;const base=f.pick?f.pick.groundY:f.baseY;let wanted=0;if(f.pick){const feet=['Foot.R','Foot.L'].map(n=>char.joint(n)).filter(Boolean);if(feet.length){const lowest=Math.min(...feet.map(n=>jointPoint(n).y));wanted=B.Scalar.Clamp(base+.075-lowest,-.32,.16)}}else{const elapsed=11.35-f.down,blend=smoothWater(elapsed/.70)*(1-smoothWater((elapsed-10.65)/.70));const pelvis=char.joint('Pelvis');if(pelvis)wanted=B.Scalar.Clamp(base+.24-jointPoint(pelvis).y,-.75,0)*blend}
 f.groundOffset=B.Scalar.Lerp(f.groundOffset||0,wanted,.25);root.position.y=base+f.groundOffset;root.computeWorldMatrix(true)}
-function waterAimPose(){if(typeof paused!=='undefined'&&paused)return;for(const f of fighters){const char=visuals[f.i].character;if(!char)continue;waterGround(f,char);const root=f.root,u=char.joint('UpperArm.R'),e=char.joint('Forearm.R'),hand=char.joint('Hand.R'),mid=char.joint('Middle1.R'),index=char.joint('Index1.R'),little=char.joint('Little1.R');if(!u||!e||!hand||!mid||!index||!little)continue;
+function waterAimPose(){if(onIslandOne)return;if(typeof paused!=='undefined'&&paused)return;for(const f of fighters){const char=visuals[f.i].character;if(!char)continue;waterGround(f,char);const root=f.root,u=char.joint('UpperArm.R'),e=char.joint('Forearm.R'),hand=char.joint('Hand.R'),mid=char.joint('Middle1.R'),index=char.joint('Index1.R'),little=char.joint('Little1.R');if(!u||!e||!hand||!mid||!index||!little)continue;
 if(f.palmOwner!==char){f.palmOwner=char;f.palm=palmBasis(char,hand);f.aimBlend=0;f.gunPitch=0}
 const forward=waterForward(root),right=waterRight(root),basis=f.palm;
 if(f.pick&&!f.gun){const p=f.pick,t=p.t;if(t>.24){const target=B.Vector3.TransformCoordinates(new B.Vector3(.37,-.35,0),p.g.root.computeWorldMatrix(true));const weight=smoothWater((t-.24)/.45);const wristTarget=target.add(new B.Vector3(0,.04,0));aimArm(u,e,hand,wristTarget,weight,root);aimJoint(hand,mid,jointPoint(hand).add(new B.Vector3(0,-1,0)),weight);char.openHand?.('R',weight);const palm=B.Vector3.Lerp(jointPoint(hand),jointPoint(mid),.65);p.contact=B.Vector3.Distance(palm,target);if(t>=.72&&(p.contact<.20||t>=.91)){p.g.owner=f.i;p.g.reserved=null;f.gun=p.g}}}
@@ -171,9 +181,9 @@ document.getElementById('bikini-toggle').onclick=()=>{game2BikiniVisible=!game2B
 const reticle=document.createElement('div');reticle.textContent='+';reticle.style.cssText='display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font:26px system-ui;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;z-index:5';document.body.append(reticle);
 function firstLook(){return new B.Vector3(-Math.cos(cam.alpha)*Math.sin(cam.beta),-Math.cos(cam.beta),-Math.sin(cam.alpha)*Math.sin(cam.beta)).normalize()}
 function playerVisibility(){if(firstPerson){for(const m of player.getChildMeshes())if(!hiddenPlayerMeshes.has(m)){hiddenPlayerMeshes.set(m,m.visibility);m.visibility=0}}else{for(const [m,v] of hiddenPlayerMeshes)if(!m.isDisposed())m.visibility=v;hiddenPlayerMeshes.clear()}}
-function updateGameCamera(){playerVisibility();if(firstPerson){const head=visuals[0].character?.joint('Head');const eye=player.position.add(new B.Vector3(0,1.60,0));if(head){const hp=jointPoint(head);eye.y=B.Scalar.Clamp(hp.y+.10,player.position.y+.60,player.position.y+1.75)}const look=firstLook();cam.target.copyFrom(eye.add(look.scale(.09)));cam.radius=.09}else{cam.target.copyFrom(B.Vector3.Lerp(cam.target,player.position.add(new B.Vector3(0,1,0)),.12))}}
+function updateGameCamera(){playerVisibility();if(firstPerson){const head=visuals[0].character?.joint('Head');const eye=player.position.add(new B.Vector3(0,1.60,0));if(head){const hp=jointPoint(head);eye.y=B.Scalar.Clamp(hp.y+.10,player.position.y+.60,player.position.y+1.75)}const look=firstLook();cam.target.copyFrom(eye.add(look.scale(.09)));cam.radius=.09}else{const lookHeight=onIslandOne?1+2.15*B.Scalar.Clamp((-player.position.z-46)/10,0,1):1;cam.target.copyFrom(B.Vector3.Lerp(cam.target,player.position.add(new B.Vector3(0,lookHeight,0)),.12))}}
 function setCameraMode(on){if(on===firstPerson)return;firstPerson=on;if(on){thirdCamera={alpha:cam.alpha,beta:cam.beta,radius:cam.radius};cam.alpha=-Math.PI/2-player.rotation.y;cam.beta=Math.PI/2;cam.lowerRadiusLimit=.09;cam.upperRadiusLimit=.09;cam.radius=.09;cam.fov=.8;cam.minZ=.015;cam.lowerBetaLimit=.28;cam.upperBetaLimit=2.85}else{cam.fov=.60;cam.lowerRadiusLimit=4;cam.upperRadiusLimit=12;cam.radius=thirdCamera.radius;cam.alpha=thirdCamera.alpha;cam.beta=thirdCamera.beta;cam.lowerBetaLimit=.35;cam.upperBetaLimit=1.54;cam.minZ=.1}cam.inertialAlphaOffset=cam.inertialBetaOffset=cam.inertialRadiusOffset=0;reticle.style.display=on?'block':'none';document.getElementById('camera-toggle').textContent='Camera: '+(on?'First person':'Third person');try{localStorage.setItem('game2-camera',on?'first':'third')}catch{}updateGameCamera()}
-function setPaused(on){paused=on;pauseOverlay.hidden=!on;pauseOverlay.style.display=on?'flex':'none';joy.x=joy.y=0;knob.style.transform='';running=false;keys={};if(on){cam.detachControl();waterSound?.suspend().catch(()=>{})}else{cam.attachControl(canvas,true);waterSound?.resume().catch(()=>{})}}
+function setPaused(on){paused=on;pauseOverlay.hidden=!on;pauseOverlay.style.display=on?'flex':'none';joy.x=joy.y=0;knob.style.transform='';running=false;keys={};if(on){cam.detachControl();waterSound?.suspend().catch(()=>{})}else{if(!drivingIslandCar)cam.attachControl(canvas,true);waterSound?.resume().catch(()=>{})}}
 menuButton.onclick=()=>setPaused(!paused);document.getElementById('resume-game').onclick=()=>setPaused(false);document.getElementById('camera-toggle').onclick=()=>{setCameraMode(!firstPerson);s.render(true,true)};document.getElementById('refresh-game').onclick=()=>{const url=new URL(location.href);url.searchParams.delete('build');url.searchParams.set('refresh',Date.now().toString());location.replace(url.href)};
 addEventListener('keydown',e=>{if(e.code==='Escape'&&!e.repeat){e.preventDefault();setPaused(!paused)}});
 try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{}
@@ -188,8 +198,8 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
  const trees=s.meshes.filter(m=>m.name==='trunk').map(m=>m.position.clone());
  const stones=s.meshes.filter(m=>m.name==='path').map(m=>m.position.clone());
  function say(t){note.textContent=t;}
- function floor(x,z){return stones.some(p=>(p.x-x)**2+(p.z-z)**2<.67**2)?.036:0;}
- function legal(x,z){return Math.abs(x)<=14&&Math.abs(z)<=14&&trees.every(p=>(p.x-x)**2+(p.z-z)**2>.65**2)&&actors.every(a=>(a.position.x-x)**2+(a.position.z-z)**2>.75**2);}
+ function floor(x,z){if(onIslandOne)return 0;return stones.some(p=>(p.x-x)**2+(p.z-z)**2<.67**2)?.036:0;}
+ function legal(x,z){if(onIslandOne)return Math.abs(x-islandOne.origin)<islandOne.bounds.x-1&&Math.abs(z)<islandOne.bounds.z-1&&islandOne.canWalk(x-islandOne.origin,z,.27)&&Math.hypot(x-player.position.x,z-player.position.z)>.75;return Math.abs(x)<=14&&Math.abs(z)<=14&&trees.every(p=>(p.x-x)**2+(p.z-z)**2>.65**2)&&actors.every(a=>(a.position.x-x)**2+(a.position.z-z)**2>.75**2);}
  function spawn(){for(const a of [2.35,-2.35,Math.PI,1.5,-1.5,0]){const yaw=player.rotation.y+a,x=player.position.x+Math.sin(yaw)*1.35,z=player.position.z+Math.cos(yaw)*1.35;if(legal(x,z)){root.position.set(x,floor(x,z),z);root.rotation.y=player.rotation.y;wanderGoal=null;restTime=1.2;blocked=0;speedNow=0;turnNow=0;inspectTime=0;lookDelay=0;recalling=false;idleRig?.gait?.reset();return true;}}return false;}
  function install(node,kind){
   node.computeWorldMatrix(true);for(const m of node.getChildMeshes())m.computeWorldMatrix(true);
@@ -901,7 +911,7 @@ function paintBruce(pos,indices){
   data.positions=painted.positions;data.indices=painted.indices;data.normals=painted.normals;data.colors=painted.colors;data.applyToMesh(mesh,true);
   mesh.material=mat('Bruce detailed coat','#ffffff');mesh.material.backFaceCulling=false;mesh.material.specularColor=new B.Color3(.045,.035,.025);mesh.useVertexColors=true;mesh.parent=node;const nextRig=detailBruce(node,mesh,painted);install(node,'polished hyena');idleRig=nextRig;
  }
- button.onclick=()=>{enabled=!enabled;button.textContent='Bruce: '+(enabled?'ON':'OFF');button.setAttribute('aria-pressed',String(enabled));root.setEnabled(enabled&&ready&&spawn());};
+ button.onclick=()=>{enabled=!enabled;button.textContent='Bruce: '+(enabled?'ON':'OFF');button.setAttribute('aria-pressed',String(enabled));root.setEnabled(enabled&&ready&&!drivingIslandCar&&spawn());};
  picker.onchange=async()=>{const file=picker.files?.[0];picker.value='';if(!file)return;const id=++serial,url=URL.createObjectURL(file);let c;try{
   c=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');if(id!==serial){c.dispose();return;}
   const count=c.meshes.reduce((n,m)=>n+(m.getTotalVertices?.()||0),0);if(count===19196)throw Error('Choose the repaired Bruce GLB, not the original');
@@ -922,6 +932,7 @@ function paintBruce(pos,indices){
  }
  s.onBeforeRenderObservable.add(()=>{
   if(!ready||!enabled||paused)return;
+  if(drivingIslandCar){root.setEnabled(false);return;}
   const dt=Math.min(.05,engine.getDeltaTime()/1000),p=player.position,r=root.position;
   if(dt<=0)return;
   const d=Math.hypot(p.x-r.x,p.z-r.z);
@@ -970,7 +981,7 @@ let time=0, greetHeld=false, jumpHeld=false, danceHeld=false, dragHeld=false, hu
 const bathroomButton=document.getElementById('bathroom-emote'),bathroomStatus=document.getElementById('bathroom-status'),bathroomCount=document.getElementById('bathroom-count'),bathroomProgress=document.getElementById('bathroom-progress');
 const bathroomDuration=10000;
 let bathroomActive=false,bathroomStartedAt=0,bathroomElapsed=0,bathroomStart=null,bathroomRig=[],bathroomSplash=null,bathroomMaterials=[];
-function bathroomAvailable(){return !actors[0].metadata?.victoria&&!bathroomActive&&!paused&&!document.body.classList.contains('tv-watching')&&game2BikiniVisible&&!game2ModelTest&&!waterBusy()&&!fighters[0].gun&&!tapSession&&!hugSession&&!dragging&&!jumpTime&&!greeting&&!!visuals[0]?.character?.joint('Thigh.R');}
+function bathroomAvailable(){return !onIslandOne&&!actors[0].metadata?.victoria&&!bathroomActive&&!paused&&!document.body.classList.contains('tv-watching')&&game2BikiniVisible&&!game2ModelTest&&!waterBusy()&&!fighters[0].gun&&!tapSession&&!hugSession&&!dragging&&!jumpTime&&!greeting&&!!visuals[0]?.character?.joint('Thigh.R');}
 function bathroomSmooth(x){x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);}
 function bathroomEase(x){x=Math.max(0,Math.min(1,x));return x*x*x*(x*(6*x-15)+10);}
 function bathroomPose(t){
@@ -1069,7 +1080,208 @@ addEventListener('keydown',e=>{
  if(bathroomActive){e.preventDefault();e.stopImmediatePropagation();return;}
  if(e.code==='KeyU'&&!e.repeat){e.preventDefault();e.stopImmediatePropagation();startBathroom();}
 },true);
+const islandLocation=document.createElement('div'), islandHint=document.createElement('div');
+const islandAction=document.createElement('button');
+islandLocation.id='island-location';
+islandLocation.textContent='Test Island';
+islandHint.id='island-hint';
+islandHint.hidden=true;
+islandAction.id='island-action';
+islandAction.type='button';
+islandAction.hidden=true;
+document.body.append(islandLocation,islandHint,islandAction);
+let islandActionHandler=null, islandActionHeld=false, crossingSide=null;
+let testCameraRadius=cam.radius,testCameraBeta=cam.beta;
+islandAction.onclick=()=>islandActionHandler?.();
+addEventListener('keydown',event=>{
+  if(event.code==='KeyR'&&!event.repeat&&onIslandOne) islandActionHandler?.();
+});
+
+const testGateMaterial=mat('crossing brass','#d6a852');
+const testGateStone=mat('crossing stone','#485465');
+for(const [x,z,yaw] of [[0,-14,0],[0,14,Math.PI],[-14,0,Math.PI/2],[14,0,-Math.PI/2]]){
+  const gate=new B.TransformNode('Island 1 crossing',s);
+  gate.parent=testIslandRoot;
+  gate.position.set(x,0,z);
+  gate.rotation.y=yaw;
+  for(const side of [-1,1]){
+    const p=B.MeshBuilder.CreateBox('crossing post',{width:.32,height:2.3,depth:.44},s);
+    p.parent=gate;
+    p.position.set(side*1.5,1.15,0);
+    p.material=testGateStone;
+    const lamp=B.MeshBuilder.CreateSphere('crossing lamp',{diameter:.33,segments:6},s);
+    lamp.parent=gate;
+    lamp.position.set(side*1.5,2.32,0);
+    lamp.material=testGateMaterial;
+  }
+  const texture=new B.DynamicTexture('Island 1 marker',{width:512,height:128},s,false);
+  texture.drawText('ISLAND 1',null,93,'bold 82px system-ui','#ffda8c','#263149',true);
+  const sign=B.MeshBuilder.CreatePlane('Island 1 marker',{width:2.3,height:.58},s);
+  sign.parent=gate;
+  sign.position.y=2.64;
+  sign.rotation.y=Math.PI;
+  const material=mat('Island 1 marker','#ffffff');
+  material.diffuseTexture=texture;
+  material.emissiveTexture=texture;
+  material.emissiveColor.set(.55,.55,.55);
+  sign.material=material;
+}
+
+function changeIsland(side){
+  onIslandOne=!onIslandOne;
+  if(onIslandOne){
+    document.getElementById('watch-exit')?.click();
+    if(!firstPerson){
+      testCameraRadius=cam.radius;
+      testCameraBeta=cam.beta;
+      cam.radius=9.7;
+      cam.beta=1.44;
+    }
+    islandOne??=createIslandOne(B,s);
+    crossingSide=side;
+    player.position.set(islandOne.origin,0,-58);
+    player.rotation.y=0;
+  }else{
+    if(!firstPerson){cam.radius=testCameraRadius;cam.beta=testCameraBeta;}
+    const from=crossingSide;
+    player.position.set(from.axis==='x'?from.sign*11.4:0,0,from.axis==='z'?from.sign*11.4:0);
+    player.rotation.y=from.axis==='x'?-from.sign*Math.PI/2:from.sign>0?Math.PI:0;
+  }
+  testIslandRoot.setEnabled(!onIslandOne);
+  islandOne.root.setEnabled(onIslandOne);
+  // Both islands stay separated in world space. Test actors and activities resume on return.
+  s.clearColor=onIslandOne?new B.Color4(.245,.31,.48,1):new B.Color4(.57,.72,.81,1);
+  light.intensity=onIslandOne?.78:.9;
+  sun.intensity=onIslandOne?.84:1.1;
+  cam.maxZ=onIslandOne?220:100;
+  jumpTime=0;
+  dancing=false;
+  dragging=false;
+  greeting=0;
+  player.gaitSpeed=0;
+  cam.alpha=-Math.PI/2-player.rotation.y;
+  cam.inertialAlphaOffset=cam.inertialBetaOffset=cam.inertialRadiusOffset=0;
+  cam.target.copyFrom(player.position.add(new B.Vector3(0,onIslandOne&&!firstPerson?3.15:1,0)));
+  if(firstPerson)cam.beta=Math.PI/2;
+  for(const prop of droplets)prop.mesh.dispose();
+  for(const prop of puddles)prop.m.dispose();
+  shots.length=droplets.length=puddles.length=0;
+  document.body.classList.toggle('island-one',onIslandOne);
+  islandLocation.textContent=onIslandOne?'Island 1 · The Gates':'Test Island';
+}
+
+function updateIslandAction(text, handler, hint=''){
+  if(islandAction.textContent!==text)islandAction.textContent=text;
+  islandAction.hidden=!text;
+  islandActionHandler=handler;
+  if(islandHint.textContent!==hint)islandHint.textContent=hint;
+  islandHint.hidden=!hint;
+}
+
+function startIslandDrive(){
+  drivingIslandCar=true;
+  player.setEnabled(false);
+  player.gaitSpeed=0;
+  dancing=false;
+  jumpTime=0;
+  document.body.classList.add('island-driving');
+  islandCarCamera.alpha=-Math.PI/2-islandOne.car.yaw;
+  islandCarCamera.target.set(islandOne.origin+islandOne.car.x,1.02,islandOne.car.z);
+  s.activeCamera=islandCarCamera;
+  cam.detachControl();
+  updateIslandAction('Exit car',stopIslandDrive,'Left stick or WASD to drive');
+}
+
+function stopIslandDrive(){
+  const exit=islandOne.exitCar();
+  if(!exit)return;
+  drivingIslandCar=false;
+  player.setEnabled(true);
+  const car=islandOne.car;
+  player.position.set(exit.x,0,exit.z);
+  player.rotation.y=car.yaw;
+  cam.alpha=-Math.PI/2-car.yaw;
+  cam.target.copyFrom(player.position.add(new B.Vector3(0,1,0)));
+  s.activeCamera=cam;
+  cam.attachControl(canvas,true);
+  document.body.classList.remove('island-driving');
+  updateIslandAction('',null);
+}
+
+const islandCarCamera=new B.ArcRotateCamera('runabout camera',-Math.PI/2,1.12,8.5,B.Vector3.Zero(),s);
+islandCarCamera.fov=.72;
+islandCarCamera.maxZ=220;
+let carCameraYaw=0;
+function stepIsland(dt,gp,x,y,movePlayer){
+  const i=islandOne,car=i.car;
+  const actionDown=!!gp?.buttons[10]?.pressed;
+  if(drivingIslandCar){
+    i.drive(dt,B.Scalar.Clamp(x,-1,1),B.Scalar.Clamp(-y,-1,1));
+    player.position.set(i.origin+car.x,0,car.z);
+    const delta=car.yaw-carCameraYaw;
+    carCameraYaw+=Math.atan2(Math.sin(delta),Math.cos(delta))*Math.min(1,dt*5.5);
+    islandCarCamera.alpha=-Math.PI/2-carCameraYaw;
+    islandCarCamera.target.set(player.position.x,1.02,player.position.z);
+    updateIslandAction('Exit car',stopIslandDrive,Math.abs(car.speed)>.45?'Stop to exit':'Left stick or WASD to drive');
+  }else{
+    movePlayer();
+    const px=player.position.x-i.origin,pz=player.position.z;
+    if(Math.abs(px)>=i.bounds.x||Math.abs(pz)>=i.bounds.z){
+      changeIsland();
+      updateIslandAction('',null);
+      return;
+    }
+    const locker=i.nearbyLocker(px,pz);
+    if(Math.hypot(px-car.x,pz-car.z)<3.15){
+      updateIslandAction('Drive car',()=>{
+        if(jumpTime||paused)return;
+        carCameraYaw=car.yaw;
+        startIslandDrive();
+      },'R or left-stick click');
+    }else if(locker){
+      updateIslandAction((locker.open?'Close ':'Open ')+locker.label,()=>{
+        if(!paused)locker.open=!locker.open;
+      },'R or left-stick click');
+    }else{
+      const nearEdge=Math.abs(px)>i.bounds.x-5||Math.abs(pz)>i.bounds.z-5;
+      updateIslandAction('',null,nearEdge?'Walk to the edge to return to Test Island':'');
+    }
+  }
+  if(actionDown&&!islandActionHeld&&!paused)islandActionHandler?.();
+  islandActionHeld=actionDown;
+  i.step(dt,player.position.x-i.origin,player.position.z,!firstPerson||drivingIslandCar);
+}
+
+function playerInput(gp){
+  const axis=value=>Math.abs(value||0)>.10?value:0;
+  return {
+    x:joy.x+(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+axis(gp?.axes[0]),
+    y:joy.y+(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+axis(gp?.axes[1]),
+  };
+}
+function walkPlayer(gp,dt,x,y){
+  const forward=firstPerson?firstLook():cam.target.subtract(cam.position);
+  forward.y=0;
+  forward.normalize();
+  const right=B.Vector3.Cross(B.Vector3.Up(),forward);
+  walk(player,visuals[0],right.x*x-forward.x*y,right.z*x-forward.z*y,
+    running||keys.shift||gp?.buttons[0]?.pressed?3.2:1.55,dt);
+}
 engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;if(bathroomActive){stepBathroom(performance.now(),Math.min(.05,frameSeconds));return;}trackRenderTime(frameSeconds);let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);const pausePressed=!!gp?.buttons[8]?.pressed;if(pausePressed&&!pauseHeld)setPaused(!paused);pauseHeld=pausePressed;if(paused)return;bathroomButton.disabled=!bathroomAvailable();let dt=Math.min(.05,frameSeconds);time+=dt;
+if(onIslandOne){
+  if(gp&&!drivingIslandCar){
+    cam.alpha-=(Math.abs(gp.axes[2])>.15?gp.axes[2]:0)*2.5*dt;
+    cam.beta=B.Scalar.Clamp(cam.beta+(Math.abs(gp.axes[3])>.15?gp.axes[3]:0)*1.8*dt,firstPerson?.28:.35,firstPerson?2.85:1.54);
+  }
+  const {x,y}=playerInput(gp);
+  const jumpPressed=!!gp?.buttons[1]?.pressed;
+  if(jumpPressed&&!jumpHeld)jump();
+  jumpHeld=jumpPressed;
+  stepIsland(dt,gp,x,y,()=>walkPlayer(gp,dt,x,y));
+  if(!drivingIslandCar)updateGameCamera();
+  s.render();
+  return;
+}
 if(actors.length>2&&!tapSession&&!hugSession&&!dragging&&!greeting){const nearest=actors.slice(1).sort((a,b)=>B.Vector3.DistanceSquared(player.position,a.position)-B.Vector3.DistanceSquared(player.position,b.position))[0];if(B.Vector3.DistanceSquared(player.position,nearest.position)+.09<B.Vector3.DistanceSquared(player.position,npc.position))npc=nearest;}
 stepProp(dt,gp);
 const pressed=Boolean(gp?.buttons[2]?.pressed);
@@ -1106,12 +1318,24 @@ if(gp){
  cam.beta=B.Scalar.Clamp(cam.beta+axis(gp.axes[3])*1.8*dt,firstPerson?.28:.35,firstPerson?2.85:1.54);
  if(!firstPerson)cam.radius=B.Scalar.Clamp(cam.radius+((gp.buttons[6]?.value||0)-(gp.buttons[7]?.value||0))*4*dt,4,12);
 }
-let x=joy.x+(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+(gp?.axes[0]||0),y=joy.y+(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+(gp?.axes[1]||0);let forward=firstPerson?firstLook():cam.target.subtract(cam.position);forward.y=0;forward.normalize();let right=B.Vector3.Cross(B.Vector3.Up(),forward);walk(player,visuals[0],right.x*x-forward.x*y,right.z*x-forward.z*y,running||keys.shift||gp?.buttons[0]?.pressed?3.2:1.55,dt);for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i-1)*2.6;let tx=5*Math.cos(time*.17+phase),tz=5*Math.sin(time*.17+phase);if(!rival.gun&&!rival.angry&&guns[i]?.owner===null){tx=guns[i].root.position.x+1.05*Math.cos(time*.45+phase);tz=guns[i].root.position.z+1.05*Math.sin(time*.45+phase)}else if(rival.angry&&!rival.gun){const free=guns.filter(g=>g.owner===null&&g.reserved===null).sort((a,b)=>B.Vector3.DistanceSquared(a.root.position,root.position)-B.Vector3.DistanceSquared(b.root.position,root.position))[0];if(free){tx=free.root.position.x;tz=free.root.position.z}}walk(root,visuals[i],tx-root.position.x,tz-root.position.z,1.1,dt);}updateGameCamera();drawProp(dt);s.render()});addEventListener('resize',resizeGame);
+const input=playerInput(gp);
+walkPlayer(gp,dt,input.x,input.y);
+const px=player.position.x,pz=player.position.z;
+if(Math.abs(px)>=14||Math.abs(pz)>=14){
+  const axis=Math.abs(px)>=Math.abs(pz)?'x':'z';
+  changeIsland({axis,sign:Math.sign(axis==='x'?px:pz)});
+  updateGameCamera();
+  s.render();
+  return;
+}
+updateIslandAction('',null,Math.max(Math.abs(px),Math.abs(pz))>11.5?'Walk to the edge to visit Island 1':'');
+for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i-1)*2.6;let tx=5*Math.cos(time*.17+phase),tz=5*Math.sin(time*.17+phase);if(!rival.gun&&!rival.angry&&guns[i]?.owner===null){tx=guns[i].root.position.x+1.05*Math.cos(time*.45+phase);tz=guns[i].root.position.z+1.05*Math.sin(time*.45+phase)}else if(rival.angry&&!rival.gun){const free=guns.filter(g=>g.owner===null&&g.reserved===null).sort((a,b)=>B.Vector3.DistanceSquared(a.root.position,root.position)-B.Vector3.DistanceSquared(b.root.position,root.position))[0];if(free){tx=free.root.position.x;tz=free.root.position.z}}walk(root,visuals[i],tx-root.position.x,tz-root.position.z,1.1,dt);}updateGameCamera();drawProp(dt);s.render()});addEventListener('resize',resizeGame);
 </script><script>
 (function(){
 'use strict';
 const q=id=>document.getElementById(id),hint=q('tv-hint'),vol=q('tv-volume'),prev=q('tv-prev'),toggle=q('tv-toggle'),skip=q('tv-skip'),off=q('tv-off'),power=q('tv-power'),channel=q('tv-channel');
 const root=new B.TransformNode('tvPrototype',s);
+root.parent=testIslandRoot;
 // Choose the screen position in the initial camera's view, then keep it fixed in world space.
 // Leave the controls at the edges and the spawn character behind the television.
 const vw=canvas.clientWidth,vh=canvas.clientHeight,portrait=vh>vw;
@@ -1162,7 +1386,7 @@ try{const v=localStorage.getItem('game2.radio.volume');if(v!==null&&Number.isFin
 function note(t){statusText=t;hint.textContent=t;q('tv-status-compact').textContent=t;q('watch-status').textContent=t;}
 function buttons(){document.body.classList.toggle('tv-on',powered);power.textContent=powered?'TV Off':'TV On';q('watch-power').textContent=powered?'Power off':'Power on';channel.disabled=skip.disabled=prev.disabled=q('watch-next').disabled=q('watch-prev').disabled=!powered||!tracks.length;toggle.disabled=q('watch-pause').disabled=!powered;toggle.textContent=q('watch-pause').textContent=audio.paused?'Play':'Pause';powerMat.diffuseColor=B.Color3.FromHexString(powered?'#49bb65':'#b94637');credit.textContent=powered?'Music via Audius':'';}
 function fitWatch(){const r=canvas.getBoundingClientRect(),center=local(0,Y,Z+.02),front=local(0,Y,Z+1).subtract(center).normalize();const bottom=panel.getBoundingClientRect().height+12;const scale=Math.min((r.width-20)/W,Math.max(200,r.height-bottom-20)/H)*.9;const dist=r.height/(2*Math.tan(wc.fov/2)*scale);const offset=bottom/2/scale;wc.position.copyFrom(center.add(front.scale(dist)).add(new B.Vector3(0,-offset,0)));wc.setTarget(center.add(new B.Vector3(0,-offset,0)));}
-function watch(on){if(watching===on)return;watching=on;panel.hidden=!on;document.body.classList.toggle('tv-watching',on);if(on){joy.x=joy.y=0;knob.style.transform='';running=false;keys={};cam.detachControl();fitWatch();s.activeCamera=wc;}else{s.activeCamera=cam;if(!paused)cam.attachControl(canvas,true);}}
+function watch(on){if(on&&onIslandOne)return;if(watching===on)return;watching=on;panel.hidden=!on;document.body.classList.toggle('tv-watching',on);if(on){joy.x=joy.y=0;knob.style.transform='';running=false;keys={};cam.detachControl();fitWatch();s.activeCamera=wc;}else{s.activeCamera=cam;if(!paused)cam.attachControl(canvas,true);}}
 window.addEventListener('resize',()=>{if(watching)fitWatch();});
 function setVolume(){try{audio.volume=Number(vol.value)/100;localStorage.setItem('game2.radio.volume',vol.value);}catch(_){}}
 vol.addEventListener('input',setVolume);setVolume();
@@ -1242,7 +1466,7 @@ power.onclick=q('watch-power').onclick=switchPower;channel.onclick=q('watch-next
 q('tv-watch').onclick=()=>{watch(true);if(!powered)start();};q('watch-exit').onclick=()=>watch(false);q('watch-song').onchange=e=>{if(!tracks.length)return;index=Number(e.target.value);if(powered)tune(index);else start();};
 q('watch-search').onclick=()=>{prefetch=catalog(q('watch-query').value.trim());};q('watch-rock').onclick=()=>{q('watch-query').value='';prefetch=catalog();};q('watch-query').addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();q('watch-search').click();}});q('watch-query').addEventListener('keyup',e=>e.stopPropagation());
 let down=null;canvas.addEventListener('pointerdown',e=>{down={id:e.pointerId,x:e.clientX,y:e.clientY};});canvas.addEventListener('pointercancel',()=>down=null);
-canvas.addEventListener('pointerup',e=>{const d=down;down=null;if(paused||bathroomActive||watching||!d||d.id!==e.pointerId||Math.hypot(e.clientX-d.x,e.clientY-d.y)>12)return;const r=canvas.getBoundingClientRect(),hit=s.pick(e.clientX-r.left,e.clientY-r.top),mesh=hit?.pickedMesh;if(mesh===pButton)switchPower();else if(mesh===cButton)change(1);else if(mesh===box||mesh===screen||mesh===stand||mesh===surface){watch(true);if(!powered)start();}});
+canvas.addEventListener('pointerup',e=>{const d=down;down=null;if(onIslandOne||paused||bathroomActive||watching||!d||d.id!==e.pointerId||Math.hypot(e.clientX-d.x,e.clientY-d.y)>12)return;const r=canvas.getBoundingClientRect(),hit=s.pick(e.clientX-r.left,e.clientY-r.top),mesh=hit?.pickedMesh;if(mesh===pButton)switchPower();else if(mesh===cButton)change(1);else if(mesh===box||mesh===screen||mesh===stand||mesh===surface){watch(true);if(!powered)start();}});
 new MutationObserver(()=>{if(paused&&watching)watch(false);}).observe(q('pause-overlay'),{attributes:true,attributeFilter:['hidden']});
 let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFailed=false;}catch(e){if(!displayFailed){displayFailed=true;console.error('TV display error',e);q('watch-status').textContent='Display error: '+e.message;}}});window.addEventListener('pagehide',()=>audio.pause());buttons();prefetch=catalog();
 })();

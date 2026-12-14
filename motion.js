@@ -545,6 +545,7 @@ function poseDanceArms(){
 hugButton.onclick = hug;
 
 function contactAtChest(actor, center) {
+  if (onIslandOne) return 0;
   const forward = new B.Vector3(Math.sin(actor.rotation.y), 0, Math.cos(actor.rotation.y));
   const other = actor === player ? visuals[actors.indexOf(npc)].character : visuals[0].character;
   const radius = .085;
@@ -614,6 +615,19 @@ function face(root, dx, dz, dt) {
 
 function moveOnGround(root, dx, dz) {
   const previousX = root.position.x, previousZ = root.position.z;
+  if (onIslandOne && root === player) {
+    const x = previousX - islandOne.origin, z = previousZ;
+    const legal = (nextX, nextZ) => islandOne.canWalk(nextX, nextZ);
+    if (legal(x+dx,z+dz)) {
+      root.position.x += dx;
+      root.position.z += dz;
+    } else {
+      if (legal(x+dx,z)) root.position.x += dx;
+      if (legal(root.position.x-islandOne.origin,z+dz)) root.position.z += dz;
+    }
+    root.position.y = 0;
+    return Math.hypot(root.position.x-previousX,root.position.z-previousZ);
+  }
   let x = B.Scalar.Clamp(previousX + dx, -14, 14);
   let z = B.Scalar.Clamp(previousZ + dz, -14, 14);
   function slide(center, radius) {
