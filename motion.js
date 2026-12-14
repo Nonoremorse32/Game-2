@@ -650,6 +650,7 @@ function moveOnGround(root, dx, dz) {
   for (const tree of obstacles) slide(tree, .41);
   for(const other of actors)if(other!==root)slide(other.position,.52);
   if(typeof window.tvResolveGround==='function'){const resolved=window.tvResolveGround(x,z,previousX,previousZ);x=resolved.x;z=resolved.z;}
+  if(typeof window.testBatmobileResolve==='function'){const resolved=window.testBatmobileResolve(x,z,previousX,previousZ);x=resolved.x;z=resolved.z;}
   root.position.x = x;
   root.position.z = z;
   const onStone = stones.some(stone => (stone.x-x)**2 + (stone.z-z)**2 < .67**2);
