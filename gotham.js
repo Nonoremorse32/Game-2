@@ -80,8 +80,7 @@ function createGotham(B, scene, origin) {
     [804,864],[776,901],[706,930],[630,946],[537,959],[492,965],[419,959],
     [347,942],[256,914],[190,881],[145,840],[117,793],[101,744],[80,695],
     [88,644],[84,603],[111,547],[97,499],[83,454]];
-  const manor = [[389,104],[403,68],[450,43],[523,37],[586,52],[627,90],[639,134],
-    [610,178],[567,202],[507,207],[459,193],[418,172],[394,141]];
+  const manor=Array.from({length:96},(_,i)=>{const a=i*Math.PI/48,r=1+.012*Math.sin(a*5)+.01*Math.cos(a*9);return [514+136*Math.cos(a)*r,107+109*Math.sin(a)*r];});
   const arkham = [[1015,464],[1058,448],[1098,462],[1122,491],[1125,535],[1109,581],
     [1070,610],[1029,610],[1004,588],[988,548],[984,518],[991,488]];
   const islands = [main,manor,arkham];
@@ -117,7 +116,6 @@ function createGotham(B, scene, origin) {
     [[[500,818],[544,818],[681,819],[704,821]],12],
     [[[540,733],[544,818],[544,875]],11],
     [[[844,390],[840,467],[870,505]],10],
-    [[[510,201],[511,174],[505,156],[500,130]],10],
     [[[994,527],[1014,543],[1031,546]],10],
   ];
   // The height describes the exterior envelope. Ground-floor rooms are what this release opens.
@@ -135,7 +133,6 @@ function createGotham(B, scene, origin) {
     ['theatre','Monarch Theatre',434,773,43,30,19,'brickRed','theatre','north'],
     ['cityhall','Gotham City Hall',583,759,58,35,32,'plaster','civic','north'],
     ['iceberg','Iceberg Lounge',739,804,44,30,13,'slate','club','west'],
-    ['manor','Wayne Manor',466,86,66,44,22,'stone','manor','south'],
     ['asylum','Arkham Asylum',1038,531,45,30,23,'slate','asylum','west'],
   ].map(([id,name,u,v,w,d,h,skin,kind,face])=>({id,name,u,v,w,d,h,skin,kind,face,open:false,detail:null,proxy:null,room:null}));
   const originalPark=[333,562,42,37];
@@ -508,6 +505,7 @@ function createGotham(B, scene, origin) {
   }
   const landGroup=group('Gotham islands, boulevards and causeways');
   for(const [j,p] of islands.entries()){
+    if(p===manor)continue;
     surface(landGroup,'Gotham grass '+j,p,-.02,'sod');
     for(let i=0;i<p.length;i++){
       const a=p[i],b=p[(i+1)%p.length];
@@ -1895,7 +1893,7 @@ function createGotham(B, scene, origin) {
       }
     }
     for(const [u,v,h] of [[117,645.3,'GOTHAM HARBOR'],[516.7,350,'BURNSIDE HEIGHTS'],[518,491,'DIAMOND DISTRICT'],
-      [414,712,'OLD GOTHAM'],[518.2,177,'WAYNE ESTATE'],[1011,525,'ARKHAM ISLAND']]){
+      [414,712,'OLD GOTHAM'],[1011,525,'ARKHAM ISLAND']]){
       if(!inCell(u,v))continue;
       sign(g,h,u,3.04,v,4.65,.57,'south','#bee3dc','post');
     }
@@ -3149,6 +3147,7 @@ function createGotham(B, scene, origin) {
   }
   function inPlantRect(x,z,p,pad=0){return x>=p.u-pad&&x<=p.u+p.w+pad&&z>=p.v-pad&&z<=p.v+p.d+pad;}
   function vegetationGround(x,z){
+    if(inside(x,z,manor))return false;
     if(!land(x,z,.32)||onBridge(x,z)||streetEdge(x,z)<3.15||garageArea(x,z,.65))return false;
     if(buildings.some(b=>inPlantRect(x,z,b,.55)))return false;
     if(alleyCourts.some(c=>inPlantRect(x,z,c.rect,.42)))return false;
@@ -3349,40 +3348,95 @@ function createGotham(B, scene, origin) {
   projection.material=signalMat;projection.billboardMode=B.Mesh.BILLBOARDMODE_ALL;
   signalGroup.root.setEnabled(false);
 
-  let elapsed=0, underground=false, activeRegion='The Gates';
-  const cave = { u:545, v:147, width:49, depth:36, y:-13 };
-  const caveGroup=group('Batcave beneath Wayne Manor');
-  caveGroup.root.setEnabled(false);
-  box(caveGroup,'cavern floor',cave.u,cave.y-.48,cave.v,cave.width,.96,cave.depth,'rock');
-  box(caveGroup,'elevated command deck',cave.u+8,cave.y+.07,cave.v-4,15,.14,13,'tin');
-  box(caveGroup,'cavern ceiling',cave.u,cave.y+8.7,cave.v,cave.width+2,1.13,cave.depth+2,'rock');
+  let elapsed=0, activeRegion='The Gates';
+  // Entirely new Wayne estate island reconstructed from uploaded maquette.
+  const estateGroup=group('Wayne Manor mountain and coastal drive');
+  const estateY=24, estateU=514, estateV=107, roadHalf=5.1;
+  const em={estateStone:'#66616e',estateTrim:'#928795',estateRoof:'#2b3d60',estateGold:'#d0a14e',estateDark:'#25242e',estateGlass:'#edb45c',estateDoor:'#514035',estateRock:'#575466',estateRock2:'#656174',estateSand:'#a99f8d',estateWet:'#827d77',estatePaving:'#77727e',estateRoad:'#55535e',estateWater:'#438b9b'};
+  for(const [key,hex] of Object.entries(em)){const m=new B.StandardMaterial('Wayne estate '+key,scene);m.diffuseColor=B.Color3.FromHexString(hex);m.specularColor.set(.09,.08,.10);m.backFaceCulling=false;if(key==='estateGlass')m.emissiveColor.set(.82,.43,.09);if(key==='estateGold')m.specularColor.set(.35,.27,.13);if(key==='estateWater')m.specularColor.set(.4,.55,.6);materials[key]=m;}
+  materials.estateRoad.diffuseTexture=materials.cobbles.diffuseTexture;
+  materials.estatePaving.diffuseTexture=materials.cobbles.diffuseTexture;
+  const ecl=(n,a,b)=>Math.max(a,Math.min(b,n)),esmooth=t=>{t=ecl(t,0,1);return t*t*(3-2*t);};
+  // Smooth switchbacks, continuous gradient, straight entry into summit.
+  const ep=[[510,196],[510,187],[530,183],[553,179],[565,169],[552,160],[515,156],[478,154],[462,146],[477,138],[495,138],[510,138]], estatePath=[];
+  for(let j=0;j<ep.length-1;j++){const a=ep[Math.max(0,j-1)],b=ep[j],c=ep[j+1],d=ep[Math.min(ep.length-1,j+2)],n=Math.max(5,Math.ceil(Math.hypot(c[0]-b[0],c[1]-b[1])/1.25));for(let k=0;k<n;k++){const t=k/n;estatePath.push([0,1].map(i=>.5*(2*b[i]+(-a[i]+c[i])*t+(2*a[i]-5*b[i]+4*c[i]-d[i])*t*t+(-a[i]+3*b[i]-3*c[i]+d[i])*t*t*t)));}}
+  estatePath.push(ep[ep.length-1]);const ed=[0];for(let j=1;j<estatePath.length;j++)ed.push(ed[j-1]+Math.hypot(estatePath[j][0]-estatePath[j-1][0],estatePath[j][1]-estatePath[j-1][1]));
+  const el=ed[ed.length-1],eh=ed.map(d=>.025+(estateY-.025)*ecl((d-5)/(el-24),0,1));
+  function estateRoadAt(u,v){let best={d:Infinity,y:0};for(let j=1;j<estatePath.length;j++){const a=estatePath[j-1],b=estatePath[j],dx=b[0]-a[0],dz=b[1]-a[1],t=ecl(((u-a[0])*dx+(v-a[1])*dz)/(dx*dx+dz*dz),0,1),d=Math.hypot(u-a[0]-t*dx,v-a[1]-t*dz);if(d<best.d)best={d,y:eh[j-1]+(eh[j]-eh[j-1])*t};}return best;}
+  const estateIsHere=(u,v)=>inside(u,v,manor);
+  const estatePlaza=(u,v)=>u>=451&&u<=577&&v>=42&&v<=141;
+  function estateNatural(u,v){const dx=Math.max(451-u,0,u-577),dz=Math.max(42-v,0,v-141),d=Math.hypot(dx/27,dz/22);if(d>=1)return 0;return Math.max(0,estateY*(1-esmooth(d))+Math.sin(u*.29+v*.15)*Math.cos(v*.31-u*.14)*2.0*Math.sin(Math.PI*d));}
+  function estateGround(u,v){const road=estateRoadAt(u,v),nat=estateNatural(u,v);if(estatePlaza(u,v)&&road.d>roadHalf+1.2)return estateY-.18;if(road.d<=roadHalf+1.6)return Math.max(0,road.y-.28);const t=esmooth((road.d-roadHalf-1.6)/4.5);return Math.max(0,(road.y-.28)*(1-t)+nat*t);}
+  function estateFloor(u,v){const road=estateRoadAt(u,v);if(road.d<=roadHalf+.12)return road.y+.03;if(estatePlaza(u,v))return estateY;return 0;}
+  function estateFree(u,v,r=0,car=false){
+    if(!land(u,v,r))return false;const road=estateRoadAt(u,v);
+    if(road.d<=roadHalf-r+.05)return true;
+    if(estatePlaza(u,v)&&u>=452+r&&u<=576-r&&v>=43+r&&v<=140-r){
+      if(u>454-r&&u<574+r&&v>44-r&&v<107+r)return false;
+      if(Math.hypot(u-514,v-122)<5.7+r)return false;
+      return true;
+    }return estateGround(u,v)<.11&&(!car||road.d>roadHalf+1);
+  }
+  function estateMesh(name,points,indices,key,flat=false){
+    const p=[],ix=[],uv=[],n=[];
+    if(flat){for(let j=0;j<indices.length;j+=3){const base=p.length/3;for(let k=0;k<3;k++){const q=points[indices[j+k]],[x,z]=toWorld(q[0],q[2]);p.push(x,q[1],z);uv.push(q[0]/3,q[2]/3);}ix.push(base,base+1,base+2);}}
+    else{for(const q of points){const [x,z]=toWorld(q[0],q[2]);p.push(x,q[1],z);uv.push(q[0]/3,q[2]/3);}ix.push(...indices);}
+    B.VertexData.ComputeNormals(p,ix,n);const m=new B.Mesh(name,scene),data=new B.VertexData();Object.assign(data,{positions:p,indices:ix,normals:n,uvs:uv});data.applyToMesh(m);return add(estateGroup,m,-86,0,657.4,key);
+  }
+  const eb=(name,u,y,v,w,h,d,key)=>box(estateGroup,name,u,y,v,w,h,d,key),ec=(name,u,y,v,d,h,key,top=d)=>cylinder(estateGroup,name,u,y,v,d,h,key,top),eBeam=(name,a,b,w,h,key)=>beam(estateGroup,name,a,b,w,h,key);
+  function estateRing(name,inner,outer,key){const p=[],ix=[];for(let j=0;j<inner.length;j++)p.push(inner[j],outer[j]);for(let j=0;j<inner.length;j++){const k=(j+1)%inner.length;ix.push(j*2,k*2,j*2+1,j*2+1,k*2,k*2+1);}return estateMesh(name,p,ix,key);}
+  surface(estateGroup,'full drivable dry sand shoreline',manor,-.015,'estateSand');
+  estateRing('wet tidal beach slope',manor.map(([u,v])=>[u,-.015,v]),manor.map(([u,v])=>[514+(u-514)*1.035,-.55,107+(v-107)*1.035]),'estateWet');
+  const tp=[],nu=86,nv=76,rockIndices=[[],[]];
+  for(let j=0;j<nv;j++)for(let k=0;k<nu;k++){const u=407+k*2.5,v=17+j*2.5;tp.push([u,estateGround(u,v),v]);}
+  for(let j=0;j<nv-1;j++)for(let k=0;k<nu-1;k++){const a=j*nu+k,b=a+1,c=a+nu,d=c+1;if([a,b,c,d].some(n=>!estateIsHere(tp[n][0],tp[n][2]))||Math.max(...[a,b,c,d].map(n=>tp[n][1]))<.075)continue;rockIndices[(Math.floor(k/3)+Math.floor(j/4))%5===0?1:0].push(a,c,b,b,c,d);}
+  estateMesh('continuous faceted sculpted mountain',tp,rockIndices[0],'estateRock',true);estateMesh('alternate mountain strata',tp,rockIndices[1],'estateRock2',true);
+  function estateBorder(j,off,dy=0){const a=estatePath[Math.max(0,j-1)],b=estatePath[Math.min(estatePath.length-1,j+1)],p=estatePath[j],dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz)||1;return [p[0]-dz/l*off,eh[j]+dy,p[1]+dx/l*off];}
+  function estateStrip(name,left,right,dy,key){const p=[],ix=[];for(let j=0;j<estatePath.length;j++)p.push(estateBorder(j,left,dy),estateBorder(j,right,dy));for(let j=0;j<estatePath.length-1;j++){const a=j*2;ix.push(a,a+2,a+1,a+1,a+2,a+3);}estateMesh(name,p,ix,key);}
+  estateStrip('continuous two lane cobbled driveway',-roadHalf,roadHalf,.03,'estateRoad');
+  function estateLantern(u,y,v,scale=1){eb('stone lantern pedestal',u,y+.54*scale,v,.84*scale,1.08*scale,.84*scale,'estateStone');eb('gold pedestal cap',u,y+1.1*scale,v,.98*scale,.16*scale,.98*scale,'estateGold');eb('amber lantern glazing',u,y+1.46*scale,v,.47*scale,.63*scale,.47*scale,'estateGlass');for(const dx of [-1,1])for(const dz of [-1,1])eb('brass lamp frame',u+dx*.24*scale,y+1.46*scale,v+dz*.24*scale,.055*scale,.67*scale,.055*scale,'estateGold');ec('lantern pointed cap',u,y+1.9*scale,v,.8*scale,.3*scale,'estateGold',.12*scale);}
   for(const side of [-1,1]){
-    box(caveGroup,'cavern rock face',cave.u+side*cave.width/2,cave.y+4,cave.v,1.5,8.8,cave.depth,'rock');
-    box(caveGroup,'cavern rock face',cave.u,cave.y+4,cave.v+side*cave.depth/2,cave.width,8.8,1.5,'rock');
-    for(let i=0;i<13;i++){
-      rock(caveGroup,'stalactite',cave.u-22+i*3.35,cave.y+7.53,cave.v+side*(14.4+i%3),
-        2.4+random()*2,2.7+random()*3.0,2.5+random()*1.5,'shale');
-      rock(caveGroup,'split bedrock',cave.u-22+i*3.45,cave.y+1.95,cave.v+side*16,
-        3.3,5.2+random()*1.5,3.2,'shale');
-    }
+    estateStrip('inlaid gold driveway edge',side*(roadHalf-.24),side*(roadHalf-.13),.048,'estateGold');
+    const p=[],ix=[];for(let j=0;j<estatePath.length;j++){const a=estateBorder(j,side*roadHalf,.05);p.push(a,[a[0],Math.min(a[1]-.2,estateNatural(a[0],a[2])-.15),a[2]]);}for(let j=0;j<estatePath.length-1;j++){const a=j*2;ix.push(a,a+1,a+2,a+1,a+3,a+2);}estateMesh('solid retaining walls below driveway',p,ix,'estateStone');
+    let lamp=12;for(let j=0;j<estatePath.length-1;j++){const a=estateBorder(j,side*(roadHalf+.12),.43),b=estateBorder(j+1,side*(roadHalf+.12),.43);if(ed[j]>5&&ed[j]<el-8)eBeam('continuous curved stone parapet',a,b,.30,.75,'estateTrim');if(ed[j]>=lamp&&ed[j]<el-10){const [u,y,v]=estateBorder(j,side*(roadHalf+.48));estateLantern(u,y,v,.72);lamp+=12;}}
+    const u=510+side*6.45;eb('open estate gate pillar',u,2.15,191,1.7,4.3,1.7,'estateStone');eb('gate pillar cap',u,4.30,191,2,.24,2,'estateTrim');estateLantern(u,4.43,191,.78);eb('gate wing stone wall',u+side*4,.75,191,6.1,1.5,.7,'estateStone');
   }
-  for(let i=0;i<5;i++){
-    box(caveGroup,'command screen',cave.u+6+i*2.2,cave.y+2.4,cave.v-9,1.97,1.5,.17,'cold');
-    box(caveGroup,'command desk',cave.u+6+i*2.2,cave.y+.57,cave.v-8.5,1.99,1.08,1.2,'metal');
+  const EY=estateY;
+  eb('broad summit courtyard terrace',514,EY-.36,91.5,126,.72,99,'estatePaving');
+  ec('circular courtyard inset',514,EY+.025,122,34,.05,'estatePaving');
+  for(let j=0;j<64;j++){const a=j*Math.PI/32,b=(j+1)*Math.PI/32;eBeam('gold circular courtyard inlay',[514+Math.cos(a)*14.5,EY+.057,122+Math.sin(a)*14.5],[514+Math.cos(b)*14.5,EY+.057,122+Math.sin(b)*14.5],.085,.022,'estateGold');}
+  ec('fountain stone base',514,EY+.23,122,10.9,.46,'estateTrim');
+  const outer=Array.from({length:48},(_,j)=>{const a=j*Math.PI/24;return [514+5.4*Math.cos(a),EY+.75,122+5.4*Math.sin(a)];});
+  estateRing('gold fountain rim',outer.map(([u,y,v])=>[514+(u-514)*.88,y,122+(v-122)*.88]),outer,'estateGold');
+  estateRing('fountain stone basin wall',outer.map(([u,y,v])=>[u,EY+.23,v]),outer,'estateStone');
+  ec('fountain pool',514,EY+.55,122,9.55,.07,'estateWater');
+  ec('fountain carved column',514,EY+1.4,122,1.6,1.65,'estateTrim',.84);ec('lower fountain bowl',514,EY+2.17,122,2.8,.46,'estateGold',4.05);ec('upper fountain column',514,EY+2.95,122,.73,1.25,'estateTrim',.38);ec('upper bowl',514,EY+3.48,122,1.65,.30,'estateGold',2.45);ec('finial',514,EY+3.94,122,.30,.65,'estateGold',.08);
+  // Rebuilt solid architectural geometry, with windows and ornament on all elevations.
+  function estateArch(name,u,v,y,w,h,face,key,depth=.02){const r=w/2,shoulder=h*.58,poly=[[-r,0],[r,0],[r,shoulder]];for(let j=1;j<=10;j++){const a=j*Math.PI/10;poly.push([r*Math.cos(a),shoulder+(h-shoulder)*Math.sin(a)]);}const n=poly.length,p=[],ix=[],point=(a,b,d)=>face==='south'?[u+a,y+b,v+d]:face==='north'?[u-a,y+b,v-d]:face==='east'?[u+d,y+b,v-a]:[u-d,y+b,v+a];for(const d of [0,depth])for(const [a,b] of poly)p.push(point(a,b,d));for(let j=1;j<n-1;j++)ix.push(0,j+1,j,n,n+j,n+j+1);for(let j=0;j<n;j++){const k=(j+1)%n;ix.push(j,k,n+j,k,n+k,n+j);}estateMesh(name,p,ix,key);}
+  function estateWindow(u,v,y,w,h,face){const d=face==='south'?[0,1]:face==='north'?[0,-1]:face==='east'?[1,0]:[-1,0];estateArch('sculpted stone arch surround',u,v,y-.24,w+.74,h+.56,face,'estateTrim',.26);const a=u+d[0]*.285,b=v+d[1]*.285;estateArch('inset black window frame',a,b,y,w+.18,h+.12,face,'estateDark',.09);estateArch('golden arched glass',a+d[0]*.095,b+d[1]*.095,y+.08,w-.24,h-.19,face,'estateGlass',.02);const p=[a+d[0]*.13,y+h*.48,b+d[1]*.13],sd=d[1]?[1,0]:[0,1];eb('window mullion',p[0],y+h*.48,p[2],.105,h*.89,.105,'estateDark');eBeam('window cross mullion',[p[0]-sd[0]*w*.43,y+h*.44,p[2]-sd[1]*w*.43],[p[0]+sd[0]*w*.43,y+h*.44,p[2]+sd[1]*w*.43],.11,.12,'estateDark');eb('projecting window sill',u+d[0]*.30,y-.20,v+d[1]*.30,d[1]?w+.66:.64,.22,d[1]?.64:w+.66,'estateTrim');}
+  function hipRoof(name,u,v,y,w,d,h){const p=[],ix=[],rings=[[y,w/2,d/2],[y+h*.16,w*.47,d*.47],[y+h*.86,w*.29,.55],[y+h,w*.27,.24]];for(const [a,b,c] of rings)p.push([u-b,a,v-c],[u+b,a,v-c],[u+b,a,v+c],[u-b,a,v+c]);for(let k=0;k<3;k++)for(let j=0;j<4;j++){const a=k*4+j,b=k*4+(j+1)%4;ix.push(a,b,a+4,b,b+4,a+4);}ix.push(12,13,14,12,14,15);estateMesh(name,p,ix,'estateRoof',true);eb('gold roof cornice',u,y+.04,v,w+.24,.24,d+.24,'estateGold');eBeam('gold roof ridge',[u-w*.27,y+h+.16,v],[u+w*.27,y+h+.16,v],.21,.21,'estateGold');for(const side of [-1,1])ec('gilded roof finial',u+side*w*.27,y+h+.76,v,.46,1.5,'estateGold',.05);}
+  function estateBlock(u,v,w,d,h,rh){
+    eb('three storey manor masonry',u,EY+h/2,v,w,h,d,'estateStone');for(const y of [EY+.65,EY+6.1,EY+12.1,EY+h-.24])eb('masonry cornice',u,y,v,w+.55,.37,d+.55,'estateTrim');hipRoof('steep slate roof',u,v,EY+h,w+.9,d+.9,rh);
+    const nx=Math.max(2,Math.floor(w/6.5)),nz=Math.max(2,Math.floor(d/7.2));
+    for(const face of ['north','south'])for(let j=0;j<nx;j++)for(let floor=0;floor<3;floor++){const x=u-w/2+(j+.5)*w/nx;if(face==='south'&&Math.abs(x-514)<8&&v+d/2>98)continue;estateWindow(x,v+(face==='south'?1:-1)*(d/2+.015),EY+1.1+floor*6,2.55,4.15,face);}
+    for(const face of ['east','west'])for(let j=0;j<nz;j++)for(let floor=0;floor<3;floor++)estateWindow(u+(face==='east'?1:-1)*(w/2+.015),v-d/2+(j+.5)*d/nz,EY+1.1+floor*6,2.55,4.15,face);
+    for(const side of [-1,1]){eb('stone chimney',u+side*w*.31,EY+h+rh*.6,v-3,2,7,2.3,'estateStone');eb('chimney lip',u+side*w*.31,EY+h+rh*.6+3.5,v-3,2.4,.4,2.7,'estateTrim');}
   }
-  for(const k of [-1,1]){
-    box(caveGroup,'vehicle bay light',cave.u-9,cave.y+.024,cave.v+k*5.0,17.2,.039,.22,'white');
-    box(caveGroup,'scaffold service beam',cave.u,cave.y+5.2,cave.v+k*8.4,43,.27,.27,'tin');
-    for(let i=0;i<4;i++)box(caveGroup,'cavern practical fixture',cave.u-15+i*9.5,cave.y+5.03,cave.v+k*8.4,1.4,.17,.56,i%2?'white':'cold');
-  }
-  sign(caveGroup,'BATCAVE',cave.u-13,cave.y+3.8,cave.v-17.14,9.6,1.31,'south','#9ddff6');
-  sign(caveGroup,'ESTATE LIFT',cave.u-16,cave.y+2.9,cave.v+17.1,5.4,.62,'north','#ffe3a4');
-  finish(caveGroup);
-  const caveLight=new B.PointLight('Cave practical fill',new B.Vector3(origin+toWorld(cave.u,cave.v)[0],cave.y+5.9,toWorld(cave.u,cave.v)[1]),scene);
-  caveLight.range=35;caveLight.intensity=1.36;caveLight.diffuse.set(.49,.73,1);
-  caveLight.includedOnlyMeshes=caveGroup.root.getChildMeshes();
-  caveLight.setEnabled(false);
-
+  estateBlock(514,75,58,49,19.2,13.6);estateBlock(475,76,25,43,18.6,10);estateBlock(553,76,25,43,18.6,10);
+  for(const u of [481,547])for(const v of [56,98]){ec('octagonal turret masonry',u,EY+10.4,v,11,20.8,'estateStone');for(let floor=0;floor<3;floor++){ec('turret story band',u,EY+floor*6.1+.65,v,11.6,.42,'estateTrim');for(const [face,du,dv] of [['north',0,-1],['south',0,1],['east',1,0],['west',-1,0]])estateWindow(u+du*5.1,v+dv*5.1,EY+1.1+floor*6.1,2.45,4.2,face);}ec('turret gold eave',u,EY+20.65,v,12.1,.56,'estateGold');ec('turret slate pavilion',u,EY+25.4,v,12.3,9.6,'estateRoof',.34);ec('turret gold finial',u,EY+30.7,v,.64,1.9,'estateGold',.04);}
+  eb('central projecting tower bay',514,EY+11.5,100.3,16,23,3.4,'estateStone');
+  estateArch('central grand stone tracery',514,102.08,EY+8,12.2,14.5,'south','estateTrim',.43);estateArch('central grand golden glass',514,102.55,EY+8.45,10.6,13.4,'south','estateGlass',.08);
+  for(const x of [-3.4,0,3.4])eb('central tall mullion',514+x,EY+14,102.70,.20,10.7,.16,'estateDark');eb('central transom',514,EY+13,102.7,10.3,.2,.16,'estateDark');
+  function estateBat(u,v,y,w,key){const shape=[[-1,.11],[-.82,.45],[-.48,.52],[-.36,.28],[-.16,.22],[-.14,.65],[-.06,.50],[.06,.50],[.14,.65],[.16,.22],[.36,.28],[.48,.52],[.82,.45],[1,.11],[.62,.13],[.44,-.12],[.29,.04],[.12,-.12],[0,-.45],[-.12,-.12],[-.29,.04],[-.44,-.12],[-.62,.13]],p=[[u,y,v],...shape.map(([a,b])=>[u+a*w*.5,y+b*w*.5,v])],ix=[];for(let j=1;j<p.length;j++)ix.push(0,j,j===p.length-1?1:j+1);estateMesh('sculpted bat crest',p,ix,key);}
+  estateBat(514,102.84,EY+18.2,7.6,'estateDark');estateArch('front doorway arch',514,102.15,EY+.7,6.8,7.1,'south','estateTrim',.35);estateArch('double manor doors',514,102.57,EY+.95,5.9,6.1,'south','estateDoor',.1);eb('door seam',514,EY+3.6,102.72,.10,5.1,.12,'estateDark');
+  for(const side of [-1,1]){ec('portico stone column',514+side*6.8,EY+4.4,106,1.45,8.8,'estateTrim',1.12);eb('gold column capital',514+side*6.8,EY+8.75,106,1.9,.56,1.9,'estateGold');ec('brass door pull',514+side*.48,EY+3,102.8,.14,.72,'estateGold');estateLantern(514+side*9.3,EY,104.5,.9);}
+  eb('portico cornice',514,EY+9.15,104.5,17.1,.7,7.1,'estateTrim');hipRoof('portico pediment',514,104.5,EY+9.55,17.5,7.4,3.8);
+  function estateRail(a,b){const n=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/2.2);eBeam('stone terrace top rail',[a[0],EY+1.03,a[1]],[b[0],EY+1.03,b[1]],.3,.28,'estateTrim');for(let j=0;j<=n;j++){const t=j/n,u=a[0]+(b[0]-a[0])*t,v=a[1]+(b[1]-a[1])*t;if(j%4===0)estateLantern(u,EY,v,.72);else ec('stone baluster',u,EY+.5,v,.33,.95,'estateTrim',.27);}}
+  estateRail([451,42],[451,141]);estateRail([577,42],[577,141]);estateRail([451,141],[501,141]);estateRail([519,141],[577,141]);estateRail([451,42],[577,42]);
+  for(const u of [469,559]){eb('dark hanging manor banner',u,EY-2.1,141.15,5.2,4.2,.14,'estateDark');estateBat(u,141.26,EY-1.85,3.6,'estateGold');}
+  finish(estateGroup);
+  console.info('Wayne Manor: new road length',el.toFixed(1),'rise',estateY,'grade',((estateY-.025)/(el-24)*100).toFixed(1)+'%');
+  const underground=false; // former cave removed; new mountain reserved for cave carving.
   function interiorPoint(u,v,b) {
     return u>b.u+.25&&u<b.u+b.w-.25&&v>b.v+.25&&v<b.v+b.d-.25;
   }
@@ -3396,26 +3450,7 @@ function createGotham(B, scene, origin) {
     if(u<498)return 'Old Gotham';
     return 'Downtown Gotham';
   }
-  function configureUnderground(enabled){
-    underground=enabled;
-    landGroup.root.setEnabled(!enabled);
-    bridgeProps.root.setEnabled(!enabled);
-    skyline.root.setEnabled(!enabled);
-    harborMotion.root.setEnabled(!enabled);
-    signalGroup.root.setEnabled(!enabled);
-    robinson.root.setEnabled(!enabled);
-    for(const b of buildings){
-      b.proxy?.root.setEnabled(!enabled&&!b.detail);
-      b.detail?.shell.root.setEnabled(!enabled);
-    }
-    cityMotion.root.setEnabled(!enabled);
-    for(const g of streetTiles.values())g.root.setEnabled(!enabled);
-    if(enabled)clearVegetation();
-    caveGroup.root.setEnabled(enabled);
-    caveLight.setEnabled(enabled);
-  }
   function setActive(on){
-    if(!on&&underground)configureUnderground(false);
     if(!on){
       for(const b of buildings){
         if(b.detail)unloadShell(b);
@@ -3426,7 +3461,6 @@ function createGotham(B, scene, origin) {
       clearVegetation();
     }
     root.setEnabled(on);
-    caveLight.setEnabled(on&&underground);
   }
   function nearEntrance(u,v,b,radius){
     const p=b.plan;
@@ -3436,7 +3470,7 @@ function createGotham(B, scene, origin) {
   }
   function playerCanWalk(x,z,radius=.29,y=0){
     const [u,v]=toCity(x,z);
-    if(underground)return Math.abs(u-cave.u)<cave.width/2-1.25&&Math.abs(v-cave.v)<cave.depth/2-1.25;
+    if(estateIsHere(u,v))return estateFree(u,v,radius,false);
     if(!land(u,v,radius)||parkWalkBlocked(u,v,radius))return false;
     for(const court of [...alleyCourts,...residentialCourts]){
       if(u<court.rect.u-radius||u>court.rect.u+court.w+radius||v<court.rect.v-radius||v>court.rect.v+court.d+radius)continue;
@@ -3458,10 +3492,12 @@ function createGotham(B, scene, origin) {
   }
   function carCanDrive(x,z,yaw,hw,hd,y=0){
     const [u,v]=toCity(x,z), sc=Math.sin(yaw),cc=Math.cos(yaw);
-    const garage=garageArea(u,v,3.2);
+    const garage=garageArea(u,v,3.2), estate=estateIsHere(u,v);
     for(const side of [-1,0,1])for(const end of [-1,0,1]){
       const a=u-side*cc*hw-end*sc*hd,b=v-side*sc*hw+end*cc*hd;
       if(!land(a,b)||parkContains(a,b))return false;
+      if(estateIsHere(a,b)&&!estateFree(a,b,0,true))return false;
+      if(estate&&estateIsHere(a,b)&&Math.abs(estateFloor(a,b)-estateFloor(u,v))>1.2)return false;
       if(garage){
         const level=parkingStatus(a,b,y,.69);
         if(level===null||garageWall(a,b,.03,level))return false;
@@ -3477,24 +3513,7 @@ function createGotham(B, scene, origin) {
     return !buildings.some(hits)&&!parked.some(p=>hits(parkingBounds(p)))&&
       !alleyCourts.some(c=>hits(c.rect)&&c.blockers.some(hits))&&!residentialCourts.some(c=>hits(c.rect));
   }
-  const estate=buildings.find(b=>b.kind==='manor');
-  function nearby(x,z){
-    const [u,v]=toCity(x,z);
-    if(underground){
-      if(Math.hypot(u-(cave.u-16),v-(cave.v+14.2))<3.4){
-        return {title:'Return to Wayne Manor',kind:'lift',run(){
-          configureUnderground(false);
-          return {position:[...toWorld(estate.u+estate.w/2,estate.v+9),0],message:'Wayne Manor'};
-        }};
-      }
-      return null;
-    }
-    if(interiorPoint(u,v,estate)&&Math.hypot(u-(estate.u+estate.w/2),v-(estate.v+9))<3.3){
-      return {title:'Descend to the Batcave',kind:'lift',run(){
-        configureUnderground(true);
-        return {position:[...toWorld(cave.u-16,cave.v+13.5),cave.y],message:'Batcave'};
-      }};
-    }
+  function nearby(x,z){const [u,v]=toCity(x,z);if(estateIsHere(u,v))return null;
     for(const b of buildings){
       if(Math.hypot(u-b.plan.door[0],v-b.plan.door[1])<3.2 && !b.open){
         return {title:'Open door',kind:'door',run(){
@@ -3629,7 +3648,7 @@ function createGotham(B, scene, origin) {
     return activeRegion;
   }
   return {
-    setActive, playerCanWalk, carCanDrive, floorHeight:(x,z,y=0)=>underground?cave.y:garageHeight(...toCity(x,z),y),
+    setActive, playerCanWalk, carCanDrive, floorHeight:(x,z,y=0)=>{const [u,v]=toCity(x,z);return estateIsHere(u,v)?estateFloor(u,v):garageHeight(u,v,y);},
     inGarage:(x,z)=>garageArea(...toCity(x,z)),
     nearby, step, camera, isBridge:(x,z)=>onBridge(...toCity(x,z)),
     inWorld:(x,z)=>land(...toCity(x,z)),
