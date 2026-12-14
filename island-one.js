@@ -5,6 +5,8 @@ function createIslandOne(B, scene) {
   root.position.x = origin;
   const walls = [], lockers = [], roofs = [], stations = [], movingDoors = [];
   const arrival = { x: -73, z: -10.4, yaw: Math.PI/2 };
+  // City coordinates u=355.4, v=617.25 face the south gate of Robinson Park.
+  const cityArrival={x:-441.4,z:-40.15,yaw:Math.PI};
   const avenue = -10.4;
   const dock = { west:-58.5, east:-51.5, rampEnd:-46.65, south:1.0, north:15.7,
     rampSouth:11.7, rampNorth:14.4, height:.78 };
@@ -236,31 +238,22 @@ function createIslandOne(B, scene) {
     object.scaling.set(width, height, depth);
     return object;
   }
-  function namedSign(name, title, width, height, x, y, z, yaw = Math.PI) {
-    const texture = new B.DynamicTexture(name, { width: width > 3 ? 1024 : 256, height: 128 }, scene, false);
-    const ctx = texture.getContext(), size = texture.getSize();
-    ctx.fillStyle = '#20273a';
-    ctx.fillRect(0, 0, size.width, size.height);
-    ctx.strokeStyle = '#d99b40';
-    ctx.lineWidth = 5;
-    ctx.strokeRect(5, 5, size.width - 10, size.height - 10);
-    ctx.fillStyle = '#ffdb92';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = 'bold 76px ' + (width > 3 ? 'Georgia' : 'system-ui');
-    ctx.fillText(title, size.width / 2, size.height / 2, size.width - 24);
-    texture.update();
-    const material = new B.StandardMaterial(name, scene);
-    material.diffuseTexture = texture;
-    material.emissiveTexture = texture;
-    material.emissiveColor.set(.63, .56, .47);
-    material.specularColor.set(0, 0, 0);
-    const sign = B.MeshBuilder.CreatePlane(name, { width, height }, scene);
-    sign.parent = parent;
-    sign.position.set(x, y, z);
-    sign.rotation.y = yaw;
-    sign.material = material;
-    sign.isPickable = false;
+  function namedSign(name,title,width,height,x,y,z,yaw=Math.PI,post=false){
+    const fx=-Math.sin(yaw),fz=-Math.cos(yaw);
+    const board=box(name+' metal backing',x-fx*.064,y,z-fz*.064,width+.084,height+.066,.103,'dark',true);
+    board.rotation.y=yaw;
+    if(post){
+      cylinder(name+' signpost',x-fx*.123,y*.52,z-fz*.123,.123,y*1.04,'galvanizedDark',.102,true);
+      cylinder(name+' post socket',x-fx*.123,.11,z-fz*.123,.25,.22,'concrete',.21,true);
+    }else for(const k of [-1,1]){
+      const side=k*width*.36;
+      const bracket=box(name+' sign mounting bracket',x+Math.cos(yaw)*side-fx*.24,y,
+        z-Math.sin(yaw)*side-fz*.24,.105,.099,.44,'galvanizedDark',true);
+      bracket.rotation.y=yaw;
+    }
+    const face=citySignFace(B,scene,title,width,height,'#ffdb92',post?'wayfinding':'bronze');
+    face.name=name;face.parent=parent;
+    face.position.set(x,y,z);face.rotation.y=yaw;
   }
   function bat(x, y, z, size, material, flat = false) {
     const points = [[-1,.38],[-.75,.28],[-.43,.2],[-.23,.32],[-.155,.54],
@@ -1134,12 +1127,11 @@ function createIslandOne(B, scene) {
     }
   }
   for(const [z,destination] of [[-19,'OFFICE'],[.9,'MAINTENANCE']]){
-    cylinder('yard sign post',-52.8,1.02,z,.112,2.04,'dark');
-    namedSign('yard direction sign '+destination,destination,2.46,.40,-52.91,1.99,z,Math.PI/2);
+    namedSign('yard direction sign '+destination,destination,2.46,.40,-52.91,1.99,z,Math.PI/2,true);
   }
   for (const x of [-45,43]) for (const z of [-32,32]) lantern(x,z);
   finishBatch();
-  namedSign('west crossing','TEST ISLAND',3.9,.56,-76.5,1.95,avenue+6, -Math.PI/2);
+  namedSign('west crossing','TEST ISLAND',3.9,.56,-76.5,1.95,avenue+6,-Math.PI/2,true);
   finishBatch();
 
   const car = { node: new B.TransformNode('Wayne runabout', scene), x: -70.25, y: 0, z: avenue+4.4, yaw: Math.PI/2, speed: 0, condition: 100 };
@@ -1435,7 +1427,7 @@ function createIslandOne(B, scene) {
     for(const object of lamp.includedOnlyMeshes)if(object.material)object.material.maxSimultaneousLights=6;
   }
 
-  return { origin, root, setActive, bounds, arrival, lockers, rows, stations, car, canWalk, canDrive, floorHeight,
+  return { origin, root, setActive, bounds, arrival, cityArrival, lockers, rows, stations, car, canWalk, canDrive, floorHeight,
     inGotham, inGarage:gotham.inGarage, leavesForTestIsland, cityAction:(x,z)=>inGotham(x,z)?gotham.nearby(x,z):null,
     drive, exitCar, step, nearbyLocker, nearbyStation, track, cameraClearance };
 }

@@ -11,7 +11,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1",0),handler) as server:
   browser=p.chromium.launch(args=["--enable-unsafe-swiftshader"])
   page=browser.new_page(viewport={"width":390,"height":760},has_touch=True,is_mobile=True)
   errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
-  page.goto(f"http://127.0.0.1:{server.server_port}/")
+  page.goto(f"http://127.0.0.1:{server.server_port}/?island=test")
   page.wait_for_function("guns.length===2 && visuals.every(v=>v.character)",timeout=45000)
   page.locator("#pause-menu-button").tap()
   assert page.evaluate("paused")

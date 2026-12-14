@@ -1,4 +1,72 @@
 const GAME_GRASS_COLOR='#405b47';
+// Sign faces share small, reference-counted texture pages. The solid plate is a separate mesh.
+const citySignAtlases=new WeakMap();
+function citySignFace(B,scene,label,width,height,color='#ffdf95',theme='bronze'){
+  let atlas=citySignAtlases.get(scene);
+  if(!atlas){
+    atlas={pages:[],labels:new Map()};
+    citySignAtlases.set(scene,atlas);
+    scene.onBeforeRenderObservable.add(()=>{
+      for(const page of atlas.pages)if(page.dirty){
+        page.texture.update();
+        page.dirty=false;
+      }
+    });
+  }
+  const key=[label,width,height,color,theme].join('|');
+  let entry=atlas.labels.get(key);
+  const cellW=256,cellH=64,pageW=1024,pageH=512;
+  if(!entry){
+    let page=atlas.pages.find(p=>p.free.length);
+    if(!page){
+      const texture=new B.DynamicTexture('City signage atlas',{width:pageW,height:pageH},scene,false);
+      const material=new B.StandardMaterial('One-sided city signs',scene);
+      material.diffuseTexture=texture;material.emissiveTexture=texture;
+      material.emissiveColor.set(.49,.47,.43);
+      material.specularColor.set(0,0,0);
+      material.backFaceCulling=true;
+      texture.wrapU=B.Texture.CLAMP_ADDRESSMODE;texture.wrapV=B.Texture.CLAMP_ADDRESSMODE;
+      page={texture,material,free:Array.from({length:32},(_,i)=>31-i),dirty:false};
+      atlas.pages.push(page);
+    }
+    const slot=page.free.pop(), x=slot%4*cellW,y=Math.floor(slot/4)*cellH;
+    const w=248,h=Math.max(17,Math.min(60,Math.round(248*height/width)));
+    const a=x+4,b=y+Math.round((64-h)*.50), c=page.texture.getContext();
+    const fade=c.createLinearGradient(a,b,a,b+h);
+    fade.addColorStop(0,theme==='wayfinding'?'#22444a':'#2c303c');
+    fade.addColorStop(1,theme==='wayfinding'?'#132a31':'#171b25');
+    c.fillStyle=fade;c.fillRect(a,b,w,h);
+    c.lineWidth=1.4;c.strokeStyle=color;c.strokeRect(a+2,b+2,w-4,h-4);
+    c.fillStyle='rgba(255,232,184,.18)';c.fillRect(a+5,b+5,w-10,1);
+    const font=Math.min(Math.round(h*.64),Math.floor(218/Math.max(1,label.length)*1.68));
+    c.textAlign='center';c.textBaseline='middle';c.fillStyle=color;
+    c.font='bold '+font+'px '+(theme==='wayfinding'?'sans-serif':'Georgia');
+    c.fillText(label,a+w/2,b+h*.52,w-16);
+    page.dirty=true;
+    entry={slot,page,ref:0,uv:[(a+1)/pageW,1-(b+h-1)/pageH,(a+w-1)/pageW,1-(b+1)/pageH]};
+    atlas.labels.set(key,entry);
+  }
+  const plane=B.MeshBuilder.CreatePlane(label,{width,height,sideOrientation:B.Mesh.FRONTSIDE},scene);
+  plane.material=entry.page.material;plane.isPickable=false;
+  const uv=plane.getVerticesData(B.VertexBuffer.UVKind), [u1,v1,u2,v2]=entry.uv;
+  for(let i=0;i<uv.length;i+=2){
+    uv[i]=u1+(u2-u1)*uv[i];
+    uv[i+1]=v1+(v2-v1)*uv[i+1];
+  }
+  plane.setVerticesData(B.VertexBuffer.UVKind,uv);
+  entry.ref++;
+  plane.onDisposeObservable.add(()=>{
+    if(--entry.ref)return;
+    entry.page.free.push(entry.slot);
+    atlas.labels.delete(key);
+    // Keep one reusable page warm and return empty overflow pages to the GPU.
+    if(entry.page.free.length===32&&atlas.pages.length>1){
+      atlas.pages.splice(atlas.pages.indexOf(entry.page),1);
+      entry.page.material.dispose(false,true);
+    }
+  });
+  return plane;
+}
 // Gotham uses the same metre scale as The Gates. Survey coordinates follow the city map.
 function createGotham(B, scene, origin) {
   const root = new B.TransformNode('Gotham harbor district', scene);
@@ -184,7 +252,7 @@ function createGotham(B, scene, origin) {
   function node(name,parent=root){
     const t=new B.TransformNode(name,scene);t.parent=parent;return t;
   }
-  function group(name,parent=root){return {root:node(name,parent),by:new Map(),signs:[]};}
+  function group(name,parent=root){return {root:node(name,parent),by:new Map()};}
   function add(g,mesh,u,y,v,key,batched=true){
     const [x,z]=toWorld(u,v);
     mesh.parent=g.root;mesh.position.set(x,y,z);mesh.material=materials[key];mesh.isPickable=false;
@@ -212,7 +280,6 @@ function createGotham(B, scene, origin) {
   }
   function release(g){
     if(!g)return;
-    for(const m of g.signs)m.dispose(false,true);
     g.root.dispose(false,false);
   }
   function box(g,name,u,y,v,w,h,d,key,batched=true){
@@ -270,18 +337,27 @@ function createGotham(B, scene, origin) {
     Object.assign(data,{positions:pos,indices:idx,normals:normal,uvs:uv});data.applyToMesh(m);
     return add(g,m,-86,y-y,657.4,key);
   }
-  function sign(g,label,u,y,v,width,height,face='south',color='#ffdf95'){
-    const tx=new B.DynamicTexture('Gotham sign '+label,{width:width>10?512:256,height:96},scene,false);
-    const c=tx.getContext(),sz=tx.getSize();
-    c.fillStyle='#181e2a';c.fillRect(0,0,sz.width,sz.height);
-    c.strokeStyle=color;c.lineWidth=3;c.strokeRect(5,5,sz.width-10,sz.height-10);
-    c.textAlign='center';c.textBaseline='middle';c.fillStyle=color;c.font='bold 47px Georgia';
-    c.fillText(label,sz.width/2,sz.height/2,sz.width-29);tx.update();
-    const m=new B.StandardMaterial('Gotham sign '+label,scene);
-    m.diffuseTexture=tx;m.emissiveTexture=tx;m.emissiveColor.set(.61,.61,.61);
-    m.backFaceCulling=false;g.signs.push(m);
-    const p=add(g,B.MeshBuilder.CreatePlane(label,{width,height},scene),u,y,v,'amber',false);
-    p.material=m;p.rotation.y=({south:Math.PI,north:0,east:Math.PI*.5,west:-Math.PI*.5})[face];
+  function sign(g,label,u,y,v,width,height,face='south',color='#ffdf95',mount='wall'){
+    const [du,dv]=faceInfo[face];
+    const yaw={south:Math.PI,north:0,east:Math.PI*.5,west:-Math.PI*.5}[face];
+    const supports=mount==='post'?(width>4.5?[-1,1]:[0]):[-1,1];
+    for(const side of supports){
+      const lateral=side*Math.min(width*.40,8),a=u+dv*lateral,b=v-du*lateral;
+      if(mount==='post'){
+        const heightToGround=y+height*.30;
+        cylinder(g,'cast sign standard',a-du*.14,heightToGround/2,b-dv*.14,.14,heightToGround,'metal',.11);
+        cylinder(g,'sign standard shoe',a-du*.14,.11,b-dv*.14,.245,.22,'stone',.195);
+      }else{
+        beam(g,'bolted sign mounting arm',[a-du*.067,y,b-dv*.067],
+          [a-du*.71,y-.16,b-dv*.71],.075,.088,'metal');
+      }
+    }
+    const backing=box(g,'opaque metal sign cabinet',u-du*.073,y,v-dv*.073,width+.12,height+.096,.115,
+      mount==='post'?'zinc':'metal');
+    backing.rotation.y=yaw;
+    const p=citySignFace(B,scene,label,width,height,color,mount==='post'?'wayfinding':'bronze');
+    const [x,z]=toWorld(u,v);
+    p.parent=g.root;p.position.set(x,y,z);p.rotation.y=yaw;
   }
   function inside(u,v,p){
     let value=false;
@@ -722,8 +798,10 @@ function createGotham(B, scene, origin) {
     const g=group('Distant '+b.name);
     if(b.style){infillUpper(b,g,0);finish(g);return g;}
     const center=b.plan.mid;
-    box(g,b.name,...[center[0],b.h*.46,center[1]],b.w*.98,b.h*.92,b.d*.98,b.skin);
-    box(g,'silhouette parapet',center[0],b.h*.93,center[1],b.w*.83,b.h*.13,b.d*.82,'roof');
+    const inheritedStyle=b.kind==='home'||b.kind==='manor'?'townhouse':b.kind==='tower'?'tower':'midrise';
+    windowVolume({...b,style:inheritedStyle},g,center[0],center[1],0,b.h,b.w,b.d);
+    box(g,'far cornice',center[0],b.h,center[1],b.w+.44,.48,b.d+.48,'ivory');
+    box(g,'silhouette parapet',center[0],b.h+.45,center[1],b.w*.89,1.0,b.d*.88,'roof');
     if(b.kind==='tower'){
       box(g,'spire base',center[0],b.h*1.03,center[1],b.w*.44,b.h*.14,b.d*.44,'stone');
       cylinder(g,'Wayne Tower spire',center[0],b.h*1.18,center[1],3.4,b.h*.18,'tin',.12);
@@ -795,7 +873,7 @@ function createGotham(B, scene, origin) {
     materials[materialKey]=m;frontMaterials.set(key,materialKey);
     return materialKey;
   }
-  function windowVolume(b,g,u,v,bottom,top,w,d){
+  function windowVolume(b,g,u,v,bottom,top,w,d,skipFace=null){
     if(top-bottom<.05)return;
     const key=frontageMaterial(b);
     const storey=b.style==='tower'?4.1:3.36,bay=b.style==='tower'?3.45:2.65;
@@ -809,6 +887,7 @@ function createGotham(B, scene, origin) {
       [0,1,w,[[x-w/2,z+d/2],[x+w/2,z+d/2]]]
     ];
     for(const [nx,nz,length,[a,c]] of faces){
+      if(skipFace&&nx===-skipFace[0]&&nz===skipFace[1])continue;
       const base=positions.length/3,columns=Math.max(1,Math.round(length/bay));
       positions.push(a[0],bottom,a[1],c[0],bottom,c[1],c[0],top,c[1],a[0],top,a[1]);
       for(let i=0;i<4;i++)normals.push(nx,0,nz);
@@ -831,16 +910,32 @@ function createGotham(B, scene, origin) {
     const glass=['blueGlass','zinc','blueSteel'].includes(b.skin),skin=glass?'blueSteel':b.skin;
     const trim=glass?'tin':b.skin==='limestone'?'stone':'limestone';
     const meshes=new Map();
-    function piece(x,y,z,sx,sy,sz,key){
+    function piece(x,y,z,sx,sy,sz,key,normal=null){
       if(!meshes.has(key))meshes.set(key,{positions:[],indices:[],normals:[],uvs:[]});
-      const out=meshes.get(key),offset=out.positions.length/3,[wx,wz]=toWorld(x,z);
+      const out=meshes.get(key),[wx,wz]=toWorld(x,z);
+      const first=out.positions.length/3;
+      if(normal){
+        const reverseIndex=[];
+        for(let k=0;k<cubePosition.length;k+=3){
+          if(cubeNormal[k]*normal[0]+cubeNormal[k+2]*normal[1]<.5)continue;
+          reverseIndex[k/3]=out.positions.length/3;
+          const vx=wx+cubePosition[k]*sx,vy=y+cubePosition[k+1]*sy,vz=wz+cubePosition[k+2]*sz;
+          out.positions.push(vx,vy,vz);out.normals.push(cubeNormal[k],cubeNormal[k+1],cubeNormal[k+2]);
+          out.uvs.push((Math.abs(cubeNormal[k])>.5?vz:vx)/2.6,vy/2.6);
+        }
+        for(let k=0;k<cubeIndex.length;k+=3){
+          const a=reverseIndex[cubeIndex[k]],b=reverseIndex[cubeIndex[k+1]],c=reverseIndex[cubeIndex[k+2]];
+          if(a!==undefined&&b!==undefined&&c!==undefined)out.indices.push(a,b,c);
+        }
+        return;
+      }
       for(let k=0;k<cubePosition.length;k+=3){
         const vx=wx+cubePosition[k]*sx,vy=y+cubePosition[k+1]*sy,vz=wz+cubePosition[k+2]*sz;
         out.positions.push(vx,vy,vz);
         out.normals.push(cubeNormal[k],cubeNormal[k+1],cubeNormal[k+2]);
         out.uvs.push((Math.abs(cubeNormal[k])>.5?vz:vx)/2.6,(Math.abs(cubeNormal[k+1])>.5?vz:vy)/2.6);
       }
-      for(const n of cubeIndex)out.indices.push(offset+n);
+      for(const n of cubeIndex)out.indices.push(first+n);
     }
     piece(u,(base+top)/2,v,w-.55,top-base,d-.55,skin);
     const fronts=[[-1,0,d,w/2],[1,0,d,w/2],[0,-1,w,d/2],[0,1,w,d/2]];
@@ -849,7 +944,8 @@ function createGotham(B, scene, origin) {
       const bay=span/count, opening=bay*(glass?.80:b.style==='loft'?.68:.59), pier=bay-opening;
       const rowBase=height*(glass?.23:.31), winH=height-rowBase-.19;
       const put=(s,y,t,bw,bh,depth,key)=>piece(
-        u+nx*(edge+t)+nz*s,y,v+nz*(edge+t)+nx*s,nx?depth:bw,bh,nx?bw:depth,key);
+        u+nx*(edge+t)+nz*s,y,v+nz*(edge+t)+nx*s,nx?depth:bw,bh,nx?bw:depth,key,
+        ['reveal','glass','windowWarm','dusk'].includes(key)?[-nx,nz]:null);
       for(let i=0;i<=count;i++){
         const outer=i===0||i===count, pos=-span/2+i*bay;
         const column=outer?Math.max(.22,pier*.6):pier;
@@ -953,7 +1049,29 @@ function createGotham(B, scene, origin) {
     }
   }
   const doorWidth=b=>b.kind==='home'||b.style==='townhouse'?1.26:b.style?1.86:2.9;
-  function infillFront(b,g,upper){
+  function infillFront(b,g,upper,full){
+    if(!full){
+      const {mid,d,span,depth,pos}=b.plan;
+      const [u,v]=mid,door=doorWidth(b), half=(span-door)/2;
+      const thickness=.26,level=4.15;
+      const put=(x,y,t,w,h,a,key)=>{
+        const [u,v]=pos(x,t);
+        return box(g,'mid-distance street detail',u,y,v,d[0]?a:w,h,d[0]?w:a,key);
+      };
+      windowVolume(b,g,u,v,0,level,b.w-.25,b.d-.25,d);
+      for(const side of [-1,1]){
+        put(side*(span/2-.14),level/2,depth/2,.28,level,.34,b.skin);
+        put(side*(half+door)/2,level*.49,depth/2-.09,half,level-.18,.28,b.skin);
+        put(side*(half+door)/2,2.0,depth/2+.075,half*.60,1.9,.052,'glass');
+        put(side*(half+door)/2,.22,depth/2,half,.44,thickness,'stone');
+      }
+      put(0,3.53,depth/2,door+.54,.94,.32,b.skin);
+      put(0,.06,depth/2+.23,door+.52,.12,.73,'stone');
+      const panel=put(0,1.5,depth/2+.13,door,3,.11,'blueSteel');
+      g.by.get('blueSteel').pop();panel.setEnabled(!b.open);
+      infillUpper(b,upper,level,false);
+      return panel;
+    }
     const f=b.plan, ground=4.15, door=doorWidth(b), pier=b.skin==='blueGlass'?'blueSteel':b.skin;
     const put=(label,s,y,t,w,h,a,m)=>{
       const [u,v]=f.pos(s,t);
@@ -1034,10 +1152,9 @@ function createGotham(B, scene, origin) {
         put('rainwater outlet',side*(f.span*.48),.36,t+.34,.113,.12,.24,'metal');
       }
     }
-    infillUpper(b,upper,ground,true);
+    infillUpper(b,upper,ground,full);
     return doorPanel;
   }
-  for(const b of buildings)b.proxy=farBuilding(b);
   const skyline=group('Harbor skyline silhouettes');
   for(let i=0;i<30;i++){
     const u=166+i*25.7,v=1115+random()*112,h=14+random()*42,w=11+random()*14;
@@ -1234,7 +1351,7 @@ function createGotham(B, scene, origin) {
         item('marble entry runner',0,.039,depth*.24,5.2,.025,depth*.46,'rug');
         for(const k of [-1,1])furnitureItem('manor entry column',k*8.5,3.9,depth*.12,.61,.65,'ivory');
         const [x,v]=pos(0,-depth*.25);
-        sign(g,'ESTATE ARCHIVES',x,2.78,v,5.4,.56,b.face);
+        sign(g,'ESTATE ARCHIVES',x,2.78,v,5.4,.56,b.face,'#ffdf95','post');
       }
     }else if(b.kind==='theatre'){
       const stageWidth=span*.61;
@@ -1330,10 +1447,10 @@ function createGotham(B, scene, origin) {
     }
   }
 
-  function detailed(b){
+  function detailed(b,full){
     const shell=group(b.name+' street level');
     const upper=group(b.name+' upper facade',shell.root);
-    const door=b.style?infillFront(b,shell,upper):facade(b,shell,upper);
+    const door=b.style?infillFront(b,shell,upper,full):facade(b,shell,upper);
     const residential=b.kind==='home'||b.style==='townhouse';
     const label=(b.style==='townhouse'?b.address:b.name).toUpperCase();
     const [u,v]=b.plan.pos(0,b.plan.depth/2+.62);
@@ -1350,9 +1467,9 @@ function createGotham(B, scene, origin) {
         marquee.push(bulb);
       }
     }
-    fireEscape(b,upper);
+    if(full)fireEscape(b,upper);
     [shell,upper].forEach(finish);
-    return {shell,upper,door,marquee};
+    return {shell,upper,door,marquee,full};
   }
 
   function loadInterior(b){
@@ -1737,6 +1854,7 @@ function createGotham(B, scene, origin) {
     }
     for(const b of buildings)if(inCell(...b.plan.door))apron(g,b);
     squareFurnishings(g,inCell);
+    for(const court of alleyCourts)if(inCell(court.u,court.v))decorateAlley(g,court);
     for(const [u,v] of serviceSites)if(inCell(u,v))deliveryBay(g,u,v);
     for(const subplot of parks){
       if(subplot===originalPark)continue;
@@ -1757,11 +1875,10 @@ function createGotham(B, scene, origin) {
         for(const k of [-1,1])bench(g,x+k*4.7,z+k*3.0,x,z);
       }
     }
-    for(const [u,v,h] of [[117,657,'GOTHAM HARBOR'],[506,343,'BURNSIDE HEIGHTS'],[515,491,'DIAMOND DISTRICT'],
-      [414,712,'OLD GOTHAM'],[510,180,'WAYNE ESTATE'],[1008,532,'ARKHAM ISLAND'],[-14,644,'THE GATES']]){
+    for(const [u,v,h] of [[117,645.3,'GOTHAM HARBOR'],[516.7,350,'BURNSIDE HEIGHTS'],[518,491,'DIAMOND DISTRICT'],
+      [414,712,'OLD GOTHAM'],[518.2,177,'WAYNE ESTATE'],[1011,525,'ARKHAM ISLAND']]){
       if(!inCell(u,v))continue;
-      cylinder(g,'district wayfinding pole',u,1.62,v,.15,3.24,'metal');
-      sign(g,h,u,3.04,v,5.6,.63,'south','#a9d9d1');
+      sign(g,h,u,3.04,v,4.65,.57,'south','#bee3dc','post');
     }
     // For the harbor blocks, silhouettes of street furniture and lit kiosks replace pedestrians.
     for(const [u,v] of [[770,870],[810,880],[853,830],[126,679],[422,494],[685,513]]){
@@ -2137,8 +2254,8 @@ function createGotham(B, scene, origin) {
   for(const [u,v] of [[-18,653],[0,641],[19,655],[38,642],[57,659],[76,645],[96,660]]){
     lamp(bridgeProps,u,v,true);
   }
-  sign(bridgeProps,'GOTHAM HARBOR',-1,3.84,647,7.5,.68,'west','#a5e1dd');
-  sign(bridgeProps,'THE GATES',68,3.84,653,6.5,.68,'east','#ffd081');
+  sign(bridgeProps,'GOTHAM HARBOR',-4,3.2,653.75,4.25,.61,'west','#bee3dc','post');
+  sign(bridgeProps,'THE GATES',67,3.2,644.9,4.05,.61,'east','#ffd081','post');
   finish(bridgeProps);
 
   const parkingGarage=group('Finger Avenue municipal parking garage');
@@ -2309,6 +2426,102 @@ function createGotham(B, scene, origin) {
     return Math.abs(y-height)<=threshold?height:null;
   }
 
+  const alleyCourts=[];
+  function planAlleyCourts(){
+    for(const [index,b] of buildings.entries()){
+      if(b.u<102||b.u>904||b.v<286||b.v>912||b.kind==='asylum')continue;
+      const f=b.plan,kind=index%4;
+      const candidates=[
+        [f.pos(0,-f.depth/2-4.4),f.d],
+        [f.pos(-f.span/2-4.45,-f.depth*.19),f.side],
+        [f.pos(f.span/2+4.45,-f.depth*.16),f.side]
+      ];
+      for(const [[u,v],axis] of candidates){
+        const w=axis[0]?6.25:7.8,d=axis[0]?7.8:6.25;
+        const rect={u:u-w/2,v:v-d/2,w,d};
+        const corners=[[rect.u,rect.v],[rect.u+w,rect.v],[rect.u,rect.v+d],[rect.u+w,rect.v+d]];
+        if(corners.some(([x,z])=>!land(x,z,1.55)||streetEdge(x,z)<3.34||parkContains(x,z)||garageArea(x,z,3)))continue;
+        if(buildings.some(other=>overlap(rect,other,other===b?.16:1.35)))continue;
+        if(parks.some(([u,v,w,d])=>overlap(rect,{u,v,w,d},2.2)))continue;
+        if(alleyCourts.some(c=>Math.hypot(c.u-u,c.v-v)<14.5||overlap(rect,c.rect,2)))continue;
+        if(parked.some(p=>overlap(rect,parkingBounds(p),1.3)))continue;
+        const doorClear=buildings.every(other=>Math.hypot(other.plan.door[0]-u,other.plan.door[1]-v)>6.2);
+        if(!doorClear)continue;
+        const item={u,v,w,d,rect,kind,blockers:[]};
+        const hard=(x,z,w,d)=>item.blockers.push({u:x-w/2,v:z-d/2,w,d});
+        if(kind===0){hard(u-.92,v+.83,1.15,1.25);hard(u+1.25,v+.83,1.15,1.25);}
+        if(kind===1){hard(u+1.25,v+.42,1.72,2.44);hard(u-1.48,v+1.65,1.57,1.11);}
+        if(kind===2){hard(u-1.63,v,1.26,3.19);hard(u+1.63,v,1.26,3.19);}
+        if(kind===3){hard(u-.84,v,1.35,1.35);hard(u+1.40,v+1.24,1.30,.88);}
+        alleyCourts.push(item);break;
+      }
+    }
+  }
+  function decorateAlley(g,c){
+    const {u,v,w,d,kind}=c;
+    box(g,'alley court setted apron',u,.013,v,w,.045,d,'cobbles');
+    for(const sign of [-1,1]){
+      box(g,'court edging stone',u+sign*w/2,.059,v,.14,.10,d,'stone');
+      planter(g,u+sign*(w/2-.51),v-d*.38,false,.70);
+    }
+    if(kind===0){
+      for(const x of [u-.92,u+1.25]){
+        cylinder(g,'café bistro pedestal',x,.385,v+.83,.115,.77,'metal',.105);
+        cylinder(g,'café round hardwood table',x,.81,v+.83,1.07,.15,'timber');
+        for(const side of [-1,1]){
+          box(g,'café chair seat',x,.43,v+.83+side*.75,.40,.118,.41,'oxidized');
+          box(g,'café chair backrest',x,.68,v+.83+side*.92,.42,.52,.073,'fence');
+          for(const tip of [-1,1])box(g,'café chair legs',x+tip*.15,.21,v+.83+side*.73,.045,.42,.30,'metal');
+        }
+      }
+      for(const x of [u-w*.40,u+w*.40]){
+        cylinder(g,'patio string-light upright',x,1.51,v+d*.35,.12,3.02,'fence');
+        cylinder(g,'patio upright foot',x,.128,v+d*.35,.30,.255,'stone');
+      }
+      for(let n=0;n<9;n++){
+        const x=u-w*.40+n*w*.10,y=3-Math.sin(n*Math.PI/8)*.37;
+        cylinder(g,'warm alley patio bulb',x,y,v+d*.35,.126,.16,'amber',.087);
+        if(n>0)beam(g,'sagging bistro cable',[x-w*.10,3-Math.sin((n-1)*Math.PI/8)*.37,v+d*.35],
+          [x,y,v+d*.35],.031,.031,'metal');
+      }
+    }else if(kind===1){
+      for(let row=0;row<3;row++)for(let k=0;k<2;k++){
+        const x=u+.84+k*.74,z=v-.41+row*.80;
+        box(g,'delivery cage steel frame',x,.37,z,.69,.74,.74,'tin');
+        box(g,'stack of wrapped cartons',x,.687,z,.57,.41,.60,k?'brownstone':'cream');
+        box(g,'shipping band',x,.908,z,.061,.034,.60,'metal');
+      }
+      box(g,'alley skip body',u-1.48,.54,v+1.65,1.57,1.04,1.11,'oxidized');
+      box(g,'alley skip hinged cap',u-1.48,1.086,v+1.65,1.65,.16,1.18,'metal');
+      sign(g,'LOADING COURT',u+w*.37,1.94,v+d*.31,2.43,.40,'south','#cde3c9','post');
+    }else if(kind===2){
+      for(const side of [-1,1]){
+        const x=u+side*1.63;
+        box(g,'community garden raised cedar bed',x,.24,v,1.24,.48,3.17,'timber');
+        box(g,'community garden dark planting soil',x,.49,v,1.08,.041,3.01,'mulch');
+        for(let n=-2;n<=2;n++){
+          shrub(g,x,v+n*.51,.53,.48,n%2===0);
+          cylinder(g,'community garden flower head',x-.22,.89,v+n*.51,.21,.089,n%2?'flowerCream':'flowerRose');
+        }
+      }
+      sign(g,'COMMUNITY GARDEN',u+w*.37,1.87,v+d*.34,2.69,.40,'south','#d9edb9','post');
+      cylinder(g,'courtyard watering standpipe',u+w*.38,.53,v-d*.39,.101,1.06,'oxidized',.11);
+      box(g,'garden hose loop case',u+w*.38,.52,v-d*.39,.40,.38,.27,'metal');
+    }else{
+      cylinder(g,'checker-table granite foot',u-.84,.36,v,.28,.72,'stone');
+      box(g,'checker-table stone slab',u-.84,.776,v,1.23,.14,1.23,'stone');
+      for(let x=0;x<8;x++)for(let z=0;z<8;z++){
+        box(g,'inlaid court checker square',u-1.325+x*.138,.849,v-.485+z*.138,
+          .135,.011,.135,(x+z)%2?'dark':'ivory');
+      }
+      bench(g,u+1.28,v+1.23,u-.84,v);
+      cylinder(g,'courtyard reading lamp',u+w*.36,1.33,v-d*.34,.118,2.66,'fence',.077);
+      cylinder(g,'courtyard lamp globe',u+w*.36,2.77,v-d*.34,.216,.239,'amber');
+    }
+  }
+
+  planAlleyCourts();
+
   const harborMotion=group('Harbor signal boat');
   const boatBase=[884,870];
   const hull=rock(harborMotion,'low harbor tug hull',boatBase[0],-1.88,boatBase[1],9.9,1.1,4.1,'slate');
@@ -2465,7 +2678,7 @@ function createGotham(B, scene, origin) {
     signalGroup.root.setEnabled(!enabled);
     robinson.root.setEnabled(!enabled);
     for(const b of buildings){
-      b.proxy.root.setEnabled(!enabled&&!b.detail);
+      b.proxy?.root.setEnabled(!enabled&&!b.detail);
       b.detail?.shell.root.setEnabled(!enabled);
     }
     cityMotion.root.setEnabled(!enabled);
@@ -2475,7 +2688,14 @@ function createGotham(B, scene, origin) {
   }
   function setActive(on){
     if(!on&&underground)configureUnderground(false);
-    if(!on)for(const b of buildings)unloadInterior(b);
+    if(!on){
+      for(const b of buildings){
+        if(b.detail)unloadShell(b);
+        if(b.proxy){release(b.proxy);b.proxy=null;}
+      }
+      for(const g of streetTiles.values())release(g);
+      streetTiles.clear();
+    }
     root.setEnabled(on);
     caveLight.setEnabled(on&&underground);
   }
@@ -2489,6 +2709,10 @@ function createGotham(B, scene, origin) {
     const [u,v]=toCity(x,z);
     if(underground)return Math.abs(u-cave.u)<cave.width/2-1.25&&Math.abs(v-cave.v)<cave.depth/2-1.25;
     if(!land(u,v,radius)||parkWalkBlocked(u,v,radius))return false;
+    for(const court of alleyCourts){
+      if(u<court.rect.u-radius||u>court.rect.u+court.w+radius||v<court.rect.v-radius||v>court.rect.v+court.d+radius)continue;
+      if(court.blockers.some(b=>overlap({u,v,w:0,d:0},b,radius)))return false;
+    }
     if(garageArea(u,v,radius)){
       const level=parkingStatus(u,v,y,.73);
       if(level===null||garageWall(u,v,radius,level))return false;
@@ -2521,7 +2745,8 @@ function createGotham(B, scene, origin) {
         Math.abs(dx*cc+dz*sc)<hw+w*c+d*s&&Math.abs(-dx*sc+dz*cc)<hd+w*s+d*c;
     };
     if(garage&&garageObstacles.some(b=>y+.42<b.top&&y+.24>=b.bottom&&hits(b)))return false;
-    return !buildings.some(hits)&&!parked.some(p=>hits(parkingBounds(p)));
+    return !buildings.some(hits)&&!parked.some(p=>hits(parkingBounds(p)))&&
+      !alleyCourts.some(c=>hits(c.rect)&&c.blockers.some(hits));
   }
   const estate=buildings.find(b=>b.kind==='manor');
   function nearby(x,z){
@@ -2544,6 +2769,7 @@ function createGotham(B, scene, origin) {
     for(const b of buildings){
       if(Math.hypot(u-b.plan.door[0],v-b.plan.door[1])<3.2 && !b.open){
         return {title:'Open door',kind:'door',run(){
+          if(b.detail&&!b.detail.full)unloadShell(b);
           loadShell(b);
           loadInterior(b);
           b.open=true;b.detail.door.setEnabled(false);return {message:b.name};
@@ -2584,10 +2810,10 @@ function createGotham(B, scene, origin) {
     }
     return clearance;
   }
-  function loadShell(b){
+  function loadShell(b,full=true){
     if(b.detail)return;
-    b.detail=detailed(b);
-    b.proxy.root.setEnabled(false);
+    b.detail=detailed(b,full);
+    if(b.proxy){release(b.proxy);b.proxy=null;}
   }
   function unloadShell(b){
     unloadInterior(b);
@@ -2615,22 +2841,34 @@ function createGotham(B, scene, origin) {
     const targets=buildings.map(b=>[b,Math.hypot(
       Math.max(0,b.u-u,u-b.u-b.w),Math.max(0,b.v-v,v-b.v-b.d))])
       .sort((a,b)=>a[1]-b[1]);
-    let loadBudget=1,releaseBudget=3;
-    for(const [b,d] of targets){
+    let shellBudget=1,proxyBudget=10,interiorBudget=3;
+    for(let rank=0;rank<targets.length;rank++){
+      const [b,d]=targets[rank];
       const local=b===current;
-      const doorDistance=Math.hypot(u-b.plan.door[0],v-b.plan.door[1]);
-      const exteriorRange=current?18:b.style?(driving?52:56):113;
-      if(!b.detail&&(local||d<exteriorRange&&loadBudget)){
-        loadShell(b);loadBudget=0;
-      }else if(b.detail&&!local&&d>exteriorRange+32&&releaseBudget>0){
-        unloadShell(b);releaseBudget--;
+      const distanceToDoor=Math.hypot(u-b.plan.door[0],v-b.plan.door[1]);
+      const fullRange=current?36:driving?94:102;
+      const mediumRange=current?83:driving?146:154;
+      const fullSlots=b.detail?.full?15:12;
+      const shellSlots=b.detail?35:32;
+      const desired=local||b.open&&distanceToDoor<18||rank<fullSlots&&d<fullRange+(b.detail?.full?18:0);
+      const exterior=local||rank<shellSlots&&d<mediumRange+(b.detail?19:0);
+      if(b.detail&&!exterior)unloadShell(b);
+      if(b.detail&&!local&&b.style&&!b.room&&b.detail.full!==desired&&shellBudget>0){
+        unloadShell(b);loadShell(b,desired);shellBudget--;
+      }else if(!b.detail&&exterior&&(local||shellBudget>0)){
+        loadShell(b,desired);shellBudget--;
       }
-      const showProxy=!b.detail&&d<(b.h>58?680:440);
-      if(b.proxy.root.isEnabled(false)!==showProxy)b.proxy.root.setEnabled(showProxy);
+      const proxyRadius=b.h>58?720:515;
+      const showProxy=!b.detail&&d<proxyRadius;
+      if(showProxy&&!b.proxy&&proxyBudget>0){
+        b.proxy=farBuilding(b);proxyBudget--;
+      }else if(b.proxy&&!showProxy){
+        release(b.proxy);b.proxy=null;
+      }
       if(!b.detail)continue;
-      const interiorRange=b.room?20:14;
-      if(local||(!current&&!driving&&doorDistance<interiorRange)){
-        loadInterior(b);
+      const interiorRange=b.room?19:14;
+      if(local||(!current&&!driving&&distanceToDoor<interiorRange&&interiorBudget>0)){
+        loadInterior(b);interiorBudget--;
       }else unloadInterior(b);
       b.detail.upper.root.setEnabled(!local||!cutaway);
       if(b.room)b.room.group.root.setEnabled(local||b.open);
@@ -2639,17 +2877,22 @@ function createGotham(B, scene, origin) {
       }
     }
     const a=Math.floor(u/115),c=Math.floor(v/115);
-    if(u> -35&&loadBudget){
-      outer:for(const r of current?[0]:[0,1])for(let x=a-r;x<=a+r;x++)for(let z=c-r;z<=c+r;z++){
-        const key=x+':'+z;
-        if(!streetTiles.has(key)){streetTiles.set(key,buildStreet(key,x,z));break outer;}
-      }
+    const tiles=[];
+    for(let x=a-1;x<=a+1;x++)for(let z=c-1;z<=c+1;z++){
+      const dx=Math.max(0,x*115-u,u-(x+1)*115),dz=Math.max(0,z*115-v,v-(z+1)*115);
+      const key=x+':'+z;
+      tiles.push({x,z,key,distance:Math.hypot(dx,dz)-(streetTiles.has(key)?9:0)});
     }
+    tiles.sort((a,b)=>a.distance-b.distance);
+    const wanted=tiles.slice(0,current?2:6);
+    const keep=new Set(wanted.map(tile=>tile.key));
     for(const [key,g] of streetTiles){
-      const [x,z]=key.split(':').map(Number);
-      const range=Math.max(Math.abs(x-a),Math.abs(z-c));
-      if(range>1){release(g);streetTiles.delete(key);}
-      else g.root.setEnabled(!current||range===0);
+      if(!keep.has(key)){release(g);streetTiles.delete(key);}
+    }
+    if(u>-35){
+      const next=wanted.find(tile=>!streetTiles.has(tile.key));
+      if(next&&(shellBudget>0||streetTiles.size<2||Math.floor(elapsed*60)%3===0))
+        streetTiles.set(next.key,buildStreet(next.key,next.x,next.z));
     }
     return activeRegion;
   }

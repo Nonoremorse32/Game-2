@@ -1,3 +1,4 @@
+from urllib.parse import urljoin
 import argparse
 import functools
 import hashlib
@@ -29,7 +30,7 @@ def review(url, output, release):
             lambda response: urlsplit(response.url).path.endswith(model_path),
             timeout=45_000,
         ) as requested_model:
-            page.goto(url, wait_until="domcontentloaded")
+            page.goto(urljoin(url, '?island=test'), wait_until="domcontentloaded")
         loaded_model = requested_model.value
         if not loaded_model.ok:
             raise RuntimeError(f"Game requested {loaded_model.url}, which returned HTTP {loaded_model.status}")
@@ -61,7 +62,7 @@ def review(url, output, release):
             for mode in ("static", "baseline", "no-contact"):
                 check = browser.new_page(viewport={"width": 760, "height": 760}, device_scale_factor=1)
                 check.add_init_script(f"globalThis.__chloeHairReviewMode = {json.dumps(mode)}")
-                check.goto(url, wait_until="domcontentloaded")
+                check.goto(urljoin(url, '?island=test'), wait_until="domcontentloaded")
                 check.wait_for_function("""() => {
               try {
                 const c=visuals[0]?.character;

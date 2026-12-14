@@ -1150,20 +1150,13 @@ for(const [x,z,yaw] of [[0,-14,0],[0,14,Math.PI],[-14,0,Math.PI/2],[14,0,-Math.P
     lamp.position.set(side*1.5,2.32,0);
     lamp.material=testGateMaterial;
   }
-  const texture=new B.DynamicTexture('Island 1 marker',{width:512,height:128},s,false);
-  texture.drawText('ISLAND 1',null,93,'bold 82px system-ui','#ffda8c','#263149',true);
-  const sign=B.MeshBuilder.CreatePlane('Island 1 marker',{width:2.3,height:.58},s);
-  sign.parent=gate;
-  sign.position.y=2.64;
-  sign.rotation.y=Math.PI;
-  const material=mat('Island 1 marker','#ffffff');
-  material.diffuseTexture=texture;
-  material.emissiveTexture=texture;
-  material.emissiveColor.set(.55,.55,.55);
-  sign.material=material;
+  const header=B.MeshBuilder.CreateBox('crossing sign ledge',{width:3.25,height:.61,depth:.31},s);
+  header.parent=gate;header.position.y=2.207;header.material=testGateStone;
+  const sign=citySignFace(B,s,'ISLAND 1',2.52,.47,'#ffda8c','wayfinding');
+  sign.parent=gate;sign.position.set(0,2.207,.162);sign.rotation.y=Math.PI;
 }
 
-function changeIsland(side){
+function changeIsland(side={axis:'z',sign:1},startInCity=false){
   onIslandOne=!onIslandOne;
   if(onIslandOne){
     document.getElementById('watch-exit')?.click();
@@ -1176,8 +1169,8 @@ function changeIsland(side){
     }
     islandOne??=createIslandOne(B,s);
     crossingSide=side;
-    const spawn=islandOne.arrival;
-    player.position.set(islandOne.origin+spawn.x,0,spawn.z);
+    const spawn=startInCity?islandOne.cityArrival:islandOne.arrival;
+    player.position.set(islandOne.origin+spawn.x,islandOne.floorHeight(spawn.x,spawn.z),spawn.z);
     player.rotation.y=spawn.yaw;
   }else{
     if(!firstPerson){cam.radius=testCameraRadius;cam.beta=testCameraBeta;cam.fov=.60;cam.lowerRadiusLimit=4;}
@@ -1197,7 +1190,7 @@ function changeIsland(side){
   sun.diffuse.set(1,1,1);
   sun.direction.set(-.6,-1,.5);
   sun.intensity=onIslandOne?1.0:1.1;
-  cam.maxZ=onIslandOne?410:100;
+  cam.maxZ=onIslandOne?760:100;
   jumpTime=0;
   dancing=false;
   dragging=false;
@@ -1211,7 +1204,7 @@ function changeIsland(side){
   for(const prop of puddles)prop.m.dispose();
   shots.length=droplets.length=puddles.length=0;
   document.body.classList.toggle('island-one',onIslandOne);
-  islandLocation.textContent=onIslandOne?'Island 1 · The Gates':'Test Island';
+  islandLocation.textContent=onIslandOne?(startInCity?'Old Gotham':'Island 1 · The Gates'):'Test Island';
 }
 
 function updateIslandAction(text, handler, hint=''){
@@ -1336,8 +1329,8 @@ function stepIsland(dt,gp,x,y,movePlayer){
   islandLocation.textContent=district==='The Gates'?'Island 1 · The Gates':district;
   const wide=i.inGotham(xLocal,player.position.z);
   const cave=district==='Batcave';
-  s.fogStart=wide&&!cave?103:44;
-  s.fogEnd=wide&&!cave?530:192;
+  s.fogStart=wide&&!cave?134:44;
+  s.fogEnd=wide&&!cave?610:192;
   s.fogColor.set(wide&&!cave?.48:.36,wide&&!cave?.39:.40,wide&&!cave?.42:.49);
   s.clearColor.set(wide&&!cave?.33:.20,wide&&!cave?.36:.27,wide&&!cave?.48:.40,1);
   light.intensity=wide&&!cave?.81:.85;
@@ -1462,7 +1455,10 @@ const screen=piece('tv-front',W,H,.018,0,Y,Z,screenMat);
 const standH=Math.max(.15,Y-caseH/2),stand=piece('tv-stand',Math.max(.45,W*.62),standH,.42,caseX,standH/2,0,standMat);
 const pButton=piece('tv-physical-power',.10,.10,.06,buttonX,Y+H*.22,.16,powerMat);
 const cButton=piece('tv-physical-channel',.10,.10,.06,buttonX,Y-H*.12,.16,channelMat);
-function sign(name,text,y){const t=new B.DynamicTexture(name,{width:256,height:64},s,false);t.hasAlpha=true;t.drawText(text,null,43,'bold 34px Arial','#ffffff','transparent',true);const m=new B.StandardMaterial(name,s);m.diffuseTexture=t;m.emissiveColor=B.Color3.White();m.useAlphaFromDiffuseTexture=true;m.backFaceCulling=false;const plane=B.MeshBuilder.CreatePlane(name,{width:.18,height:.055,sideOrientation:B.Mesh.DOUBLESIDE},s);plane.parent=root;plane.position.set(buttonX,y,.195);plane.rotation.y=Math.PI;plane.material=m;plane.isPickable=false;}
+function sign(name,text,y){const face=citySignFace(B,s,text,.19,.065,'#f8eabc');face.name=name;face.parent=root;
+  face.position.set(buttonX,y,.198);face.rotation.y=Math.PI;
+  piece(name+' control plate',.213,.080,.063,buttonX,y,.154,casing);
+}
 sign('tv-power-label','POWER',Y+H*.22+.12);sign('tv-channel-label','CH+',Y-H*.12-.12);
 const local=(x,y,z)=>B.Vector3.TransformCoordinates(new B.Vector3(x,y,z),root.computeWorldMatrix(true));
 const cos=Math.cos(root.rotation.y),sin=Math.sin(root.rotation.y);
@@ -1575,4 +1571,6 @@ canvas.addEventListener('pointerup',e=>{const d=down;down=null;if(onIslandOne||p
 new MutationObserver(()=>{if(paused&&watching)watch(false);}).observe(q('pause-overlay'),{attributes:true,attributeFilter:['hidden']});
 let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFailed=false;}catch(e){if(!displayFailed){displayFailed=true;console.error('TV display error',e);q('watch-status').textContent='Display error: '+e.message;}}});window.addEventListener('pagehide',()=>audio.pause());buttons();prefetch=catalog();
 })();
+</script><script>
+if(new URLSearchParams(location.search).get('island')!=='test')changeIsland(undefined,true);
 </script></body></html>
