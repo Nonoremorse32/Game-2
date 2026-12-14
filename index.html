@@ -1576,7 +1576,7 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
 })();
 </script><script>
 
-/* Test Island Batmobile .261: clean continuous body finish and surface-conforming accents. */
+/* Test Island Batmobile .262: individually traced windshield and side-window geometry. */
 (function(){
  const size=.89,halfX=2.5*size,halfZ=1.14*size;
  const vehicle=new B.TransformNode('Test Island Batmobile',s);
@@ -1633,6 +1633,84 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
        q.ix.push(j);
      }
    }
+   // Independently traced apertures from orthographic views of the original Hunyuan sculpt.
+   // Cut the actual triangles at each aperture edge; never recolor a whole triangle based on its center.
+   // Coordinates are in the existing five-meter source model, before the .89 scale.
+   const sideOpening=[[-.382,1.145],[-.135,1.425],[.505,1.495],[.565,1.353],[.465,1.270],[.02,1.201]];
+   const windshieldHalf=[[-.588,0],[-.495,.397],[-.255,.397],[-.325,0]];
+   function openingPlanes(poly,axes,side=1){
+     const a=poly.reduce((sum,p,i)=>{const q=poly[(i+1)%poly.length];return sum+p[0]*q[1]-p[1]*q[0];},0);
+     const orient=a>=0?1:-1;
+     return poly.map((p,i)=>{const q=poly[(i+1)%poly.length];return v=>orient*((q[0]-p[0])*(v[axes[1]]*side-p[1])-(q[1]-p[1])*(v[axes[0]]-p[0]));});
+   }
+   const windowRegions=[];
+   for(const side of [-1,1]){
+     windowRegions.push({name:'windshield',planes:[...openingPlanes(windshieldHalf,[0,2],side),
+       p=>p[2]*side,p=>p[1]-1.125,p=>1.515-p[1]],facing:n=>n[0]<-.23&&n[1]>.13});
+     windowRegions.push({name:'side',planes:[...openingPlanes(sideOpening,[0,1]),
+       p=>p[2]*side-.475],facing:n=>n[2]*side>.34});
+   }
+   function cutPolygon(poly,plane,inside){
+     const out=[];
+     for(let i=0;i<poly.length;i++){
+       const a=poly[i],b=poly[(i+1)%poly.length],da=plane(a),db=plane(b);
+       const ai=inside?da>=0:da<=0,bi=inside?db>=0:db<=0;
+       if(ai)out.push(a);
+       if(ai!==bi&&Math.abs(da-db)>1e-12){const t=da/(da-db);out.push(a.map((x,k)=>x+(b[k]-x)*t));}
+     }
+     return out;
+   }
+   function area3(p){
+     let a=0;
+     for(let i=1;i<p.length-1;i++){
+       const u=p[i].slice(0,3).map((x,k)=>x-p[0][k]),v=p[i+1].slice(0,3).map((x,k)=>x-p[0][k]);
+       a+=Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]);
+     }return a*.5;
+   }
+   const windowStats={windshield:0,side:0};
+   function appendPoly(poly,mat){
+     if(poly.length<3||area3(poly)<1e-9)return;
+     const key='-1:'+mat;let q=buckets.get(key);
+     if(!q){q={group:-1,mat,p:[],n:[],ix:[],map:new Map()};buckets.set(key,q);}
+     const base=q.p.length/3;
+     for(const p of poly){
+       q.p.push(p[0],p[1],p[2]);const n=Math.hypot(p[3],p[4],p[5])||1;
+       q.n.push(p[3]/n,p[4]/n,p[5]/n);
+     }
+     for(let i=1;i<poly.length-1;i++){
+       q.ix.push(base,base+i,base+i+1);
+       if(mat===0)staticFaces.push([poly[0],poly[i],poly[i+1]].map(p=>p.slice(0,3)));
+     }
+   }
+   function traceGlass(tri){
+     const poly=tri.map(k=>[source[k*3],source[k*3+1],-source[k*3+2],normals[k*3],normals[k*3+1],-normals[k*3+2]]);
+     // Fast reject everything outside the cockpit, including the fins and hood.
+     if(poly.every(p=>p[0]<-.61)||poly.every(p=>p[0]>.59)||poly.every(p=>p[1]<1.12)||poly.every(p=>p[1]>1.53))return false;
+     const n=[3,4,5].map(k=>poly.reduce((a,p)=>a+p[k]/3,0));
+     let body=[poly],changed=false;
+     for(const region of windowRegions){
+       if(!region.facing(n))continue;
+       const rest=[];
+       for(const original of body){
+         let glass=original;
+         // First find actual overlap, then partition the remaining opaque surface.
+         for(const plane of region.planes){glass=cutPolygon(glass,plane,true);if(glass.length<3)break;}
+         if(glass.length<3||area3(glass)<1e-9){rest.push(original);continue;}
+         changed=true;windowStats[region.name]+=area3(glass);
+         let remainder=original;
+         for(const plane of region.planes){
+           const outside=cutPolygon(remainder,plane,false);
+           if(outside.length>=3&&area3(outside)>1e-9)rest.push(outside);
+           remainder=cutPolygon(remainder,plane,true);
+           if(remainder.length<3)break;
+         }
+         appendPoly(glass,5);
+       }
+       body=rest;
+     }
+     if(changed)for(const p of body)appendPoly(p,0);
+     return changed;
+   }
    for(let mat=0;mat<8;mat++){
      const bv=json.bufferViews[mat+2],ids=new Uint16Array(bytes,offset+bv.byteOffset,bv.byteLength/2);
      for(let i=0;i<ids.length;i+=3){
@@ -1650,12 +1728,15 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
        }
        if(group<0){
          // Every opaque body triangle receives the SAME finish; no remnant of the old region masks.
-         m=mat===5?5:0;
-         if(m===0)staticFaces.push(tri.map(k=>[source[k*3],source[k*3+1],-source[k*3+2]]));
+         // Ignore the old painted glass mask completely; only the traced apertures are glass.
+         if(traceGlass(tri))continue;
+         m=0;
+         staticFaces.push(tri.map(k=>[source[k*3],source[k*3+1],-source[k*3+2]]));
        }
        addFace(group,m,tri);
      }
    }
+   console.info('Batmobile .262 traced glass surface areas',windowStats);
    for(const q of buckets.values()){
      const mesh=new B.Mesh(q.group<0?'Batmobile sculpt body panel':'Batmobile original rotating wheel surface',s);
      const data=new B.VertexData();Object.assign(data,{positions:q.p,normals:q.n,indices:q.ix});data.applyToMesh(mesh);
@@ -1768,7 +1849,7 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    }
    seat('dashboard',-.43,1.13,0,.24,.16,1.12);
    vehicle.computeWorldMatrix(true);ready=true;
-   console.info('Batmobile .261 ready; four wheel face counts',wheels.map(w=>w.count));
+   console.info('Batmobile .262 ready; four wheel face counts',wheels.map(w=>w.count));
  }
  function legal(x,z,yaw){
    const c=Math.cos(yaw),t=Math.sin(yaw);
@@ -1855,6 +1936,6 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    cam.alpha=Math.PI/2;cam.radius=7.4;cam.beta=1.30;cam.target.copyFrom(player.position.add(new B.Vector3(0,1,0)));
    islandLocation.textContent='Test Island';
  }
- install().catch(e=>console.error('Batmobile .261 setup failed',e));
+ install().catch(e=>console.error('Batmobile .262 setup failed',e));
 })();
 </script></body></html>
