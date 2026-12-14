@@ -77,14 +77,17 @@ function createIslandOne(B, scene) {
     for(const [index,tex] of [color,normal,gloss].entries()){
       formats[index].putImageData([albedo,relief,shine][index],0,0);
       tex.update();
+      tex.wrapU=B.Texture.WRAP_ADDRESSMODE;
+      tex.wrapV=B.Texture.WRAP_ADDRESSMODE;
       tex.anisotropicFilteringLevel=4;
     }
     const material=materials[name];
     material.diffuseTexture=color;
     material.bumpTexture=normal;
-    normal.level=style==='road'?.25:.38;
+    normal.level=stone?.30:paving?.24:.15;
     material.specularTexture=gloss;
-    material.specularColor.set(.24,.23,.22);
+    if(style==='earth')material.specularColor.set(.082,.092,.10);
+    else material.specularColor.set(.23,.22,.21);
     material.specularPower=style==='road'?45:26;
     textured.set(name,meters);
   }
