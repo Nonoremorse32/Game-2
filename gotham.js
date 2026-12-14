@@ -167,7 +167,7 @@ function createGotham(B, scene, origin) {
     parkWater:'#2a5662', streamWater:'#91b9c1', conservatoryGlass:'#94b5a5',
     lilyGreen:'#537f43', lilyLight:'#78924a', lilyDeep:'#375f43', lilyVein:'#a0b56b', petalPink:'#e69bb2', petalIvory:'#fff0d5', petalGold:'#e6b34d',
     koiOrange:'#e3a15c', koiWhite:'#efe4cb', koiRed:'#a84c39', koiBlack:'#35494d', koiFin:'#c87955', fishEye:'#161d25',
-    gardenLeaf:'#5d8241', gardenYoung:'#96ad56', gardenVine:'#4b6937', gardenFruit:'#b74f36', gardenGold:'#d9ae4e', gardenSoil:'#514135'
+    gardenLeaf:'#5d8241', gardenYoung:'#96ad56', gardenVine:'#4b6937', gardenFruit:'#b74f36', gardenGold:'#d9ae4e', gardenSoil:'#514135', floraMixed:'#ffffff', tomatoRed:'#c34831', tomatoGold:'#d6a13c', tomatoGreen:'#789343'
   };
   const materials={};
   for(const [name,hex] of Object.entries(colors)){
@@ -183,6 +183,8 @@ function createGotham(B, scene, origin) {
     }
     materials[name]=m;
   }
+  materials.floraMixed.backFaceCulling=false;
+  materials.floraMixed.specularColor.set(.025,.025,.025);
   // Starting layout state from .249, independent of surface texture generation.
   let rng=3357028114;
   const earthScale=8;
@@ -212,7 +214,8 @@ function createGotham(B, scene, origin) {
       const crack=slabs&&Math.abs((x+Math.sin(y*.15)*6+Math.sin(y*.04)*9)%133)<.65?17:0;
       const pebbles=isRoad&&weather>.963?21:0;
       const floor=masonry?Math.round((1-relief)*(bricks?50:42)):0;
-      const shade=(isRoad?172:203)+grain+tileTone+broad*12+pebbles-floor-crack;
+      const grassVariation=key==='sod'?18*Math.sin(x*.047+Math.cos(y*.062))*Math.cos(y*.052)+8*Math.sin(x*.19+y*.11):0;
+      const shade=(isRoad?172:203)+grain+tileTone+broad*12+pebbles-floor-crack+grassVariation;
       img.data[i*4]=shade;img.data[i*4+1]=shade+(key==='sod'?-2:0);img.data[i*4+2]=shade-4;img.data[i*4+3]=255;
       heights[i]=relief*(bricks?.86:.57)+weather*(isRoad?.13:.065)-(crack?.25:0);
     }
@@ -1940,6 +1943,93 @@ function createGotham(B, scene, origin) {
     add(g,m,u,y,v,key);m.rotation.y=angle;m.rotation.x=pitch;
     return m;
   }
+  // Packed colored geometry: a flower is one connected visual asset, rather than a sphere.
+  const plantColor={
+    stem:[.20,.39,.15],leaf:[.32,.56,.19],young:[.47,.65,.25],
+    pink:[.94,.49,.64],rose:[.77,.25,.43],white:[.96,.92,.80],gold:[.96,.70,.20],
+    violet:[.58,.42,.83],center:[.78,.43,.095],grass:[.33,.51,.27],
+    grassLight:[.46,.62,.30],grassDark:[.24,.40,.23],stemTan:[.76,.67,.51],
+    cap:[.67,.35,.18],capLight:[.86,.62,.35],fungus:[.72,.56,.37]
+  };
+  function plantBatch(){return {p:[],ix:[],c:[],wind:[]};}
+  function plantVertex(q,x,y,z,color,weight=0,phase=0){
+    const i=q.p.length/3;q.p.push(x,y,z);q.c.push(...color,1);q.wind.push(weight,phase);return i;
+  }
+  function plantFace(q,points,color,weights,phase){
+    const a=q.p.length/3;
+    points.forEach((p,i)=>plantVertex(q,...p,color,weights?.[i]||0,phase));
+    for(let i=1;i<points.length-1;i++)q.ix.push(a,a+i,a+i+1);
+  }
+  function plantStem(q,x,y,z,h,r,phase,lean=.045){
+    for(let i=0;i<4;i++){
+      const a=i*Math.PI/2,b=(i+1)*Math.PI/2;
+      plantFace(q,[[x+Math.cos(a)*r,y,z+Math.sin(a)*r],[x+Math.cos(b)*r,y,z+Math.sin(b)*r],
+        [x+lean+Math.cos(b)*r*.62,y+h,z+Math.sin(b)*r*.62],[x+lean+Math.cos(a)*r*.62,y+h,z+Math.sin(a)*r*.62]],plantColor.stem,[0,0,h*.72,h*.72],phase);
+    }
+  }
+  function plantLeaf(q,x,y,z,a,len,w,phase,weight){
+    const dx=Math.cos(a),dz=Math.sin(a),ox=-dz*w*.5,oz=dx*w*.5;
+    const base=[x,y,z],left=[x+dx*len*.48+ox,y+len*.19,z+dz*len*.48+oz],
+      right=[x+dx*len*.48-ox,y+len*.19,z+dz*len*.48-oz],
+      tip=[x+dx*len,y+len*.26,z+dz*len],rib=[x+dx*len*.50,y+len*.26,z+dz*len*.50];
+    plantFace(q,[base,left,tip,rib],plantColor.leaf,[weight,weight,weight,weight],phase);
+    plantFace(q,[base,rib,tip,right],plantColor.young,[weight,weight,weight,weight],phase);
+  }
+  function flowerGeometry(q,x,y,z,h,r,kind,seed,animated=true){
+    const phase=seed*1.73,wt=animated?h*.75:0,lean=.045,top=x+lean,ty=y+h;
+    plantStem(q,x,y,z,h,.018,phase,lean);
+    plantLeaf(q,x+.014,y+h*.35,z,seed,.22,.095,phase,animated?h*.20:0);
+    plantLeaf(q,x+.025,y+h*.61,z,seed+2.8,.19,.085,phase,animated?h*.38:0);
+    const petal=[plantColor.white,plantColor.pink,plantColor.gold,plantColor.violet,plantColor.rose][kind%5];
+    const count=kind===2?10:kind===4?7:8;
+    for(let k=0;k<count;k++){
+      const a=k*Math.PI*2/count+seed*.21,dx=Math.cos(a),dz=Math.sin(a),ox=-dz,oz=dx;
+      const p=(distance,side,height)=>[top+dx*distance+ox*side,ty+height,z+dz*distance+oz*side];
+      const base=p(r*.15,0,0),left=p(r*.60,r*.25,r*.12),tip=p(r,0,r*(kind===4?.40:.16)),right=p(r*.60,-r*.25,r*.12),ridge=p(r*.65,0,r*.22);
+      plantFace(q,[base,left,tip,ridge],petal,[wt,wt,wt,wt],phase);
+      plantFace(q,[base,ridge,tip,right],petal.map(c=>c*.90),[wt,wt,wt,wt],phase);
+    }
+    if(kind===4)for(let k=0;k<5;k++){
+      const a=k*1.256+seed,dx=Math.cos(a),dz=Math.sin(a);
+      plantFace(q,[[top,ty+.015,z],[top+dx*r*.48-dz*r*.16,ty+r*.42,z+dz*r*.48+dx*r*.16],
+        [top+dx*r*.52,ty+r*.67,z+dz*r*.52],[top+dx*r*.48+dz*r*.16,ty+r*.42,z+dz*r*.48-dx*r*.16]],plantColor.pink,[wt,wt,wt,wt],phase);
+    }
+    for(let k=0;k<10;k++){
+      const a=k*Math.PI/5,b=(k+1)*Math.PI/5,rr=r*.26;
+      plantFace(q,[[top,ty+r*.14,z],[top+Math.cos(a)*rr,ty+r*.045,z+Math.sin(a)*rr],
+        [top+Math.cos(b)*rr,ty+r*.045,z+Math.sin(b)*rr]],kind===2?plantColor.center:plantColor.gold,[wt,wt,wt],phase);
+    }
+    if(!animated)q.wind.fill(0);
+  }
+  function coloredPlantMesh(name,q,parent,updatable=false){
+    if(!q.ix.length)return null;
+    const m=new B.Mesh(name,scene),data=new B.VertexData(),normals=[],uvs=[];
+    B.VertexData.ComputeNormals(q.p,q.ix,normals);
+    for(let i=0;i<q.p.length;i+=3)uvs.push(0,0);
+    Object.assign(data,{positions:q.p,indices:q.ix,normals,uvs,colors:q.c});data.applyToMesh(m,updatable);
+    m.material=materials.floraMixed;m.parent=parent;m.isPickable=false;return m;
+  }
+  function modeledFlower(g,u,y,v,h,r,kind,seed){
+    const q=plantBatch();flowerGeometry(q,0,0,0,h,r,kind,seed,false);
+    return add(g,coloredPlantMesh('individual sculpted flower with petals and leaves',q,g.root),u,y,v,'floraMixed');
+  }
+  function modeledTomato(g,u,y,v,r,key,seed){
+    const pos=[],ix=[],rings=[[-.78,.18],[-.66,.65],[-.32,.97],[.13,1],[.49,.91],[.68,.60],[.60,.15]],n=12;
+    for(const [height,width] of rings)for(let j=0;j<n;j++){
+      const a=j*Math.PI*2/n,rr=r*width*(1+.075*Math.cos(a*5+seed));
+      pos.push(rr*Math.cos(a),height*r,rr*Math.sin(a));
+    }
+    for(let j=0;j<rings.length-1;j++)for(let k=0;k<n;k++){
+      const a=j*n+k,b=j*n+(k+1)%n,c=a+n,d=b+n;ix.push(a,b,c,b,d,c);
+    }
+    const m=organicMesh('lobed tomato with recessed stem crown',pos,ix,key,g.root);
+    add(g,m,u,y,v,key);
+    const q=plantBatch();
+    for(let k=0;k<5;k++)plantLeaf(q,0,r*.67,0,k*1.256+seed,r*.73,r*.28,0,0);
+    const top=coloredPlantMesh('tomato green star calyx',q,g.root);
+    add(g,top,u,y,v,'floraMixed');
+    beam(g,'tomato attached fruit stem',[u,y+r*.63,v],[u-.04,y+r+.045,v+.025],.018,.018,'gardenVine');
+  }
   function sculptedLily(g,u,v,y,r,angle,key,flower){
     const pos=[0,.012,0],ind=[],n=24;
     for(let i=0;i<=n;i++){
@@ -2356,7 +2446,7 @@ function createGotham(B, scene, origin) {
           const a=j*2.4,dx=Math.cos(a)*.46,dz=Math.sin(a)*.47;
           const y=1.35+(j%4)*.102;
           beam(robinson,'conservatory flower stalk',[u,.90,v],[u+dx,y,v+dz],.022,.026,'leafDark');
-          foliage(robinson,'conservatory bloom',u+dx,y,v+dz,.19,.15,.17,j%2?'flowerRose':'flowerCream');
+          modeledFlower(robinson,u+dx,y-.065,v+dz,.12,.12,j%3,j);
         }
       }
       parkFurniture.push([u,v,.64]);
@@ -2411,8 +2501,7 @@ function createGotham(B, scene, origin) {
     for(let j=0;j<5;j++){
       const x=u+(j-2)*.66,z=v+Math.sin(j*1.41)*.28;
       shrub(robinson,x,z,.72,.02,j===2);
-      if(j%2===0)cylinder(robinson,'small perennial flower head',x,.58,z+.22,.26,.094,
-        j===2?'flowerRose':'flowerCream',.21);
+      if(j%2===0)for(let k=0;k<3;k++)modeledFlower(robinson,x+(k-1)*.15,.25,z+.22,.40+k*.065,.13,(j+k)%5,u+k);
     }
   }
   for(const [u,v] of [[359.2,611.7],[351.6,596.6],[360.7,581.9],[368.7,572.2],[342.7,572.6],
@@ -2692,8 +2781,7 @@ function createGotham(B, scene, origin) {
       for(const k of [-1,1])organicLeaf(g,'pointed sculpted climbing leaf',x+k*.14,y,z,.42+(i%3)*.08,.20,a+k*.8,
         i%3?'gardenLeaf':'gardenYoung',-.32);
       if(i%3===1){
-        const fruit=add(g,B.MeshBuilder.CreateSphere('ripening vine fruit',{diameter:.14,segments:6},scene),x+.15,y-.10,z,'gardenFruit');
-        fruit.scaling.y=1.12;
+        modeledTomato(g,x+.15,y-.10,z,.078,i%2?'tomatoRed':'tomatoGreen',seed+i);
       }
     }
   }
@@ -2726,11 +2814,12 @@ function createGotham(B, scene, origin) {
       const z=v-bd/2+.39+i*.64;
       const cx=x-side*bw*.20;
       if(side===-1){
-        for(let j=0;j<7;j++){
-          const a=j*2.399+i*.47,r=.10+(j%3)*.06;
-          organicLeaf(g,'broad curled cabbage leaf',cx+Math.sin(a)*r,.49+(j%3)*.045,z+Math.cos(a)*r,
-            .35+(j%3)*.05,.22,a,j%2?'gardenLeaf':'gardenYoung',-.36);
+        const q=plantBatch();
+        for(let ring=0;ring<3;ring++)for(let j=0;j<6;j++){
+          const a=j*Math.PI/3+ring*.48+i*.41,rr=.085+ring*.045;
+          plantLeaf(q,Math.cos(a)*rr,.05+(2-ring)*.045,Math.sin(a)*rr,a,.12+ring*.075,.16+ring*.025,0,0);
         }
+        add(g,coloredPlantMesh('layered cabbage rosette',q,g.root),cx,.46,z,'floraMixed');
       }else{
         const h=.42+(i%3)*.11;
         beam(g,'tomato plant stalk',[cx,.46,z],[cx,.46+h,z],.035,.035,'gardenVine');
@@ -2740,8 +2829,7 @@ function createGotham(B, scene, origin) {
         }
         for(let j=0;j<3;j++){
           const a=j*2.1+i;
-          add(g,B.MeshBuilder.CreateSphere('garden tomatoes',{diameter:.135,segments:6},scene),
-            cx+Math.sin(a)*.13,.62+j*.07,z+Math.cos(a)*.13,j===2?'gardenGold':'gardenFruit');
+          modeledTomato(g,cx+Math.sin(a)*.13,.62+j*.07,z+Math.cos(a)*.13,.089,j===2?'tomatoGold':'tomatoRed',a);
         }
       }
     }
@@ -2760,8 +2848,7 @@ function createGotham(B, scene, origin) {
         box(g,'garden entry border planter',x,.16,z,Math.min(bw,.95),.31,.47,'brick');
         for(let j=0;j<3;j++){
           const fx=x+(j-1)*.26;
-          beam(g,'border flower stem',[fx,.31,z],[fx,.56,z],.027,.027,'gardenVine');
-          for(let k=0;k<5;k++){const a=k*Math.PI*2/5;organicLeaf(g,'border flower petal',fx+Math.sin(a)*.06,.57,z+Math.cos(a)*.06,.12,.07,a,j%2?'petalPink':'petalGold');}
+          modeledFlower(g,fx,.31,z,.31+j*.045,.12,(j+2)%5,j);
         }
       }
     }
@@ -2976,13 +3063,7 @@ function createGotham(B, scene, origin) {
       const u=x-w/2+.44+i*(w-.88)/(cols-1),v=z-d/2+.44+j*(d-.88)/(rows-1);
       const n=i*11+j+index*3;
       if(n%3===0){
-        for(let k=0;k<3;k++)organicLeaf(g,'sculpted ornamental foliage',u,.32,v,.48,.19,n+k*2.1,k?'gardenLeaf':'gardenYoung',-.63);
-        const color=['petalPink','petalIvory','petalGold'][n%3];
-        for(let k=0;k<5;k++){
-          const a=k*Math.PI*2/5;
-          organicLeaf(g,'layered garden blossom',u+Math.sin(a)*.08,.52,v+Math.cos(a)*.08,.20,.105,a,color,-.25);
-        }
-        cylinder(g,'garden bloom center',u,.54,v,.085,.04,'petalGold');
+        for(let k=0;k<3;k++)modeledFlower(g,u+(k-1)*.17,.22,v+Math.sin(k*2.1)*.10,.31+k*.08,.125+(k%2)*.025,(n+k)%5,n+k);
       }else shrub(g,u,v,.52+(n%3)*.10,.22,n%7===0);
     }
     if(w>3.4&&d>3.4)for(const side of [-1,1]){
@@ -3058,6 +3139,115 @@ function createGotham(B, scene, origin) {
   planAlleyCourts();
   expandGardenCourts();
   planResidentialCourts();
+
+  // Stream a dense, non-colliding living groundcover around the player.
+  // Each 24m cell is ONE colored mesh. Only nearby cells bend in the wind.
+  const vegetationCells=new Map(),vegetationSize=24;
+  function vegetationRand(a,b,k){
+    let n=Math.imul(a|0,374761393)^Math.imul(b|0,668265263)^Math.imul(k|0,1597334677);
+    n=Math.imul(n^(n>>>13),1274126177);return ((n^(n>>>16))>>>0)/4294967296;
+  }
+  function inPlantRect(x,z,p,pad=0){return x>=p.u-pad&&x<=p.u+p.w+pad&&z>=p.v-pad&&z<=p.v+p.d+pad;}
+  function vegetationGround(x,z){
+    if(!land(x,z,.32)||onBridge(x,z)||streetEdge(x,z)<3.15||garageArea(x,z,.65))return false;
+    if(buildings.some(b=>inPlantRect(x,z,b,.55)))return false;
+    if(alleyCourts.some(c=>inPlantRect(x,z,c.rect,.42)))return false;
+    if(residentialCourts.some(c=>inPlantRect(x,z,c.rect,.30)||c.links.some(([a,b])=>distance(x,z,a,b)<1.1)))return false;
+    if(parkContains(x,z)){
+      if(parkPavedDestinations.some(p=>inside(x,z,p.poly)||p.poly.some((a,i)=>distance(x,z,a,p.poly[(i+1)%p.poly.length])<.32)))return false;
+      if(parkPaths.some(p=>p.points.slice(1).some((b,i)=>distance(x,z,p.points[i],b)<p.width/2+.38)))return false;
+      if(parkFurniture.some(([u,v,r])=>Math.hypot(x-u,z-v)<r+.36))return false;
+    }
+    for(const p of parks){
+      if(p===originalPark)continue;
+      const [u,v,w,d]=p;
+      if(inPlantRect(x,z,{u,v,w,d},.1)&&
+         (Math.abs(x-(u+w*.52))<1.5||Math.abs(z-(v+d*.55))<1.5||Math.hypot(x-u-w*.53,z-v-d*.55)<6.1))return false;
+    }
+    if(forecourts.some(f=>Math.abs(x-f.at[0])<f.size[0]/2+.3&&Math.abs(z-f.at[1])<f.size[1]/2+.3))return false;
+    if(courtReserved.some(([u,v])=>Math.hypot(x-u,z-v)<3.4))return false;
+    if(parked.some(p=>inPlantRect(x,z,parkingBounds(p),.55)))return false;
+    if(freightLots.some(([u,v])=>x>u-2&&x<u+8&&z>v-3&&z<v+13))return false;
+    for(const b of buildings){
+      const [u,v]=b.plan.door,dx=x-u,dz=z-v,along=dx*b.plan.d[0]+dz*b.plan.d[1],across=dx*b.plan.side[0]+dz*b.plan.side[1];
+      if(along>-.4&&along<23&&Math.abs(across)<Math.max(1.6,Math.min(3,b.plan.span*.17)))return false;
+    }
+    return true;
+  }
+  function shadedGround(x,z){
+    if(buildings.some(b=>{const dx=Math.max(b.u-x,0,x-b.u-b.w),dz=Math.max(b.v-z,0,z-b.v-b.d);return Math.hypot(dx,dz)<3.5;}))return true;
+    if(grove.some(([u,v,s])=>Math.hypot(x-u,z-v)<s*2.0))return true;
+    return parks.some(p=>p!==originalPark&&inPlantRect(x,z,{u:p[0],v:p[1],w:p[2],d:p[3]},0)&&
+      Array.from({length:10},(_,i)=>[p[0]+6+(i%5)*(p[2]-12)/4,p[1]+7+Math.floor(i/5)*(p[3]-14)]).some(([u,v])=>Math.hypot(x-u,z-v)<2.2));
+  }
+  function grassBlade(q,x,z,h,w,a,color,phase){
+    const dx=Math.cos(a),dz=Math.sin(a),ox=-dz*w/2,oz=dx*w/2;
+    const root=[x,.005,z],middle=[x+dx*h*.12,h*.48,z+dz*h*.12],tip=[x+dx*h*.48,h,z+dz*h*.48];
+    plantFace(q,[[root[0]+ox,root[1],root[2]+oz],[root[0]-ox,root[1],root[2]-oz],
+      [middle[0]-ox*.66,middle[1],middle[2]-oz*.66],[middle[0]+ox*.66,middle[1],middle[2]+oz*.66]],color,[0,0,h*.24,h*.24],phase);
+    plantFace(q,[[middle[0]+ox*.66,middle[1],middle[2]+oz*.66],[middle[0]-ox*.66,middle[1],middle[2]-oz*.66],tip],color.map(c=>c*1.08),[h*.24,h*.24,h],phase);
+  }
+  function mushroomGeometry(q,x,y,z,h,r,variant){
+    const n=10,cap=variant?plantColor.capLight:plantColor.cap;
+    const rings=[[y, r*.17,plantColor.stemTan],[y+h*.68,r*.13,plantColor.stemTan],[y+h*.70,r*.83,plantColor.fungus],
+      [y+h*.78,r,cap],[y+h*.96,r*.66,cap],[y+h*1.08,r*.045,cap]];
+    for(let j=0;j<rings.length-1;j++)for(let i=0;i<n;i++){
+      const a=i*Math.PI*2/n,b=(i+1)*Math.PI*2/n,[y1,r1]=rings[j],[y2,r2,col]=rings[j+1];
+      plantFace(q,[[x+r1*Math.cos(a),y1,z+r1*Math.sin(a)],[x+r1*Math.cos(b),y1,z+r1*Math.sin(b)],
+        [x+r2*Math.cos(b),y2,z+r2*Math.sin(b)],[x+r2*Math.cos(a),y2,z+r2*Math.sin(a)]],col);
+    }
+  }
+  function createVegetationCell(a,b){
+    const q=plantBatch(),originU=a*vegetationSize,originV=b*vegetationSize;
+    const [wx,wz]=toWorld(originU,originV);
+    for(let i=0;i<16;i++)for(let j=0;j<16;j++){
+      const seed=i*16+j,rr=k=>vegetationRand(a,b,seed*43+k);
+      const u=originU+(i+.19+rr(1)*.62)*1.5,v=originV+(j+.19+rr(2)*.62)*1.5;
+      if(!vegetationGround(u,v))continue;
+      const patch=.5+.5*Math.sin(u*.24+Math.cos(v*.31))*Math.cos(v*.21);
+      const count=patch>.40?7:3;
+      for(let k=0;k<count;k++){
+        const angle=rr(3+k)*Math.PI*2,du=Math.cos(angle)*rr(14+k)*.54,dv=Math.sin(angle)*rr(23+k)*.54;
+        if(!vegetationGround(u+du,v+dv))continue;
+        const h=.13+rr(31+k)*(.29+patch*.17);
+        grassBlade(q,-(u+du-originU),v+dv-originV,h,.035+rr(11+k)*.032,angle,
+          [plantColor.grass,plantColor.grassLight,plantColor.grassDark][k%3],u*.21+v*.13);
+      }
+      if(rr(42)<.14&&patch>.28){
+        for(let k=0;k<2;k++)flowerGeometry(q,-(u-originU)+k*.17,.006,v-originV+k*.11,.28+rr(5+k)*.26,.075+rr(8+k)*.035,
+          Math.floor(rr(10+k)*5),u*.31+v*.17+k,true);
+      }
+      if(rr(40)<.09&&shadedGround(u,v))for(let k=0;k<3;k++)mushroomGeometry(q,-(u-originU)+Math.cos(k*2.4)*.19,.008,
+        v-originV+Math.sin(k*2.4)*.19,.14+rr(6+k)*.22,.10+rr(9+k)*.075,k%2);
+    }
+    const m=coloredPlantMesh('wind-swept grass, wildflowers and woodland fungi',q,root,true);
+    if(m){m.position.set(wx,0,wz);m.alwaysSelectAsActiveMesh=false;}
+    return {m,p:new Float32Array(q.p),work:new Float32Array(q.p),wind:new Float32Array(q.wind),u:originU+12,v:originV+12,last:0};
+  }
+  function clearVegetation(){for(const c of vegetationCells.values())c.m?.dispose();vegetationCells.clear();}
+  function updateVegetation(u,v,t){
+    const a=Math.floor(u/vegetationSize),b=Math.floor(v/vegetationSize),wanted=[];
+    for(let i=a-2;i<=a+2;i++)for(let j=b-2;j<=b+2;j++){
+      const d=Math.hypot(i*24+12-u,j*24+12-v);
+      if(d<49)wanted.push({i,j,d,key:i+':'+j});
+    }
+    wanted.sort((a,b)=>a.d-b.d);
+    const selected=wanted.slice(0,12),keep=new Set(selected.map(c=>c.key));
+    for(const [key,c] of vegetationCells)if(!keep.has(key)){c.m?.dispose();vegetationCells.delete(key);}
+    const next=selected.find(c=>!vegetationCells.has(c.key));
+    if(next)vegetationCells.set(next.key,createVegetationCell(next.i,next.j));
+    for(const c of vegetationCells.values()){
+      if(!c.m)continue;
+      const d=Math.hypot(c.u-u,c.v-v),interval=d<25?.085:.24;
+      if(t-c.last<interval)continue;c.last=t;
+      for(let i=0,j=0;i<c.p.length;i+=3,j+=2){
+        const w=c.wind[j],phase=c.wind[j+1];
+        c.work[i]=c.p[i]+w*(.24*Math.sin(t*2.0+phase)+.10*Math.sin(t*3.5+phase*.7));
+        c.work[i+2]=c.p[i+2]+w*.18*Math.cos(t*1.7+phase);
+      }
+      c.m.updateVerticesData(B.VertexBuffer.PositionKind,c.work,false,false);
+    }
+  }
 
   const harborMotion=group('Harbor signal boat');
   const boatBase=[884,870];
@@ -3220,6 +3410,7 @@ function createGotham(B, scene, origin) {
     }
     cityMotion.root.setEnabled(!enabled);
     for(const g of streetTiles.values())g.root.setEnabled(!enabled);
+    if(enabled)clearVegetation();
     caveGroup.root.setEnabled(enabled);
     caveLight.setEnabled(enabled);
   }
@@ -3232,6 +3423,7 @@ function createGotham(B, scene, origin) {
       }
       for(const g of streetTiles.values())release(g);
       streetTiles.clear();
+      clearVegetation();
     }
     root.setEnabled(on);
     caveLight.setEnabled(on&&underground);
@@ -3372,6 +3564,7 @@ function createGotham(B, scene, origin) {
       if(Math.hypot(u-fish.cu,v-fish.cv)<65)poseFish(fish,elapsed);
     if(underground)return activeRegion;
     const current=driving?null:buildings.find(b=>interiorPoint(u,v,b));
+    if(!current)updateVegetation(u,v,elapsed);
     updateCityMotion(dt,u,v,!!current);
     signalGroup.root.setEnabled(!current&&Math.hypot(u-747,v-594)<305);
     projection.position.x=toWorld(747,594)[0]+Math.sin(elapsed*.31)*9;
