@@ -20,6 +20,11 @@ body.tv-watching #hud,body.tv-watching #pad,body.tv-watching #run,body.tv-watchi
 #island-location{left:12px;top:43px;font:600 12px system-ui}
 #island-hint{left:50%;transform:translateX(-50%);bottom:166px;text-align:center;width:max-content;max-width:70vw;background:#152134e8;border-radius:7px;padding:6px 11px;font:12px system-ui}
 #island-action{position:absolute;right:24px;bottom:122px;z-index:7;background:#6d4b27;padding:12px;touch-action:manipulation}
+#gates-directory{width:min(93vw,430px);max-height:76dvh;padding:20px;overflow:auto;touch-action:pan-y;border:1px solid #bc9860;border-radius:17px;color:#f1e7d7;background:#18243a;box-shadow:0 14px 60px #020815b8}
+#gates-directory::backdrop{background:#070b15a8}#gates-directory header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#gates-directory h2{margin:0;font:700 24px Georgia,serif}#gates-directory p{margin:8px 0 15px;color:#bdbfca}#gates-directory button{margin:0;background:#394961;touch-action:manipulation}
+#gates-directory section{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}#gates-directory section button{text-align:left;min-height:42px}#gates-directory section button[aria-pressed=true]{background:#79592c}
+#gates-directory small{display:block;color:#ebe2cc}
 #island-action[hidden],#island-hint[hidden]{display:none}
 body.island-one :is(#greet,#drag,#hug,#embrace,#bathroom-emote,#playtap,#tv-prop-button){display:none}
 body.island-driving :is(#jump,#dance,#run){display:none}
@@ -181,8 +186,8 @@ document.getElementById('bikini-toggle').onclick=()=>{game2BikiniVisible=!game2B
 const reticle=document.createElement('div');reticle.textContent='+';reticle.style.cssText='display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font:26px system-ui;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;z-index:5';document.body.append(reticle);
 function firstLook(){return new B.Vector3(-Math.cos(cam.alpha)*Math.sin(cam.beta),-Math.cos(cam.beta),-Math.sin(cam.alpha)*Math.sin(cam.beta)).normalize()}
 function playerVisibility(){if(firstPerson){for(const m of player.getChildMeshes())if(!hiddenPlayerMeshes.has(m)){hiddenPlayerMeshes.set(m,m.visibility);m.visibility=0}}else{for(const [m,v] of hiddenPlayerMeshes)if(!m.isDisposed())m.visibility=v;hiddenPlayerMeshes.clear()}}
-function updateGameCamera(){playerVisibility();if(firstPerson){const head=visuals[0].character?.joint('Head');const eye=player.position.add(new B.Vector3(0,1.60,0));if(head){const hp=jointPoint(head);eye.y=B.Scalar.Clamp(hp.y+.10,player.position.y+.60,player.position.y+1.75)}const look=firstLook();cam.target.copyFrom(eye.add(look.scale(.09)));cam.radius=.09}else{const lookHeight=onIslandOne?1+2.15*B.Scalar.Clamp((-player.position.z-46)/10,0,1):1;cam.target.copyFrom(B.Vector3.Lerp(cam.target,player.position.add(new B.Vector3(0,lookHeight,0)),.12))}}
-function setCameraMode(on){if(on===firstPerson)return;firstPerson=on;if(on){thirdCamera={alpha:cam.alpha,beta:cam.beta,radius:cam.radius};cam.alpha=-Math.PI/2-player.rotation.y;cam.beta=Math.PI/2;cam.lowerRadiusLimit=.09;cam.upperRadiusLimit=.09;cam.radius=.09;cam.fov=.8;cam.minZ=.015;cam.lowerBetaLimit=.28;cam.upperBetaLimit=2.85}else{cam.fov=.60;cam.lowerRadiusLimit=4;cam.upperRadiusLimit=12;cam.radius=thirdCamera.radius;cam.alpha=thirdCamera.alpha;cam.beta=thirdCamera.beta;cam.lowerBetaLimit=.35;cam.upperBetaLimit=1.54;cam.minZ=.1}cam.inertialAlphaOffset=cam.inertialBetaOffset=cam.inertialRadiusOffset=0;reticle.style.display=on?'block':'none';document.getElementById('camera-toggle').textContent='Camera: '+(on?'First person':'Third person');try{localStorage.setItem('game2-camera',on?'first':'third')}catch{}updateGameCamera()}
+function updateGameCamera(){playerVisibility();if(firstPerson){const head=visuals[0].character?.joint('Head');const eye=player.position.add(new B.Vector3(0,1.60,0));if(head){const hp=jointPoint(head);eye.y=B.Scalar.Clamp(hp.y+.10,player.position.y+.60,player.position.y+1.75)}const look=firstLook();cam.target.copyFrom(eye.add(look.scale(.09)));cam.radius=.09}else{const distanceToGate=onIslandOne?islandOne.origin-59.5-player.position.x:0;const forecourt=onIslandOne?B.Scalar.Clamp(distanceToGate/11,0,1):0;const lookHeight=1+2.3*forecourt;if(onIslandOne)cam.fov=.65+.33*forecourt;cam.target.copyFrom(B.Vector3.Lerp(cam.target,player.position.add(new B.Vector3(0,lookHeight,0)),.12))}}
+function setCameraMode(on){if(on===firstPerson)return;firstPerson=on;if(on){thirdCamera={alpha:cam.alpha,beta:cam.beta,radius:cam.radius};cam.alpha=-Math.PI/2-player.rotation.y;cam.beta=Math.PI/2;cam.lowerRadiusLimit=.09;cam.upperRadiusLimit=.09;cam.radius=.09;cam.fov=.8;cam.minZ=.015;cam.lowerBetaLimit=.28;cam.upperBetaLimit=2.85}else{cam.fov=.60;cam.lowerRadiusLimit=onIslandOne?.82:4;cam.upperRadiusLimit=12;cam.radius=thirdCamera.radius;cam.alpha=thirdCamera.alpha;cam.beta=thirdCamera.beta;cam.lowerBetaLimit=.35;cam.upperBetaLimit=1.54;cam.minZ=.1}cam.inertialAlphaOffset=cam.inertialBetaOffset=cam.inertialRadiusOffset=0;reticle.style.display=on?'block':'none';document.getElementById('camera-toggle').textContent='Camera: '+(on?'First person':'Third person');try{localStorage.setItem('game2-camera',on?'first':'third')}catch{}updateGameCamera()}
 function setPaused(on){paused=on;pauseOverlay.hidden=!on;pauseOverlay.style.display=on?'flex':'none';joy.x=joy.y=0;knob.style.transform='';running=false;keys={};if(on){cam.detachControl();waterSound?.suspend().catch(()=>{})}else{if(!drivingIslandCar)cam.attachControl(canvas,true);waterSound?.resume().catch(()=>{})}}
 menuButton.onclick=()=>setPaused(!paused);document.getElementById('resume-game').onclick=()=>setPaused(false);document.getElementById('camera-toggle').onclick=()=>{setCameraMode(!firstPerson);s.render(true,true)};document.getElementById('refresh-game').onclick=()=>{const url=new URL(location.href);url.searchParams.delete('build');url.searchParams.set('refresh',Date.now().toString());location.replace(url.href)};
 addEventListener('keydown',e=>{if(e.code==='Escape'&&!e.repeat){e.preventDefault();setPaused(!paused)}});
@@ -1091,7 +1096,38 @@ islandAction.type='button';
 islandAction.hidden=true;
 document.body.append(islandLocation,islandHint,islandAction);
 let islandActionHandler=null, islandActionHeld=false, crossingSide=null;
-let testCameraRadius=cam.radius,testCameraBeta=cam.beta;
+let testCameraRadius=cam.radius,testCameraBeta=cam.beta,islandZoom=10.8,islandAppliedZoom=10.8;
+let trackedLocker=null, islandNotice='', islandNoticeUntil=0;
+const directory=document.createElement('dialog');
+directory.id='gates-directory';
+directory.setAttribute('aria-labelledby','directory-title');
+directory.innerHTML='<header><h2 id="directory-title">Locker directory</h2><form method="dialog"><button>Close</button></form></header><p>Choose a locker to mark it in the yard.</p><section aria-label="Locker inventory"></section>';
+document.body.append(directory);
+
+function openLockerDirectory(){
+  const items=directory.querySelector('section');
+  items.replaceChildren();
+  for(const locker of islandOne.lockers){
+    const choice=document.createElement('button');
+    choice.type='button';
+    const size=document.createElement('small');
+    size.textContent=(locker.label[0]==='S'?'Small':locker.label[0]==='M'?'Medium':'Large');
+    choice.append(locker.label,size);
+    choice.setAttribute('aria-pressed',String(trackedLocker===locker));
+    choice.onclick=()=>{
+      trackedLocker=trackedLocker===locker?null:locker;
+      islandOne.track(trackedLocker);
+      directory.close();
+    };
+    items.append(choice);
+  }
+  keys={};
+  joy.x=joy.y=0;
+  running=false;
+  knob.style.transform='';
+  directory.showModal();
+}
+directory.addEventListener('close',()=>{keys={};});
 islandAction.onclick=()=>islandActionHandler?.();
 addEventListener('keydown',event=>{
   if(event.code==='KeyR'&&!event.repeat&&onIslandOne) islandActionHandler?.();
@@ -1134,15 +1170,17 @@ function changeIsland(side){
     if(!firstPerson){
       testCameraRadius=cam.radius;
       testCameraBeta=cam.beta;
-      cam.radius=9.7;
-      cam.beta=1.44;
+      cam.radius=islandZoom=islandAppliedZoom=10.8;
+      cam.lowerRadiusLimit=.82;
+      cam.beta=1.43;
     }
     islandOne??=createIslandOne(B,s);
     crossingSide=side;
-    player.position.set(islandOne.origin,0,-58);
-    player.rotation.y=0;
+    const spawn=islandOne.arrival;
+    player.position.set(islandOne.origin+spawn.x,0,spawn.z);
+    player.rotation.y=spawn.yaw;
   }else{
-    if(!firstPerson){cam.radius=testCameraRadius;cam.beta=testCameraBeta;}
+    if(!firstPerson){cam.radius=testCameraRadius;cam.beta=testCameraBeta;cam.fov=.60;cam.lowerRadiusLimit=4;}
     const from=crossingSide;
     player.position.set(from.axis==='x'?from.sign*11.4:0,0,from.axis==='z'?from.sign*11.4:0);
     player.rotation.y=from.axis==='x'?-from.sign*Math.PI/2:from.sign>0?Math.PI:0;
@@ -1150,9 +1188,13 @@ function changeIsland(side){
   testIslandRoot.setEnabled(!onIslandOne);
   islandOne.root.setEnabled(onIslandOne);
   // Both islands stay separated in world space. Test actors and activities resume on return.
-  s.clearColor=onIslandOne?new B.Color4(.245,.31,.48,1):new B.Color4(.57,.72,.81,1);
-  light.intensity=onIslandOne?.78:.9;
-  sun.intensity=onIslandOne?.84:1.1;
+  s.clearColor=onIslandOne?new B.Color4(.20,.27,.40,1):new B.Color4(.57,.72,.81,1);
+  s.fogMode=onIslandOne?B.Scene.FOGMODE_LINEAR:B.Scene.FOGMODE_NONE;
+  s.fogStart=38;
+  s.fogEnd=185;
+  s.fogColor.set(.24,.31,.44);
+  light.intensity=onIslandOne?.80:.9;
+  sun.intensity=onIslandOne?.79:1.1;
   cam.maxZ=onIslandOne?220:100;
   jumpTime=0;
   dancing=false;
@@ -1174,6 +1216,7 @@ function updateIslandAction(text, handler, hint=''){
   if(islandAction.textContent!==text)islandAction.textContent=text;
   islandAction.hidden=!text;
   islandActionHandler=handler;
+  if(onIslandOne && performance.now()<islandNoticeUntil)hint=islandNotice;
   if(islandHint.textContent!==hint)islandHint.textContent=hint;
   islandHint.hidden=!hint;
 }
@@ -1222,7 +1265,7 @@ function stepIsland(dt,gp,x,y,movePlayer){
     carCameraYaw+=Math.atan2(Math.sin(delta),Math.cos(delta))*Math.min(1,dt*5.5);
     islandCarCamera.alpha=-Math.PI/2-carCameraYaw;
     islandCarCamera.target.set(player.position.x,1.02,player.position.z);
-    updateIslandAction('Exit car',stopIslandDrive,Math.abs(car.speed)>.45?'Stop to exit':'Left stick or WASD to drive');
+    updateIslandAction('Exit car',stopIslandDrive,Math.abs(car.speed)>.45?(car.condition<100?'Vehicle condition '+car.condition+'%':'Stop to exit'):'Left stick or WASD to drive');
   }else{
     movePlayer();
     const px=player.position.x-i.origin,pz=player.position.z;
@@ -1232,7 +1275,20 @@ function stepIsland(dt,gp,x,y,movePlayer){
       return;
     }
     const locker=i.nearbyLocker(px,pz);
-    if(Math.hypot(px-car.x,pz-car.z)<3.15){
+    const station=i.nearbyStation(px,pz);
+    if(station){
+      updateIslandAction(station.title,()=>{
+        if(paused)return;
+        if(station.kind==='directory')openLockerDirectory();
+        else {
+          const message=station.run();
+          if(message){
+            islandNotice=message;
+            islandNoticeUntil=performance.now()+3500;
+          }
+        }
+      });
+    }else if(Math.hypot(px-car.x,pz-car.z)<3.15){
       updateIslandAction('Drive car',()=>{
         if(jumpTime||paused)return;
         carCameraYaw=car.yaw;
@@ -1244,7 +1300,10 @@ function stepIsland(dt,gp,x,y,movePlayer){
       },'R or left-stick click');
     }else{
       const nearEdge=Math.abs(px)>i.bounds.x-5||Math.abs(pz)>i.bounds.z-5;
-      updateIslandAction('',null,nearEdge?'Walk to the edge to return to Test Island':'');
+      const target=trackedLocker;
+      const meters=target?Math.round(Math.hypot(px-target.x,pz-target.z)):0;
+      updateIslandAction('',null,nearEdge?'Walk to the edge to return to Test Island':
+        target?target.label+' · '+meters+' m':'');
     }
   }
   if(actionDown&&!islandActionHeld&&!paused)islandActionHandler?.();
@@ -1267,7 +1326,7 @@ function walkPlayer(gp,dt,x,y){
   walk(player,visuals[0],right.x*x-forward.x*y,right.z*x-forward.z*y,
     running||keys.shift||gp?.buttons[0]?.pressed?3.2:1.55,dt);
 }
-engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;if(bathroomActive){stepBathroom(performance.now(),Math.min(.05,frameSeconds));return;}trackRenderTime(frameSeconds);let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);const pausePressed=!!gp?.buttons[8]?.pressed;if(pausePressed&&!pauseHeld)setPaused(!paused);pauseHeld=pausePressed;if(paused)return;bathroomButton.disabled=!bathroomAvailable();let dt=Math.min(.05,frameSeconds);time+=dt;
+engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;if(bathroomActive){stepBathroom(performance.now(),Math.min(.05,frameSeconds));return;}trackRenderTime(frameSeconds);let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);const pausePressed=!!gp?.buttons[8]?.pressed;if(pausePressed&&!pauseHeld)setPaused(!paused);pauseHeld=pausePressed;if(paused||directory.open)return;bathroomButton.disabled=!bathroomAvailable();let dt=Math.min(.05,frameSeconds);time+=dt;
 if(onIslandOne){
   if(gp&&!drivingIslandCar){
     cam.alpha-=(Math.abs(gp.axes[2])>.15?gp.axes[2]:0)*2.5*dt;
@@ -1278,7 +1337,17 @@ if(onIslandOne){
   if(jumpPressed&&!jumpHeld)jump();
   jumpHeld=jumpPressed;
   stepIsland(dt,gp,x,y,()=>walkPlayer(gp,dt,x,y));
-  if(!drivingIslandCar)updateGameCamera();
+  if(!drivingIslandCar){
+    updateGameCamera();
+    if(onIslandOne&&!firstPerson){
+      islandZoom=B.Scalar.Clamp(islandZoom+cam.radius-islandAppliedZoom,4,12);
+      const radius=islandOne.cameraClearance(player.position.x-islandOne.origin,player.position.z,
+        Math.cos(cam.alpha),Math.sin(cam.alpha),islandZoom);
+      if(radius<islandAppliedZoom)cam.radius=radius;
+      else cam.radius=B.Scalar.Lerp(islandAppliedZoom,radius,.16);
+      islandAppliedZoom=cam.radius;
+    }
+  }
   s.render();
   return;
 }

@@ -3,7 +3,9 @@ function createIslandOne(B, scene) {
   const origin = 512;
   const root = new B.TransformNode('Island 1', scene);
   root.position.x = origin;
-  const walls = [], lockers = [], roofs = [];
+  const walls = [], lockers = [], roofs = [], stations = [], movingDoors = [];
+  const arrival = { x: -73, z: -10.4, yaw: Math.PI/2 };
+  const avenue = -10.4;
   const bounds = { x: 78, z: 65 };
   const colors = {
     stone: '#39445a', lightStone: '#566681', bevel: '#747e91', dark: '#182135',
@@ -11,7 +13,10 @@ function createIslandOne(B, scene) {
     gold: '#e7ac49', lamp: '#ffd681', water: '#22385b', sand: '#797081',
     cliff: '#464c64', grass: '#334e4b', leaf: '#365954', brightLeaf: '#476860',
     trunk: '#493d4f', small: '#3c6a59', medium: '#365985', large: '#624f80',
-    red: '#b2464c', glass: '#759bb4', tire: '#1e2230',
+    red: '#b2464c', glass: '#467687', tire: '#1e2230',
+    mortar: '#222537', stoneFace: '#516074', damp: '#272d38', brass: '#9b673e',
+    cream: '#89929d', tile: '#545765', paper: '#e5d9bc', timber: '#593d37',
+    upholstery: '#375b5a', hazard: '#e2a958', teal: '#6ba89e', foam: '#738c9d',
   };
   const materials = Object.fromEntries(Object.entries(colors).map(([name, hex]) => {
     const material = new B.StandardMaterial('Gates ' + name, scene);
@@ -22,6 +27,41 @@ function createIslandOne(B, scene) {
     }
     return [name, material];
   }));
+
+  let noise = 12971;
+  const rand = () => {
+    noise = (1664525*noise + 1013904223) >>> 0;
+    return noise / 4294967296;
+  };
+  function surfaceTexture(name, color, course) {
+    const texture = new B.DynamicTexture(name, { width: 256, height: 256 }, scene, true);
+    const c = texture.getContext();
+    c.fillStyle = color;
+    c.fillRect(0,0,256,256);
+    for (let i=0;i<4600;i++) {
+      c.fillStyle = rand()>.5 ? 'rgba(255,255,255,.055)' : 'rgba(0,0,0,.105)';
+      c.fillRect(rand()*256,rand()*256,1+rand()*4,1+rand()*3);
+    }
+    if (course) {
+      c.strokeStyle='rgba(13,17,22,.30)';
+      for (let y=0;y<256;y+=64) {
+        c.beginPath(); c.moveTo(0,y);c.lineTo(256,y);c.stroke();
+        for (let x=(y%128)/2;x<256;x+=85) {
+          c.beginPath();c.moveTo(x,y);c.lineTo(x,y+64);c.stroke();
+        }
+      }
+    }
+    texture.update();
+    return texture;
+  }
+  for (const [name,color,course] of [['stone','#bbb9b2',true],['stoneFace','#d2ccc1',true],
+    ['slate','#b3b1b1',false],['asphalt','#a9a8ad',false],['roof','#bbbbc1',false]]) {
+    materials[name].diffuseTexture=surfaceTexture(name+' grain',color,course);
+  }
+  materials.glass.specularColor.set(.36,.43,.44);
+  materials.glass.specularPower=52;
+  materials.water.specularColor.set(.28,.36,.46);
+  materials.water.specularPower=32;
 
   let parent = root, batch = new Map();
   function finishBatch() {
@@ -68,6 +108,45 @@ function createIslandOne(B, scene) {
     const object = new B.Mesh(name, scene);
     data.applyToMesh(object);
     return mesh(name, object, x, y, z, material);
+  }
+  function surface(name, vertices, indices, material, x=0, y=0, z=0, uvScale=1) {
+    const positions=vertices.flat(), normals=[], uvs=[];
+    for (const [u,h,v] of vertices) uvs.push((u+v*.21)*uvScale,(h+v*.29)*uvScale);
+    B.VertexData.ComputeNormals(positions,indices,normals);
+    const data = new B.VertexData();
+    Object.assign(data,{positions,indices,normals,uvs});
+    const object=new B.Mesh(name,scene);
+    data.applyToMesh(object);
+    return mesh(name,object,x,y,z,material);
+  }
+  function tube(name, points, radius, material, sides=7) {
+    return mesh(name,B.MeshBuilder.CreateTube(name,{
+      path:points.map(p=>new B.Vector3(...p)),radius,tessellation:sides,cap:B.Mesh.CAP_ALL,
+    },scene),0,0,0,material);
+  }
+  function shell(name, profile, start, end, material, caps = true) {
+    const vertices=[], triangles=[];
+    for (const x of [start,end]) for (const [y,z] of profile) vertices.push([x,y,z]);
+    const n=profile.length;
+    for(let i=0;i<n-1;i++)triangles.push(i,n+i,i+1,i+1,n+i,n+i+1);
+    if (caps) for(let i=1;i<n-1;i++)triangles.push(0,i,i+1,n,n+i+1,n+i);
+    const object=surface(name,vertices,triangles,material,0,0,0,.21);
+    return object;
+  }
+  function arch(name, x, y, z, radius, rise, band, depth, material) {
+    const verts=[], inds=[];
+    const n=22;
+    for(let i=0;i<=n;i++){
+      const angle=Math.PI*(1-i/n);
+      for(const plane of [-1,1]) for(const outer of [0,1])
+        verts.push([(radius+outer*band)*Math.cos(angle),(rise+outer*band)*Math.sin(angle),plane*depth/2]);
+      if(i===0)continue;
+      for(const [a,b] of [[0,1],[1,3],[3,2],[2,0]]){
+        const k=4*(i-1);
+        inds.push(k+a,k+b,k+a+4,k+b,k+b+4,k+a+4);
+      }
+    }
+    surface(name,verts,inds,material,x,y,z,.31);
   }
   function solid(name, x, z, width, depth, height, material, door = null) {
     walls.push({ x, z, w: width / 2, d: depth / 2, door });
@@ -120,14 +199,43 @@ function createIslandOne(B, scene) {
 
   // Cliffs, harbor and the four walk-off approaches.
   box('harbor', 0, -2.7, 0, 520, .16, 520, 'water');
-  box('stone island base', 0, -1.45, 0, 160, 2.55, 133, 'cliff');
-  box('shore', 0, -.22, 0, 158, .25, 131, 'sand');
-  box('island turf', 0, -.11, 0, 150, .12, 123, 'grass');
+  function coast(name, edgeX, edgeZ, y, drop, material) {
+    const points=[[0,y,0]], tris=[], count=64;
+    for (const level of [0,1]) for(let i=0;i<count;i++) {
+      const angle=i*Math.PI*2/count;
+      const swell=1+.045*Math.sin(5*angle)+.023*Math.cos(13*angle);
+      const scale=swell*(level?1.023:1);
+      const c=Math.cos(angle), t=Math.sin(angle);
+      points.push([Math.sign(c)*Math.abs(c)**.43*edgeX*scale,y-level*drop,Math.sign(t)*Math.abs(t)**.43*edgeZ*scale]);
+    }
+    for(let i=0;i<count;i++){
+      const a=i+1,b=(i+1)%count+1;
+      tris.push(0,a,b,a,count+a,b,b,count+a,count+b);
+    }
+    surface(name,points,tris,material,0,0,0,.07);
+  }
+  coast('tidal shelf',84,71,-.24,2.6,'cliff');
+  coast('shingle beach',82,69,-.105,.18,'sand');
+  coast('coastal meadow',78.5,66.1,-.042,.13,'grass');
+  for(let i=0;i<64;i++){
+    const angle=i*Math.PI/32;
+    const x=Math.sign(Math.cos(angle))*Math.abs(Math.cos(angle))**.43*82;
+    const z=Math.sign(Math.sin(angle))*Math.abs(Math.sin(angle))**.43*69;
+    if(Math.abs(z-avenue)<9 && x<0) continue;
+    const boulder=sphere('wave-cut basalt',x,-.36,z,2+rand()*4,.7+rand()*1.9,1.5+rand()*2.6,i%4?'cliff':'stoneFace');
+    boulder.rotation.y=rand()*6;
+    boulder.rotation.z=(rand()-.5)*.35;
+  }
   box('facility pavement', 0, -.045, 0, 120, .09, 90, 'asphalt');
   box('north road', 0, -.046, 55, 15, .09, 20, 'asphalt');
   box('south road', 0, -.046, -55, 15, .09, 20, 'asphalt');
   box('east road', 68.5, -.046, 0, 17, .09, 14, 'asphalt');
-  box('west road', -68.5, -.046, 0, 17, .09, 14, 'asphalt');
+  box('west approach', -69, -.023, avenue, 22, .05, 15, 'asphalt');
+  for(let i=0;i<34;i++){
+    const z=-47+i*2.9;
+    if(Math.abs(z-avenue)>8.1)continue;
+    box('reflective center dash', -69+(i%5)*2.65,.014,avenue,1.4,.014,.09,'cream');
+  }
   finishBatch();
 
   function tree(x, z, scale) {
@@ -143,13 +251,17 @@ function createIslandOne(B, scene) {
     tree(-x, -52-(i % 3)*3.5, 1.1+(i % 3)*.17);
   }
   for (const x of [-67, 67]) {
-    for (const z of [-41,-31,-21,19,31,43]) tree(x+(z%3), z, 1.12);
+    for (const z of x<0 ? [-43,24,34,43] : [-41,-31,-21,19,31,43]) tree(x+(z%3), z, 1.12);
   }
   // Distant angular towers silhouette the harbor behind the storage blocks.
   for (let i = 0; i < 24; i++) {
     const x = -138 + i*12, z = 108 + (i % 4)*6;
     const height = 9+(i*13 % 28), width = 5+i%5;
-    box('distant tower', x, height/2-3, z, width, height, 7, 'dark');
+    box('harbor breakwater', x,-2.35,z,12,.84,13,'cliff');
+    box('distant tower', x, height/2-2.2, z, width, height, 7, 'dark');
+    box('tower shoulders',x,height*.72-2,z,width+1.3,1.25,7.4,'roof');
+    const top=height-1.9;
+    if(i%4===0)cylinder('radio mast',x,top+3.3,z,.32,7.5,'dark',.08);
     box('distant spire', x, height-1, z, width*.55, 4, 4, 'roof');
     for (let j = 2; j < height-3; j += 3.3) {
       box('tower window', x-1.05, j-2, z-3.52, .38, .8, .045, 'gold');
@@ -209,6 +321,30 @@ function createIslandOne(B, scene) {
       batch = rowBatch;
       left += width+wall;
     }
+    // Full-depth outer masonry carries the vault, including the shallower bays.
+    const endCenter=front-face*5;
+    for(const side of [-1,1]){
+      const endX=side*(rowWidth/2-.10);
+      solid('continuous bearing end wall',endX,endCenter,.22,10.42,4.82,'stone');
+      box('end wall dado',endX+side*.12,1.03,endCenter,.10,1.91,10.5,'stoneFace');
+      box('vault bearing course',endX+side*.13,4.61,endCenter,.17,.32,10.77,'bevel');
+      box('bronze end-wall course',endX+side*.24,3.86,endCenter,.074,.09,10.45,'brass');
+      for(let rib=-2;rib<=2;rib++){
+        const z=endCenter+rib*2.18;
+        box('end-wall pilaster',endX+side*.21,2.15,z,.25,4.25,.35,'stoneFace');
+        box('end-wall lamp glass',endX+side*.34,3.15,z,.065,.42,.16,'lamp');
+      }
+    }
+    if(rowIndex!==1) {
+      const rear=front-face*10.20;
+      solid('continuous backing wall',0,rear,rowWidth,.29,4.83,'stone');
+      box('rear wall coping',0,4.76,rear,rowWidth+.36,.25,.7,'bevel');
+      for(let x=-rowWidth/2+1.4;x<rowWidth/2;x+=3.84){
+        box('back pilaster',x,2.18,rear-face*.22,.29,4.35,.26,'stoneFace');
+        box('backlit rear pane',x+.83,3.46,rear-face*.18,1.17,.40,.13,'gold');
+        box('rear window frame center',x+.83,3.46,rear-face*.26,.075,.49,.06,'dark');
+      }
+    }
     // The center row faces the south aisle. Both of its ends remain open for turns.
     if (rowIndex === 1) {
       solid('middle row rear facade', 0, 5.12, rowWidth, .54, 4.87, 'stone');
@@ -222,30 +358,36 @@ function createIslandOne(B, scene) {
     const roof = new B.TransformNode('vaulted roof ' + (rowIndex+1), scene);
     roof.parent = root;
     parent = roof;
-    const centerZ = front-face*5;
-    for (let segment = -4; segment <= 4; segment++) {
-      const angle = segment*.146;
-      const section = box('vaulted roof panel', 0, 2.22+3.85*Math.cos(angle), centerZ+Math.sin(angle)*8.4,
-        rowWidth+.56, .22, 1.29, 'roof');
-      section.rotation.x = angle*.52;
-    }
-    for (const x of [-rowWidth/2, -rowWidth/4, 0, rowWidth/4, rowWidth/2]) {
-      for (let segment = -4; segment <= 4; segment++) {
-        const angle = segment*.146;
-        const rib = box('raised roof seam', x, 2.36+3.85*Math.cos(angle), centerZ+Math.sin(angle)*8.4,
-          .19, .13, 1.29, 'lightStone');
-        rib.rotation.x = angle*.52;
+    const centerZ = endCenter;
+    const depth = 10.62, half=depth/2;
+    const profile=Array.from({length:23},(_,i)=>{
+      const angle=Math.PI*i/22;
+      return [4.62+1.84*Math.sin(angle),centerZ-half*Math.cos(angle)];
+    });
+    // The vault starts below the stone coping. Fascia bridges the recessed rear walls of the smaller units.
+    shell('continuous barrel vault',profile,-rowWidth/2-.33,rowWidth/2+.33,'roof');
+    for (const x of [-rowWidth/2-.36,rowWidth/2+.36]){
+      tube('cast end cap bead',profile.map(([y,z])=>[x,y+.05,z]),.09,'bevel');
+      for(const r of [.72,.89]){
+        tube('pressed end-cap rib',profile.map(([y,z])=>[x,4.64+(y-4.64)*r,centerZ+(z-centerZ)*r]),.035,'stoneFace');
       }
     }
-    for (const z of [centerZ-4.5, centerZ+4.5]) {
-      box('ridge clerestory band', 0, 5.31, z, rowWidth+.46, .45, .20, 'dark');
-      for (let x = -rowWidth/2+1; x < rowWidth/2; x += 1.65) {
-        box('lit clerestory pane', x, 5.31, z, 1.28, .30, .23, 'gold');
+    for(let section=-rowWidth/2;section<=rowWidth/2+.05;section+=1.48){
+      tube('standing vault seam',profile.map(([y,z])=>[section,y+.033,z]),.028,'lightStone',5);
+    }
+    for (const sign of [-1,1]){
+      const z=centerZ+sign*5.1;
+      box('continuous structural header',0,4.66,z,rowWidth+.52,.36,.48,'stoneFace');
+      box('roof gutter',0,4.9,z,rowWidth+.77,.13,.22,'dark');
+      box('roof brass drip edge',0,4.78,z+sign*.25,rowWidth+.62,.043,.08,'brass');
+      for(let x=-rowWidth/2+1.3;x<rowWidth/2;x+=4.4){
+        box('soffit cassette',x,4.61,z+sign*.23,.91,.077,.23,'dark');
+        box('warm soffit lens',x,4.556,z+sign*.24,.65,.035,.145,'lamp');
       }
     }
     finishBatch();
     parent = root;
-    roofs.push({ roof, halfWidth: rowWidth/2+.5, z: centerZ });
+    roofs.push({ roof, contains:(x,z)=>Math.abs(x)<rowWidth/2+.5 && Math.abs(z-centerZ)<5.3 });
   }
 
   // Road markings and a full racetrack-shaped circulation route inside the fence.
@@ -275,13 +417,12 @@ function createIslandOne(B, scene) {
       cylinder('fence spear', px, 2.61, pz, .17, .25, 'dark', 0);
     }
   }
-  for (const x of [-29.9, 29.9]) {
-    fence(x*1.12, -44.5, 53.1, true);
-    fence(x*1.12, 44.5, 53.1, true);
+  for (const x of [-29.9,29.9]) {
+    fence(x*1.12,-44.5,53.1,true);
+    fence(x*1.12,44.5,53.1,true);
   }
-  for (const x of [-59.5,59.5]) {
-    for (const z of [-25.35,25.35]) fence(x,z,38.3,false);
-  }
+  for(const [start,end] of [[-44.5,-35.6],[14.1,44.5]])fence(-59.5,(start+end)/2,end-start,false);
+  for (const z of [-25.35,25.35]) fence(59.5,z,38.3,false);
   finishBatch();
 
   function lantern(x, z, height = 4.2) {
@@ -294,67 +435,266 @@ function createIslandOne(B, scene) {
     cylinder('lantern cap', x, height+.35, z, .92, .22, 'dark', .38);
   }
 
-  // South entrance. Art-deco arch, glowing tracery, and crouched bat gargoyles.
-  for (const side of [-1,1]) {
-    const x = side*8.4;
-    solid('gate tower', x, -44.4, 3.4, 3.6, 8.0, 'stone');
-    box('tower foot', x, .48, -44.4, 4.0, .96, 4.1, 'lightStone');
-    box('tower cornice', x, 7.83, -44.4, 3.9, .53, 4.05, 'bevel');
-    for (const dx of [-.9,.9]) {
-      box('tower pier', x+dx, 4.35, -46.27, .43, 6.35, .37, 'lightStone');
-      box('tower slit', x+dx*.45, 5.58, -46.28, .32, 2.56, .14, 'lamp');
-      cylinder('tower finial', x+dx, 8.21, -45.52, .46, .75, 'dark', .10);
-    }
-    box('tower banner', x, 3.17, -46.38, 1.38, 2.24, .08, 'dark');
-    bat(x, 3.33, -46.44, .57, 'gold');
-    sphere('gargoyle body', x, 8.59, -44.4, .86, 1.21, 1.26, 'dark');
-    sphere('gargoyle head', x, 9.08, -44.98, .56, .55, .65, 'stone');
-    for (const ear of [-1,1]) {
-      cylinder('gargoyle ear', x+ear*.20, 9.42, -45.02, .22, .46, 'dark', .02);
-      sphere('gargoyle eye', x+ear*.15, 9.14, -45.24, .09, .09, .12, 'gold');
-      shape('gargoyle wing', x+ear*.65, 8.65, -44.10,
-        [[-.39*ear,-.19],[-.66*ear,.42],[.55*ear,1.03],[1.41*ear,1.25],[1.13*ear,.69],
-          [.96*ear,.11],[.52*ear,.36],[.43*ear,-.09]], 'dark');
-    }
-    lantern(side*11.9, -47.9, 3.35);
+  // The front faces down the locker lanes, with both occupied buildings framing the drive.
+  const frontage=new B.TransformNode('Gates forecourt',scene);
+  frontage.parent=root;
+  frontage.position.set(-59.5,0,avenue);
+  frontage.rotation.y=Math.PI/2;
+  parent=frontage;
+  const point=(u,v)=>({x:-59.5+v,z:avenue-u});
+  function facadeSolid(name,u,v,width,depth,height,material) {
+    const p=point(u,v);
+    walls.push({ x:p.x,z:p.z,w:depth/2,d:width/2,door:null });
+    return box(name,u,height/2,v,width,height,depth,material);
   }
-  for (let i = -8; i <= 8; i++) {
-    const x = i*.86, y = 7.02 + 2.40*Math.cos(x*Math.PI/16);
-    const segment = box('carved arch block', x, y, -44.4, 1.01, 1.32, 1.62, 'stone');
-    segment.rotation.z = -Math.atan(2.40*Math.PI/16*Math.sin(x*Math.PI/16));
-    const trim = box('gold arch inset', x, y-.24, -45.25, .98, .095, .12, 'gold');
-    trim.rotation.z = segment.rotation.z;
+  function pilaster(x,z,height,width=1) {
+    box('carved pier shaft',x,height/2,z,width,height,.63,'stoneFace');
+    for (const offset of [-.31,0,.31])box('pilaster flute',x+offset*width,height*.47,z-.34,.075,height*.75,.105,'bevel');
+    box('pier foot',x,.22,z,width*1.25,.44,.80,'dark');
+    box('pier capital',x,height-.13,z,width*1.24,.29,.78,'bevel');
   }
-  box('gate keystone', 0, 9.87, -44.44, 3.12, 1.55, 1.89, 'dark');
-  bat(0, 9.99, -45.44, 1.25, 'gold');
-  namedSign('storage entrance', 'THE GATES', 9.2, .94, 0, 8.13, -45.44, 0);
-  namedSign('storage subtitle', 'WAYNE STORAGE', 5.24, .46, 0, 7.43, -45.32, 0);
-  finishBatch();
+  function gargoyle(x,z) {
+    sphere('gargoyle haunch',x,8.13,z+.15,.86,1.02,1.30,'dark');
+    sphere('gargoyle chest',x,8.40,z-.26,.65,1.09,.69,'stoneFace');
+    sphere('gargoyle skull',x,8.92,z-.58,.62,.60,.65,'stone');
+    sphere('gargoyle muzzle',x,8.75,z-.92,.42,.24,.47,'dark');
+    for(const k of [-1,1]) {
+      const ear=cylinder('pointed ear',x+k*.24,9.27,z-.58,.27,.62,'dark',.035);
+      ear.rotation.z=k*-.22;
+      sphere('amber gargoyle eye',x+k*.16,8.96,z-.862,.091,.068,.11,'lamp');
+      const claw=sphere('stone talon',x+k*.31,7.81,z-.53,.36,.25,.57,'bevel');
+      claw.rotation.y=k*.18;
+      const fan=[[0,0,0],[.24,1.08,.1],[1.75,1.65,.65],[1.48,.98,.54],[1.39,.52,.45],
+        [1.02,.79,.38],[.76,.42,.21],[.59,.57,.16],[.27,.09,.1]].map(([u,y,v])=>[x+k*(u+.29),8.45+y,z+v]);
+      const center=[x+k*.76,9.06,z+.25];
+      const vertices=[center,...fan], indices=[];
+      for(let j=1;j<=fan.length;j++){
+        const next=j%fan.length+1;
+        indices.push(0,j,next,0,next,j);
+      }
+      surface('ribbed wing membrane',vertices,indices,'dark');
+      for(const j of [1,2,4,6,8])tube('raised wing rib',[fan[0],center,fan[j]],.038,'stoneFace',5);
+    }
+  }
 
-  function serviceBuilding(x, z, width, title, tall) {
-    const height = tall ? 8.2 : 4.5, face = z > 0 ? -1 : 1;
-    solid(title, x, z, width, 7.3, height, 'stone');
-    box('stepped parapet', x, height+.23, z, width+.45, .49, 7.55, 'lightStone');
-    box('raised central bay', x, height+.75, z, width*.34, 1.55, 6.25, 'dark');
-    const front = z+face*3.69;
-    for (let i = -2; i <= 2; i++) {
-      box('facade pier', x+i*width*.2, height*.42, front, .32, height*.82, .58, 'lightStone');
-      if (i < 2) {
-        box('warm window', x+(i+.5)*width*.2, height*.58, front+face*.071, width*.12, height*.36, .19, 'lamp');
-        box('window mullion', x+(i+.5)*width*.2, height*.58, front+face*.18, .075, height*.36, .06, 'dark');
+  for(const side of [-1,1]){
+    const x=side*7.55;
+    facadeSolid('gate pylon',x,0,2.35,3.1,7.62,'stone');
+    pilaster(x,-1.54,7.26,1.27);
+    box('pylon shoulder',x,7.56,0,2.75,.44,3.33,'bevel');
+    box('pylon crown',x,7.79,0,2.42,.18,3.05,'dark');
+    for(const k of [-1,1]) {
+      box('inlaid pylon lamp',x+k*.76,5.95,-1.66,.16,1.62,.16,'lamp');
+      box('brass lamp base',x+k*.76,5.06,-1.67,.3,.16,.21,'brass');
+    }
+    gargoyle(x,-.15);
+    lantern(side*6.53,-5.1,3.25);
+  }
+  arch('load-bearing gate vault',0,5.78,0,6.35,2.19,.69,1.84,'stoneFace');
+  arch('bronze archivolt',0,5.8,-1.04,6.37,2.19,.14,.19,'gold');
+  arch('outer gate molding',0,5.79,-.99,6.83,2.67,.17,.28,'bevel');
+  box('suspended gate frieze',0,7.59,-1.13,9.3,1.04,.46,'dark');
+  namedSign('storage entrance','THE GATES',8.45,.84,0,7.6,-1.369,0);
+  const crest=cylinder('gate crest medallion',0,8.8,-.89,2.42,.23,'dark');
+  crest.rotation.x=Math.PI/2;
+  const rim=cylinder('gate crest rim',0,8.8,-.75,2.62,.13,'brass');
+  rim.rotation.x=Math.PI/2;
+  bat(0,8.81,-1.037,1.03,'gold');
+  // Open wrought-iron leaves folded into pockets along the sides of the driveway.
+  for(const side of [-1,1]){
+    const x=side*6.11;
+    for(const y of [1.1,2.8,3.85])box('open gate leaf rail',x,y,1.64,.11,.105,2.56,'dark');
+    for(let j=0;j<9;j++){
+      const z=.48+j*.29, h=3.29+.3*Math.sin(j*Math.PI/8);
+      box('open gate leaf picket',x,.53+h/2,z,.093,h,.095,'dark');
+      cylinder('forged finial',x,.62+h,z,.16,.22,'brass',0);
+    }
+  }
+  box('entry stone sill',0,-.011,-.1,12,.045,2.6,'damp');
+  bat(0,.022,-5.9,2.05,'gold',true);
+  for(const u of [-5.28,5.28]) {
+    box('inlaid lane boundary',u,.018,-5.6,.09,.018,13,'cream');
+    for(const v of [-9.9,-4.1,4.2]) {
+      cylinder('traffic bollard',u,.46,v,.30,.92,'dark');
+      cylinder('bollard brass band',u,.72,v,.307,.14,'gold');
+    }
+  }
+
+  function station({ title,u,workshop }) {
+    const w=13.7,d=11.3,front=-1.5,back=front+d,center=front+d/2;
+    const height=5.05, opening=workshop?5.5:2.12;
+    const left=u-w/2,right=u+w/2;
+    facadeSolid(title+' west return',left,center,.45,d,height,'stone');
+    facadeSolid(title+' east return',right,center,.45,d,height,'stone');
+    facadeSolid(title+' back wall',u,back,w,.47,height,'stone');
+    const frontWidth=(w-opening)/2;
+    for(const side of [-1,1]){
+      const x=u+side*(w+opening)/4;
+      facadeSolid('front masonry',x,front,frontWidth,.52,height,'stoneFace');
+      const bayX=u+side*(workshop?4.68:4.12);
+      box('recessed window frame',bayX,2.82,front-.298,2.25,2.38,.23,'dark');
+      box('lit stained window',bayX,2.78,front-.425,1.91,2.10,.075,workshop?'teal':'lamp');
+      arch('carved window brow',bayX,3.78,front-.433,.96,.65,.19,.15,'bevel');
+      for(const dx of [-.56,0,.56])box('bronze mullion',bayX+dx,2.77,front-.482,.076,2.14,.085,'dark');
+      box('window sill',bayX,1.66,front-.42,2.50,.16,.52,'bevel');
+      pilaster(u+side*(w/2-.35),front-.24,4.9,.68);
+      pilaster(u+side*(opening/2+.23),front-.23,4.75,.44);
+    }
+    box('entry head',u,4.70,front,opening,.70,.54,'stone');
+    arch('portal rim',u,3.63,front-.37,opening/2,.53,.15,.35,'brass');
+    box('full-width facade cornice',u,5.07,front-.18,w+.45,.27,.83,'bevel');
+    box('bronze fascia',u,4.78,front-.481,w-.22,.10,.12,'brass');
+    namedSign(title+' name',title,workshop?7.4:6.2,.63,u,4.48,front-.61,0);
+    box('interior poured floor',u,.002,center,w-.24,.026,d-.20,workshop?'slate':'tile');
+    for(let k=0;k<(workshop?2:5);k++){
+      const offset=(k-(workshop?.5:2))*(workshop?2.15:2.2);
+      box('floor inlay',u+offset,.021,center,.058,.016,d-.6,workshop?'hazard':'cream');
+    }
+    for(const edge of [-1,1]){
+      box('interior wall lining',u+edge*(w/2-.27),.82,center,.09,1.6,d-.45,workshop?'damp':'timber');
+      box('interior edge trim',u+edge*(w/2-.20),1.65,center,.075,.075,d-.57,'brass');
+    }
+    box('back wall wainscot',u,.84,back-.27,w-.52,1.62,.09,workshop?'damp':'timber');
+    box('back wall cap rail',u,1.67,back-.34,w-.49,.11,.095,'brass');
+    const info=point(u,center);
+    const stationDoor={ title, opening, open:workshop, lift:workshop?1:0, x:point(u,front).x,z:info.z,
+      access:point(u,front-1.3), workshop };
+    movingDoors.push(stationDoor);
+    const obstruction={ x:stationDoor.x,z:stationDoor.z,w:.15,d:opening/2,door:stationDoor };
+    walls.push(obstruction);
+
+    const structuralBatch=batch;
+    batch=new Map();
+    const shade=new B.TransformNode(title+' cutaway roof',scene);
+    shade.parent=frontage;
+    parent=shade;
+    box('attached roof plate',u,5.15,center,w+.61,.32,d+.58,'roof');
+    box('stepped parapet rim',u,5.48,front,w+.72,.56,.51,'stoneFace');
+    box('roof shoulder',u,5.67,center,w-.38,.31,d-1.1,'dark');
+    box('upper art deco tier',u,6.11,center,w*.53,.74,d*.65,'stone');
+    box('upper crest tier',u,6.58,center,w*.32,.31,d*.44,'stoneFace');
+    for(const v of [center-2.0,center+2.0]) {
+      box('ceiling beam',u,4.96,v,w-.4,.24,.39,'dark');
+      box('suspended ceiling fixture',u,4.808,v,w*.66,.07,.14,'lamp');
+    }
+    finishBatch();
+    roofs.push({roof:shade,contains:(x,z)=>Math.abs(z-info.z)<w/2 && Math.abs(x-info.x)<d/2+.6});
+    const door=new B.TransformNode(title+' working door',scene);
+    door.parent=frontage;
+    parent=door;
+    const hinge=u-opening/2;
+    door.position.set(workshop?u:hinge,0,front+.018);
+    if(workshop){
+      box('maintenance roller door',0,2,0,opening,4,.16,'medium');
+      for(let j=1;j<19;j++)box('garage slat',0,j*.21,-.097,opening-.04,.049,.041,'dark');
+      box('garage handle',0,.33,-.13,1.46,.08,.11,'brass');
+    }else{
+      box('office glazed door',opening/2,1.62,0,opening-.035,3.24,.115,'dark');
+      box('office door etched glass',opening/2,2.15,-.068,1.67,1.63,.055,'teal');
+      box('office door kick plate',opening/2,.32,-.075,1.80,.33,.027,'brass');
+      box('office pull handle',opening-.26,1.35,-.128,.09,.54,.13,'gold');
+    }
+    finishBatch();
+    parent=frontage;
+    batch=structuralBatch;
+    stationDoor.node=door;
+
+    function furnishing(name,x,v,width,depth,height,material) {
+      return facadeSolid(name,u+x,v,width,depth,height,material);
+    }
+    let use;
+    if(workshop){
+      for(const side of [-1,1]){
+        box('service lift runway',u+side*1.08,.07,center+1.4,.71,.14,5.05,'dark');
+        box('lift striped edge',u+side*1.49,.081,center+1.4,.105,.055,5.05,'hazard');
+        furnishing('hydraulic column',side*2.82,center+.95,.35,.50,3.64,'red');
+      }
+      furnishing('steel workbench',4.75,back-1.23,3.1,1.10,1.07,'dark');
+      box('maple worktop',u+4.75,1.10,back-1.23,3.16,.15,1.13,'timber');
+      box('pegboard for tools',u+4.75,1.85,back-.55,3.1,1.25,.08,'timber');
+      for(let j=0;j<11;j++){
+        const object=box('hanging shop tool',u+3.38+j*.26,1.85+(j%3)*.13,back-.62,.057,.30+(j%4)*.085,.065,j%3?'cream':'hazard');
+        object.rotation.z=(j%5-2)*.24;
+      }
+      for(let j=0;j<5;j++)cylinder('stacked spare tire',u-5.36,.13+j*.25,back-1.25,.82,.245,'tire');
+      furnishing('parts cabinet',-4.68,back-.77,2.88,.49,2.3,'medium');
+      for(let j=0;j<4;j++)box('cabinet brass pulls',u-4.68,.48+j*.42,back-1.04,1.88,.05,.09,'brass');
+      namedSign('service status plate','LIFT 01',2.35,.35,u,3.93,back-.281,0);
+      for(const side of [-1,1]){
+        const x=u+side*2.82;
+        box('lift safety inset',x,1.14,center+.68,.24,1.25,.045,'hazard');
+        for(let stripe=0;stripe<6;stripe++){
+          const mark=box('lift caution stripe',x,.69+stripe*.17,center+.647,.23,.051,.061,'dark');
+          mark.rotation.z=-.34;
+        }
+        cylinder('lift hydraulic cap',x,3.71,center+.95,.42,.18,'dark');
+      }
+      const reel=cylinder('hose spool',u-4.35,2.82,back-.47,.88,.25,'dark');
+      reel.rotation.x=Math.PI/2;
+      for(let n=0;n<3;n++){
+        const ring=B.MeshBuilder.CreateTorus('hose coil',{diameter:.48+n*.14,thickness:.052,tessellation:18},scene);
+        ring.rotation.x=Math.PI/2;
+        mesh('hose coil',ring,u-4.35,2.82,back-.623,'teal');
+      }
+      use=point(u+4.75,back-2.6);
+    }else{
+      furnishing('walnut reception counter',.65,back-2.18,7.7,1.08,1.23,'timber');
+      box('rounded brass counter runner',u+.65,1.263,back-2.18,7.75,.13,1.2,'brass');
+      for(let j=0;j<18;j++)box('fluted reception front',u-3+j*.41,.60,back-2.75,.077,1.08,.12,'stoneFace');
+      box('directory display',u+.50,1.66,back-2.19,1.04,.61,.14,'dark');
+      box('directory terminal screen',u+.50,1.66,back-2.27,.89,.46,.034,'teal');
+      box('check-in ledger',u+2.5,1.35,back-2.19,.72,.09,.50,'paper');
+      box('office brass relief backplate',u+.65,3.35,back-.33,4.42,2.11,.19,'brass');
+      box('office relief inset',u+.65,3.35,back-.452,4.23,1.94,.13,'dark');
+      bat(u+.65,3.52,back-.527,1.23,'gold');
+      namedSign('office desk plaque','WAYNE STORAGE',3.15,.38,u+.65,2.76,back-.529,0);
+      for(const side of [-1,1]){
+        const x=u+side*4.37;
+        arch('reception wall panel',x,3.20,back-.37,.58,.39,.08,.11,'brass');
+        box('office wall sconce',x,2.81,back-.42,.54,.69,.16,'dark');
+        box('sconce amber lens',x,2.83,back-.515,.31,.49,.07,'lamp');
+      }
+      furnishing('lobby sofa',-5.4,center+.48,1.46,3.5,.72,'upholstery');
+      box('leather tufted back',u-5.93,1.08,center+.45,.32,.95,3.42,'upholstery');
+      for(const dz of [-.9,0,.9])box('upholstered cushion',u-5.18,.77,center+.45+dz,.93,.19,.76,'upholstery');
+      furnishing('visitor table',-3.53,center+.97,.95,1.48,.47,'timber');
+      box('marble office area rug',u-3.8,.028,center+.29,4.4,.018,4.1,'damp');
+      for(const [dx,v] of [[5.5,back-1.15],[-5.4,front+1.48]]) {
+        cylinder('ribbed brass planter',u+dx,.42,v,.65,.84,'brass',.80);
+        for(let j=0;j<6;j++){
+          const angle=j*Math.PI/3;
+          const blade=sphere('fanned houseplant leaf',u+dx+Math.sin(angle)*.24,1.16+(j%3)*.14,v+Math.cos(angle)*.22,.22,1.0,.17,'brightLeaf');
+          blade.rotation.z=Math.sin(angle)*.58;
+          blade.rotation.x=Math.cos(angle)*.58;
+        }
+      }
+      use=point(u+.65,back-3.38);
+    }
+    stations.push({title,workshop,use,door:stationDoor,center:info,
+      bounds:{x:point(u,front).x,z:info.z,w,d}, contains:(x,z)=>Math.abs(z-info.z)<w/2-.4&&x>point(u,front).x+.3&&x<point(u,back).x-.4});
+  }
+
+  station({ title:'OFFICE',u:17.9,workshop:false });
+  station({ title:'MAINTENANCE',u:-17.9,workshop:true });
+  finishBatch();
+  parent=root;
+  for(const side of [-1,1]){
+    const z=avenue+side*8.45;
+    box('granite sidewalk edge',-68,.040,z,18,.14,.48,'stoneFace');
+    box('front promenade',-68,.014,avenue+side*11.35,17.6,.08,5.78,'slate');
+    for(let n=0;n<11;n++)box('walkway expansion joint',-75.8+n*1.56,.056,avenue+side*11.35,.052,.011,5.70,'damp');
+    for(const x of [-72.7,-64.9]){
+      const outer=avenue+side*15.55;
+      box('raised radial planter base',x,.24,outer,4.4,.48,2.23,'stone');
+      box('stone planter lip',x,.53,outer,4.55,.14,2.37,'bevel');
+      for(let shrub=0;shrub<5;shrub++){
+        const taper=1- Math.abs(shrub-2)*.10;
+        sphere('trimmed evergreen shrub',x+(shrub-2)*.78,.77,outer,.97*taper,1.27*taper,.95,shrub%2?'brightLeaf':'leaf');
       }
     }
-    box('entry canopy', x, 2.87, front+face*.65, 3.2, .36, 1.56, 'dark');
-    box('entry', x, 1.18, front, 1.95, 2.36, .16, 'dark');
-    namedSign(title+' sign', title, Math.min(6,width*.7), .53, x, height+.62, front+face*.24,
-      face === 1 ? Math.PI : 0);
-    if (tall) bat(x, height*.72, front+face*.38, 1.0, 'gold');
+    lantern(-73.3,avenue+side*10.6,3.25);
   }
-  serviceBuilding(-40, 37, 15, 'SECURITY', true);
-  serviceBuilding(-40, -37, 11, 'RESTROOMS', false);
-  serviceBuilding(40, 37, 12, 'MECHANICAL', false);
-  serviceBuilding(40, -37, 13, 'MAINTENANCE', false);
-  for (const x of [-54, 54]) for (const z of [-28,0,28]) lantern(x,z);
+  for (const x of [-45,43]) for (const z of [-32,32]) lantern(x,z);
   finishBatch();
   for (const x of [-8.5,8.5]) for (const z of [-61,61]) lantern(x,z,2.5);
   for (const x of [-74,74]) for (const z of [-7,7]) lantern(x,z,2.5);
@@ -364,12 +704,37 @@ function createIslandOne(B, scene) {
   namedSign('west crossing', 'TEST ISLAND', 3.9, .56, -75, 1.95, -7.4, -Math.PI/2);
   finishBatch();
 
-  const car = { node: new B.TransformNode('Wayne runabout', scene), x: 4.25, z: -53, yaw: -.13, speed: 0 };
+  const car = { node: new B.TransformNode('Wayne runabout', scene), x: -70.25, z: avenue+4.4, yaw: Math.PI/2, speed: 0, condition: 100 };
   const carLength = 4.5, carWidth = 1.9, wheelbase = 2.65;
   car.node.parent = root;
   parent = car.node;
   box('car chassis', 0, .51, 0, 1.91, .54, 4.19, 'dark');
-  box('car main body', 0, .74, .08, 1.83, .41, 4.34, 'medium');
+  // Body stations describe wheel shoulders, tapered hood, nose and rear deck.
+  const bodyStations=[
+    [-2.18,.75,.78,.38],[-1.98,.87,.89,.36],[-1.42,.95,.91,.32],
+    [-.72,.93,.85,.33],[.3,.92,.89,.31],[1.16,.96,.92,.31],
+    [1.72,.92,.85,.32],[2.00,.88,.74,.37],[2.18,.72,.65,.43],
+  ];
+  const bodyPoints=[], bodyFaces=[];
+  for(const [z,w,top,bottom] of bodyStations){
+    bodyPoints.push([-w*.81,bottom,z],[-w,bottom+.14,z],[-w*.96,top-.12,z],
+      [-w*.74,top,z],[w*.74,top,z],[w*.96,top-.12,z],[w,bottom+.14,z],[w*.81,bottom,z]);
+  }
+  for(let k=0;k<bodyStations.length-1;k++)for(let ring=0;ring<8;ring++){
+    const i=k*8+ring,j=k*8+(ring+1)%8;
+    bodyFaces.push(i,j,i+8,j,j+8,i+8);
+  }
+  for(let k=1;k<7;k++){
+    const end=(bodyStations.length-1)*8;
+    bodyFaces.push(0,k+1,k,end,end+k,end+k+1);
+  }
+  surface('sculpted fender and body loft',bodyPoints,bodyFaces,'medium');
+  for(const side of [-1,1]){
+    tube('fender shoulder line',bodyStations.map(([z,w,top])=>[side*(w*.94+.015),top-.11,z]),.027,'lightStone');
+    box('side mirror housing',side*.85,1.17,.34,.24,.13,.22,'dark');
+    sphere('mirror inset',side*.927,1.18,.259,.16,.075,.06,'glass');
+  }
+  for(let stripe=0;stripe<5;stripe++)box('split front grille',0,.48+stripe*.032,2.184,.77,.015,.046,'dark');
   box('front splitter', 0, .36, 2.04, 1.80, .22, .42, 'black');
   box('rear bumper', 0, .48, -2.07, 1.85, .25, .34, 'dark');
   const windshield = box('windshield', 0, 1.25, .42, 1.41, .66, .10, 'glass');
@@ -423,7 +788,7 @@ function createIslandOne(B, scene) {
     });
   }
   function drive(dt, steering, throttle) {
-    const target = throttle * (throttle > 0 ? 10.5 : 4.2);
+    const target = throttle * (throttle > 0 ? 7 + 3.5*car.condition/100 : 4.2);
     const change = Math.abs(target) > Math.abs(car.speed) && car.speed*target >= 0 ? 6 : 12;
     const delta = target-car.speed;
     car.speed += Math.sign(delta)*Math.min(Math.abs(delta),change*dt);
@@ -435,7 +800,11 @@ function createIslandOne(B, scene) {
       const turn = Math.tan(steering*.60)*step/wheelbase;
       const yaw = car.yaw+turn, mid = car.yaw+turn/2;
       const x = car.x+Math.sin(mid)*step, z = car.z+Math.cos(mid)*step;
-      if (!canDrive(x,z,yaw)) { car.speed = 0; break; }
+      if (!canDrive(x,z,yaw)) {
+        if (Math.abs(car.speed) > 4) car.condition=Math.max(10,car.condition-Math.round(Math.abs(car.speed)*1.8));
+        car.speed=0;
+        break;
+      }
       Object.assign(car, { x,z,yaw });
     }
     syncCar();
@@ -462,14 +831,124 @@ function createIslandOne(B, scene) {
       locker.shutter.position.y = 4*locker.lift;
       locker.shutter.scaling.y = Math.max(.025,1-locker.lift);
     }
-    for (const { roof, halfWidth, z: roofZ } of roofs) {
-      roof.setEnabled(!revealRoof || Math.abs(x)>halfWidth || Math.abs(z-roofZ)>5.3);
+    for(const door of movingDoors){
+      // Keep an occupied doorway open, including a vehicle stopped in the bay threshold.
+      if(!door.open && ((Math.abs(x-door.x)<.75&&Math.abs(z-door.z)<door.opening/2+.38) ||
+        (Math.abs(car.x-door.x)<2.4&&Math.abs(car.z-door.z)<door.opening/2+1.1)))door.open=true;
+      const delta=Number(door.open)-door.lift;
+      door.lift+=Math.sign(delta)*Math.min(Math.abs(delta),dt*1.8);
+      if(door.workshop){
+        door.node.position.y=4*door.lift;
+        door.node.scaling.y=Math.max(.025,1-door.lift);
+      }else door.node.rotation.y=-Math.PI*.55*door.lift;
     }
+    for (const { roof, contains } of roofs) roof.setEnabled(!revealRoof || !contains(x,z));
   }
   function nearbyLocker(x, z) {
     return lockers.find(l => Math.abs(x-l.x)<l.width/2 &&
       Math.abs(z-l.z)<2.75 && (z-l.z)*l.face>-.5);
   }
 
-  return { origin, root, bounds, lockers, rows, car, canWalk, canDrive, drive, exitCar, step, nearbyLocker };
+  function cameraClearance(x,z,dx,dz,distance){
+    const inside=stations.some(station=>station.contains(x,z))||
+      lockers.some(locker=>Math.abs(x-locker.x)<locker.width/2 && (z-locker.z)*locker.face<0 &&
+        Math.abs(z-locker.z)<locker.depth);
+    if(!inside)return distance;
+    let clearance=distance;
+    for(const w of walls){
+      if(!solidWall(w))continue;
+      let enter=0,exit=clearance;
+      for(const [p,dir,center,half] of [[x,dx,w.x,w.w],[z,dz,w.z,w.d]]){
+        if(Math.abs(dir)<.001){
+          if(Math.abs(p-center)>half){exit=-1;break;}
+          continue;
+        }
+        const a=(center-half-p)/dir,b=(center+half-p)/dir;
+        enter=Math.max(enter,Math.min(a,b));
+        exit=Math.min(exit,Math.max(a,b));
+      }
+      if(enter<=exit)clearance=Math.max(.82,enter-.28);
+    }
+    return clearance;
+  }
+
+  const moisture = new B.DynamicTexture('rippled pavement reflections',{width:128,height:128},scene,true);
+  const wet = moisture.getContext();
+  const oval = wet.createRadialGradient(64,64,1,64,64,63);
+  oval.addColorStop(0,'rgba(222,176,109,.26)');
+  oval.addColorStop(.36,'rgba(151,136,140,.14)');
+  oval.addColorStop(1,'rgba(102,127,140,0)');
+  wet.fillStyle=oval;
+  wet.fillRect(0,0,128,128);
+  moisture.hasAlpha=true;
+  moisture.update();
+  const reflected=new B.StandardMaterial('wet pavement sheen',scene);
+  reflected.diffuseTexture=moisture;
+  reflected.useAlphaFromDiffuseTexture=true;
+  reflected.disableLighting=true;
+  reflected.specularColor.set(0,0,0);
+  materials.reflection=reflected;
+  for(const [x,z,w,d] of [
+    [-64,avenue-6,2.9,5.1],[-64,avenue+6,3.1,6.2],[-58,avenue-4.4,2.4,3.2],
+    [-68,avenue+2.1,4.4,1.35],[-51,-28,3.7,2.7],[-56,7.5,4,2.5],
+    ...[-22,-10,4,18].flatMap(x=>[[-10.8,2.4,1.35],[10.8,2.9,1.27]].map(([z,w,d])=>[x,z,w,d])),
+  ]){
+    mesh('soft pavement reflection',B.MeshBuilder.CreateGround('reflection',{width:w,height:d},scene),
+      x,.033,z,'reflection');
+  }
+  finishBatch();
+
+  const marker=cylinder('marked locker beacon',0,0,0,.38,.63,'lamp',0,true);
+  marker.rotation.z=Math.PI;
+  marker.setEnabled(false);
+  function track(locker) {
+    marker.setEnabled(!!locker);
+    if(locker)marker.position.set(locker.x,4.95,locker.z+locker.face*.63);
+  }
+
+  function nearbyStation(x,z) {
+    for(const station of stations){
+      if(Math.hypot(x-station.use.x,z-station.use.z)<1.92) {
+        if(!station.workshop)return { title:'Locker directory',kind:'directory' };
+        return { title:'Service car',kind:'service',run(){
+          if(!station.contains(car.x,car.z)||Math.abs(car.x-station.center.x-1.4)>1.65||
+            Math.abs(car.z-station.center.z)>1.10||Math.abs(car.speed)>.45)
+            return 'Park the car on the lift to service it.';
+          car.condition=100;
+          return 'Car serviced · 100% condition';
+        }};
+      }
+      const door=station.door;
+      if(Math.hypot(x-door.access.x,z-door.access.z)<(station.workshop?3.4:1.85)){
+        const label=station.workshop?'garage':'office';
+        return {title:(door.open?'Close ':'Open ')+label,kind:'door',run(){door.open=!door.open;}};
+      }
+    }
+    return null;
+  }
+
+  const lampPositions=[
+    [-64,3.4,avenue-5.88,15,1.01,[1,.66,.35]],
+    [-64,3.4,avenue+5.88,15,1.01,[1,.66,.35]],
+    [-54.1,4.35,stations[0].center.z,11,1.3,[1,.74,.49]],
+    [-53.7,4.30,stations[1].center.z,11,1.34,[.65,.83,1]],
+  ];
+  const grounds=root.getChildMeshes();
+  for(const [x,y,z,range,intensity,rgb] of lampPositions){
+    const lamp=new B.PointLight('Gates localized light',new B.Vector3(x+origin,y,z),scene);
+    lamp.range=range;
+    lamp.intensity=intensity;
+    lamp.diffuse.set(...rgb);
+    lamp.specular.set(...rgb);
+    lamp.includedOnlyMeshes=grounds.filter(object=>{
+      object.computeWorldMatrix(true);
+      const {minimumWorld:min,maximumWorld:max}=object.getBoundingInfo().boundingBox;
+      return Math.hypot(Math.max(0,min.x-x-origin,x+origin-max.x),
+        Math.max(0,min.z-z,z-max.z))<range;
+    });
+    for(const object of lamp.includedOnlyMeshes)if(object.material)object.material.maxSimultaneousLights=6;
+  }
+
+  return { origin, root, bounds, arrival, lockers, rows, stations, car, canWalk, canDrive,
+    drive, exitCar, step, nearbyLocker, nearbyStation, track, cameraClearance };
 }
