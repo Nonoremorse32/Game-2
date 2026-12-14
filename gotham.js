@@ -1,3 +1,4 @@
+const GAME_GRASS_COLOR='#405b47';
 // Gotham uses the same metre scale as The Gates. Survey coordinates follow the city map.
 function createGotham(B, scene, origin) {
   const root = new B.TransformNode('Gotham harbor district', scene);
@@ -69,12 +70,17 @@ function createGotham(B, scene, origin) {
     ['manor','Wayne Manor',466,86,66,44,22,'stone','manor','south'],
     ['asylum','Arkham Asylum',1038,531,45,30,23,'slate','asylum','west'],
   ].map(([id,name,u,v,w,d,h,skin,kind,face])=>({id,name,u,v,w,d,h,skin,kind,face,open:false,detail:null,proxy:null,room:null}));
+  const originalPark=[333,562,42,37];
+  const parkOutline=[[352.55,516.0],[383.7,516.0],[384.34,615.45],
+    [326.95,615.45],[326.73,544.25],[352.55,544.25]];
+  const parkEntryPoints=[[367.6,516.0],[384.04,567.8],[355.4,615.45],[326.81,570.65]];
+  const parkContains=(u,v)=>u>326.6&&u<384.6&&v>515.8&&v<615.7&&inside(u,v,parkOutline);
   const parks = [
-    [164,448,49,37],[582,390,35,35],[765,416,47,52],[333,562,42,37],
+    [164,448,49,37],[582,390,35,35],[765,416,47,52],originalPark,
     [155,780,49,23],[283,893,66,21],[514,893,83,25],[781,532,47,41]
   ];
   const colors={
-    bed:'#233236', foreshore:'#3a434b', loam:'#323d34', sod:'#384e3e', hedge:'#394d40',
+    foreshore:'#3a434b', loam:'#323d34', sod:GAME_GRASS_COLOR, hedge:'#394d40',
     leaf:'#405847', bark:'#554540', walk:'#666873', asphalt:'#343947', mortar:'#34313b',
     brick:'#605354', brickRed:'#744b4a', stone:'#6a6b74', plaster:'#a19a8d',
     tower:'#4b5c71', slate:'#344858', metal:'#283640', tin:'#627178', roof:'#303849',
@@ -88,7 +94,9 @@ function createGotham(B, scene, origin) {
     terracotta:'#754d45', cream:'#bfb394', rubber:'#171e27', silver:'#919a9f',
     mint:'#56bf80', hydrantRed:'#9e392c', cobbles:'#96908b', mulch:'#65534a', streetDirt:'#51483e', yellowPaint:'#bb9b56',
     leafSun:'#667655', leafCool:'#455c49', leafDark:'#354837', copperLeaf:'#8b6b48', windowWarm:'#c88c58',
-    reveal:'#242831'
+    reveal:'#242831', bronzeStatue:'#566960', copperRoof:'#426e62',
+    parkBrick:'#817774', flowerCream:'#e4ba8a', flowerRose:'#c2838b',
+    parkWater:'#2a5662', streamWater:'#91b9c1', conservatoryGlass:'#94b5a5'
   };
   const materials={};
   for(const [name,hex] of Object.entries(colors)){
@@ -106,6 +114,7 @@ function createGotham(B, scene, origin) {
   }
   // Starting layout state from .249, independent of surface texture generation.
   let rng=3357028114;
+  const earthScale=8;
   function random(){
     rng=(Math.imul(1664525,rng)+1013904223)>>>0;
     return rng/4294967296;
@@ -155,13 +164,22 @@ function createGotham(B, scene, origin) {
     bump.anisotropicFilteringLevel=4;
     materials[key].bumpTexture=bump;
   }
-  for(const k of ['asphalt','walk','stone','brick','brickRed','plaster','tile','roof','brownstone','terracotta','concrete','limestone','timber','cobbles','bed','sod','mulch']){
+  for(const k of ['asphalt','walk','stone','brick','brickRed','plaster','tile','roof','brownstone','terracotta','concrete','limestone','timber','cobbles','sod','mulch','parkBrick']){
     const pattern=['brick','brickRed','brownstone','terracotta'].includes(k)?'brick':
-      ['walk','stone','concrete','limestone','tile'].includes(k)?'slab':k==='cobbles'?'setts':
-      ['bed','sod','mulch'].includes(k)?'earth':'grain';
+      ['walk','stone','concrete','limestone','tile','parkBrick'].includes(k)?'slab':k==='cobbles'?'setts':
+      ['sod','mulch'].includes(k)?'earth':'grain';
     texture(k,pattern);
   }
   materials.windowWarm.emissiveColor=materials.windowWarm.diffuseColor.scale(.57);
+  materials.conservatoryGlass.alpha=.29;
+  materials.conservatoryGlass.backFaceCulling=false;
+  materials.conservatoryGlass.disableDepthWrite=true;
+  materials.conservatoryGlass.specularColor.set(.36,.43,.43);
+  materials.conservatoryGlass.specularPower=75;
+  materials.streamWater.emissiveColor.set(.13,.23,.27);
+  materials.streamWater.specularColor.set(.40,.48,.53);
+  materials.parkWater.specularColor.set(.45,.57,.61);
+  materials.parkWater.specularPower=62;
 
   function node(name,parent=root){
     const t=new B.TransformNode(name,scene);t.parent=parent;return t;
@@ -176,10 +194,19 @@ function createGotham(B, scene, origin) {
   function finish(g){
     for(const list of g.by.values()){
       if(list.length<2)continue;
-      const merged=B.Mesh.MergeMeshes(list,true,true);
-      if(!merged)continue;
-      merged.bakeTransformIntoVertices(g.root.computeWorldMatrix(true).clone().invert());
-      merged.parent=g.root;merged.isPickable=false;
+      const compatible=new Map();
+      for(const mesh of list){
+        const format=mesh.getVerticesDataKinds().sort().join(',');
+        if(!compatible.has(format))compatible.set(format,[]);
+        compatible.get(format).push(mesh);
+      }
+      for(const meshes of compatible.values()){
+        if(meshes.length<2)continue;
+        const merged=B.Mesh.MergeMeshes(meshes,true,true);
+        if(!merged)continue;
+        merged.bakeTransformIntoVertices(g.root.computeWorldMatrix(true).clone().invert());
+        merged.parent=g.root;merged.isPickable=false;
+      }
     }
     g.by.clear();
   }
@@ -193,10 +220,10 @@ function createGotham(B, scene, origin) {
     if(materials[key].diffuseTexture&&key!=='lightPatch'){
       const p=m.getVerticesData(B.VertexBuffer.PositionKind);
       const n=m.getVerticesData(B.VertexBuffer.NormalKind),uv=[];
-      const scale=key==='asphalt'?5:key==='walk'?3.6:key==='cobbles'?2.7:2.6;
+      const scale=key==='sod'?earthScale:key==='asphalt'?5:key==='walk'?3.6:key==='cobbles'?2.7:2.6;
       for(let i=0;i<p.length;i+=3){
         const a=p[i]+u,b=p[i+1]+y,c=p[i+2]+v;
-        if(Math.abs(n[i+1])>.6)uv.push(a/scale,c/scale);
+        if(Math.abs(n[i+1])>.6)uv.push((key==='sod'?u-p[i]:a)/scale,c/scale);
         else if(Math.abs(n[i])>.6)uv.push(c/scale,b/scale);
         else uv.push(a/scale,b/scale);
       }
@@ -399,7 +426,7 @@ function createGotham(B, scene, origin) {
   }
   const landGroup=group('Gotham islands, boulevards and causeways');
   for(const [j,p] of islands.entries()){
-    surface(landGroup,'Gotham ground '+j,p,-.02,'bed');
+    surface(landGroup,'Gotham grass '+j,p,-.02,'sod');
     for(let i=0;i<p.length;i++){
       const a=p[i],b=p[(i+1)%p.length];
       const q=box(landGroup,'harbor retaining blocks',(a[0]+b[0])/2,-1.21,(a[1]+b[1])/2,
@@ -412,7 +439,6 @@ function createGotham(B, scene, origin) {
   const garageSite={u:218.65,v:657.0,width:42.8,depth:34.9,step:3.25,entry:226.15};
   const rearLanes=[
     [[[226,642],[garageSite.entry,657.12]],10],
-    [[[318.6,608],[392.9,608]],5.7],
     [[[142,766],[319.8,766]],6.4],
     [[[319.9,767],[395.2,767]],6.4],
     [[[526,504],[526,603]],5.8]
@@ -652,10 +678,11 @@ function createGotham(B, scene, origin) {
     add(landGroup,mesh,-86,0,657.4,key,false);
   }
   streetBatches.clear();
-  for(const [u,v,w,d] of parks){
-    box(landGroup,'planted city park',u+w/2,-.014,v+d/2,w,.10,d,'sod');
-    box(landGroup,'park footpath',u+w*.52,.042,v+d/2,2.25,.045,d,'cobbles');
-    box(landGroup,'park footpath',u+w/2,.043,v+d*.55,w,.045,2.26,'cobbles');
+  for(const subplot of parks){
+    if(subplot===originalPark)continue;
+    const [u,v,w,d]=subplot;
+    box(landGroup,'park footpath',u+w*.52,.022,v+d/2,2.25,.035,d,'cobbles');
+    box(landGroup,'park footpath',u+w/2,.023,v+d*.55,w,.035,2.26,'cobbles');
   }
   // Reduce the unused ground at important front doors with paved forecourts broken up by medians,
   // brick edges and planting strips. Keep the vehicular network and the pedestrian approaches connected.
@@ -672,7 +699,7 @@ function createGotham(B, scene, origin) {
       if(streetEdge(cx,cz)<2.78||!land(cx,cz,1.7)||buildings.some(b=>overlap(b,lot,.04)))continue;
       const isPath=x>xs[0]&&x<xs[1]||z>zs[0]&&z<zs[1];
       if(isPath)box(landGroup,'inlaid flagstone plaza path',cx,.026,cz,2.48,.047,2.48,'cobbles');
-      else box(landGroup,'recessed planted forecourt',cx,.006,cz,2.50,.038,2.50,'sod');
+
     }
   }
   for(const [u,v] of [[892,815],[844,858],[811,892]]){
@@ -1659,7 +1686,7 @@ function createGotham(B, scene, origin) {
     [593,647],[699,749],[795,694],[713,851]];
   function deliveryBay(g,u,v){
     const w=3.35,d=6.8;
-    if(!land(u,v,4)||streetEdge(u,v)<3.50||garageArea(u,v,3.8)||
+    if(parkContains(u,v)||!land(u,v,4)||streetEdge(u,v)<3.50||garageArea(u,v,3.8)||
       buildings.some(b=>overlap(b,{u:u-w/2,v:v-d/2,w,d},.22)))return;
     box(g,'recessed brick service apron',u,.018,v,w,.036,d,'cobbles');
     const du=u-.63,dv=v+1.44;
@@ -1711,7 +1738,9 @@ function createGotham(B, scene, origin) {
     for(const b of buildings)if(inCell(...b.plan.door))apron(g,b);
     squareFurnishings(g,inCell);
     for(const [u,v] of serviceSites)if(inCell(u,v))deliveryBay(g,u,v);
-    for(const [u,v,w,d] of parks){
+    for(const subplot of parks){
+      if(subplot===originalPark)continue;
+      const [u,v,w,d]=subplot;
       for(const side of [-1,1])for(let n=0;n<Math.floor(w/1.7);n++){
         const x=u+1+n*1.7,z=v+d/2+side*(d/2-1.05);
         if(Math.abs(x-u-w*.52)>1.9&&inCell(x,z))shrub(g,x,z,.91,.052,n%5===2);
@@ -1725,10 +1754,7 @@ function createGotham(B, scene, origin) {
         cylinder(g,'park fountain rim',x,.17,z,5.85,.33,'stone');
         cylinder(g,'park fountain water',x,.348,z,5.28,.04,'pool');
         cylinder(g,'park fountain pedestal',x,.62,z,.58,1.24,'ivory');
-        for(const k of [-1,1]){
-          box(g,'park bench seat',x+k*4.4,.49,z,1.81,.16,.54,'timber');
-          box(g,'park bench iron legs',x+k*4.4,.23,z,1.55,.42,.31,'metal');
-        }
+        for(const k of [-1,1])bench(g,x+k*4.7,z+k*3.0,x,z);
       }
     }
     for(const [u,v,h] of [[117,657,'GOTHAM HARBOR'],[506,343,'BURNSIDE HEIGHTS'],[515,491,'DIAMOND DISTRICT'],
@@ -1761,6 +1787,350 @@ function createGotham(B, scene, origin) {
     }
     batchSignalFaces(g);
     finish(g);return g;
+  }
+
+  const pondTexture=new B.DynamicTexture('Robinson Park wind ripples',{width:256,height:128},scene,true);
+  const pondPaint=pondTexture.getContext(), pondPixels=pondPaint.createImageData(256,128);
+  for(let z=0;z<128;z++)for(let x=0;x<256;x++){
+    const u=x/256*Math.PI*2,v=z/128*Math.PI*2;
+    const low=Math.cos(2*u+v)*Math.sin(3*v-u);
+    const thread=Math.pow(.5+.5*Math.sin(9*v+3*u+1.45*Math.sin(2*u-v)),10)*(0.50+.28*Math.sin(5*u-2*v));
+    const i=(z*256+x)*4;
+    const gray=143+low*22+thread*75;
+    pondPixels.data[i]=gray*.89;
+    pondPixels.data[i+1]=gray*.98;
+    pondPixels.data[i+2]=gray;
+    pondPixels.data[i+3]=255;
+  }
+  pondPaint.putImageData(pondPixels,0,0);pondTexture.update();
+  pondTexture.wrapU=B.Texture.WRAP_ADDRESSMODE;
+  pondTexture.wrapV=B.Texture.WRAP_ADDRESSMODE;
+  pondTexture.anisotropicFilteringLevel=4;
+  materials.parkWater.diffuseTexture=pondTexture;
+  materials.parkWater.emissiveTexture=pondTexture;
+  materials.parkWater.emissiveColor.set(.060,.100,.115);
+
+  const robinson=group('Robinson Park');
+  const parkFences=[], parkFurniture=[], parkPaths=[];
+  const fountain=[355.5,568], pond={u:340.3,v:593.4,rx:9.15,rz:10.4};
+  const greenhouse={u:367.6,v:535.0,w:14,d:20};
+  const stage={u:372.9,v:600.9,r:4.05};
+  const pondBridge={west:328.2,east:352.6,halfWidth:1.63};
+  function ellipse(u,v,rx,rz,count=48,offset=0){
+    return Array.from({length:count},(_,i)=>{
+      const a=offset+(i/count)*Math.PI*2;
+      return [u+Math.cos(a)*rx,v+Math.sin(a)*rz];
+    });
+  }
+  function parkRing(name,u,v,inner,outer,y,key){
+    const first=ellipse(u,v,inner,inner,48),second=ellipse(u,v,outer,outer,48);
+    const m=new B.Mesh(name,scene), data=new B.VertexData(),positions=[],indices=[],uvs=[],normals=[];
+    for(let i=0;i<48;i++){
+      const j=(i+1)%48,base=positions.length/3;
+      for(const [a,b] of [first[i],second[i],second[j],first[j]]){
+        positions.push(toWorld(a,b)[0],y,toWorld(a,b)[1]);normals.push(0,1,0);uvs.push(a/2.7,b/2.7);
+      }
+      indices.push(base,base+2,base+1,base,base+3,base+2);
+    }
+    Object.assign(data,{positions,indices,normals,uvs});
+    data.applyToMesh(m);add(robinson,m,-86,0,657.4,key);
+  }
+  function parkPath(points,width){
+    const control=points.map(([u,v])=>new B.Vector3(u,0,v));
+    const spline=B.Curve3.CreateCatmullRomSpline(control,10,false).getPoints().map(p=>[p.x,p.z]);
+    parkPaths.push({points:spline,width});
+    const left=[],right=[];
+    for(let i=0;i<spline.length;i++){
+      const a=spline[Math.max(0,i-1)],b=spline[Math.min(spline.length-1,i+1)];
+      const dx=b[0]-a[0],dz=b[1]-a[1],d=Math.hypot(dx,dz),p=spline[i];
+      left.push([p[0]-dz/d*width/2,p[1]+dx/d*width/2]);
+      right.push([p[0]+dz/d*width/2,p[1]-dx/d*width/2]);
+    }
+    const m=new B.Mesh('curving setted park walk',scene),data=new B.VertexData(),positions=[],indices=[],normals=[],uvs=[];
+    for(let i=0;i<left.length;i++){
+      for(const [u,v] of [left[i],right[i]]){
+        const [x,z]=toWorld(u,v);positions.push(x,.049,z);normals.push(0,1,0);uvs.push(u/2.7,v/2.7);
+      }
+      if(i>0){const a=(i-1)*2;indices.push(a,a+3,a+1,a,a+2,a+3);}
+    }
+    Object.assign(data,{positions,indices,normals,uvs});data.applyToMesh(m);
+    add(robinson,m,-86,0,657.4,'cobbles');
+    lines(left,'stone',robinson,.17,.050,.083);lines(right,'stone',robinson,.17,.050,.083);
+  }
+  parkPath([[367.6,514.95],[367.6,525.5],[367.6,543.2],[365.3,550],[358.1,559.4]],3.65);
+  parkPath([[325.25,570.65],[333.3,570.7],[340.4,569.5],[345.5,567.9]],3.45);
+  parkPath([[385.3,567.8],[379.1,567.8],[370.4,567.3],[365.2,567.4]],3.65);
+  parkPath([[355.4,616.35],[355.4,605.5],[355.0,591.7],[355.7,579.6],[355.7,577.1]],3.65);
+  parkPath([[355.2,594.0],[362.5,591.0],[367.1,588.6],[372.5,587.2],[376.6,579.8],[377.7,568.0]],2.55);
+  parkPath([[332.7,570.6],[330.5,577],[329.15,584],[328.0,590.5],[328.2,593.4]],2.48);
+  parkPath([[352.4,593.4],[354.1,593.9],[355.1,594.0]],2.36);
+  parkPath([[353.0,603.5],[347.2,611.0],[337.0,611.0],[331.2,605.6],[330.9,601.3]],2.15);
+  parkPath([[367.0,548.7],[377.1,548.8],[378.7,556.0],[377.7,568.0]],2.55);
+  parkPath([[332.7,570.6],[333.0,561.3],[336.5,552.3],[344.7,550.5],[355.4,552.4],[363.8,551.5]],2.35);
+
+  function parkFence(a,b){
+    const len=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    if(len<.6)return;
+    parkFences.push([a,b]);
+    for(const y of [.22,.88,1.28])beam(robinson,'wrought iron park fence rail',
+      [a[0],y,a[1]],[b[0],y,b[1]],y===.22?.16:.058,y===.22?.28:.058,y===.22?'stone':'fence');
+    const poles=Math.ceil(len/.42);
+    for(let i=0;i<=poles;i++){
+      const t=i/poles,u=a[0]+(b[0]-a[0])*t,v=a[1]+(b[1]-a[1])*t;
+      box(robinson,'fence upright with pointed finial',u,.84,v,.035,1.25,.035,'metal');
+      if(i%8===0)box(robinson,'fence anchor',u,.77,v,.105,1.49,.105,'fence');
+    }
+  }
+  for(let i=0;i<parkOutline.length;i++){
+    const a=parkOutline[i],b=parkOutline[(i+1)%parkOutline.length],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    const gate=parkEntryPoints.find(p=>distance(...p,a,b)<.11);
+    if(!gate){parkFence(a,b);continue;}
+    const du=(b[0]-a[0])/len,dv=(b[1]-a[1])/len;
+    const s=[gate[0]-du*2.65,gate[1]-dv*2.65],t=[gate[0]+du*2.65,gate[1]+dv*2.65];
+    parkFence(a,s);parkFence(t,b);
+    for(const [u,v] of [s,t]){
+      box(robinson,'dressed stone garden gate pier',u,1.41,v,.82,2.82,.82,'stone');
+      box(robinson,'gate pier plinth',u,.26,v,1.04,.52,1.04,'parkBrick');
+      box(robinson,'gate pier capital',u,2.68,v,1.06,.22,1.06,'ivory');
+      cylinder(robinson,'ornamental gate lantern',u,2.97,v,.39,.42,'amber',.31);
+      cylinder(robinson,'lantern crown',u,3.25,v,.58,.15,'metal',.18);
+    }
+    beam(robinson,'park gateway lintel',[s[0],3.37,s[1]],[t[0],3.37,t[1]],.17,.30,'metal');
+    const face=i===0?'north':i===1?'east':i===2?'south':'west';
+    sign(robinson,'ROBINSON PARK',gate[0]+(face==='east'?.16:face==='west'?-.16:0),3.38,
+      gate[1]+(face==='south'?.16:face==='north'?-.16:0),4.68,.48,face,'#e7d3a6');
+  }
+
+  function bench(g,u,v,lookU,lookV,y=.008){
+    const angle=Math.atan2(u-lookU,lookV-v),dx=Math.sin(angle),dz=Math.cos(angle);
+    const part=(s,h,t,w,height,d,key)=>{
+      const m=box(g,'park bench '+key,u+s*dz-t*dx,y+h,v+s*dx+t*dz,w,height,d,key);
+      m.rotation.y=angle;
+    };
+    for(const arm of [-1,1]){
+      part(arm*.804,.21,-.037,.084,.42,.562,'fence');
+      part(arm*.865,.67,-.047,.104,.07,.516,'metal');
+    }
+    for(let i=0;i<5;i++)part(0,.442,.241-i*.108,1.92,.075,.091,'timber');
+    for(let i=0;i<4;i++)part(0,.556+i*.112,-.255,1.92,.086,.074,'timber');
+  }
+  const mainBenches=[
+    [346.9,562.1,...fountain],[363.6,573.8,...fountain],
+    [365.1,582.8,stage.u,stage.v],[378.2,585.7,stage.u,stage.v],
+    [335.2,607.2,pond.u,pond.v],[345.6,606.2,pond.u,pond.v],
+    [376.8,542.9,greenhouse.u,greenhouse.v],[357.9,521.5,greenhouse.u,greenhouse.v],
+    [376.1,608.0,stage.u,stage.v],[332.8,550.8,...fountain]
+  ];
+  const parkSeats=mainBenches.filter(([u,v])=>!parkPaths.some(p=>
+    p.points.slice(1).some((b,i)=>distance(u,v,p.points[i],b)<p.width/2+1.22)));
+  for(const [u,v,lookU,lookV] of parkSeats){
+    bench(robinson,u,v,lookU,lookV);
+    parkFurniture.push([u,v,.83]);
+    box(robinson,'bench recess stone pad',u,.014,v,2.43,.028,1.66,'parkBrick');
+  }
+
+  const [fu,fv]=fountain;
+  parkRing('octagonal fountain plaza inlaid stone',fu,fv,6.62,10.42,.055,'parkBrick');
+  parkRing('fountain coping ring',fu,fv,6.4,6.81,.37,'ivory');
+  parkRing('outer fountain plaza trim',fu,fv,10.39,10.57,.060,'stone');
+  add(robinson,B.MeshBuilder.CreateCylinder('sculpted fountain outer base',{
+    height:.352,diameter:13.44,tessellation:48
+  },scene),fu,.174,fv,'stone');
+  surface(robinson,'animated central fountain surface',ellipse(fu,fv,6.47,6.47),.357,'parkWater');
+  cylinder(robinson,'stepped fountain pediment',fu,.56,fv,2.56,.44,'parkBrick',2.24);
+  cylinder(robinson,'molded fountain column',fu,1.39,fv,.92,1.42,'limestone',.64);
+  cylinder(robinson,'lower scalloped bowl',fu,2.26,fv,3.74,.40,'bronzeStatue',3.94);
+  cylinder(robinson,'upper tier stem',fu,2.70,fv,.68,.61,'ivory',.54);
+  cylinder(robinson,'cast bronze crown bowl',fu,3.11,fv,1.77,.33,'bronzeStatue',2.23);
+  cylinder(robinson,'fountain crown finial',fu,3.56,fv,.32,.63,'bronzeStatue',.085);
+  const fountainDrops=[];
+  for(let n=0;n<12;n++){
+    const a=n*Math.PI/6,dx=Math.cos(a),dz=Math.sin(a),start=[fu+5.66*dx,.45,fv+5.66*dz];
+    cylinder(robinson,'fountain nozzle',start[0],.40,start[2],.17,.16,'bronzeStatue',.11);
+    const points=Array.from({length:13},(_,i)=>{
+      const t=i/12;
+      return new B.Vector3(toWorld(start[0]-2.53*t*dx,start[2]-2.53*t*dz)[0],
+        .454+Math.sin(t*Math.PI)*1.16,toWorld(start[0]-2.53*t*dx,start[2]-2.53*t*dz)[1]);
+    });
+    const jet=B.MeshBuilder.CreateTube('curved fountain jet',{path:points,radius:.025,tessellation:5},scene);
+    add(robinson,jet,-86,0,657.4,'streamWater');
+    for(let i=0;i<2;i++){
+      const drop=add(robinson,B.MeshBuilder.CreateSphere('traveling fountain droplets',{diameter:.075,segments:3},scene),
+        ...start,'streamWater',false);
+      fountainDrops.push({drop,start,dx,dz,phase:n*.21+i*.49});
+    }
+  }
+
+  const pondBank=ellipse(pond.u,pond.v,pond.rx+1.02,pond.rz+1.02,54);
+  surface(robinson,'reflection pond stone shoreline',pondBank,.047,'parkBrick');
+  surface(robinson,'reflection pond water',ellipse(pond.u,pond.v,pond.rx,pond.rz,54),.060,'parkWater');
+  lines([...pondBank,pondBank[0]],'stone',robinson,.19,.089,.141);
+  for(let i=0;i<30;i++){
+    const a=i*2.4,u=pond.u+(pond.rx-.26)*Math.cos(a),v=pond.v+(pond.rz-.32)*Math.sin(a);
+    if(Math.abs(v-pond.v)<2.4)continue;
+    const scale=.26+(i%4)*.085;
+    for(let k=0;k<3;k++){
+      beam(robinson,'pond reed and golden seed head',[u,.068,v],
+        [u+Math.sin(i+k)*.23,scale+.33,v+Math.cos(i+k)*.23],.035,.039,k===1?'flowerCream':'leafCool');
+    }
+    rock(robinson,'worn pond edge boulder',u,.13,v,.66,.41,.69,'stone');
+  }
+  for(let i=0;i<19;i++){
+    const a=2.399*i,r=.38+(i%4)*.13;
+    const u=pond.u+Math.cos(a)*pond.rx*r,v=pond.v+Math.sin(a)*pond.rz*r;
+    if(Math.abs(v-pond.v)<2.0)continue;
+    const pad=cylinder(robinson,'floating water lily leaf',u,.074,v,.48+(i%3)*.18,.035,i%2?'leafDark':'leafCool');
+    pad.rotation.y=a;
+    if(i%3!==0)continue;
+    for(let j=0;j<5;j++){
+      const angle=j*Math.PI*2/5;
+      rock(robinson,'water lily petal',u+.15*Math.cos(angle),.125,v+.15*Math.sin(angle),
+        .25,.083,.19,j%2?'flowerRose':'flowerCream');
+    }
+  }
+  function parkBridgeHeight(u){
+    const t=Math.max(0,Math.min(1,(u-pondBridge.west)/(pondBridge.east-pondBridge.west)));
+    return .042+Math.sin(Math.PI*t)*1.12;
+  }
+  for(let i=0;i<30;i++){
+    const a=pondBridge.west+i*(pondBridge.east-pondBridge.west)/30;
+    const b=a+(pondBridge.east-pondBridge.west)/30,center=(a+b)/2,h=parkBridgeHeight(center);
+    const step=box(robinson,'arched footbridge wearing course',center,h-.13,pond.v,(b-a)+.038,.26,
+      pondBridge.halfWidth*2,'cobbles');
+    step.rotation.z=-Math.atan2(parkBridgeHeight(b)-parkBridgeHeight(a),b-a);
+    for(const side of [-1,1]){
+      const z=pond.v+side*pondBridge.halfWidth;
+      beam(robinson,'curved iron bridge handrail',[a,parkBridgeHeight(a)+.83,z],[b,parkBridgeHeight(b)+.83,z],.11,.092,'fence');
+      beam(robinson,'bridge stone edge course',[a,parkBridgeHeight(a)+.075,z],[b,parkBridgeHeight(b)+.075,z],.21,.17,'stone');
+      if(i%2===0)box(robinson,'bridge iron baluster',center,h+.43,z,.062,.82,.077,'metal');
+    }
+  }
+
+  const {u:gu,v:gv,w:gw,d:gd}=greenhouse, gx=gw/2,gz=gd/2;
+  box(robinson,'conservatory tiled foundation',gu,.035,gv,gw+.22,.086,gd+.22,'tile');
+  for(const k of [-1,1]){
+    box(robinson,'conservatory masonry dwarf wall',gu+k*gx,.43,gv,.38,.86,gd,'parkBrick');
+    const pane=box(robinson,'conservatory sage glass side wall',gu+k*gx,2.48,gv,.039,3.26,gd,'conservatoryGlass');
+    pane.material.needDepthPrePass=false;
+    for(let t=-gz;t<=gz+.01;t+=2.5){
+      const z=gv+t,u=gu+k*gx;
+      box(robinson,'decorative cast-iron conservatory column',u,2.27,z,.165,4.56,.165,'metal');
+      box(robinson,'conservatory column stone base',u,.22,z,.39,.44,.40,'stone');
+      beam(robinson,'arched pitched conservatory roof rib',[u,4.22,z],[gu,6.78,z],.145,.145,'metal');
+      if(t<gz)for(const level of [1.15,2.59,3.70]){
+        beam(robinson,'window sash mullion',[u,level,z],[u,level,Math.min(gv+gz,z+2.5)],.072,.069,'fence');
+      }
+    }
+    const roof=box(robinson,'glazed Gothic roof panel',gu+k*gx*.5,5.50,gv,Math.hypot(gx,2.56),.037,gd,'conservatoryGlass');
+    roof.rotation.z=k*Math.atan2(2.56,gx);
+    for(const t of [-gz+.03,gz-.03]){
+      box(robinson,'conservatory fixed entry glazing',gu+k*(gx+1.82)/2,1.99,gv+t,gx-1.82,3.98,.040,'conservatoryGlass');
+      box(robinson,'conservatory upright door surround',gu+k*1.79,1.64,gv+t,.20,3.29,.25,'metal');
+      beam(robinson,'arched doorway crown',[gu+k*1.78,3.18,gv+t],[gu,4.10,gv+t],.20,.20,'metal');
+    }
+    for(let i=0;i<5;i++){
+      const u=gu+k*4.65,v=gv-7.0+i*3.48;
+      cylinder(robinson,'ceramic conservatory urn',u,.50,v,1.15,.88,'parkBrick',1.41);
+      if(i===1||i===3){
+        streetTree(robinson,u,v,.58,.87);
+      }else{
+        shrub(robinson,u,v,1.26,.91,i%2===0);
+        for(let j=0;j<7;j++){
+          const a=j*2.4,dx=Math.cos(a)*.46,dz=Math.sin(a)*.47;
+          const y=1.35+(j%4)*.102;
+          beam(robinson,'conservatory flower stalk',[u,.90,v],[u+dx,y,v+dz],.022,.026,'leafDark');
+          foliage(robinson,'conservatory bloom',u+dx,y,v+dz,.19,.15,.17,j%2?'flowerRose':'flowerCream');
+        }
+      }
+      parkFurniture.push([u,v,.64]);
+    }
+    box(robinson,'conservatory string course',gu+k*gx,4.18,gv,.23,.16,gd+.21,'metal');
+  }
+  box(robinson,'oxidized copper conservatory ridge',gu,6.81,gv,.145,.21,gd+.26,'copperRoof');
+  sign(robinson,'BOTANICAL CONSERVATORY',gu,4.17,gv+gz+.15,5.44,.48,'south','#cbe7cb');
+  sign(robinson,'BOTANICAL CONSERVATORY',gu,4.17,gv-gz-.15,5.44,.48,'north','#cbe7cb');
+
+  const stageOuter=ellipse(stage.u,stage.v,stage.r,stage.r,8,Math.PI/8);
+  surface(robinson,'performance plaza flagstones',ellipse(372.45,593.1,10.15,9.1,42),.043,'parkBrick');
+  surface(robinson,'bandstand timber floor',stageOuter,.402,'timber');
+  const oct=B.MeshBuilder.CreateCylinder('octagonal bandshell raised platform',{
+    diameter:stage.r*2,height:.388,tessellation:8
+  },scene);
+  add(robinson,oct,stage.u,.194,stage.v,'stone').rotation.y=Math.PI/8;
+  for(let i=0;i<3;i++){
+    box(robinson,'broad performance pavilion stair tread',stage.u,.061+i*.066,stage.v-4.38+i*.33,3.25,.122+i*.13,.38,'limestone');
+  }
+  for(let i=0;i<8;i++){
+    const [u,v]=stageOuter[i];
+    cylinder(robinson,'cast iron pavilion column',u,2.26,v,.20,3.72,'metal',.136);
+    cylinder(robinson,'stone column shoe',u,.57,v,.41,.32,'ivory',.34);
+    cylinder(robinson,'brass pavilion capital',u,4.01,v,.33,.27,'brass',.47);
+    parkFurniture.push([u,v,.18]);
+    const [a,b]=stageOuter[(i+1)%8];
+    beam(robinson,'ornamental fascia below copper roof',[u,4.06,v],[a,4.06,b],.22,.32,'copperRoof');
+  }
+  const roof=add(robinson,B.MeshBuilder.CreateCylinder('standing seam octagonal copper pavilion roof',{
+    diameterBottom:8.98,diameterTop:.29,height:2.35,tessellation:8
+  },scene),stage.u,5.32,stage.v,'copperRoof');
+  roof.rotation.y=Math.PI/8;
+  cylinder(robinson,'pavilion bronze roof apex finial',stage.u,6.65,stage.v,.24,.67,'brass',.075);
+  for(const [u,v] of ellipse(stage.u,stage.v,4.45,4.45,8,Math.PI/8)){
+    beam(robinson,'hand-seamed copper roof rib',[u,4.17,v],[stage.u,6.50,stage.v],.081,.081,'oxidized');
+  }
+  cylinder(robinson,'suspended bandstand lamp',stage.u,3.85,stage.v,.54,.30,'amber',.36);
+  sign(robinson,'ROBINSON BANDSTAND',stage.u,3.88,stage.v-3.79,4.25,.39,'north','#ffe2b1');
+
+  const grove=[[330.25,550.95,1.22],[337.15,555.9,1.28],[343.9,547.6,.98],[350.7,554.8,1.11],
+    [330.4,564.4,1.0],[333.2,575.1,1.13],[339.4,577.8,1.20],[347.1,578.0,.97],
+    [332.2,608.6,1.18],[344.4,613.1,1.32],[351.2,608.9,.95],[363.4,610.9,1.26],
+    [380.7,610.0,1.17],[381.2,593.1,.88],[381.2,578.0,.98],[380.3,562.2,1.04],[380.3,546.1,1.02],
+    [379.0,527.35,1.05],[355.65,537.0,.93]];
+  for(const [u,v,s] of grove){
+    streetTree(robinson,u,v,s);
+    parkFurniture.push([u,v,.22]);
+  }
+  for(const [u,v] of [[331.3,548],[335.6,549],[344,548],[358.2,547],[373.2,552],[380.8,548],
+    [381.4,571.5],[380.1,583.0],[376.8,612.1],[363.9,613],[348.6,613.7],[333.3,605.1],[333.2,578.9]]){
+    for(let j=0;j<5;j++){
+      const x=u+(j-2)*.66,z=v+Math.sin(j*1.41)*.28;
+      shrub(robinson,x,z,.72,.02,j===2);
+      if(j%2===0)cylinder(robinson,'small perennial flower head',x,.58,z+.22,.26,.094,
+        j===2?'flowerRose':'flowerCream',.21);
+    }
+  }
+  for(const [u,v] of [[359.2,611.7],[351.6,596.6],[360.7,581.9],[368.7,572.2],[342.7,572.6],
+    [332.5,567.9],[370.65,520.2],[371.5,546.3],[371.9,586.5],[378.6,603.7]])lamp(robinson,u,v);
+  finish(robinson);
+
+  function parkHeight(u,v){
+    if(u>=pondBridge.west&&u<=pondBridge.east&&Math.abs(v-pond.v)<pondBridge.halfWidth)return parkBridgeHeight(u);
+    const front=stage.v-4.59,back=stage.v-3.60;
+    if(Math.abs(u-stage.u)<1.64&&v>front&&v<back)return .402*Math.min(1,(v-front)/(back-front));
+    if(inside(u,v,stageOuter))return .402;
+    if(Math.abs(u-gu)<gx&&Math.abs(v-gv)<gz)return .078;
+    return null;
+  }
+  function parkWalkBlocked(u,v,radius){
+    if(!parkContains(u,v)&&!(u>326&&u<385&&v>515&&v<616))return false;
+    if(parkFences.some(([a,b])=>distance(u,v,a,b)<radius+.095))return true;
+    if(parkFurniture.some(([a,b,r])=>Math.hypot(u-a,v-b)<radius+r))return true;
+    if(Math.hypot(u-fu,v-fv)<6.71+radius)return true;
+    const onBridge=u>pondBridge.west&&u<pondBridge.east&&Math.abs(v-pond.v)<pondBridge.halfWidth-radius;
+    if(!onBridge&&Math.hypot((u-pond.u)/(pond.rx+radius),(v-pond.v)/(pond.rz+radius))<1)return true;
+    if(Math.abs(v-gv)<gz+radius&&Math.abs(Math.abs(u-gu)-gx)<radius+.20)return true;
+    return Math.abs(u-gu)<gx+radius&&Math.abs(u-gu)>1.69-radius&&Math.abs(Math.abs(v-gv)-gz)<radius+.10;
+  }
+  function animatePark(u,v){
+    const visible=Math.hypot(u-fu,v-fv)<285&&!underground;
+    robinson.root.setEnabled(visible);
+    if(!visible||Math.hypot(u-fu,v-fv)>95)return;
+    pondTexture.uOffset=(elapsed*.014)%1;
+    pondTexture.vOffset=(elapsed*.008)%1;
+    for(const {drop,start,dx,dz,phase} of fountainDrops){
+      const t=(elapsed*.71+phase)%1;
+      const [x,z]=toWorld(start[0]-2.53*t*dx,start[2]-2.53*t*dz);
+      drop.position.set(x,.454+Math.sin(t*Math.PI)*1.16,z);
+    }
   }
 
   const bridgeProps=group('Storage causeway lighting');
@@ -1913,7 +2283,7 @@ function createGotham(B, scene, origin) {
   finish(parkingGarage);
 
   function garageHeight(u,v,y=0){
-    if(!garageArea(u,v))return pavementHeight(u,v);
+    if(!garageArea(u,v))return parkHeight(u,v)??pavementHeight(u,v);
     let best=Infinity,chosen=garageBase;
     for(const p of garageFloors){
       if(u<p.a-.005||u>p.b+.005||v<p.c-.005||v>p.d+.005)continue;
@@ -2093,6 +2463,7 @@ function createGotham(B, scene, origin) {
     skyline.root.setEnabled(!enabled);
     harborMotion.root.setEnabled(!enabled);
     signalGroup.root.setEnabled(!enabled);
+    robinson.root.setEnabled(!enabled);
     for(const b of buildings){
       b.proxy.root.setEnabled(!enabled&&!b.detail);
       b.detail?.shell.root.setEnabled(!enabled);
@@ -2117,7 +2488,7 @@ function createGotham(B, scene, origin) {
   function playerCanWalk(x,z,radius=.29,y=0){
     const [u,v]=toCity(x,z);
     if(underground)return Math.abs(u-cave.u)<cave.width/2-1.25&&Math.abs(v-cave.v)<cave.depth/2-1.25;
-    if(!land(u,v,radius))return false;
+    if(!land(u,v,radius)||parkWalkBlocked(u,v,radius))return false;
     if(garageArea(u,v,radius)){
       const level=parkingStatus(u,v,y,.73);
       if(level===null||garageWall(u,v,radius,level))return false;
@@ -2137,7 +2508,7 @@ function createGotham(B, scene, origin) {
     const garage=garageArea(u,v,3.2);
     for(const side of [-1,0,1])for(const end of [-1,0,1]){
       const a=u-side*cc*hw-end*sc*hd,b=v-side*sc*hw+end*cc*hd;
-      if(!land(a,b))return false;
+      if(!land(a,b)||parkContains(a,b))return false;
       if(garage){
         const level=parkingStatus(a,b,y,.69);
         if(level===null||garageWall(a,b,.03,level))return false;
@@ -2231,8 +2602,9 @@ function createGotham(B, scene, origin) {
     harborMotion.root.position.z=Math.sin(elapsed*.14)*3.7;
     const inGarage=garageArea(u,v);
     activeRegion=underground?'Batcave':inGarage?
-      'Finger Avenue Garage · Level '+(1+Math.max(0,Math.round(y/deck))):layout(u,v);
+      'Finger Avenue Garage · Level '+(1+Math.max(0,Math.round(y/deck))):parkContains(u,v)?'Robinson Park':layout(u,v);
     parkingGarage.root.setEnabled(!underground&&Math.hypot(u-(gl+gr)/2,v-(gn+gs)/2)<325);
+    animatePark(u,v);
     if(underground)return activeRegion;
     const current=driving?null:buildings.find(b=>interiorPoint(u,v,b));
     updateCityMotion(dt,u,v,!!current);

@@ -13,7 +13,7 @@ function createIslandOne(B, scene) {
     stone: '#39445a', lightStone: '#566681', bevel: '#747e91', dark: '#182135',
     roof: '#252e45', asphalt: '#303947', slate: '#444b60', black: '#151c29',
     gold: '#e7ac49', lamp: '#ffd681', water: '#22385b', sand: '#797081',
-    cliff: '#464c64', grass: '#334e4b', leaf: '#365954', brightLeaf: '#476860',
+    cliff: '#464c64', grass: GAME_GRASS_COLOR, leaf: '#365954', brightLeaf: '#476860',
     trunk: '#493d4f', small: '#3c6a59', medium: '#365985', large: '#624f80',
     red: '#b2464c', glass: '#467687', tire: '#1e2230',
     mortar: '#222537', stoneFace: '#516074', damp: '#272d38', brass: '#9b673e',
@@ -98,7 +98,7 @@ function createIslandOne(B, scene) {
     ['stone',[183,179,169],'stone',2.6],['stoneFace',[209,203,191],'stone',2.6],
     ['slate',[188,182,172],'paving',3.0],['asphalt',[189,185,186],'road',10.2],
     ['damp',[156,151,156],'road',7.0],['roof',[184,190,207],'metal',4.5],
-    ['tile',[189,185,175],'paving',2.7],['concrete',[201,194,176],'earth',3.8],['grass',[163,175,154],'earth',7.5],
+    ['tile',[189,185,175],'paving',2.7],['concrete',[201,194,176],'earth',3.8],['grass',[201,201,201],'earth',8],
     ['sand',[191,179,167],'earth',6.5],['cliff',[186,176,170],'earth',4.1],
   ])makeSurfaceMaps(name,base,style,meters);
 
