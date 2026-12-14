@@ -625,7 +625,7 @@ function moveOnGround(root, dx, dz) {
       if (legal(x+dx,z)) root.position.x += dx;
       if (legal(root.position.x-islandOne.origin,z+dz)) root.position.z += dz;
     }
-    root.position.y = 0;
+    root.position.y = islandOne.floorHeight(root.position.x-islandOne.origin,root.position.z);
     return Math.hypot(root.position.x-previousX,root.position.z-previousZ);
   }
   let x = B.Scalar.Clamp(previousX + dx, -14, 14);

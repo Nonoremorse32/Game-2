@@ -203,7 +203,7 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
  const trees=s.meshes.filter(m=>m.name==='trunk').map(m=>m.position.clone());
  const stones=s.meshes.filter(m=>m.name==='path').map(m=>m.position.clone());
  function say(t){note.textContent=t;}
- function floor(x,z){if(onIslandOne)return 0;return stones.some(p=>(p.x-x)**2+(p.z-z)**2<.67**2)?.036:0;}
+ function floor(x,z){if(onIslandOne)return islandOne.floorHeight(x-islandOne.origin,z);return stones.some(p=>(p.x-x)**2+(p.z-z)**2<.67**2)?.036:0;}
  function legal(x,z){if(onIslandOne)return Math.abs(x-islandOne.origin)<islandOne.bounds.x-1&&Math.abs(z)<islandOne.bounds.z-1&&islandOne.canWalk(x-islandOne.origin,z,.27)&&Math.hypot(x-player.position.x,z-player.position.z)>.75;return Math.abs(x)<=14&&Math.abs(z)<=14&&trees.every(p=>(p.x-x)**2+(p.z-z)**2>.65**2)&&actors.every(a=>(a.position.x-x)**2+(a.position.z-z)**2>.75**2);}
  function spawn(){for(const a of [2.35,-2.35,Math.PI,1.5,-1.5,0]){const yaw=player.rotation.y+a,x=player.position.x+Math.sin(yaw)*1.35,z=player.position.z+Math.cos(yaw)*1.35;if(legal(x,z)){root.position.set(x,floor(x,z),z);root.rotation.y=player.rotation.y;wanderGoal=null;restTime=1.2;blocked=0;speedNow=0;turnNow=0;inspectTime=0;lookDelay=0;recalling=false;idleRig?.gait?.reset();return true;}}return false;}
  function install(node,kind){
@@ -1241,7 +1241,7 @@ function stopIslandDrive(){
   drivingIslandCar=false;
   player.setEnabled(true);
   const car=islandOne.car;
-  player.position.set(exit.x,0,exit.z);
+  player.position.set(exit.x,islandOne.floorHeight(exit.x-islandOne.origin,exit.z),exit.z);
   player.rotation.y=car.yaw;
   cam.alpha=-Math.PI/2-car.yaw;
   cam.target.copyFrom(player.position.add(new B.Vector3(0,1,0)));

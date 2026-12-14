@@ -6,6 +6,8 @@ function createIslandOne(B, scene) {
   const walls = [], lockers = [], roofs = [], stations = [], movingDoors = [];
   const arrival = { x: -73, z: -10.4, yaw: Math.PI/2 };
   const avenue = -10.4;
+  const dock = { west:-58.5, east:-51.5, rampEnd:-46.65, south:1.0, north:15.7,
+    rampSouth:11.7, rampNorth:14.4, height:.78 };
   const bounds = { x: 78, z: 65 };
   const colors = {
     stone: '#39445a', lightStone: '#566681', bevel: '#747e91', dark: '#182135',
@@ -16,7 +18,8 @@ function createIslandOne(B, scene) {
     red: '#b2464c', glass: '#467687', tire: '#1e2230',
     mortar: '#222537', stoneFace: '#516074', damp: '#272d38', brass: '#9b673e',
     cream: '#89929d', tile: '#545765', paper: '#e5d9bc', timber: '#593d37',
-    upholstery: '#375b5a', hazard: '#e2a958', teal: '#6ba89e', foam: '#738c9d',
+    concrete: '#737675', galvanized: '#6e7b83', galvanizedDark: '#414e5b', copper: '#75634d',
+    rubber: '#272827', upholstery: '#375b5a', hazard: '#e2a958', teal: '#6ba89e', foam: '#738c9d',
   };
   const materials = Object.fromEntries(Object.entries(colors).map(([name, hex]) => {
     const material = new B.StandardMaterial('Gates ' + name, scene);
@@ -95,7 +98,7 @@ function createIslandOne(B, scene) {
     ['stone',[183,179,169],'stone',2.6],['stoneFace',[209,203,191],'stone',2.6],
     ['slate',[188,182,172],'paving',3.0],['asphalt',[189,185,186],'road',10.2],
     ['damp',[156,151,156],'road',7.0],['roof',[184,190,207],'metal',4.5],
-    ['tile',[189,185,175],'paving',2.7],['grass',[163,175,154],'earth',7.5],
+    ['tile',[189,185,175],'paving',2.7],['concrete',[201,194,176],'earth',3.8],['grass',[163,175,154],'earth',7.5],
     ['sand',[191,179,167],'earth',6.5],['cliff',[186,176,170],'earth',4.1],
   ])makeSurfaceMaps(name,base,style,meters);
 
@@ -111,6 +114,10 @@ function createIslandOne(B, scene) {
       else uv.push(X/meter,Y/meter);
     }
     object.setVerticesData(B.VertexBuffer.UVKind,uv);
+  }
+  for(const [name,spread,power] of [['galvanized',.32,53],['galvanizedDark',.20,44],['copper',.31,49],['rubber',.038,18]]){
+    materials[name].specularColor.set(spread,spread,spread);
+    materials[name].specularPower=power;
   }
   materials.glass.specularColor.set(.36,.43,.44);
   materials.glass.specularPower=52;
@@ -202,6 +209,17 @@ function createIslandOne(B, scene) {
       }
     }
     surface(name,verts,inds,material,x,y,z,.31);
+  }
+  // Rectangular cross section along a three-dimensional centerline.
+  function beam(name,a,b,width,depth,material){
+    const delta=new B.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2]);
+    const item=box(name,(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2,width,delta.length(),depth,material);
+    const tangent=delta.normalize();
+    const reference=Math.abs(tangent.y)>.925?new B.Vector3(1,0,0):B.Vector3.Up();
+    const lateral=B.Vector3.Cross(reference,tangent).normalize();
+    const normal=B.Vector3.Cross(lateral,tangent).normalize();
+    item.rotationQuaternion=B.Quaternion.RotationQuaternionFromAxis(lateral,tangent,normal);
+    return item;
   }
   function solid(name, x, z, width, depth, height, material, door = null) {
     walls.push({ x, z, w: width / 2, d: depth / 2, door });
@@ -372,6 +390,41 @@ function createIslandOne(B, scene) {
     boulder.rotation.y=rand()*6;
     boulder.rotation.z=(rand()-.5)*.35;
   }
+  function seawallSide(east) {
+    const count=east?11:15, span=east?104:123;
+    const gap=span/count;
+    for(let i=0;i<count;i++){
+      const t=-span/2+(i+.5)*gap;
+      const p=(inland)=>east?[inland,t]:[t,inland];
+      const high=east?75.8:62.9, low=east?80.3:67.4;
+      for(const [depth,y,h,thickness,material] of [
+        [high,-.38,1.18,1.16,'stone'],[high+.36,.202,.23,1.38,'stoneFace'],
+        [high+2.0,-1.23,1.20,1.75,'stoneFace'],[low,-1.97,1.26,2.2,'cliff'],
+      ]){
+        const [x,z]=p(depth);
+        box('stepped seawall masonry',x,y,z,east?thickness:gap+.05,h,east?gap+.05:thickness,material);
+      }
+      const [x,z]=p(high+.62);
+      if(east)walls.push({x,z,w:.66,d:(gap+.05)/2,door:null});
+      const [buttressX,buttressZ]=p(high+1.37);
+      box('seawall buttress',buttressX,-.74,buttressZ,east?1.64:.79,1.57,east?.79:1.64,'stoneFace');
+      const [mouthX,mouthZ]=p(high+1.08);
+      const collar=cylinder('stormwater outlet collar',mouthX,-.91,mouthZ,.73,.14,'galvanizedDark');
+      collar.rotation[east?'z':'x']=Math.PI/2;
+      const mouth=cylinder('stormwater outlet aperture',mouthX+(east?.077:0),-.91,mouthZ+(east?0:.077),.54,.025,'black');
+      mouth.rotation[east?'z':'x']=Math.PI/2;
+      for(let j=0;j<3;j++){
+        const [rx,rz]=p(high+2.6+rand()*2.0);
+        const rock=sphere('angular harbor riprap',rx+(east?0:(j-1)*gap*.28),-1.95+rand()*.44,
+          rz+(east?(j-1)*gap*.28:0),1.2+rand()*1.5,1.0+rand()*.8,1.4+rand()*1.65,j%2?'cliff':'stoneFace');
+        rock.rotation.set(rand()*.72,rand()*Math.PI,rand()*.7);
+      }
+    }
+  }
+  seawallSide(false);
+  seawallSide(true);
+  box('north shore inspection walk',0,.008,59.85,121,.032,2.45,'slate');
+  for(let x=-57;x<=57;x+=6)box('seawall expansion joint',x,.029,60,.041,.008,2.32,'damp');
   box('facility pavement', 0, -.045, 0, 120, .09, 90, 'asphalt');
   box('west approach', -69, -.023, avenue, 22, .05, 15, 'asphalt');
   for(let i=0;i<34;i++){
@@ -431,7 +484,9 @@ function createIslandOne(B, scene) {
       const id = String(rowIndex*10+column+1).padStart(2, '0');
       const paint = ['small','medium','large'][type];
       const label = ['S','M','L'][type] + '-' + id;
-      const locker = { label, x, z: front, face, open: false, lift: 0, width, depth };
+      const recess=.49, threshold=front-face*recess;
+      const clear=width-.24;
+      const locker = { label,x,z:front,threshold,face,open:false,lift:0,width,depth };
       lockers.push(locker);
 
       const partitionDepth = Math.max(depth, depths[lineup[column-1]] ?? 0);
@@ -439,26 +494,63 @@ function createIslandOne(B, scene) {
       solid('locker back', x, front-face*(depth+wall/2), width+2*wall, wall, 4.65, 'stone');
       if (column === lineup.length-1) solid('end pier', left+width+wall/2, z, wall, depth, 4.65, 'stone');
       box('locker slab', x, slabY, z, width, .025, depth, 'slate');
-      box('lintel', x, 4.35, front, width+wall, .68, .48, 'lightStone');
-      box('lintel cornice', x, 4.77, front+face*.06, width+wall, .20, .57, 'bevel');
-      box('bottom sill', x, .035, front, width, .06, .53, 'lightStone');
-      namedSign('locker ' + label, label, 1.27, .35, x, 4.35, front+face*.251, face === 1 ? Math.PI : 0);
-      box('amber locker light', x, 4.01, front+face*.23, .95, .11, .26, 'lamp');
+      box('deep structural lintel',x,4.35,front-face*.12,width+wall,.70,.92,'stoneFace');
+      box('projecting lintel crown',x,4.72,front+face*.24,width+wall,.17,.67,'bevel');
+      box('recessed concrete threshold',x,.043,front-face*.17,clear,.085,.96,'concrete');
+      box('shutter rubber bottom bed',x,.087,threshold,clear,.045,.22,'rubber');
+      namedSign('locker ' + label,label,1.25,.32,x,4.31,front+face*.352,face===1?Math.PI:0);
+      box('locker light fixture',x,4.00,front-face*.15,1.17,.15,.33,'galvanizedDark');
+      box('recessed locker light lens',x,3.913,front-face*.14,.88,.041,.17,'lamp');
+      for(const side of [-1,1]){
+        const jamb=x+side*(width/2+.035);
+        solid('load bearing locker jamb',jamb,front-face*.10,.29,.98,4.16,'stoneFace');
+        box('jamb concrete boot',jamb,.35,front+face*.39,.33,.70,.30,'concrete');
+        const guide=x+side*(clear/2+.028);
+        box('fixed shutter guide channel',guide,2.04,threshold,.115,4.07,.16,'galvanizedDark');
+        box('rolled guide flange',guide-side*.036,2.04,threshold+face*.096,.036,4.07,.045,'galvanized');
+        for(let k=0;k<4;k++){
+          box('guide anchor plate',guide,.30+k*1.14,threshold+face*.081,.162,.132,.035,'galvanizedDark');
+          box('guide anchor head',guide,.30+k*1.14,threshold+face*.105,.048,.045,.035,'galvanized');
+        }
+      }
+      const pier=left-wall/2;
+      if(column%2===0){
+        tube('roof drain leader',[[pier,4.88,front+face*.39],[pier,4.52,front+face*.61],
+          [pier,.36,front+face*.61],[pier,.16,front+face*.83]],.055,'copper');
+        for(const y of [.78,2.1,3.43])box('downspout band',pier,y,front+face*.61,.16,.07,.17,'galvanizedDark');
+        box('downspout drain stone',pier,.029,front+face*.99,.36,.057,.57,'concrete');
+        for(let gr=0;gr<5;gr++)box('downspout drain slot',pier,.061,front+face*(.78+gr*.09),.26,.012,.029,'rubber');
+      }
+      if(column%3===0){
+        const wx=pier-.02,wz=front+face*.68;
+        solid('cast wheel guard base',wx,wz,.39,.35,.22,'concrete');
+        const guard=cylinder('loading wheel guard',wx,.47,wz,.18,.85,'galvanizedDark');
+        guard.rotation.x=face*-.11;
+        cylinder('wheel guard yellow collar',wx,.64,wz-face*.022,.184,.14,'hazard');
+      }
+      for(let tire=0;tire<2;tire++){
+        const streak=box('worn tire approach',x+(tire-.5)*1.19,.012,front+face*.90,.15,.006,1.18,'damp');
+        streak.rotation.y=(rand()-.5)*.13;
+      }
       const shutter = new B.TransformNode('shutter ' + label, scene);
       shutter.parent = root;
-      shutter.position.set(x, 0, front);
+      shutter.position.set(x,0,threshold);
       locker.shutter = shutter;
       const rowBatch = batch;
       batch = new Map();
       parent = shutter;
-      solid('roller shutter', 0, 0, width-.055, .16, 4, paint, locker);
+      solid('roller shutter',0,0,clear,.16,4,paint,locker);
       // The shutter is drawn in local coordinates, but collision uses world layout.
-      Object.assign(walls.at(-1), { x, z: front });
+      Object.assign(walls.at(-1),{x,z:threshold});
       for (let rib = 1; rib < 19; rib++) {
-        box('shutter rib', 0, rib*.21, face*.086, width-.08, .042, .035, 'dark');
+        box('shutter rib', 0, rib*.21, face*.086, clear-.03, .042, .035, 'dark');
       }
       bat(0, 2.18, face*.112, Math.min(1.25, width*.27), 'gold');
-      box('pull bar', 0, .52, face*.17, .43, .09, .13, 'lightStone');
+      box('rubber shutter seal',0,.034,0,clear,.068,.20,'dark');
+      box('latch plate',.31,.63,face*.095,.18,.33,.035,'galvanized');
+      tube('formed shutter pull',[[.16,.50,face*.106],[.16,.50,face*.198],
+        [-.16,.50,face*.198],[-.16,.50,face*.106]],.030,'galvanized');
+      box('lock cylinder escutcheon',.31,.64,face*.124,.088,.11,.032,'galvanized');
       finishBatch();
       parent = root;
       batch = rowBatch;
@@ -514,6 +606,14 @@ function createIslandOne(B, scene) {
       for(const r of [.72,.89]){
         tube('pressed end-cap rib',profile.map(([y,z])=>[x,4.64+(y-4.64)*r,centerZ+(z-centerZ)*r]),.035,'stoneFace');
       }
+    }
+    for(const x of [-rowWidth*.35,-rowWidth*.06,rowWidth*.28]){
+      box('vent curb',x,6.38,centerZ,1.9,.40,1.51,'stoneFace');
+      box('raised roof ventilator',x,6.71,centerZ,1.62,.38,1.22,'galvanizedDark');
+      const cap=box('pressed vent cap',x,6.96,centerZ,1.87,.20,1.45,'roof');
+      cap.rotation.z=.045;
+      for(const face of [-1,1])for(let slot=0;slot<4;slot++)
+        box('roof ventilator grille',x,6.56+slot*.086,centerZ+face*.616,1.40,.035,.036,'galvanized');
     }
     for(let section=-rowWidth/2;section<=rowWidth/2+.05;section+=2.18){
       tube('standing vault seam',profile.map(([y,z])=>[section,y+.033,z]),.033,'dark',5);
@@ -732,6 +832,25 @@ function createIslandOne(B, scene) {
     const obstruction={ x:stationDoor.x,z:stationDoor.z,w:.15,d:opening/2,door:stationDoor };
     walls.push(obstruction);
 
+    const porchW=workshop?10.36:4.67, porchDepth=workshop?4.8:2.57, outer=front-porchDepth;
+    const canopyY=workshop?4.31:3.91;
+    const canopy=box(workshop?'cantilevered workshop canopy':'covered office porch',0,canopyY,
+      (front+outer)/2,porchW,.24,porchDepth,'roof');
+    canopy.rotation.x=-.043;
+    box('canopy front gutter',0,canopyY-.05,outer,porchW+.14,.18,.22,'galvanizedDark');
+    box('canopy front fascia',0,canopyY-.07,outer+.15,porchW,.25,.11,workshop?'galvanizedDark':'stoneFace');
+    for(const side of [-1,1]){
+      const x=side*(porchW/2-.17);
+      if(!workshop)facadeSolid('masonry porch pier',x,outer,.29,.38,canopyY-.09,'stoneFace');
+      else beam('canopy triangular bracket',[x,3.45,front-.2],[x,canopyY-.17,outer+.30],.092,.145,'galvanizedDark');
+      beam('canopy joist',[x,canopyY-.20,front],[x,canopyY-.20,outer],.14,.21,'galvanizedDark');
+    }
+    for(let joist=-3;joist<=3;joist++){
+      const x=porchW*joist/8;
+      beam('exposed canopy rafter',[x,canopyY-.17,front],[x,canopyY-.17,outer],.078,.135,'galvanized');
+    }
+    box('shielded porch lighting',0,canopyY-.23,outer+.45,porchW*.46,.054,.16,'lamp');
+
     const structuralBatch=batch;
     batch=new Map();
     const shade=new B.TransformNode(title+' cutaway roof',scene);
@@ -739,9 +858,37 @@ function createIslandOne(B, scene) {
     parent=shade;
     box('attached roof plate',u,5.15,center,w+.61,.32,d+.58,'roof');
     box('stepped parapet rim',u,5.48,front,w+.72,.56,.51,'stoneFace');
-    box('roof shoulder',u,5.67,center,w-.38,.31,d-1.1,'dark');
-    box('upper art deco tier',u,6.11,center,w*.53,.74,d*.65,'stone');
-    box('upper crest tier',u,6.58,center,w*.32,.31,d*.44,'stoneFace');
+    if(workshop){
+      for(let tooth=0;tooth<3;tooth++){
+        const start=front-.13+tooth*3.86,end=start+3.86;
+        shell('standing seam sawtooth roof',[[5.33,start],[7.04,end-.22],[6.84,end-.21],[5.17,start]],
+          -w/2-.28,w/2+.28,'roof',true);
+        box('sawtooth glazing rail',0,5.48,end-.21,w+.32,.18,.25,'galvanizedDark');
+        box('northlight glazing',0,6.28,end-.20,w+.24,1.5,.12,'teal');
+        for(let k=-6;k<=6;k++){
+          box('northlight steel mullion',k*1.06,6.28,end-.28,.077,1.54,.08,'galvanized');
+          if(k%2===0)beam('standing seam rib',[k*1.06,5.38,start],[k*1.06,7.09,end-.24],.048,.071,'galvanizedDark');
+        }
+      }
+    }else{
+      let base=5.24;
+      for(const [height,width,depth] of [[1.07,5.9,5.1],[1.45,4.84,4.25],[1.51,4.12,3.72],[1.30,3.42,3.10],[1.0,2.67,2.55]]){
+        box('reception tower setback',0,base+height/2,center+.44,width,height,depth,'stoneFace');
+        base+=height;
+        box('tower stepped coping',0,base-.05,center+.44,width+.21,.19,depth+.18,'bevel');
+      }
+      for(const edge of [-1,1]){
+        box('tower fluted corner pier',edge*1.58,8.50,center+.44, .29,5.55,3.05,'stone');
+        for(const facing of [-1,1]){
+          box('tower pilaster rib',edge*1.42,8.61,center+.44+facing*1.56,.22,5.1,.20,'galvanizedDark');
+          for(let light=0;light<3;light++)
+            box('tall bronze framed tower glazing',edge*.63+light*.22-.22,8.59,center+.44+facing*1.57,
+              .13,2.72,.17,'gold');
+        }
+      }
+      box('office tower vent crown',0,12.11,center+.44,1.98,.94,1.57,'dark');
+      box('office tower copper cap',0,12.68,center+.44,2.22,.24,1.83,'copper');
+    }
     for(const v of [center-2.0,center+2.0]) {
       box('ceiling beam',u,4.96,v,w-.4,.24,.39,'dark');
       box('suspended ceiling fixture',u,4.808,v,w*.66,.07,.14,'lamp');
@@ -866,25 +1013,68 @@ function createIslandOne(B, scene) {
   for(const z of [23.7,30.3])box('apron boundary stripe',-40.6,.029,z,10.4,.015,.085,'gold');
   box('accessible approach',-40.5,.021,-30,10.3,.021,3.9,'slate');
   for(let i=0;i<7;i++)box('walkway control joint',-45.35+i*1.51,.039,-30,.04,.012,3.88,'damp');
-  box('pedestrian loading island',-53.5,.101,5.5,7.7,.23,5.0,'stoneFace');
-  solid('pallet staging rack',-54.25,5.5,4.9,2.65,1.08,'damp');
-  for(const sx of [-1,1])for(const sz of [-1,1]){
-    const x=-54.25+sx*2.28,z=5.5+sz*1.22;
-    box('staging rack upright',x,1.37,z,.13,2.75,.14,'dark');
-    box('staging rack heel',x,.19,z,.29,.15,.29,'brass');
+  const dockX=(dock.west+dock.east)/2,dockZ=(dock.south+dock.north)/2;
+  const dockWidth=dock.east-dock.west,dockLength=dock.north-dock.south;
+  box('cast concrete dock',dockX,dock.height/2,dockZ,dockWidth,dock.height,dockLength,'concrete');
+  box('loading apron paving',-49.35,.009,7.1,4.14,.022,11.92,'concrete');
+  walls.push({x:(dock.west+dock.rampEnd)/2,z:dockZ,w:(dock.rampEnd-dock.west)/2,d:dockLength/2,door:null,driveOnly:true});
+  function dockRail(x,z,width,depth,height,material){
+    walls.push({x,z,w:width/2,d:depth/2,door:null});
+    return box('dock pedestrian guard',x,dock.height+height/2,z,width,height,depth,material);
   }
-  for(const y of [.49,1.52,2.55])box('loading rack shelf',-54.25,y,5.5,4.73,.12,2.66,'dark');
-  for(let row=0;row<2;row++)for(let i=0;i<4;i++){
-    const x=-56.0+i*1.19,z=5.5+(i%2)*.14,y=.84+row*1.04;
-    box('strapped transfer bin',x,y,z,.95,.56,1.08,i%3?'timber':'medium');
-    for(const k of [-1,1])box('bin metal strapping',x+k*.28,y+.008,z-.544,.047,.56,.026,'brass');
-    box('bin serial plate',x,y+.015,z-.557,.23,.13,.016,'paper');
+  dockRail(dock.west+.11,dockZ,.24,dockLength,.64,'stoneFace');
+  dockRail(dockX,dock.south+.11,dockWidth,.22,.54,'stoneFace');
+  dockRail(dockX,dock.north-.11,dockWidth,.22,.54,'stoneFace');
+  for(const [a,b] of [[dock.south,dock.rampSouth],[dock.rampNorth,dock.north]]){
+    walls.push({x:dock.east-.06,z:(a+b)/2,w:.09,d:(b-a)/2,door:null});
+    for(const y of [dock.height+.24,dock.height+.98])
+      box('dock edge pipe rail',dock.east-.13,y,(a+b)/2,.075,.072,b-a,'galvanized');
+    for(let z=a+.2;z<b;z+=1.97)box('dock rail post',dock.east-.13,dock.height+.52,z,.095,1.04,.095,'galvanizedDark');
   }
-  namedSign('loading zone sign','LOADING',2.65,.42,-51.72,2.36,5.5,-Math.PI/2);
-  for(const z of [2.55,8.45]){
-    walls.push({x:-50,z,w:.15,d:.15,door:null});
-    cylinder('loading bollard',-50.0,.462,z,.30,.92,'gold');
-    cylinder('loading bollard cap',-50.0,.87,z,.306,.116,'dark');
+  const run=dock.rampEnd-dock.east;
+  const rampProfile=[[dock.height,dock.east],[0,dock.rampEnd],[-.04,dock.rampEnd],[-.04,dock.east]];
+  // shell sweeps local x. Rotate its coordinate frame through the shared surface API.
+  const rampVertices=[dock.rampSouth,dock.rampNorth].flatMap(z=>rampProfile.map(([y,x])=>[x,y,z]));
+  surface('sloping concrete pedestrian ramp',rampVertices,
+    [0,1,4,1,5,4,0,3,1,1,3,2,4,5,7,5,6,7],'concrete',0,0,0,.30);
+  for(const z of [dock.rampSouth,dock.rampNorth]){
+    walls.push({x:(dock.east+dock.rampEnd)/2,z,w:run/2,d:.055,door:null});
+    for(const y of [.16,.98])beam('sloped dock hand rail',[dock.east,dock.height+y,z],[dock.rampEnd,y,z],.076,.076,'galvanizedDark');
+    for(let k=0;k<4;k++){
+      const p=k/3, x=dock.east+run*p,y=dock.height*(1-p);
+      beam('ramp rail support',[x,y,z],[x,y+.99,z],.082,.082,'galvanized');
+    }
+  }
+  box('dock back wall',dock.west+.24,2.18,dockZ,.48,4.35,dockLength-.08,'stoneFace');
+  box('dock canopy top',dockX+.23,4.56,dockZ,dockWidth+.55,.18,dockLength+.66,'roof');
+  box('dock canopy lip',dock.east+.54,4.49,dockZ,.17,.24,dockLength+.81,'galvanizedDark');
+  for(const z of [1.2,6.28,11.35,15.48]){
+    const x=dock.east-.42;
+    box('covered dock I-column web',x,2.63,z,.18,3.70,.17,'galvanizedDark');
+    for(const dx of [-.104,.104])box('covered dock I-column flange',x+dx,2.63,z,.041,3.70,.32,'galvanized');
+    box('dock column base plate',x,dock.height+.04,z,.37,.084,.42,'galvanizedDark');
+    beam('dock roof truss chord',[dock.west+.39,4.33,z],[dock.east+.45,4.33,z],.144,.19,'galvanizedDark');
+    beam('dock truss knee',[x,3.61,z],[x-1.18,4.32,z],.094,.094,'galvanized');
+  }
+  for(const z of [3.55,8.45]){
+    box('indented dock bay surround',dock.west+.525,2.57,z,.18,2.91,3.72,'dark');
+    box('dock bay steel panel',dock.west+.635,2.57,z,.072,2.62,3.32,'galvanizedDark');
+    for(let slot=0;slot<12;slot++)
+      box('dock door slat',dock.west+.679,1.43+slot*.204,z,.022,.035,3.3,'galvanized');
+    box('dock deck bumper',dock.east+.047,.55,z,.13,.34,2.77,'rubber');
+    box('hung loading fixture',dockX,4.25,z,2.45,.094,.18,'lamp');
+    namedSign('transfer bay '+z,z<6?'LOADING 01':'LOADING 02',2.26,.30,dock.west+.742,4.08,z,-Math.PI/2);
+  }
+  for(let k=0;k<4;k++){
+    const x=dock.west+2.0+rand()*.65,z=3.0+1.75*k;
+    dockRail(x,z,1.15,.92,.79,k%2?'timber':'medium');
+    box('pallet skid',x,.803,z,1.21,.064,1.01,'timber');
+    for(const sz of [-1,1])box('strapping around dock crate',x,dock.height+.42,z+sz*.26,1.17,.083,.03,'brass');
+  }
+  for(const z of [2.22,9.78]){
+    walls.push({x:-49.2,z,w:.14,d:.14,door:null});
+    cylinder('loading apron bollard',-49.2,.46,z,.29,.92,'hazard');
+    cylinder('loading apron rubber cap',-49.2,.83,z,.295,.16,'rubber');
   }
   for(const [x,z] of [[-37.1,-37.6],[0,37.6],[34,36.9],[44,-36.8],[-53.5,16.2],[-54.7,-23]]){
     box('perimeter planting curb',x,.114,z,5.8,.256,2.7,'stoneFace');
@@ -911,6 +1101,26 @@ function createIslandOne(B, scene) {
       }
     }
     lantern(-73.3,avenue+side*10.6,3.25);
+  }
+  const footZ=avenue-4.80;
+  box('gate pedestrian lane paving',-54.35,.027,footZ,10.75,.045,1.72,'slate');
+  box('office branch paving',-48.65,.027,-18.43,1.78,.043,6.55,'slate');
+  box('office promenade corner',-46.27,.026,-21.39,4.65,.043,1.88,'slate');
+  box('office frontage sidewalk',-43.95,.026,-26.06,1.78,.043,9.34,'slate');
+  for(const [x,z,w,d] of [[-54.32,footZ+.92,10.52,.10],[-49.55,-18.54,.10,6.55]]){
+    box('walkway chamfered curb',x,.078,z,w,.155,d,'concrete');
+  }
+  for(const [x,start,count] of [[-48.65,-16.5,3],[-43.95,-22.7,5]]){
+    for(let k=0;k<count;k++)box('office sidewalk score joint',x,.054,start-k*1.66,1.73,.011,.036,'damp');
+  }
+  for(const [z,length] of [[-18.68,2.66],[-21.85,1.77]]){
+    solid('low gateway planter retaining wall',-51.35,z,1.94,length,.46,'stoneFace');
+    box('stone planter coping',-51.35,.484,z,2.06,.13,length+.16,'bevel');
+    for(let k=0;k<4;k++){
+      const plant=sphere('low office path greenery',-51.35+(rand()-.5)*.47,.68+rand()*.12,z+(k-1.5)*length*.22,
+        .84,.69+rand()*.30,.66,k%2?'leaf':'brightLeaf');
+      plant.rotation.y=rand()*5;
+    }
   }
   for(const [z,destination] of [[-19,'OFFICE'],[.9,'MAINTENANCE']]){
     cylinder('yard sign post',-52.8,1.02,z,.112,2.04,'dark');
@@ -984,12 +1194,18 @@ function createIslandOne(B, scene) {
 
   function solidWall(w) { return !w.door || w.door.lift < .82; }
   function canWalk(x, z, radius = .29, includeCar = true) {
-    if (walls.some(w => solidWall(w) &&
+    if(walls.some(w=>!w.driveOnly && solidWall(w) &&
       Math.hypot(Math.max(0, Math.abs(x-w.x)-w.w), Math.max(0, Math.abs(z-w.z)-w.d)) < radius)) return false;
     if (!includeCar) return true;
     const dx = x-car.x, dz = z-car.z, cos = Math.cos(car.yaw), sin = Math.sin(car.yaw);
     return Math.hypot(Math.max(0, Math.abs(dx*cos-dz*sin)-carWidth/2),
       Math.max(0, Math.abs(dx*sin+dz*cos)-carLength/2)) >= radius;
+  }
+  function floorHeight(x,z){
+    if(z>dock.south && z<dock.north && x>dock.west && x<dock.east)return dock.height;
+    if(z>dock.rampSouth && z<dock.rampNorth && x>=dock.east && x<dock.rampEnd)
+      return dock.height*(dock.rampEnd-x)/(dock.rampEnd-dock.east);
+    return 0;
   }
   function canDrive(x, z, yaw) {
     const cos = Math.cos(yaw), sin = Math.sin(yaw), c = Math.abs(cos), s = Math.abs(sin);
@@ -1046,8 +1262,8 @@ function createIslandOne(B, scene) {
     for (const locker of lockers) {
       // Block closing over either the car or the player before moving the shutter.
       if (!locker.open && locker.lift > 0 &&
-          ((Math.abs(x-locker.x)<locker.width/2+.36 && Math.abs(z-locker.z)<.43) ||
-           (Math.abs(car.x-locker.x)<locker.width/2+2.25 && Math.abs(car.z-locker.z)<2.25))) {
+          ((Math.abs(x-locker.x)<locker.width/2+.36 && Math.abs(z-locker.threshold)<.54) ||
+           (Math.abs(car.x-locker.x)<locker.width/2+2.25 && Math.abs(car.z-locker.threshold)<2.25))) {
         locker.open = true;
       }
       const delta = (locker.open ? 1 : 0) - locker.lift;
@@ -1138,7 +1354,7 @@ function createIslandOne(B, scene) {
   materials.occlusion=shadow;
   for(const [x,z,w,d] of [
     ...stations.map(b=>[b.center.x+.45,b.center.z,15.8,18.4]),
-    [-59.7,avenue-7.55,5.7,4.2],[-59.7,avenue+7.55,5.7,4.2],[-53.6,5.5,10,6.1],
+    [-59.7,avenue-7.55,5.7,4.2],[-59.7,avenue+7.55,5.7,4.2],[-54.7,8.2,11.4,17.0],
     ...rows.flatMap(row=>[-21,-6.9,6.9,21].map(x=>[x,row.front-row.face*4.95,19.3,13.8])),
   ]){
     mesh('baked contact shadow',B.MeshBuilder.CreateGround('contact',{width:w,height:d},scene),
@@ -1197,6 +1413,6 @@ function createIslandOne(B, scene) {
     for(const object of lamp.includedOnlyMeshes)if(object.material)object.material.maxSimultaneousLights=6;
   }
 
-  return { origin, root, setActive, bounds, arrival, lockers, rows, stations, car, canWalk, canDrive,
+  return { origin, root, setActive, bounds, arrival, lockers, rows, stations, car, canWalk, canDrive, floorHeight,
     drive, exitCar, step, nearbyLocker, nearbyStation, track, cameraClearance };
 }
