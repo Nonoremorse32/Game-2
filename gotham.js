@@ -1845,7 +1845,18 @@ function createGotham(B, scene, origin) {
             lamp(g,u,v,seg.w>16&&side===1);
             curbProps(g,u,v,seg,side);
           }else if(n%4===2){
-            hydrant(g,u,v);
+            // Leave each Robinson Park gate approach free of street furniture.
+            const gateClear=(x,z)=>parkEntryPoints.every(([a,b])=>Math.hypot(x-a,z-b)>4.25);
+            if(gateClear(u,v))hydrant(g,u,v);
+            else {
+              for(const shift of [4.6,-4.6,6.0,-6.0]){
+                if(k+shift<2||k+shift>seg.l-2)continue;
+                const [x,z]=streetPoint(seg,k+shift,side*(seg.w/2+1.45));
+                if(gateClear(x,z)&&clear(x,z,.76)&&!garageArea(x,z,1.6)){
+                  hydrant(g,x,z);break;
+                }
+              }
+            }
           }else{
             planter(g,u,v,n%3!==0,.83+((n+ux+vx)%4)*.12);
           }
@@ -1952,38 +1963,136 @@ function createGotham(B, scene, origin) {
     Object.assign(data,{positions,indices,normals,uvs});
     data.applyToMesh(m);add(robinson,m,-86,0,657.4,key);
   }
+  // Generate a single non-overlapping paved network. Keep curbs only on its exposed edges.
+  const parkQuads=[],parkEdges=[];
+  const area2=p=>p.reduce((a,b,i)=>{const c=p[(i+1)%p.length];return a+b[0]*c[1]-b[1]*c[0];},0);
+  const ccw=p=>area2(p)<0?[...p].reverse():p;
+  const bounds=p=>[Math.min(...p.map(q=>q[0])),Math.min(...p.map(q=>q[1])),Math.max(...p.map(q=>q[0])),Math.max(...p.map(q=>q[1]))];
+  const overlaps=(a,b,pad=0)=>a[0]<=b[2]+pad&&a[2]+pad>=b[0]&&a[1]<=b[3]+pad&&a[3]+pad>=b[1];
+  const edgeValue=(p,a,b)=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);
+  function halfPlane(poly,a,b,keepInside){
+    const result=[];
+    for(let i=0;i<poly.length;i++){
+      const p=poly[i],q=poly[(i+1)%poly.length];
+      const vp=edgeValue(p,a,b),vq=edgeValue(q,a,b);
+      const ip=keepInside?vp>=-1e-9:vp<=1e-9,iq=keepInside?vq>=-1e-9:vq<=1e-9;
+      if(ip)result.push(p);
+      if(ip!==iq&&Math.abs(vp-vq)>1e-12){
+        const t=vp/(vp-vq);result.push([p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t]);
+      }
+    }
+    return result;
+  }
+  const goodPoly=p=>p.length>=3&&Math.abs(area2(p))>1e-7;
+  function subtractConvex(poly,clip){
+    const result=[];let remainder=poly;
+    for(let i=0;i<clip.length&&goodPoly(remainder);i++){
+      const a=clip[i],b=clip[(i+1)%clip.length];
+      const outside=halfPlane(remainder,a,b,false);
+      if(goodPoly(outside))result.push(outside);
+      remainder=halfPlane(remainder,a,b,true);
+    }
+    return result;
+  }
   function parkPath(points,width){
     const control=points.map(([u,v])=>new B.Vector3(u,0,v));
     const spline=B.Curve3.CreateCatmullRomSpline(control,10,false).getPoints().map(p=>[p.x,p.z]);
+    const id=parkPaths.length;
     parkPaths.push({points:spline,width});
     const left=[],right=[];
     for(let i=0;i<spline.length;i++){
       const a=spline[Math.max(0,i-1)],b=spline[Math.min(spline.length-1,i+1)];
-      const dx=b[0]-a[0],dz=b[1]-a[1],d=Math.hypot(dx,dz),p=spline[i];
+      const dx=b[0]-a[0],dz=b[1]-a[1],d=Math.hypot(dx,dz)||1,p=spline[i];
       left.push([p[0]-dz/d*width/2,p[1]+dx/d*width/2]);
       right.push([p[0]+dz/d*width/2,p[1]-dx/d*width/2]);
     }
-    const m=new B.Mesh('curving setted park walk',scene),data=new B.VertexData(),positions=[],indices=[],normals=[],uvs=[];
-    for(let i=0;i<left.length;i++){
-      for(const [u,v] of [left[i],right[i]]){
-        const [x,z]=toWorld(u,v);positions.push(x,.049,z);normals.push(0,1,0);uvs.push(u/2.7,v/2.7);
-      }
-      if(i>0){const a=(i-1)*2;indices.push(a,a+3,a+1,a,a+2,a+3);}
+    for(let i=1;i<left.length;i++){
+      const poly=ccw([left[i-1],right[i-1],right[i],left[i]]);
+      if(!goodPoly(poly))continue;
+      parkQuads.push({poly,bb:bounds(poly),id});
+      parkEdges.push({a:left[i-1],b:left[i],id},{a:right[i-1],b:right[i],id});
     }
-    Object.assign(data,{positions,indices,normals,uvs});data.applyToMesh(m);
-    add(robinson,m,-86,0,657.4,'cobbles');
-    lines(left,'stone',robinson,.17,.050,.083);lines(right,'stone',robinson,.17,.050,.083);
   }
   parkPath([[367.6,514.95],[367.6,525.5],[367.6,543.2],[365.3,550],[358.1,559.4]],3.65);
-  parkPath([[325.25,570.65],[333.3,570.7],[340.4,569.5],[345.5,567.9]],3.45);
-  parkPath([[385.3,567.8],[379.1,567.8],[370.4,567.3],[365.2,567.4]],3.65);
+  parkPath([[325.25,570.65],[333.3,570.7],[340.4,569.5],[347.2,567.9]],3.45);
+  parkPath([[385.3,567.8],[379.1,567.8],[370.4,567.3],[364.0,567.4]],3.65);
   parkPath([[355.4,616.35],[355.4,605.5],[355.0,591.7],[355.7,579.6],[355.7,577.1]],3.65);
-  parkPath([[355.2,594.0],[362.5,591.0],[367.1,588.6],[372.5,587.2],[376.6,579.8],[377.7,568.0]],2.55);
+  parkPath([[355.0,594.0],[362.5,591.0],[367.1,588.6],[372.5,587.2],[376.6,579.8],[377.7,567.7]],2.55);
   parkPath([[332.7,570.6],[330.5,577],[329.15,584],[328.0,590.5],[328.2,593.4]],2.48);
   parkPath([[352.4,593.4],[354.1,593.9],[355.1,594.0]],2.36);
-  parkPath([[353.0,603.5],[347.2,611.0],[337.0,611.0],[331.2,605.6],[330.9,601.3]],2.15);
-  parkPath([[367.0,548.7],[377.1,548.8],[378.7,556.0],[377.7,568.0]],2.55);
-  parkPath([[332.7,570.6],[333.0,561.3],[336.5,552.3],[344.7,550.5],[355.4,552.4],[363.8,551.5]],2.35);
+  parkPath([[355.4,605.5],[347.2,611.0],[337.0,611.0],[331.2,605.6],[330.9,601.3],[328.2,593.4]],2.15);
+  parkPath([[365.5,548.7],[377.1,548.8],[378.7,556.0],[377.7,567.7]],2.55);
+  parkPath([[332.7,570.6],[333.0,561.3],[336.5,552.3],[344.7,550.5],[355.4,552.4],[365.0,550.4]],2.35);
+
+  const parkFountainOutline=ellipse(...fountain,10.42,10.42,48);
+  const parkStageOutline=ellipse(372.45,593.1,10.15,9.1,42);
+  const parkPondOutline=ellipse(pond.u,pond.v,pond.rx+1.02,pond.rz+1.02,54);
+  const parkGreenhouseOutline=[
+    [greenhouse.u-greenhouse.w/2-.11,greenhouse.v-greenhouse.d/2-.11],
+    [greenhouse.u+greenhouse.w/2+.11,greenhouse.v-greenhouse.d/2-.11],
+    [greenhouse.u+greenhouse.w/2+.11,greenhouse.v+greenhouse.d/2+.11],
+    [greenhouse.u-greenhouse.w/2-.11,greenhouse.v+greenhouse.d/2+.11]
+  ];
+  const parkBridgeOutline=[[pondBridge.west,pond.v-pondBridge.halfWidth],[pondBridge.east,pond.v-pondBridge.halfWidth],
+    [pondBridge.east,pond.v+pondBridge.halfWidth],[pondBridge.west,pond.v+pondBridge.halfWidth]];
+  const parkPavedDestinations=[parkFountainOutline,parkStageOutline,parkPondOutline,parkGreenhouseOutline,parkBridgeOutline]
+    .map(p=>({poly:ccw(p),bb:bounds(p),id:-1}));
+  function buildParkWalks(){
+    const positions=[],indices=[],uvs=[],normals=[],occupied=[...parkPavedDestinations];
+    for(const q of parkQuads){
+      let pieces=[q.poly];
+      for(const c of occupied){
+        if(!overlaps(q.bb,c.bb))continue;
+        pieces=pieces.flatMap(p=>overlaps(bounds(p),c.bb)?subtractConvex(p,c.poly):[p]);
+        if(!pieces.length)break;
+      }
+      for(const p of pieces){
+        if(!goodPoly(p))continue;
+        const poly=ccw(p),base=positions.length/3;
+        for(const [u,v] of poly){
+          const [x,z]=toWorld(u,v);positions.push(x,.049,z);normals.push(0,1,0);uvs.push(u/2.7,v/2.7);
+        }
+        for(let i=1;i<poly.length-1;i++)indices.push(base,base+i+1,base+i);
+      }
+      occupied.push(q);
+    }
+    if(indices.length){
+      const m=new B.Mesh('joined Robinson Park paving',scene),data=new B.VertexData();
+      Object.assign(data,{positions,indices,normals,uvs});data.applyToMesh(m);
+      add(robinson,m,-86,0,657.4,'cobbles');
+    }
+  }
+  // Convex segment clipping with a curb-width margin; no trim survives inside another walk or plaza.
+  function exposedParkEdge(a,b,blockers,margin=.10){
+    let spans=[[0,1]],bb=bounds([a,b]);
+    for(const c of blockers){
+      if(!overlaps(bb,c.bb,margin))continue;
+      let lo=0,hi=1;
+      for(let i=0;i<c.poly.length;i++){
+        const p=c.poly[i],q=c.poly[(i+1)%c.poly.length],m=margin*Math.hypot(q[0]-p[0],q[1]-p[1]);
+        const f=edgeValue(a,p,q)+m,g=edgeValue(b,p,q)+m,d=g-f;
+        if(Math.abs(d)<1e-10){if(f<0){lo=1;hi=0;break;}continue;}
+        const t=-f/d;if(d>0)lo=Math.max(lo,t);else hi=Math.min(hi,t);
+        if(lo>=hi)break;
+      }
+      if(lo>=hi)continue;
+      spans=spans.flatMap(([x,y])=>hi<=x||lo>=y?[[x,y]]:[[x,Math.max(x,lo)],[Math.min(y,hi),y]].filter(([j,k])=>k-j>1e-5));
+      if(!spans.length)break;
+    }
+    const length=Math.hypot(b[0]-a[0],b[1]-a[1]),at=t=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+    return spans.filter(([x,y])=>(y-x)*length>.035).map(([x,y])=>[at(x),at(y)]);
+  }
+  buildParkWalks();
+  for(const e of parkEdges){
+    const blockers=parkPavedDestinations.concat(parkQuads.filter(q=>q.id!==e.id));
+    for(const span of exposedParkEdge(e.a,e.b,blockers))lines(span,'stone',robinson,.17,.050,.083);
+  }
+  function parkTrim(outline,blockers,width,y,height){
+    for(let i=0;i<outline.length;i++){
+      const a=outline[i],b=outline[(i+1)%outline.length];
+      for(const span of exposedParkEdge(a,b,blockers,width/2))lines(span,'stone',robinson,width,y,height);
+    }
+  }
 
   function parkFence(a,b){
     const len=Math.hypot(b[0]-a[0],b[1]-a[1]);
@@ -2049,7 +2158,7 @@ function createGotham(B, scene, origin) {
   const [fu,fv]=fountain;
   parkRing('octagonal fountain plaza inlaid stone',fu,fv,6.62,10.42,.055,'parkBrick');
   parkRing('fountain coping ring',fu,fv,6.4,6.81,.37,'ivory');
-  parkRing('outer fountain plaza trim',fu,fv,10.39,10.57,.060,'stone');
+  parkTrim(ellipse(fu,fv,10.48,10.48,48),parkQuads,.18,.060,.024);
   add(robinson,B.MeshBuilder.CreateCylinder('sculpted fountain outer base',{
     height:.352,diameter:13.44,tessellation:48
   },scene),fu,.174,fv,'stone');
@@ -2081,7 +2190,7 @@ function createGotham(B, scene, origin) {
   const pondBank=ellipse(pond.u,pond.v,pond.rx+1.02,pond.rz+1.02,54);
   surface(robinson,'reflection pond stone shoreline',pondBank,.047,'parkBrick');
   surface(robinson,'reflection pond water',ellipse(pond.u,pond.v,pond.rx,pond.rz,54),.060,'parkWater');
-  lines([...pondBank,pondBank[0]],'stone',robinson,.19,.089,.141);
+  parkTrim(pondBank,parkQuads.concat([parkPavedDestinations[4]]),.19,.089,.141);
   for(let i=0;i<30;i++){
     const a=i*2.4,u=pond.u+(pond.rx-.26)*Math.cos(a),v=pond.v+(pond.rz-.32)*Math.sin(a);
     if(Math.abs(v-pond.v)<2.4)continue;
