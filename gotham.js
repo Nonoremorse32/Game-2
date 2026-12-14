@@ -1772,7 +1772,10 @@ function createGotham(B, scene, origin) {
   finish(bridgeProps);
 
   const parkingGarage=group('Finger Avenue municipal parking garage');
-  const ceilingMaterial=materials.concrete.clone('Garage soffit with bounced light');
+  const ceilingMaterial=new B.StandardMaterial('Garage soffit with bounced light',scene);
+  ceilingMaterial.diffuseColor.copyFrom(materials.concrete.diffuseColor);
+  ceilingMaterial.diffuseTexture=materials.concrete.diffuseTexture;
+  ceilingMaterial.bumpTexture=materials.concrete.bumpTexture;
   ceilingMaterial.emissiveColor.set(.102,.098,.102);
   materials.soffit=ceilingMaterial;
   const garageObstacles=[],garageFloors=[],garageRamps=[];
