@@ -63,7 +63,7 @@ const s=new B.Scene(engine);s.clearColor=new B.Color4(.57,.72,.81,1);const cam=n
 function mat(n,c){let m=new B.StandardMaterial(n,s);m.diffuseColor=B.Color3.FromHexString(c);m.specularColor=new B.Color3(.12,.12,.12);return m}
 const testIslandRoot=new B.TransformNode('Test Island',s);
 let islandOne=null,onIslandOne=false,drivingIslandCar=false;
-const grass=mat('grass',GAME_GRASS_COLOR),wood=mat('wood','#79513c'),leaf=mat('leaf','#355f3b'),stone=mat('stone','#b1a994');let g=B.MeshBuilder.CreateGround('ground',{width:32,height:32},s);g.material=grass;g.parent=testIslandRoot;for(let i=0;i<18;i++){let a=i*2.399,r=10+i%4;let x=Math.cos(a)*r,z=Math.sin(a)*r;let t=B.MeshBuilder.CreateCylinder('trunk',{height:2.6,diameter:.32,tessellation:8},s);t.position.set(x,1.3,z);t.material=wood;t.parent=testIslandRoot;let f=B.MeshBuilder.CreateSphere('crown',{diameter:2.6,segments:8},s);f.position.set(x,3,z);f.scaling.y=1.2;f.material=leaf;f.parent=testIslandRoot}for(let i=0;i<9;i++){let p=B.MeshBuilder.CreateCylinder('path',{height:.035,diameter:1.4,tessellation:8},s);p.position.set(0,.018,i*1.5-6);p.material=stone;p.parent=testIslandRoot}
+const grass=mat('grass',GAME_GRASS_COLOR),wood=mat('wood','#79513c'),leaf=mat('leaf','#355f3b'),stone=mat('stone','#b1a994');let g=B.MeshBuilder.CreateGround('ground',{width:32,height:32},s);g.material=grass;g.parent=testIslandRoot;for(let i=0;i<18;i++){let a=i*2.399,r=10+i%4;let x=Math.cos(a)*r,z=Math.sin(a)*r;if((Math.abs(x)>8&&Math.abs(z)<3.1)||(Math.abs(z)>8&&Math.abs(x)<3.1))continue;let t=B.MeshBuilder.CreateCylinder('trunk',{height:2.6,diameter:.32,tessellation:8},s);t.position.set(x,1.3,z);t.material=wood;t.parent=testIslandRoot;let f=B.MeshBuilder.CreateSphere('crown',{diameter:2.6,segments:8},s);f.position.set(x,3,z);f.scaling.y=1.2;f.material=leaf;f.parent=testIslandRoot}for(let i=0;i<9;i++){let p=B.MeshBuilder.CreateCylinder('path',{height:.035,diameter:1.4,tessellation:8},s);p.position.set(0,.018,i*1.5-6);p.material=stone;p.parent=testIslandRoot}
 const player=new B.TransformNode('player',s),ivyRoot=new B.TransformNode('npc',s),thirdRoot=new B.TransformNode('third',s);let npc=ivyRoot;npc.position.set(2.1,0,2.4);thirdRoot.position.set(-2.1,0,2.4);thirdRoot.practicePartner=true;thirdRoot.setEnabled(false);let actors=[player,npc],visuals=[],keys={},joy={x:0,y:0},running=false;
 function placeholder(root){let parts=[];const skin=mat('skin','#dba98a'),cloth=mat('cloth','#694e80'),boots=mat('boots','#343039');function ell(n,x,y,z,dx,dy,dz,m,parent=root){let o=B.MeshBuilder.CreateSphere(n,{diameter:1,segments:12},s);o.parent=parent;o.position.set(x,y,z);o.scaling.set(dx,dy,dz);o.material=m;parts.push(o);return o}ell('head',0,1.66,0,.29,.35,.29,skin);ell('body',0,1.12,0,.43,.65,.28,cloth);let limbs=[];for(let sign of [-1,1]){let p=new B.TransformNode('leg',s);p.parent=root;p.position.set(sign*.12,.83,0);ell('leg',0,-.32,0,.17,.65,.18,cloth,p);ell('boot',0,-.69,.04,.19,.25,.3,boots,p);let a=new B.TransformNode('arm',s);a.parent=root;a.position.set(sign*.25,1.39,0);ell('arm',0,-.25,0,.13,.55,.14,skin,a);limbs.push(p,a)}return {parts,limbs,groups:[]}}
 visuals=actors.map(placeholder);
@@ -188,7 +188,7 @@ function firstLook(){return new B.Vector3(-Math.cos(cam.alpha)*Math.sin(cam.beta
 function playerVisibility(){if(firstPerson){for(const m of player.getChildMeshes())if(!hiddenPlayerMeshes.has(m)){hiddenPlayerMeshes.set(m,m.visibility);m.visibility=0}}else{for(const [m,v] of hiddenPlayerMeshes)if(!m.isDisposed())m.visibility=v;hiddenPlayerMeshes.clear()}}
 function updateGameCamera(){playerVisibility();if(firstPerson){const head=visuals[0].character?.joint('Head');const eye=player.position.add(new B.Vector3(0,1.60,0));if(head){const hp=jointPoint(head);eye.y=B.Scalar.Clamp(hp.y+.10,player.position.y+.60,player.position.y+1.75)}const look=firstLook();cam.target.copyFrom(eye.add(look.scale(.09)));cam.radius=.09}else{const distanceToGate=onIslandOne?islandOne.origin-59.5-player.position.x:0;const forecourt=onIslandOne?B.Scalar.Clamp(distanceToGate/11,0,1):0;const garage=onIslandOne&&islandOne.inGarage(player.position.x-islandOne.origin,player.position.z);const lookHeight=garage?1.0:1+2.3*forecourt;if(onIslandOne)cam.fov=.65+.33*forecourt;cam.target.copyFrom(B.Vector3.Lerp(cam.target,player.position.add(new B.Vector3(0,lookHeight,0)),.12))}}
 function setCameraMode(on){if(on===firstPerson)return;firstPerson=on;if(on){thirdCamera={alpha:cam.alpha,beta:cam.beta,radius:cam.radius};cam.alpha=-Math.PI/2-player.rotation.y;cam.beta=Math.PI/2;cam.lowerRadiusLimit=.09;cam.upperRadiusLimit=.09;cam.radius=.09;cam.fov=.8;cam.minZ=.015;cam.lowerBetaLimit=.28;cam.upperBetaLimit=2.85}else{cam.fov=.60;cam.lowerRadiusLimit=onIslandOne?.82:4;cam.upperRadiusLimit=12;cam.radius=thirdCamera.radius;cam.alpha=thirdCamera.alpha;cam.beta=thirdCamera.beta;cam.lowerBetaLimit=.35;cam.upperBetaLimit=1.54;cam.minZ=.1}cam.inertialAlphaOffset=cam.inertialBetaOffset=cam.inertialRadiusOffset=0;reticle.style.display=on?'block':'none';document.getElementById('camera-toggle').textContent='Camera: '+(on?'First person':'Third person');try{localStorage.setItem('game2-camera',on?'first':'third')}catch{}updateGameCamera()}
-function setPaused(on){paused=on;pauseOverlay.hidden=!on;pauseOverlay.style.display=on?'flex':'none';joy.x=joy.y=0;knob.style.transform='';running=false;keys={};if(on){cam.detachControl();waterSound?.suspend().catch(()=>{})}else{if(!drivingIslandCar)cam.attachControl(canvas,true);waterSound?.resume().catch(()=>{})}}
+function setPaused(on){paused=on;pauseOverlay.hidden=!on;pauseOverlay.style.display=on?'flex':'none';joy.x=joy.y=0;knob.style.transform='';running=false;keys={};if(on){cam.detachControl();window.batmobileCameraPause?.(true);waterSound?.suspend().catch(()=>{})}else{if(!drivingIslandCar)cam.attachControl(canvas,true);window.batmobileCameraPause?.(false);waterSound?.resume().catch(()=>{})}}
 menuButton.onclick=()=>setPaused(!paused);document.getElementById('resume-game').onclick=()=>setPaused(false);document.getElementById('camera-toggle').onclick=()=>{setCameraMode(!firstPerson);s.render(true,true)};document.getElementById('refresh-game').onclick=()=>{const url=new URL(location.href);url.searchParams.delete('build');url.searchParams.set('refresh',Date.now().toString());location.replace(url.href)};
 addEventListener('keydown',e=>{if(e.code==='Escape'&&!e.repeat){e.preventDefault();setPaused(!paused)}});
 try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{}
@@ -1141,19 +1141,22 @@ for(const [x,z,yaw] of [[0,-14,0],[0,14,Math.PI],[-14,0,Math.PI/2],[14,0,-Math.P
   gate.position.set(x,0,z);
   gate.rotation.y=yaw;
   for(const side of [-1,1]){
-    const p=B.MeshBuilder.CreateBox('crossing post',{width:.32,height:2.3,depth:.44},s);
+    const p=B.MeshBuilder.CreateBox('crossing post',{width:.32,height:3.5,depth:.44},s);
     p.parent=gate;
-    p.position.set(side*1.5,1.15,0);
+    p.position.set(side*3.0,1.75,0);
     p.material=testGateStone;
     const lamp=B.MeshBuilder.CreateSphere('crossing lamp',{diameter:.33,segments:6},s);
     lamp.parent=gate;
-    lamp.position.set(side*1.5,2.32,0);
+    lamp.position.set(side*3.0,3.52,0);
     lamp.material=testGateMaterial;
   }
-  const header=B.MeshBuilder.CreateBox('crossing sign ledge',{width:3.25,height:.61,depth:.31},s);
-  header.parent=gate;header.position.y=2.207;header.material=testGateStone;
+  const lane=B.MeshBuilder.CreateBox('wide vehicle crossing paved approach',{width:5.65,height:.035,depth:6},s);
+  lane.parent=gate;lane.position.set(0,.012,1);lane.material=mat('crossing asphalt','#43464e');
+  for(const side of [-1,1]){const stripe=B.MeshBuilder.CreateBox('crossing lane edge',{width:.08,height:.012,depth:5.7},s);stripe.parent=gate;stripe.position.set(side*2.71,.037,1);stripe.material=testGateMaterial;}
+  const header=B.MeshBuilder.CreateBox('crossing sign ledge',{width:6.32,height:.61,depth:.31},s);
+  header.parent=gate;header.position.y=3.407;header.material=testGateStone;
   const sign=citySignFace(B,s,'ISLAND 1',2.52,.47,'#ffda8c','wayfinding');
-  sign.parent=gate;sign.position.set(0,2.207,.162);sign.rotation.y=Math.PI;
+  sign.parent=gate;sign.position.set(0,3.407,.162);sign.rotation.y=Math.PI;
 }
 
 function changeIsland(side={axis:'z',sign:1},startInCity=false){
@@ -1179,7 +1182,7 @@ function changeIsland(side={axis:'z',sign:1},startInCity=false){
     player.rotation.y=from.axis==='x'?-from.sign*Math.PI/2:from.sign>0?Math.PI:0;
   }
   testIslandRoot.setEnabled(!onIslandOne);
-  if(window.testBatmobileGlow)window.testBatmobileGlow.isEnabled=!onIslandOne;
+  window.syncBatmobileIsland?.();
   islandOne.setActive(onIslandOne);
   // Both islands stay separated in world space. Test actors and activities resume on return.
   s.clearColor=onIslandOne?new B.Color4(.20,.27,.40,1):new B.Color4(.57,.72,.81,1);
@@ -1277,7 +1280,9 @@ function stepIsland(dt,gp,x,y,movePlayer){
     const locker=i.nearbyLocker(px,pz);
     const station=i.nearbyStation(px,pz);
     const city=i.cityAction(px,pz);
-    if(city){
+    if(window.testBatmobileActionAvailable?.()){
+      window.testBatmobilePrompt?.(gp,true);
+    }else if(city){
       updateIslandAction(city.title,()=>{
         if(paused)return;
         const result=city.run();
@@ -1357,7 +1362,7 @@ function walkPlayer(gp,dt,x,y){
     sprinting?6.4:3.1,dt,sprinting);
 }
 engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;if(bathroomActive){stepBathroom(performance.now(),Math.min(.05,frameSeconds));return;}trackRenderTime(frameSeconds);let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);const pausePressed=!!gp?.buttons[8]?.pressed;if(pausePressed&&!pauseHeld)setPaused(!paused);pauseHeld=pausePressed;if(paused||directory.open)return;bathroomButton.disabled=!bathroomAvailable();let dt=Math.min(.05,frameSeconds);time+=dt;
-if(!onIslandOne&&window.stepTestBatmobile?.(dt,gp)){s.render();return;}
+if(window.stepTestBatmobile?.(dt,gp)){s.render();return;}
 if(onIslandOne){
   if(gp&&!drivingIslandCar){
     cam.alpha-=(Math.abs(gp.axes[2])>.15?gp.axes[2]:0)*2.5*dt;
@@ -1576,18 +1581,18 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
 })();
 </script><script>
 
-/* Test Island Batmobile .262: individually traced windshield and side-window geometry. */
+/* Batmobile .263: sculpt refinement, free orbit and persistent inter-island driving. */
 (function(){
  const size=.89,halfX=2.5*size,halfZ=1.14*size;
  const vehicle=new B.TransformNode('Test Island Batmobile',s);
- vehicle.parent=testIslandRoot;vehicle.position.set(4.6,.018,-3.7);vehicle.scaling.setAll(size);
- let ready=false,driving=false,speed=0,steering=0,spin=0,held=false,oldCamera=null;
+ vehicle.position.set(4.6,.018,-3.7);vehicle.scaling.setAll(size);
+ let ready=false,driving=false,speed=0,steering=0,spin=0,held=false,oldCamera=null,carOnIsland=false,transferCooldown=0;
  const wheels=[],clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
  const local=(x,z,cx=vehicle.position.x,cz=vehicle.position.z,yaw=vehicle.rotation.y)=>{
    const dx=x-cx,dz=z-cz,c=Math.cos(yaw),t=Math.sin(yaw);return [dx*c-dz*t,dx*t+dz*c];
  };
  window.testBatmobileBlocked=(x,z,pad=.27)=>{
-   if(!ready)return false;const [a,b]=local(x,z);return Math.abs(a)<halfX+pad&&Math.abs(b)<halfZ+pad;
+   if(!ready||carOnIsland!==onIslandOne)return false;const [a,b]=local(x,z);return Math.abs(a)<halfX+pad&&Math.abs(b)<halfZ+pad;
  };
  window.testBatmobileResolve=(x,z,oldX,oldZ)=>{
    if(!window.testBatmobileBlocked(x,z))return{x,z};
@@ -1603,17 +1608,27 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    const dv=new DataView(bytes),len=dv.getUint32(12,true);
    const json=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,len)));
    const offset=28+len;
-   const source=new Float32Array(bytes,offset+json.bufferViews[0].byteOffset,9921*3);
+   const source=new Float32Array(new Float32Array(bytes,offset+json.bufferViews[0].byteOffset,9921*3));
    const normals=new Float32Array(bytes,offset+json.bufferViews[1].byteOffset,9921*3);
+   // Restore a little sculpted volume to the hood shoulders and rear fin tips.
+   // Smooth localized physical vertex displacements leave cockpit and tire surfaces unchanged.
+   const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);};
+   for(let k=0;k<source.length;k+=3){
+     const x=source[k],y=source[k+1],z=source[k+2],az=Math.abs(z);
+     const hood=smooth(.66,1.02,-x)*smooth(.90,1.12,y)*(1-smooth(1.30,1.48,y))*(1-smooth(.62,.92,az));
+     const fin=smooth(.84,1.26,x)*smooth(1.47,1.93,y)*smooth(.32,.70,az);
+     source[k+1]+=hood*.035+fin*.065;
+     source[k+2]+=Math.sign(z)*fin*.024;
+   }
    const mats=[paint('uniform satin graphite body','#292b32',.19),paint('matching satin graphite armor','#292b32',.19),
      paint('rubber tires','#16181b',.025),paint('dark machined alloy','#343840',.24),
      paint('brushed steel bat insignia','#858991',.27),paint('smoked teal window glass','#163a49',.33),
      paint('recessed cyan optical elements','#39cde1',.08),paint('dark ventilation recesses','#202229',.055)];
-   mats[5].alpha=.76;mats[5].transparencyMode=B.Material.MATERIAL_ALPHABLEND;
+   mats[5].alpha=.80;mats[5].transparencyMode=B.Material.MATERIAL_ALPHABLEND;
    mats[5].needDepthPrePass=true;mats[5].emissiveColor=new B.Color3(0,0,0);
-   mats[6].emissiveColor=new B.Color3(.025,.36,.47);
+   mats[6].emissiveColor=new B.Color3(.022,.31,.42);
    const glow=new B.GlowLayer('Batmobile restrained cyan halo',s,{mainTextureRatio:.5,blurKernelSize:8});
-   glow.intensity=.14;glow.isEnabled=!onIslandOne;window.testBatmobileGlow=glow;
+   glow.intensity=.14;glow.isEnabled=carOnIsland===onIslandOne;window.testBatmobileGlow=glow;
    const buckets=new Map(),staticFaces=[];
    for(const x of [-1.2,1.445])for(const side of [-1,1]){
      const pivot=new B.TransformNode('Batmobile steering knuckle',s);pivot.parent=vehicle;pivot.position.set(x,.515,side*.91);
@@ -1637,7 +1652,7 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    // Cut the actual triangles at each aperture edge; never recolor a whole triangle based on its center.
    // Coordinates are in the existing five-meter source model, before the .89 scale.
    const sideOpening=[[-.382,1.145],[-.135,1.425],[.505,1.495],[.565,1.353],[.465,1.270],[.02,1.201]];
-   const windshieldHalf=[[-.588,0],[-.495,.397],[-.255,.397],[-.325,0]];
+   const windshieldHalf=[[-.613,0],[-.512,.440],[-.245,.425],[-.306,0]];
    function openingPlanes(poly,axes,side=1){
      const a=poly.reduce((sum,p,i)=>{const q=poly[(i+1)%poly.length];return sum+p[0]*q[1]-p[1]*q[0];},0);
      const orient=a>=0?1:-1;
@@ -1646,7 +1661,7 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    const windowRegions=[];
    for(const side of [-1,1]){
      windowRegions.push({name:'windshield',planes:[...openingPlanes(windshieldHalf,[0,2],side),
-       p=>p[2]*side,p=>p[1]-1.125,p=>1.515-p[1]],facing:n=>n[0]<-.23&&n[1]>.13});
+       p=>p[2]*side,p=>p[1]-1.13,p=>1.515-p[1]],facing:n=>n[0]<-.19&&n[1]>.12});
      windowRegions.push({name:'side',planes:[...openingPlanes(sideOpening,[0,1]),
        p=>p[2]*side-.475],facing:n=>n[2]*side>.34});
    }
@@ -1736,7 +1751,7 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
        addFace(group,m,tri);
      }
    }
-   console.info('Batmobile .262 traced glass surface areas',windowStats);
+   console.info('Batmobile .263 traced glass surface areas',windowStats);
    for(const q of buckets.values()){
      const mesh=new B.Mesh(q.group<0?'Batmobile sculpt body panel':'Batmobile original rotating wheel surface',s);
      const data=new B.VertexData();Object.assign(data,{positions:q.p,normals:q.n,indices:q.ix});data.applyToMesh(mesh);
@@ -1848,14 +1863,20 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
      seat('seat headrest',.43,1.43,side*.33,.13,.15,.23);
    }
    seat('dashboard',-.43,1.13,0,.24,.16,1.12);
-   vehicle.computeWorldMatrix(true);ready=true;
-   console.info('Batmobile .262 ready; four wheel face counts',wheels.map(w=>w.count));
+   vehicle.computeWorldMatrix(true);ready=true;window.syncBatmobileIsland();
+   console.info('Batmobile .263 ready; four wheel face counts',wheels.map(w=>w.count));
  }
+ window.syncBatmobileIsland=()=>{
+   const visible=carOnIsland===onIslandOne;
+   vehicle.setEnabled(visible);
+   if(window.testBatmobileGlow)window.testBatmobileGlow.isEnabled=visible;
+ };
  function legal(x,z,yaw){
+   if(carOnIsland)return islandOne.canDrive(x-islandOne.origin,z,yaw-Math.PI/2,vehicle.position.y,halfZ,halfX,true);
    const c=Math.cos(yaw),t=Math.sin(yaw);
    for(const a of [-halfX,0,halfX])for(const b of [-halfZ,halfZ]){
      const px=x+a*c+b*t,pz=z-a*t+b*c;
-     if(Math.abs(px)>13.5||Math.abs(pz)>13.5)return false;
+     if(Math.abs(px)>13.5||Math.abs(pz)>13.5){const gate=(Math.abs(px)<=16.2&&Math.abs(pz)<2.80)||(Math.abs(pz)<=16.2&&Math.abs(px)<2.80);if(!gate)return false;}
      for(const tree of obstacles)if(Math.hypot(px-tree.x,pz-tree.z)<.46)return false;
    }
    const collides=(px,pz,r)=>{const [a,b]=local(px,pz,x,z,yaw);return Math.abs(a)<halfX+r&&Math.abs(b)<halfZ+r;};
@@ -1863,20 +1884,38 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    for(const actor of actors)if(actor!==player&&actor.isEnabled()&&collides(actor.position.x,actor.position.z,.38))return false;
    return true;
  }
- const chase=new B.ArcRotateCamera('Test Island Batmobile chase camera',0,1.18,7.3,B.Vector3.Zero(),s);chase.fov=.70;chase.maxZ=100;
- function camera(){
-   const desired=-vehicle.rotation.y;let delta=Math.atan2(Math.sin(desired-chase.alpha),Math.cos(desired-chase.alpha));
-   chase.alpha+=delta*.17;
+ const chase=new B.ArcRotateCamera('Batmobile free orbit camera',0,1.18,7.3,B.Vector3.Zero(),s);
+ chase.fov=.70;chase.maxZ=840;chase.lowerBetaLimit=.32;chase.upperBetaLimit=1.52;chase.lowerRadiusLimit=3.1;chase.upperRadiusLimit=13;
+ chase.panningSensibility=0;chase.angularSensibilityX=760;chase.angularSensibilityY=850;
+ function camera(dt=0,gp=null){
+   const dead=x=>Math.abs(x||0)>.15?x:0;
+   if(gp){chase.alpha-=dead(gp.axes[2])*2.4*dt;chase.beta=clamp(chase.beta+dead(gp.axes[3])*1.7*dt,.32,1.52);}
    chase.target.copyFrom(vehicle.position.add(new B.Vector3(0,.83,0)));
  }
+ window.batmobileCameraPause=on=>{if(!driving)return;if(on)chase.detachControl();else chase.attachControl(canvas,true);};
+ function crossIsland(toCity,side={axis:'x',sign:1}){
+   changeIsland(side);
+   carOnIsland=toCity;
+   if(toCity){
+     const x=-72.5,z=-10.4;
+     vehicle.position.set(islandOne.origin+x,islandOne.floorHeight(x,z),z);
+     vehicle.rotation.y=Math.PI;
+   }else{
+     vehicle.position.set(side.axis==='x'?side.sign*10.7:0,.018,side.axis==='z'?side.sign*10.7:0);
+     vehicle.rotation.y=side.axis==='x'?(side.sign>0?0:Math.PI):(side.sign>0?-Math.PI/2:Math.PI/2);
+   }
+   transferCooldown=2;speed=0;steering=0;
+   player.position.copyFrom(vehicle.position);window.syncBatmobileIsland();
+   chase.alpha=-vehicle.rotation.y;camera();s.activeCamera=chase;
+ }
  function enter(){
-   if(!ready||driving||paused||onIslandOne||jumpTime||bathroomActive)return;
+   if(!ready||driving||paused||carOnIsland!==onIslandOne||jumpTime||bathroomActive)return;
    if(Math.hypot(player.position.x-vehicle.position.x,player.position.z-vehicle.position.z)>3.5)return;
    oldCamera={alpha:cam.alpha,beta:cam.beta,radius:cam.radius};
    driving=true;drivingIslandCar=true;speed=0;steering=0;player.gaitSpeed=0;player.setEnabled(false);
    dancing=false;jumpTime=0;dragging=false;
    document.body.classList.add('island-driving','test-batmobile-driving');cam.detachControl();
-   chase.alpha=-vehicle.rotation.y;s.activeCamera=chase;camera();
+   chase.alpha=-vehicle.rotation.y;s.activeCamera=chase;chase.attachControl(canvas,true);camera();
    updateIslandAction('Exit Batmobile',exit,'Use the joystick to drive');
  }
  function exit(){
@@ -1884,41 +1923,57 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    const c=Math.cos(vehicle.rotation.y),t=Math.sin(vehicle.rotation.y);let spot=null;
    for(const [a,b] of [[0,halfZ+.64],[0,-halfZ-.64],[halfX+.65,0],[-halfX-.65,0]]){
      const x=vehicle.position.x+a*c+b*t,z=vehicle.position.z-a*t+b*c;
-     if(Math.abs(x)>13.8||Math.abs(z)>13.8||obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<.65)||
+     if(carOnIsland){
+       const lx=x-islandOne.origin;
+       if(islandOne.leavesForTestIsland(lx,z)||!islandOne.canWalk(lx,z,.29,true,vehicle.position.y))continue;
+     }else if(Math.abs(x)>13.8||Math.abs(z)>13.8||obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<.65)||
        actors.some(o=>o!==player&&o.isEnabled()&&Math.hypot(x-o.position.x,z-o.position.z)<.70))continue;
      spot=[x,z];break;
    }
    if(!spot)return;
-   driving=false;drivingIslandCar=false;speed=0;player.position.set(spot[0],0,spot[1]);player.rotation.y=vehicle.rotation.y-Math.PI/2;
+   driving=false;drivingIslandCar=false;speed=0;chase.detachControl();player.position.set(spot[0],carOnIsland?islandOne.floorHeight(spot[0]-islandOne.origin,spot[1],vehicle.position.y):0,spot[1]);player.rotation.y=vehicle.rotation.y-Math.PI/2;
    player.setEnabled(true);document.body.classList.remove('island-driving','test-batmobile-driving');
-   if(oldCamera){cam.alpha=oldCamera.alpha;cam.beta=oldCamera.beta;cam.radius=oldCamera.radius;}
+   if(oldCamera){cam.alpha=oldCamera.alpha;cam.beta=oldCamera.beta;cam.radius=carOnIsland?10.8:Math.max(4,oldCamera.radius);}
    cam.target.copyFrom(player.position.add(new B.Vector3(0,1,0)));s.activeCamera=cam;cam.attachControl(canvas,true);
    updateIslandAction('',null);
  }
- window.testBatmobileActionAvailable=()=>ready&&!onIslandOne&&(driving||Math.hypot(player.position.x-vehicle.position.x,player.position.z-vehicle.position.z)<3.4);
- window.testBatmobilePrompt=gp=>{
+ window.testBatmobileActionAvailable=()=>ready&&carOnIsland===onIslandOne&&(driving||Math.hypot(player.position.x-vehicle.position.x,player.position.z-vehicle.position.z)<3.4&&Math.abs(player.position.y-vehicle.position.y)<1.5);
+ window.testBatmobilePrompt=(gp,fromIsland=false)=>{
    const down=!!gp?.buttons[10]?.pressed;
    if(window.testBatmobileActionAvailable()){
      updateIslandAction('Drive Batmobile',enter,'R or left-stick click');
-     if(down&&!held)enter();
+     if(!fromIsland&&down&&!held)enter();
    }
    held=down;
  };
  window.stepTestBatmobile=(dt,gp)=>{
    if(!driving)return false;
    const input=playerInput(gp),throttle=clamp(-input.y,-1,1),turn=clamp(input.x,-1,1);
-   const target=throttle>=0?throttle*7.0:throttle*3.2;
+   transferCooldown=Math.max(0,transferCooldown-dt);
+   const target=throttle>=0?throttle*(carOnIsland?10.0:7.0):throttle*3.2;
    speed+=(target-speed)*Math.min(1,dt*(Math.abs(throttle)>.05?2.5:5.5));
    steering+=(turn*.42-steering)*Math.min(1,dt*7);
    const yaw=vehicle.rotation.y+Math.tan(steering)*speed/2.30*dt;
    const x=vehicle.position.x-Math.cos(yaw)*speed*dt,z=vehicle.position.z+Math.sin(yaw)*speed*dt;
    let traveled=0;
-   if(legal(x,z,yaw)){traveled=speed*dt;vehicle.position.x=x;vehicle.position.z=z;vehicle.rotation.y=yaw;}
-   else speed=0;
+   if(!carOnIsland&&transferCooldown===0){
+     const axis=Math.abs(x)>Math.abs(z)?'x':'z',long=axis==='x'?x:z,lateral=axis==='x'?z:x;
+     if(Math.abs(long)>13.8&&Math.abs(lateral)<1.55){crossIsland(true,{axis,sign:Math.sign(long)});return true;}
+   }
+   // The designated Test Island return lane sits on the south side of the west approach,
+   // separate from the central Gotham causeway.
+   if(carOnIsland&&transferCooldown===0&&x-islandOne.origin<-73.8&&x-islandOne.origin>-78.2&&Math.abs(z+16.0)<2.55&&x<vehicle.position.x){
+     crossIsland(false,crossingSide||{axis:'x',sign:1});return true;
+   }
+   if(legal(x,z,yaw)){
+     traveled=speed*dt;vehicle.position.x=x;vehicle.position.z=z;vehicle.rotation.y=yaw;
+     if(carOnIsland)vehicle.position.y=islandOne.floorHeight(x-islandOne.origin,z,vehicle.position.y);
+   }else speed=0;
    spin+=traveled/(.515*size);
    for(const w of wheels){w.roll.rotation.z=spin;w.pivot.rotation.y=w.front?steering:0;}
-   player.position.copyFrom(vehicle.position);camera();
-   updateIslandAction('Exit Batmobile',exit,Math.abs(speed)>.55?'Release joystick to stop':'Joystick / WASD · R to exit');
+   player.position.copyFrom(vehicle.position);camera(dt,gp);
+   if(carOnIsland){const district=islandOne.step(dt,vehicle.position.x-islandOne.origin,vehicle.position.z,true,true,vehicle.position.y);islandLocation.textContent=district||'Island 1 · The Gates';}
+   updateIslandAction('Exit Batmobile',exit,Math.abs(speed)>.55?'Drag screen or right stick to look around':'Joystick to drive · R to exit');
    const down=!!gp?.buttons[10]?.pressed;
    if(down&&!held)exit();held=down;
    return true;
@@ -1936,6 +1991,6 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    cam.alpha=Math.PI/2;cam.radius=7.4;cam.beta=1.30;cam.target.copyFrom(player.position.add(new B.Vector3(0,1,0)));
    islandLocation.textContent='Test Island';
  }
- install().catch(e=>console.error('Batmobile .262 setup failed',e));
+ install().catch(e=>console.error('Batmobile .263 setup failed',e));
 })();
 </script></body></html>

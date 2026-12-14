@@ -1131,7 +1131,11 @@ function createIslandOne(B, scene) {
   }
   for (const x of [-45,43]) for (const z of [-32,32]) lantern(x,z);
   finishBatch();
-  namedSign('west crossing','TEST ISLAND',3.9,.56,-76.5,1.95,avenue+6,-Math.PI/2,true);
+  namedSign('west crossing','TEST ISLAND',5.2,.65,-76.5,2.9,-16,-Math.PI/2,true);
+  // Separate return bay at the western entrance; leave the Gotham causeway unobstructed.
+  box('Test Island vehicle return lane',-73.7,.008,-16,7.4,.025,5.1,'asphalt');
+  for(const side of [-1,1])box('return lane brass edge',-73.7,.035,-16+side*2.48,7.4,.012,.09,'gold');
+  for(let n=0;n<3;n++)box('return lane center marking',-72.4-n*1.45,.037,-16, .74,.012,.075,'cream');
   finishBatch();
 
   const car = { node: new B.TransformNode('Wayne runabout', scene), x: -70.25, y: 0, z: avenue+4.4, yaw: Math.PI/2, speed: 0, condition: 100 };
@@ -1206,6 +1210,7 @@ function createIslandOne(B, scene) {
     if(inGotham(x,z) && !gotham.playerCanWalk(x,z,radius,y))return false;
     if(!inGotham(x,z) && walls.some(w=>!w.driveOnly && solidWall(w) &&
       Math.hypot(Math.max(0, Math.abs(x-w.x)-w.w), Math.max(0, Math.abs(z-w.z)-w.d)) < radius)) return false;
+    if(includeCar&&!gotham.underground&&window.testBatmobileBlocked?.(origin+x,z,radius))return false;
     if (!includeCar || gotham.underground || Math.abs(y-car.y)>1.4) return true;
     const dx = x-car.x, dz = z-car.z, cos = Math.cos(car.yaw), sin = Math.sin(car.yaw);
     return Math.hypot(Math.max(0, Math.abs(dx*cos-dz*sin)-carWidth/2),
@@ -1218,12 +1223,13 @@ function createIslandOne(B, scene) {
       return dock.height*(dock.rampEnd-x)/(dock.rampEnd-dock.east);
     return 0;
   }
-  function canDrive(x, z, yaw, y=0) {
+  function canDrive(x, z, yaw, y=0, hw=1.075, hd=carLength/2, external=false) {
     const cos = Math.cos(yaw), sin = Math.sin(yaw), c = Math.abs(cos), s = Math.abs(sin);
-    const hw = 1.075, hd = carLength/2;
+    if(external&&Math.abs(y-car.y)<1.4&&Math.hypot(x-car.x,z-car.z)<Math.min(hw+hd,3.2))return false;
     if((x < -72.5 && gotham.isBridge(x,z)) || x < -78)return gotham.carCanDrive(x,z,yaw,hw,hd,y);
     const xReach = hw*c+hd*s, zReach = hw*s+hd*c;
-    if (Math.abs(x)+xReach >= bounds.x-1 || Math.abs(z)+zReach >= bounds.z-1) return false;
+    const returnLane=external&&x<-70&&x>-77.8&&Math.abs(z+16)<2.55;
+    if ((!returnLane&&Math.abs(x)+xReach >= bounds.x-1) || Math.abs(z)+zReach >= bounds.z-1) return false;
     return !walls.some(w => {
       if (!solidWall(w)) return false;
       const dx = w.x-x, dz = w.z-z;
