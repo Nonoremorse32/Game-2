@@ -618,13 +618,20 @@ function moveOnGround(root, dx, dz) {
   if (onIslandOne && root === player) {
     const x = previousX - islandOne.origin, z = previousZ;
     const legal = (nextX, nextZ) => islandOne.canWalk(nextX, nextZ);
-    if (legal(x+dx,z+dz)) {
-      root.position.x += dx;
-      root.position.z += dz;
-    } else {
-      if (legal(x+dx,z)) root.position.x += dx;
-      if (legal(root.position.x-islandOne.origin,z+dz)) root.position.z += dz;
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / .14));
+    const stepX = dx / steps, stepZ = dz / steps;
+    let nextX = x, nextZ = z;
+    for (let n = 0; n < steps; n++) {
+      if (legal(nextX + stepX, nextZ + stepZ)) {
+        nextX += stepX;
+        nextZ += stepZ;
+      } else {
+        if (legal(nextX + stepX, nextZ)) nextX += stepX;
+        if (legal(nextX, nextZ + stepZ)) nextZ += stepZ;
+      }
     }
+    root.position.x = islandOne.origin + nextX;
+    root.position.z = nextZ;
     root.position.y = islandOne.floorHeight(root.position.x-islandOne.origin,root.position.z);
     return Math.hypot(root.position.x-previousX,root.position.z-previousZ);
   }
@@ -648,7 +655,7 @@ function moveOnGround(root, dx, dz) {
   return Math.hypot(x - previousX, z - previousZ);
 }
 
-function walk(root, visual, dx, dz, speed, dt) {
+function walk(root, visual, dx, dz, speed, dt, sprinting = speed > 2) {
   const distance = Math.hypot(dx, dz);
   let state = 'idle', cadence = 1;
   const smoothHarley = root===thirdRoot;
@@ -674,7 +681,8 @@ function walk(root, visual, dx, dz, speed, dt) {
   } else if (root === player && jumpTime) {
     const duration = .78;
     jumpTime += dt;
-    moveOnGround(root, dx * dt * speed, dz * dt * speed);
+    const stride = dt * speed / Math.max(1, distance);
+    moveOnGround(root, dx * stride, dz * stride);
     if (distance > .10) face(root, dx, dz, dt);
     if (jumpTime < duration) {
       const fraction = jumpTime / duration;
@@ -699,9 +707,9 @@ function walk(root, visual, dx, dz, speed, dt) {
       const step = root.gaitSpeed * dt * Math.max(.25, Math.cos(delta));
       const moved = moveOnGround(root, Math.sin(root.rotation.y)*step, Math.cos(root.rotation.y)*step);
       if (moved > dt*(smoothHarley?.018:.035)) {
-        state = speed > 2 ? 'run' : 'walk';
+        state = sprinting ? 'run' : 'walk';
         const clipSpeed = state === 'run' ? 2.45 : (visual.character?.walkSpeed ?? 1.17);
-        cadence = B.Scalar.Clamp(moved / Math.max(.0001,dt) / clipSpeed, .35, 2.0);
+        cadence = B.Scalar.Clamp(moved / Math.max(.0001,dt) / clipSpeed, .35, root === player ? 2.6 : 2.0);
       }
     }
   }

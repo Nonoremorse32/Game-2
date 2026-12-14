@@ -1194,6 +1194,8 @@ function changeIsland(side){
   s.fogEnd=192;
   s.fogColor.set(.36,.40,.49);
   light.intensity=onIslandOne?.85:.9;
+  sun.diffuse.set(1,1,1);
+  sun.direction.set(-.6,-1,.5);
   sun.intensity=onIslandOne?1.0:1.1;
   cam.maxZ=onIslandOne?410:100;
   jumpTime=0;
@@ -1253,7 +1255,7 @@ function stopIslandDrive(){
 
 const islandCarCamera=new B.ArcRotateCamera('runabout camera',-Math.PI/2,1.12,8.5,B.Vector3.Zero(),s);
 islandCarCamera.fov=.72;
-islandCarCamera.maxZ=410;
+islandCarCamera.maxZ=840;
 let carCameraYaw=0;
 function stepIsland(dt,gp,x,y,movePlayer){
   const i=islandOne,car=i.car;
@@ -1329,8 +1331,15 @@ function stepIsland(dt,gp,x,y,movePlayer){
   const district=i.step(dt,xLocal,player.position.z,!firstPerson||drivingIslandCar,drivingIslandCar);
   islandLocation.textContent=district==='The Gates'?'Island 1 · The Gates':district;
   const wide=i.inGotham(xLocal,player.position.z);
-  s.fogStart=wide?67:44;
-  s.fogEnd=wide?320:192;
+  const cave=district==='Batcave';
+  s.fogStart=wide&&!cave?103:44;
+  s.fogEnd=wide&&!cave?530:192;
+  s.fogColor.set(wide&&!cave?.48:.36,wide&&!cave?.39:.40,wide&&!cave?.42:.49);
+  s.clearColor.set(wide&&!cave?.33:.20,wide&&!cave?.36:.27,wide&&!cave?.48:.40,1);
+  light.intensity=wide&&!cave?.81:.85;
+  sun.intensity=wide&&!cave?1.27:1.0;
+  sun.diffuse.set(1,wide&&!cave?.83:1,wide&&!cave?.74:1);
+  sun.direction.set(wide&&!cave?-.61:-.6,wide&&!cave?-.54:-1,.50);
 }
 
 function playerInput(gp){
@@ -1345,8 +1354,9 @@ function walkPlayer(gp,dt,x,y){
   forward.y=0;
   forward.normalize();
   const right=B.Vector3.Cross(B.Vector3.Up(),forward);
+  const sprinting=running||keys.shift||gp?.buttons[0]?.pressed;
   walk(player,visuals[0],right.x*x-forward.x*y,right.z*x-forward.z*y,
-    running||keys.shift||gp?.buttons[0]?.pressed?3.2:1.55,dt);
+    sprinting?6.4:3.1,dt,sprinting);
 }
 engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;if(bathroomActive){stepBathroom(performance.now(),Math.min(.05,frameSeconds));return;}trackRenderTime(frameSeconds);let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);const pausePressed=!!gp?.buttons[8]?.pressed;if(pausePressed&&!pauseHeld)setPaused(!paused);pauseHeld=pausePressed;if(paused||directory.open)return;bathroomButton.disabled=!bathroomAvailable();let dt=Math.min(.05,frameSeconds);time+=dt;
 if(onIslandOne){
