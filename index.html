@@ -1354,7 +1354,7 @@ function walkPlayer(gp,dt,x,y){
   forward.y=0;
   forward.normalize();
   const right=B.Vector3.Cross(B.Vector3.Up(),forward);
-  const sprinting=running||keys.shift||gp?.buttons[0]?.pressed;
+  const sprinting=Boolean(running||keys.shift||gp?.buttons[0]?.pressed);
   walk(player,visuals[0],right.x*x-forward.x*y,right.z*x-forward.z*y,
     sprinting?6.4:3.1,dt,sprinting);
 }
