@@ -370,7 +370,12 @@ function createIslandOne(B, scene) {
       const swell=1+.045*Math.sin(5*angle)+.023*Math.cos(13*angle);
       const scale=swell*(level?1.023:1);
       const c=Math.cos(angle), t=Math.sin(angle);
-      points.push([Math.sign(c)*Math.abs(c)**.43*edgeX*scale,y-level*drop,Math.sign(t)*Math.abs(t)**.43*edgeZ*scale]);
+      let x=Math.sign(c)*Math.abs(c)**.43*edgeX*scale;
+      let z=Math.sign(t)*Math.abs(t)**.43*edgeZ*scale;
+      // Where the quay meets the island, terminate fill behind the masonry face.
+      if(z>64.6 && Math.abs(x)<63.4)z=64.6;
+      if(x>77.3 && Math.abs(z)<54.5)x=77.3;
+      points.push([x,y-level*drop,z]);
     }
     for(let i=0;i<count;i++){
       const a=i+1,b=(i+1)%count+1;
@@ -396,35 +401,34 @@ function createIslandOne(B, scene) {
     for(let i=0;i<count;i++){
       const t=-span/2+(i+.5)*gap;
       const p=(inland)=>east?[inland,t]:[t,inland];
-      const high=east?75.8:62.9, low=east?80.3:67.4;
+      const high=east?77.77:64.91, low=high+4.25;
       for(const [depth,y,h,thickness,material] of [
-        [high,-.38,1.18,1.16,'stone'],[high+.36,.202,.23,1.38,'stoneFace'],
-        [high+2.0,-1.23,1.20,1.75,'stoneFace'],[low,-1.97,1.26,2.2,'cliff'],
+        [high+.10,-.46,1.31,2.02,'stone'],[high+.27,.18,.22,1.67,'stoneFace'],
+        [high+2.0,-1.27,1.37,2.19,'stoneFace'],[low,-1.97,1.26,2.58,'cliff'],
       ]){
         const [x,z]=p(depth);
         box('stepped seawall masonry',x,y,z,east?thickness:gap+.05,h,east?gap+.05:thickness,material);
       }
-      const [x,z]=p(high+.62);
-      if(east)walls.push({x,z,w:.66,d:(gap+.05)/2,door:null});
       const [buttressX,buttressZ]=p(high+1.37);
       box('seawall buttress',buttressX,-.74,buttressZ,east?1.64:.79,1.57,east?.79:1.64,'stoneFace');
-      const [mouthX,mouthZ]=p(high+1.08);
-      const collar=cylinder('stormwater outlet collar',mouthX,-.91,mouthZ,.73,.14,'galvanizedDark');
+      const [mouthX,mouthZ]=p(high+3.16);
+      const collar=cylinder('stormwater outlet collar',mouthX,-1.28,mouthZ,.73,.14,'galvanizedDark');
       collar.rotation[east?'z':'x']=Math.PI/2;
-      const mouth=cylinder('stormwater outlet aperture',mouthX+(east?.077:0),-.91,mouthZ+(east?0:.077),.54,.025,'black');
+      const mouth=cylinder('stormwater outlet aperture',mouthX+(east?.077:0),-1.28,mouthZ+(east?0:.077),.54,.025,'black');
       mouth.rotation[east?'z':'x']=Math.PI/2;
       for(let j=0;j<3;j++){
         const [rx,rz]=p(high+2.6+rand()*2.0);
-        const rock=sphere('angular harbor riprap',rx+(east?0:(j-1)*gap*.28),-1.95+rand()*.44,
-          rz+(east?(j-1)*gap*.28:0),1.2+rand()*1.5,1.0+rand()*.8,1.4+rand()*1.65,j%2?'cliff':'stoneFace');
+        const rock=mesh('angular harbor riprap',B.MeshBuilder.CreatePolyhedron('riprap',{type:1,size:1,flat:true},scene),
+          rx+(east?0:(j-1)*gap*.28),-1.95+rand()*.44,rz+(east?(j-1)*gap*.28:0),j%2?'cliff':'stoneFace');
+        rock.scaling.set(.61+rand()*.75,.48+rand()*.44,.70+rand()*.85);
         rock.rotation.set(rand()*.72,rand()*Math.PI,rand()*.7);
       }
     }
   }
   seawallSide(false);
   seawallSide(true);
-  box('north shore inspection walk',0,.008,59.85,121,.032,2.45,'slate');
-  for(let x=-57;x<=57;x+=6)box('seawall expansion joint',x,.029,60,.041,.008,2.32,'damp');
+  box('north shore inspection walk',0,.008,61.65,121,.032,2.45,'slate');
+  for(let x=-57;x<=57;x+=6)box('seawall expansion joint',x,.029,61.65,.041,.008,2.32,'damp');
   box('facility pavement', 0, -.045, 0, 120, .09, 90, 'asphalt');
   box('west approach', -69, -.023, avenue, 22, .05, 15, 'asphalt');
   for(let i=0;i<34;i++){
@@ -839,6 +843,7 @@ function createIslandOne(B, scene) {
     canopy.rotation.x=-.043;
     box('canopy front gutter',0,canopyY-.05,outer,porchW+.14,.18,.22,'galvanizedDark');
     box('canopy front fascia',0,canopyY-.07,outer+.15,porchW,.25,.11,workshop?'galvanizedDark':'stoneFace');
+    if(workshop)namedSign('maintenance canopy sign','MAINTENANCE',4.88,.30,0,canopyY-.054,outer-.136,0);
     for(const side of [-1,1]){
       const x=side*(porchW/2-.17);
       if(!workshop)facadeSolid('masonry porch pier',x,outer,.29,.38,canopyY-.09,'stoneFace');
@@ -1063,7 +1068,7 @@ function createIslandOne(B, scene) {
       box('dock door slat',dock.west+.679,1.43+slot*.204,z,.022,.035,3.3,'galvanized');
     box('dock deck bumper',dock.east+.047,.55,z,.13,.34,2.77,'rubber');
     box('hung loading fixture',dockX,4.25,z,2.45,.094,.18,'lamp');
-    namedSign('transfer bay '+z,z<6?'LOADING 01':'LOADING 02',2.26,.30,dock.west+.742,4.08,z,-Math.PI/2);
+    namedSign('transfer bay '+z,z<6?'LOADING 01':'LOADING 02',2.26,.30,dock.west+.742,3.93,z,-Math.PI/2);
   }
   for(let k=0;k<4;k++){
     const x=dock.west+2.0+rand()*.65,z=3.0+1.75*k;
