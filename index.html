@@ -30,7 +30,7 @@ body.island-one :is(#greet,#drag,#hug,#embrace,#bathroom-emote,#playtap,#tv-prop
 body.island-driving :is(#jump,#dance,#run){display:none}
 body.tv-watching :is(#island-location,#island-hint,#island-action){display:none}
 #bathroom-emote{position:absolute;left:24px;bottom:172px;z-index:7;padding:12px;touch-action:manipulation}body.tv-watching #bathroom-emote{visibility:hidden}#bathroom-emote:disabled{opacity:.45}#bathroom-status[hidden]{display:none!important}#bathroom-status{position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:15;pointer-events:none;padding:7px 12px;border-radius:9px;background:#14251ddb;color:#fff;font:13px system-ui;text-align:center}#bathroom-status progress{display:block;width:120px;height:6px;accent-color:#a8c9b2;margin-top:5px}body.bathroom-active>button,body.bathroom-active #hud,body.bathroom-active #pad{pointer-events:none;opacity:.45}
-</style></head><body><canvas id="view"></canvas><button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button><script>document.getElementById("release").addEventListener("click",function(){ /* Version badge never opens an overlay. */ });</script><div id="hud" hidden><b>GAME 2 · Character Lab · Bruce natural movement</b><div id="status">Loading character…</div><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import Chloe head GLB<input type="file" id="file" accept=".glb"></label><small id="victoria-import-status" style="display:block;color:#c4dacc">Chloe: select the supplied head model once.</small><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="bathroom-emote" type="button" title="Bathroom emote (U); clothing stays on">Bathroom</button><div id="bathroom-status" hidden role="status"><span id="bathroom-count">10 seconds</span><progress id="bathroom-progress" max="10" value="0" aria-label="Bathroom break progress"></progress></div><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="embrace" title="Friendly 10-second shoulder embrace (J)" disabled hidden>Embrace</button><button id="playtap" disabled>Slap</button><script src="island-one.js"></script><script>
+</style></head><body><canvas id="view"></canvas><button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button><script>document.getElementById("release").addEventListener("click",function(){ /* Version badge never opens an overlay. */ });</script><div id="hud" hidden><b>GAME 2 · Character Lab · Bruce natural movement</b><div id="status">Loading character…</div><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import Chloe head GLB<input type="file" id="file" accept=".glb"></label><small id="victoria-import-status" style="display:block;color:#c4dacc">Chloe: select the supplied head model once.</small><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="bathroom-emote" type="button" title="Bathroom emote (U); clothing stays on">Bathroom</button><div id="bathroom-status" hidden role="status"><span id="bathroom-count">10 seconds</span><progress id="bathroom-progress" max="10" value="0" aria-label="Bathroom break progress"></progress></div><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="embrace" title="Friendly 10-second shoulder embrace (J)" disabled hidden>Embrace</button><button id="playtap" disabled>Slap</button><script src="gotham.js"></script><script src="island-one.js"></script><script>
 const B=BABYLON, canvas=document.getElementById('view'),engine=new B.Engine(canvas,true,{adaptToDeviceRatio:false});let densityLimit = 1.75;
 let sampleSeconds = 0, sampleFrames = 0, fastWindows = 0;
 function resizeGame() {
@@ -204,7 +204,7 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
  const stones=s.meshes.filter(m=>m.name==='path').map(m=>m.position.clone());
  function say(t){note.textContent=t;}
  function floor(x,z){if(onIslandOne)return islandOne.floorHeight(x-islandOne.origin,z);return stones.some(p=>(p.x-x)**2+(p.z-z)**2<.67**2)?.036:0;}
- function legal(x,z){if(onIslandOne)return Math.abs(x-islandOne.origin)<islandOne.bounds.x-1&&Math.abs(z)<islandOne.bounds.z-1&&islandOne.canWalk(x-islandOne.origin,z,.27)&&Math.hypot(x-player.position.x,z-player.position.z)>.75;return Math.abs(x)<=14&&Math.abs(z)<=14&&trees.every(p=>(p.x-x)**2+(p.z-z)**2>.65**2)&&actors.every(a=>(a.position.x-x)**2+(a.position.z-z)**2>.75**2);}
+ function legal(x,z){if(onIslandOne)return !islandOne.leavesForTestIsland(x-islandOne.origin,z)&&islandOne.canWalk(x-islandOne.origin,z,.27)&&Math.hypot(x-player.position.x,z-player.position.z)>.75;return Math.abs(x)<=14&&Math.abs(z)<=14&&trees.every(p=>(p.x-x)**2+(p.z-z)**2>.65**2)&&actors.every(a=>(a.position.x-x)**2+(a.position.z-z)**2>.75**2);}
  function spawn(){for(const a of [2.35,-2.35,Math.PI,1.5,-1.5,0]){const yaw=player.rotation.y+a,x=player.position.x+Math.sin(yaw)*1.35,z=player.position.z+Math.cos(yaw)*1.35;if(legal(x,z)){root.position.set(x,floor(x,z),z);root.rotation.y=player.rotation.y;wanderGoal=null;restTime=1.2;blocked=0;speedNow=0;turnNow=0;inspectTime=0;lookDelay=0;recalling=false;idleRig?.gait?.reset();return true;}}return false;}
  function install(node,kind){
   node.computeWorldMatrix(true);for(const m of node.getChildMeshes())m.computeWorldMatrix(true);
@@ -1195,7 +1195,7 @@ function changeIsland(side){
   s.fogColor.set(.36,.40,.49);
   light.intensity=onIslandOne?.85:.9;
   sun.intensity=onIslandOne?1.0:1.1;
-  cam.maxZ=onIslandOne?220:100;
+  cam.maxZ=onIslandOne?410:100;
   jumpTime=0;
   dancing=false;
   dragging=false;
@@ -1253,7 +1253,7 @@ function stopIslandDrive(){
 
 const islandCarCamera=new B.ArcRotateCamera('runabout camera',-Math.PI/2,1.12,8.5,B.Vector3.Zero(),s);
 islandCarCamera.fov=.72;
-islandCarCamera.maxZ=220;
+islandCarCamera.maxZ=410;
 let carCameraYaw=0;
 function stepIsland(dt,gp,x,y,movePlayer){
   const i=islandOne,car=i.car;
@@ -1269,14 +1269,29 @@ function stepIsland(dt,gp,x,y,movePlayer){
   }else{
     movePlayer();
     const px=player.position.x-i.origin,pz=player.position.z;
-    if(Math.abs(px)>=i.bounds.x||Math.abs(pz)>=i.bounds.z){
+    if(i.leavesForTestIsland(px,pz)){
       changeIsland();
       updateIslandAction('',null);
       return;
     }
     const locker=i.nearbyLocker(px,pz);
     const station=i.nearbyStation(px,pz);
-    if(station){
+    const city=i.cityAction(px,pz);
+    if(city){
+      updateIslandAction(city.title,()=>{
+        if(paused)return;
+        const result=city.run();
+        if(result.position){
+          const [x,z,y]=result.position;
+          player.position.set(i.origin+x,y,z);
+          cam.target.copyFrom(player.position.add(new B.Vector3(0,1,0)));
+          jumpTime=0;
+          player.gaitSpeed=0;
+        }
+        islandNotice=result.message;
+        islandNoticeUntil=performance.now()+2500;
+      });
+    }else if(station){
       updateIslandAction(station.title,()=>{
         if(paused)return;
         if(station.kind==='directory')openLockerDirectory();
@@ -1302,13 +1317,20 @@ function stepIsland(dt,gp,x,y,movePlayer){
       const nearEdge=Math.abs(px)>i.bounds.x-5||Math.abs(pz)>i.bounds.z-5;
       const target=trackedLocker;
       const meters=target?Math.round(Math.hypot(px-target.x,pz-target.z)):0;
-      updateIslandAction('',null,nearEdge?'Walk to the edge to return to Test Island':
+      const west=px<-60&&Math.abs(pz+10.4)<8.3;
+      updateIslandAction('',null,west&&!i.inGotham(px,pz)?'Cross the causeway to Gotham':
+        !i.inGotham(px,pz)&&nearEdge?'Walk to the edge to return to Test Island':
         target?target.label+' · '+meters+' m':'');
     }
   }
   if(actionDown&&!islandActionHeld&&!paused)islandActionHandler?.();
   islandActionHeld=actionDown;
-  i.step(dt,player.position.x-i.origin,player.position.z,!firstPerson||drivingIslandCar);
+  const xLocal=player.position.x-i.origin;
+  const district=i.step(dt,xLocal,player.position.z,!firstPerson||drivingIslandCar,drivingIslandCar);
+  islandLocation.textContent=district==='The Gates'?'Island 1 · The Gates':district;
+  const wide=i.inGotham(xLocal,player.position.z);
+  s.fogStart=wide?67:44;
+  s.fogEnd=wide?320:192;
 }
 
 function playerInput(gp){

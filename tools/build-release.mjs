@@ -12,13 +12,14 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const digestName = (name, extension, bytes) =>
   `${name}.${digest(bytes).slice(0, 20)}.${extension}`;
 const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-const [sourceModel, motion, characterSource, htmlSource, buildSource, islandOne] = await Promise.all([
+const [sourceModel, motion, characterSource, htmlSource, buildSource, islandOne, gotham] = await Promise.all([
   readFile('assets/character.glb'),
   readFile('motion.js'),
   readFile('characters.js', 'utf8'),
   readFile('index.html', 'utf8'),
   readFile('BUILD_VERSION', 'utf8'),
   readFile('island-one.js'),
+  readFile('gotham.js'),
 ]);
 
 function recolorSkin(j,bin) {
@@ -104,7 +105,9 @@ characters = replaceMarker(characters,"'assets/swim-draft.glb'", "'"+swimDraftPa
 const characterPath = digestName('characters', 'js', characters);
 const motionPath = digestName('motion', 'js', motion);
 const islandPath = digestName('island-one', 'js', islandOne);
+const gothamPath = digestName('gotham', 'js', gotham);
 let html = replaceMarker(htmlSource, 'src="characters.js"', `src="${characterPath}"`);
+html = replaceMarker(html, 'src="gotham.js"', `src="${gothamPath}"`);
 html = replaceMarker(html, 'src="island-one.js"', `src="${islandPath}"`);
 html = replaceMarker(html, 'src="motion.js"', `src="${motionPath}"`);
 html = replaceMarker(html, '<button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button>',
@@ -125,6 +128,7 @@ await Promise.all([
   writeFile('dist/' + characterPath, characters),
   writeFile('dist/' + motionPath, motion),
   writeFile('dist/' + islandPath, islandOne),
+  writeFile('dist/' + gothamPath, gotham),
   writeFile('dist/' + modelPath, model),
   writeFile('dist/' + harleyV2Path, harleyV2),
   writeFile('dist/' + barbaraHeadPath, barbaraHead),

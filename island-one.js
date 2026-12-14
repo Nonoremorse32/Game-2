@@ -1,6 +1,6 @@
 /* Game 2's second map uses the same world units, player and camera as Test Island. */
 function createIslandOne(B, scene) {
-  const origin = 512;
+  const origin = -1300;
   const root = new B.TransformNode('Island 1', scene);
   root.position.x = origin;
   const walls = [], lockers = [], roofs = [], stations = [], movingDoors = [];
@@ -350,14 +350,20 @@ function createIslandOne(B, scene) {
   skyMaterial.disableDepthWrite=true;
   const harborMaterial=new B.ShaderMaterial('Gates animated harbor',scene,
     {vertex:'gatesWeather',fragment:'gatesWater'},{attributes:['position'],uniforms:['worldViewProjection','viewer','elapsed']});
-  const harbor=B.MeshBuilder.CreateGround('harbor surface',{width:520,height:520},scene);
+  const harbor=B.MeshBuilder.CreateGround('harbor surface',{width:2440,height:2440},scene);
   harbor.parent=root;
   harbor.position.y=-2.61;
   harbor.material=harborMaterial;
   harbor.isPickable=false;
   let harborTime=0;
   const harborViewer=new B.Vector3();
+  const gotham=createGotham(B,scene,origin);
+  function inGotham(x,z){return x < -78 || (x < -74 && gotham.isBridge(x,z));}
+  function leavesForTestIsland(x,z){
+    return (Math.abs(x)>=bounds.x||Math.abs(z)>=bounds.z)&&!inGotham(x,z);
+  }
   function setActive(active){
+    gotham.setActive(active);
     root.setEnabled(active);
     sky.setEnabled(active);
   }
@@ -1199,14 +1205,16 @@ function createIslandOne(B, scene) {
 
   function solidWall(w) { return !w.door || w.door.lift < .82; }
   function canWalk(x, z, radius = .29, includeCar = true) {
-    if(walls.some(w=>!w.driveOnly && solidWall(w) &&
+    if(inGotham(x,z) && !gotham.playerCanWalk(x,z,radius))return false;
+    if(!inGotham(x,z) && walls.some(w=>!w.driveOnly && solidWall(w) &&
       Math.hypot(Math.max(0, Math.abs(x-w.x)-w.w), Math.max(0, Math.abs(z-w.z)-w.d)) < radius)) return false;
-    if (!includeCar) return true;
+    if (!includeCar || gotham.underground) return true;
     const dx = x-car.x, dz = z-car.z, cos = Math.cos(car.yaw), sin = Math.sin(car.yaw);
     return Math.hypot(Math.max(0, Math.abs(dx*cos-dz*sin)-carWidth/2),
       Math.max(0, Math.abs(dx*sin+dz*cos)-carLength/2)) >= radius;
   }
   function floorHeight(x,z){
+    if(inGotham(x,z))return gotham.floorHeight(x,z);
     if(z>dock.south && z<dock.north && x>dock.west && x<dock.east)return dock.height;
     if(z>dock.rampSouth && z<dock.rampNorth && x>=dock.east && x<dock.rampEnd)
       return dock.height*(dock.rampEnd-x)/(dock.rampEnd-dock.east);
@@ -1215,6 +1223,7 @@ function createIslandOne(B, scene) {
   function canDrive(x, z, yaw) {
     const cos = Math.cos(yaw), sin = Math.sin(yaw), c = Math.abs(cos), s = Math.abs(sin);
     const hw = 1.075, hd = carLength/2;
+    if((x < -72.5 && gotham.isBridge(x,z)) || x < -78)return gotham.carCanDrive(x,z,yaw,hw,hd);
     const xReach = hw*c+hd*s, zReach = hw*s+hd*c;
     if (Math.abs(x)+xReach >= bounds.x-1 || Math.abs(z)+zReach >= bounds.z-1) return false;
     return !walls.some(w => {
@@ -1252,11 +1261,11 @@ function createIslandOne(B, scene) {
     for (const [side, fore] of [[-1,0],[1,0],[-1,-1.5],[1,-1.5],[0,-2.85],[0,2.85]]) {
       const cos = Math.cos(car.yaw), sin = Math.sin(car.yaw);
       const x = car.x+side*1.55*cos+fore*sin, z = car.z-side*1.55*sin+fore*cos;
-      if (Math.abs(x)<bounds.x-.8 && Math.abs(z)<bounds.z-.8 && canWalk(x,z)) return { x:x+origin,z };
+      if (!leavesForTestIsland(x,z) && canWalk(x,z)) return { x:x+origin,z };
     }
     return null;
   }
-  function step(dt, x, z, revealRoof) {
+  function step(dt, x, z, revealRoof, driving=false) {
     harborTime=(harborTime+dt)%4800;
     if(scene.activeCamera){
       const position=scene.activeCamera.globalPosition;
@@ -1288,6 +1297,7 @@ function createIslandOne(B, scene) {
       }else door.node.rotation.y=-Math.PI*.55*door.lift;
     }
     for (const { roof, contains } of roofs) roof.setEnabled(!revealRoof || !contains(x,z));
+    return gotham.step(dt,x,z,revealRoof,driving);
   }
   function nearbyLocker(x, z) {
     return lockers.find(l => Math.abs(x-l.x)<l.width/2 &&
@@ -1295,6 +1305,7 @@ function createIslandOne(B, scene) {
   }
 
   function cameraClearance(x,z,dx,dz,distance){
+    if(inGotham(x,z))return gotham.camera(x,z,dx,dz,distance);
     const inside=stations.some(station=>station.contains(x,z))||
       lockers.some(locker=>Math.abs(x-locker.x)<locker.width/2 && (z-locker.z)*locker.face<0 &&
         Math.abs(z-locker.z)<locker.depth);
@@ -1419,5 +1430,6 @@ function createIslandOne(B, scene) {
   }
 
   return { origin, root, setActive, bounds, arrival, lockers, rows, stations, car, canWalk, canDrive, floorHeight,
+    inGotham, leavesForTestIsland, cityAction:(x,z)=>inGotham(x,z)?gotham.nearby(x,z):null,
     drive, exitCar, step, nearbyLocker, nearbyStation, track, cameraClearance };
 }
