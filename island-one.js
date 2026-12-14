@@ -33,30 +33,81 @@ function createIslandOne(B, scene) {
     noise = (1664525*noise + 1013904223) >>> 0;
     return noise / 4294967296;
   };
-  function surfaceTexture(name, color, course) {
-    const texture = new B.DynamicTexture(name, { width: 256, height: 256 }, scene, true);
-    const c = texture.getContext();
-    c.fillStyle = color;
-    c.fillRect(0,0,256,256);
-    for (let i=0;i<4600;i++) {
-      c.fillStyle = rand()>.5 ? 'rgba(255,255,255,.055)' : 'rgba(0,0,0,.105)';
-      c.fillRect(rand()*256,rand()*256,1+rand()*4,1+rand()*3);
+  const textured = new Map();
+  const gritSize=256;
+  function makeSurfaceMaps(name,base,style,meters) {
+    const makeTexture=label=>new B.DynamicTexture(name+' '+label,{width:gritSize,height:gritSize},scene,true);
+    const color=makeTexture('albedo'), normal=makeTexture('normal'), gloss=makeTexture('specular');
+    normal.gammaSpace=false;
+    gloss.gammaSpace=false;
+    const formats=[color,normal,gloss].map(tex=>tex.getContext());
+    const [albedo,relief,shine]=formats.map(c=>c.createImageData(gritSize,gritSize));
+    const heights=new Float32Array(gritSize*gritSize);
+    const wetness=new Float32Array(heights.length);
+    const traits=new Float32Array(heights.length);
+    const tau=Math.PI*2;
+    const stone=style==='stone',paving=style==='paving';
+    for(let y=0;y<gritSize;y++)for(let x=0;x<gritSize;x++){
+      const u=x/gritSize,v=y/gritSize,k=y*gritSize+x;
+      const speck=(rand()-.5),course=Math.floor(v*4),stoneU=(u*3+(course%2)*.5)%1;
+      const micro=.48*Math.sin(tau*(u*11+v*7))+.19*Math.sin(tau*(u*37-v*31));
+      const patch=.58*Math.sin(tau*(u+v))*Math.cos(tau*(2*u-v))+.28*Math.sin(tau*(u*4-v*3));
+      const joint=stone?Math.min(stoneU,1-stoneU,(v*4)%1,1-(v*4)%1):
+        paving?Math.min((u*4)%1,1-(u*4)%1,(v*4)%1,1-(v*4)%1):.5;
+      const seam=Math.max(0,1-joint/(stone?.035:.027));
+      heights[k]=-.6*seam+micro*.16+speck*.11+patch*.2;
+      wetness[k]=style==='road'?Math.min(1,Math.max(0,(patch-.21)*2.6)):0;
+      traits[k]=micro*.059+speck*(style==='road'?.21:.15)+patch*.12-seam*.42-
+        wetness[k]*.19+(stone?.03*Math.sin(5*course+11*Math.floor(u*3+(course%2)*.5)):0);
     }
-    if (course) {
-      c.strokeStyle='rgba(13,17,22,.30)';
-      for (let y=0;y<256;y+=64) {
-        c.beginPath(); c.moveTo(0,y);c.lineTo(256,y);c.stroke();
-        for (let x=(y%128)/2;x<256;x+=85) {
-          c.beginPath();c.moveTo(x,y);c.lineTo(x,y+64);c.stroke();
-        }
+    const h=(x,y)=>heights[((y+gritSize)%gritSize)*gritSize+(x+gritSize)%gritSize];
+    for(let y=0;y<gritSize;y++)for(let x=0;x<gritSize;x++){
+      const k=y*gritSize+x,i=k*4;
+      const dx=h(x-1,y)-h(x+1,y),dy=h(x,y-1)-h(x,y+1);
+      const magnitude=Math.hypot(dx,dy,1);
+      for(let q=0;q<3;q++){
+        albedo.data[i+q]=base[q]*(1+traits[k]);
+        shine.data[i+q]=(style==='road'?46:62)+wetness[k]*164+heights[k]*22;
       }
+      relief.data[i]=(dx/magnitude*.5+.5)*255;
+      relief.data[i+1]=(dy/magnitude*.5+.5)*255;
+      relief.data[i+2]=(1/magnitude*.5+.5)*255;
+      albedo.data[i+3]=relief.data[i+3]=shine.data[i+3]=255;
     }
-    texture.update();
-    return texture;
+    for(const [index,tex] of [color,normal,gloss].entries()){
+      formats[index].putImageData([albedo,relief,shine][index],0,0);
+      tex.update();
+      tex.anisotropicFilteringLevel=4;
+    }
+    const material=materials[name];
+    material.diffuseTexture=color;
+    material.bumpTexture=normal;
+    normal.level=style==='road'?.25:.38;
+    material.specularTexture=gloss;
+    material.specularColor.set(.24,.23,.22);
+    material.specularPower=style==='road'?45:26;
+    textured.set(name,meters);
   }
-  for (const [name,color,course] of [['stone','#bbb9b2',true],['stoneFace','#d2ccc1',true],
-    ['slate','#b3b1b1',false],['asphalt','#a9a8ad',false],['roof','#bbbbc1',false]]) {
-    materials[name].diffuseTexture=surfaceTexture(name+' grain',color,course);
+  for(const [name,base,style,meters] of [
+    ['stone',[183,179,169],'stone',2.6],['stoneFace',[209,203,191],'stone',2.6],
+    ['slate',[188,182,172],'paving',3.0],['asphalt',[189,185,186],'road',10.2],
+    ['damp',[156,151,156],'road',7.0],['roof',[184,190,207],'metal',4.5],
+    ['tile',[189,185,175],'paving',2.7],['grass',[163,175,154],'earth',7.5],
+    ['sand',[191,179,167],'earth',6.5],['cliff',[186,176,170],'earth',4.1],
+  ])makeSurfaceMaps(name,base,style,meters);
+
+  function metricBoxUVs(object,x,y,z,material) {
+    const meter=textured.get(material);
+    if(!meter)return;
+    const pos=object.getVerticesData(B.VertexBuffer.PositionKind);
+    const normals=object.getVerticesData(B.VertexBuffer.NormalKind),uv=[];
+    for(let i=0;i<pos.length;i+=3){
+      const X=pos[i]+x,Y=pos[i+1]+y,Z=pos[i+2]+z;
+      if(Math.abs(normals[i+1])>.5)uv.push(X/meter,Z/meter);
+      else if(Math.abs(normals[i])>.5)uv.push(Z/meter,Y/meter);
+      else uv.push(X/meter,Y/meter);
+    }
+    object.setVerticesData(B.VertexBuffer.UVKind,uv);
   }
   materials.glass.specularColor.set(.36,.43,.44);
   materials.glass.specularPower=52;
@@ -87,8 +138,9 @@ function createIslandOne(B, scene) {
     return object;
   }
   function box(name, x, y, z, width, height, depth, material, dynamic = false) {
-    return mesh(name, B.MeshBuilder.CreateBox(name, { width, height, depth }, scene),
-      x, y, z, material, dynamic);
+    const object=B.MeshBuilder.CreateBox(name,{width,height,depth},scene);
+    metricBoxUVs(object,x,y,z,material);
+    return mesh(name,object,x,y,z,material,dynamic);
   }
   function shape(name, x, y, z, points, material, flat = false) {
     // Fan from an interior point. The art shapes below have a visible center.
@@ -197,8 +249,99 @@ function createIslandOne(B, scene) {
     return shape('bat crest', x, y, z, points.map(([u,v]) => [u*size,v*size]), material, flat);
   }
 
+  B.Effect.ShadersStore.gatesWeatherVertexShader=`
+    precision highp float;
+    attribute vec3 position;
+    uniform mat4 worldViewProjection;
+    varying vec3 localPosition;
+    void main(){ localPosition=position; gl_Position=worldViewProjection*vec4(position,1.0); }
+  `;
+  B.Effect.ShadersStore.gatesSkyVertexShader=`
+    precision highp float;
+    attribute vec3 position;
+    uniform mat4 worldViewProjection;
+    varying vec3 localPosition;
+    void main(){
+      localPosition=position;
+      gl_Position=worldViewProjection*vec4(position,1.0);
+      gl_Position.z=gl_Position.w*.999995;
+    }
+  `;
+  B.Effect.ShadersStore.gatesSkyFragmentShader=`
+    precision mediump float;
+    varying vec3 localPosition;
+    float hash(vec2 p){
+      vec3 n=fract(vec3(p.xyx)*.1031);
+      n+=dot(n,n.yzx+33.33);
+      return fract((n.x+n.y)*n.z);
+    }
+    float cloud(vec2 p){
+      vec2 floorP=floor(p), f=fract(p);
+      f=f*f*(3.0-2.0*f);
+      return mix(mix(hash(floorP),hash(floorP+vec2(1.,0.)),f.x),
+        mix(hash(floorP+vec2(0.,1.)),hash(floorP+1.),f.x),f.y);
+    }
+    void main(){
+      vec3 d=normalize(localPosition);
+      float altitude=max(d.y,0.0);
+      vec3 color=mix(vec3(.27,.31,.44),vec3(.042,.079,.158),smoothstep(-.01,.68,d.y));
+      float dusk=pow(max(0., dot(normalize(vec3(d.x,0.,d.z)),normalize(vec3(1.,0.,.26)))),6.0);
+      color+=vec3(.23,.093,.037)*dusk*exp(-altitude*7.5);
+      vec2 p=d.xz/(altitude+.25)*6.45;
+      p.x+=.52*p.y;
+      float density=.58*cloud(p)+.27*cloud(p*2.13+19.0)+.15*cloud(p*4.01+31.0);
+      float mask=smoothstep(.41,.73,density)*smoothstep(.006,.23,d.y);
+      vec3 layer=mix(vec3(.11,.16,.29),vec3(.47,.36,.42),dusk*exp(-altitude*1.8));
+      color=mix(color,layer,mask*.88);
+      float moon=max(0.,dot(d,normalize(vec3(.91,.34,-.22))));
+      color+=vec3(.28,.34,.47)*pow(moon,430.)+vec3(.95,.87,.72)*smoothstep(.99955,.99988,moon);
+      gl_FragColor=vec4(color,1.0);
+    }
+  `;
+  B.Effect.ShadersStore.gatesWaterFragmentShader=`
+    precision highp float;
+    varying vec3 localPosition;
+    uniform vec3 viewer;
+    uniform float elapsed;
+    void main(){
+      vec2 p=localPosition.xz;
+      vec3 V=normalize(viewer-localPosition);
+      float a=sin(dot(p,vec2(.79,.28))+elapsed*1.19);
+      float b=cos(dot(p,vec2(-.31,1.35))-elapsed*.91);
+      float c=sin(dot(p,vec2(2.21,-1.27))+elapsed*.71);
+      vec3 N=normalize(vec3(a*.12+c*.028,1.,b*.11+c*.043));
+      float fresnel=pow(1.-max(0.,dot(V,N)),3.2);
+      vec3 color=mix(vec3(.054,.125,.163),vec3(.28,.34,.47),fresnel);
+      float glint=max(0.,dot(N,normalize(V+vec3(.85,.13,.34))));
+      color+=vec3(.52,.34,.22)*pow(glint,34.);
+      color+=vec3(.018,.029,.036)*(a+b+c);
+      float haze=smoothstep(30.,168.,length(viewer-localPosition));
+      gl_FragColor=vec4(mix(color,vec3(.36,.40,.49),haze),1.);
+    }
+  `;
+  const skyMaterial=new B.ShaderMaterial('Gates twilight atmosphere',scene,
+    {vertex:'gatesSky',fragment:'gatesSky'},{attributes:['position'],uniforms:['worldViewProjection']});
+  const sky=B.MeshBuilder.CreateSphere('Gates twilight dome',{diameter:326,segments:20,sideOrientation:B.Mesh.BACKSIDE},scene);
+  sky.material=skyMaterial;
+  sky.infiniteDistance=true;
+  sky.isPickable=false;
+  sky.alwaysSelectAsActiveMesh=true;
+  skyMaterial.disableDepthWrite=true;
+  const harborMaterial=new B.ShaderMaterial('Gates animated harbor',scene,
+    {vertex:'gatesWeather',fragment:'gatesWater'},{attributes:['position'],uniforms:['worldViewProjection','viewer','elapsed']});
+  const harbor=B.MeshBuilder.CreateGround('harbor surface',{width:520,height:520},scene);
+  harbor.parent=root;
+  harbor.position.y=-2.61;
+  harbor.material=harborMaterial;
+  harbor.isPickable=false;
+  let harborTime=0;
+  const harborViewer=new B.Vector3();
+  function setActive(active){
+    root.setEnabled(active);
+    sky.setEnabled(active);
+  }
+
   // Cliffs, harbor and the four walk-off approaches.
-  box('harbor', 0, -2.7, 0, 520, .16, 520, 'water');
   function coast(name, edgeX, edgeZ, y, drop, material) {
     const points=[[0,y,0]], tris=[], count=64;
     for (const level of [0,1]) for(let i=0;i<count;i++) {
@@ -227,9 +370,6 @@ function createIslandOne(B, scene) {
     boulder.rotation.z=(rand()-.5)*.35;
   }
   box('facility pavement', 0, -.045, 0, 120, .09, 90, 'asphalt');
-  box('north road', 0, -.046, 55, 15, .09, 20, 'asphalt');
-  box('south road', 0, -.046, -55, 15, .09, 20, 'asphalt');
-  box('east road', 68.5, -.046, 0, 17, .09, 14, 'asphalt');
   box('west approach', -69, -.023, avenue, 22, .05, 15, 'asphalt');
   for(let i=0;i<34;i++){
     const z=-47+i*2.9;
@@ -372,8 +512,8 @@ function createIslandOne(B, scene) {
         tube('pressed end-cap rib',profile.map(([y,z])=>[x,4.64+(y-4.64)*r,centerZ+(z-centerZ)*r]),.035,'stoneFace');
       }
     }
-    for(let section=-rowWidth/2;section<=rowWidth/2+.05;section+=1.48){
-      tube('standing vault seam',profile.map(([y,z])=>[section,y+.033,z]),.028,'lightStone',5);
+    for(let section=-rowWidth/2;section<=rowWidth/2+.05;section+=2.18){
+      tube('standing vault seam',profile.map(([y,z])=>[section,y+.033,z]),.033,'dark',5);
     }
     for (const sign of [-1,1]){
       const z=centerZ+sign*5.1;
@@ -400,8 +540,8 @@ function createIslandOne(B, scene) {
   for (const x of [-44, 44]) {
     for (let z = -19; z <= 19; z += 4) box('turn lane dash', x, .012, z, .105, .015, 1.95, 'gold');
   }
-  for (const direction of [-1,1]) {
-    for (let n = 0; n < 7; n++) box('gate stripes', n*1.75-5.25, .012, -42+direction*2, .78, .016, .18, 'gold');
+  for(let n=0;n<9;n++){
+    box('entry crosswalk paint',-48,.018,avenue-4.8+n*1.2,1.86,.012,.51,'cream');
   }
   finishBatch();
 
@@ -417,12 +557,11 @@ function createIslandOne(B, scene) {
       cylinder('fence spear', px, 2.61, pz, .17, .25, 'dark', 0);
     }
   }
-  for (const x of [-29.9,29.9]) {
-    fence(x*1.12,-44.5,53.1,true);
-    fence(x*1.12,44.5,53.1,true);
-  }
-  for(const [start,end] of [[-44.5,-35.6],[14.1,44.5]])fence(-59.5,(start+end)/2,end-start,false);
-  for (const z of [-25.35,25.35]) fence(59.5,z,38.3,false);
+  const gateClearHalf=6.57;
+  for (const z of [-44.5,44.5]) fence(0,z,119,true);
+  for(const [start,end] of [[-44.5,avenue-gateClearHalf],[avenue+gateClearHalf,44.5]])
+    fence(-59.5,(start+end)/2,end-start,false);
+  fence(59.5,0,89,false);
   finishBatch();
 
   function lantern(x, z, height = 4.2) {
@@ -520,13 +659,40 @@ function createIslandOne(B, scene) {
     }
   }
 
-  function station({ title,u,workshop }) {
+  function station({ title,centerZ,workshop }) {
+    // Keep the buildings clear of the gate lane. Their fronts face the yard to the east.
+    const building=new B.TransformNode(title+' building',scene);
+    building.parent=root;
+    building.position.set(-47.2,0,centerZ);
+    building.rotation.y=-Math.PI/2;
+    const u=0, point=(u,v)=>({x:building.position.x-v,z:centerZ+u});
+    function facadeSolid(name,u,v,width,depth,height,material){
+      const p=point(u,v);
+      walls.push({x:p.x,z:p.z,w:depth/2,d:width/2,door:null});
+      return box(name,u,height/2,v,width,height,depth,material);
+    }
+    parent=building;
     const w=13.7,d=11.3,front=-1.5,back=front+d,center=front+d/2;
     const height=5.05, opening=workshop?5.5:2.12;
     const left=u-w/2,right=u+w/2;
     facadeSolid(title+' west return',left,center,.45,d,height,'stone');
     facadeSolid(title+' east return',right,center,.45,d,height,'stone');
     facadeSolid(title+' back wall',u,back,w,.47,height,'stone');
+    // The elevation visible from arrival has windows and masonry, with the doors on the opposite side.
+    box('outer foundation course',u,.52,back+.255,w+.10,1.04,.14,'stoneFace');
+    box('rear eave cornice',u,4.71,back+.31,w+.36,.28,.32,'bevel');
+    box('rear bronze reveal',u,4.45,back+.305,w+.12,.07,.155,'brass');
+    for(const x of [-4.44,0,4.44]){
+      box('rear recessed frame',x,2.59,back+.28,2.12,2.0,.20,'dark');
+      box('rear amber window',x,2.58,back+.398,1.75,1.60,.082,workshop?'teal':'gold');
+      box('back projecting sill',x,1.62,back+.42,2.32,.15,.42,'stoneFace');
+      for(const dx of [-.56,0,.56])box('rear bronze glazing mullion',x+dx,2.60,back+.455,.061,1.63,.065,'dark');
+      box('rear transom',x,2.92,back+.465,1.73,.052,.08,'dark');
+    }
+    for(const x of [-6.3,-2.23,2.23,6.3]){
+      box('rear masonry pier',x,2.40,back+.31,.44,4.75,.24,'stoneFace');
+      box('rear pier cap',x,4.48,back+.43,.58,.17,.30,'bevel');
+    }
     const frontWidth=(w-opening)/2;
     for(const side of [-1,1]){
       const x=u+side*(w+opening)/4;
@@ -566,7 +732,7 @@ function createIslandOne(B, scene) {
     const structuralBatch=batch;
     batch=new Map();
     const shade=new B.TransformNode(title+' cutaway roof',scene);
-    shade.parent=frontage;
+    shade.parent=building;
     parent=shade;
     box('attached roof plate',u,5.15,center,w+.61,.32,d+.58,'roof');
     box('stepped parapet rim',u,5.48,front,w+.72,.56,.51,'stoneFace');
@@ -580,7 +746,7 @@ function createIslandOne(B, scene) {
     finishBatch();
     roofs.push({roof:shade,contains:(x,z)=>Math.abs(z-info.z)<w/2 && Math.abs(x-info.x)<d/2+.6});
     const door=new B.TransformNode(title+' working door',scene);
-    door.parent=frontage;
+    door.parent=building;
     parent=door;
     const hinge=u-opening/2;
     door.position.set(workshop?u:hinge,0,front+.018);
@@ -595,7 +761,7 @@ function createIslandOne(B, scene) {
       box('office pull handle',opening-.26,1.35,-.128,.09,.54,.13,'gold');
     }
     finishBatch();
-    parent=frontage;
+    parent=building;
     batch=structuralBatch;
     stationDoor.node=door;
 
@@ -670,14 +836,63 @@ function createIslandOne(B, scene) {
       }
       use=point(u+.65,back-3.38);
     }
-    stations.push({title,workshop,use,door:stationDoor,center:info,
-      bounds:{x:point(u,front).x,z:info.z,w,d}, contains:(x,z)=>Math.abs(z-info.z)<w/2-.4&&x>point(u,front).x+.3&&x<point(u,back).x-.4});
+    stations.push({title,workshop,use,door:stationDoor,center:info,lift:point(u,center+1.4),
+      contains:(x,z)=>Math.abs(z-info.z)<w/2-.4&&x<point(u,front).x-.3&&x>point(u,back).x+.4});
+    finishBatch();
   }
 
-  station({ title:'OFFICE',u:17.9,workshop:false });
-  station({ title:'MAINTENANCE',u:-17.9,workshop:true });
   finishBatch();
+  station({ title:'OFFICE',centerZ:-30,workshop:false });
+  station({ title:'MAINTENANCE',centerZ:27,workshop:true });
   parent=root;
+
+  // Keep the turning aisles empty. Use the deeper perimeter for parking and loading.
+  function parking(x,z,count) {
+    box('parking asphalt inset',x,.009,z,3.2*count+.8,.020,5.85,'damp');
+    for(let slot=0;slot<=count;slot++){
+      const px=x+(slot-count/2)*3.2;
+      box('parking stripe',px,.028,z,.085,.016,5.62,'cream');
+      if(slot<count)box('rubber parking stop',px+1.6,.082,z-2.25,1.65,.13,.26,'dark');
+    }
+  }
+  parking(-10,-37.8,7);
+  parking(20,-37.8,5);
+  parking(-12,37.7,7);
+  parking(18,37.7,6);
+  box('garage apron',-40.7,.012,27,10.16,.020,9.6,'slate');
+  for(const z of [23.7,30.3])box('apron boundary stripe',-40.6,.029,z,10.4,.015,.085,'gold');
+  box('accessible approach',-40.5,.021,-30,10.3,.021,3.9,'slate');
+  for(let i=0;i<7;i++)box('walkway control joint',-45.35+i*1.51,.039,-30,.04,.012,3.88,'damp');
+  box('pedestrian loading island',-53.5,.101,5.5,7.7,.23,5.0,'stoneFace');
+  solid('pallet staging rack',-54.25,5.5,4.9,2.65,1.08,'damp');
+  for(const sx of [-1,1])for(const sz of [-1,1]){
+    const x=-54.25+sx*2.28,z=5.5+sz*1.22;
+    box('staging rack upright',x,1.37,z,.13,2.75,.14,'dark');
+    box('staging rack heel',x,.19,z,.29,.15,.29,'brass');
+  }
+  for(const y of [.49,1.52,2.55])box('loading rack shelf',-54.25,y,5.5,4.73,.12,2.66,'dark');
+  for(let row=0;row<2;row++)for(let i=0;i<4;i++){
+    const x=-56.0+i*1.19,z=5.5+(i%2)*.14,y=.84+row*1.04;
+    box('strapped transfer bin',x,y,z,.95,.56,1.08,i%3?'timber':'medium');
+    for(const k of [-1,1])box('bin metal strapping',x+k*.28,y+.008,z-.544,.047,.56,.026,'brass');
+    box('bin serial plate',x,y+.015,z-.557,.23,.13,.016,'paper');
+  }
+  namedSign('loading zone sign','LOADING',2.65,.42,-51.72,2.36,5.5,-Math.PI/2);
+  for(const z of [2.55,8.45]){
+    walls.push({x:-50,z,w:.15,d:.15,door:null});
+    cylinder('loading bollard',-50.0,.462,z,.30,.92,'gold');
+    cylinder('loading bollard cap',-50.0,.87,z,.306,.116,'dark');
+  }
+  for(const [x,z] of [[-37.1,-37.6],[0,37.6],[34,36.9],[44,-36.8],[-53.5,16.2],[-54.7,-23]]){
+    box('perimeter planting curb',x,.114,z,5.8,.256,2.7,'stoneFace');
+    box('mulched planting bed',x,.25,z,5.53,.075,2.42,'timber');
+    for(let j=0;j<7;j++){
+      const px=x+(j-3)*.74,pz=z+(rand()-.5)*.82;
+      const plant=sphere('landscaped evergreen',px,.47+rand()*.19,pz,.75+rand()*.4,.64+rand()*.52,.82,'brightLeaf');
+      plant.rotation.y=rand()*Math.PI;
+    }
+  }
+  finishBatch();
   for(const side of [-1,1]){
     const z=avenue+side*8.45;
     box('granite sidewalk edge',-68,.040,z,18,.14,.48,'stoneFace');
@@ -694,14 +909,13 @@ function createIslandOne(B, scene) {
     }
     lantern(-73.3,avenue+side*10.6,3.25);
   }
+  for(const [z,destination] of [[-19,'OFFICE'],[.9,'MAINTENANCE']]){
+    cylinder('yard sign post',-52.8,1.02,z,.112,2.04,'dark');
+    namedSign('yard direction sign '+destination,destination,2.46,.40,-52.91,1.99,z,Math.PI/2);
+  }
   for (const x of [-45,43]) for (const z of [-32,32]) lantern(x,z);
   finishBatch();
-  for (const x of [-8.5,8.5]) for (const z of [-61,61]) lantern(x,z,2.5);
-  for (const x of [-74,74]) for (const z of [-7,7]) lantern(x,z,2.5);
-  namedSign('south crossing', 'TEST ISLAND', 3.9, .56, -8.3, 1.95, -62, Math.PI);
-  namedSign('north crossing', 'TEST ISLAND', 3.9, .56, 8.3, 1.95, 62, 0);
-  namedSign('east crossing', 'TEST ISLAND', 3.9, .56, 75, 1.95, 7.4, Math.PI/2);
-  namedSign('west crossing', 'TEST ISLAND', 3.9, .56, -75, 1.95, -7.4, -Math.PI/2);
+  namedSign('west crossing','TEST ISLAND',3.9,.56,-76.5,1.95,avenue+6, -Math.PI/2);
   finishBatch();
 
   const car = { node: new B.TransformNode('Wayne runabout', scene), x: -70.25, z: avenue+4.4, yaw: Math.PI/2, speed: 0, condition: 100 };
@@ -819,6 +1033,13 @@ function createIslandOne(B, scene) {
     return null;
   }
   function step(dt, x, z, revealRoof) {
+    harborTime=(harborTime+dt)%4800;
+    if(scene.activeCamera){
+      const position=scene.activeCamera.globalPosition;
+      harborViewer.set(position.x-origin,position.y+2.61,position.z);
+      harborMaterial.setVector3('viewer',harborViewer);
+    }
+    harborMaterial.setFloat('elapsed',harborTime);
     for (const locker of lockers) {
       // Block closing over either the car or the player before moving the shutter.
       if (!locker.open && locker.lift > 0 &&
@@ -890,11 +1111,35 @@ function createIslandOne(B, scene) {
   materials.reflection=reflected;
   for(const [x,z,w,d] of [
     [-64,avenue-6,2.9,5.1],[-64,avenue+6,3.1,6.2],[-58,avenue-4.4,2.4,3.2],
-    [-68,avenue+2.1,4.4,1.35],[-51,-28,3.7,2.7],[-56,7.5,4,2.5],
-    ...[-22,-10,4,18].flatMap(x=>[[-10.8,2.4,1.35],[10.8,2.9,1.27]].map(([z,w,d])=>[x,z,w,d])),
+    [-68,avenue+2.1,4.4,1.35],[-46,-30,3.7,2.7],[-45.6,27,4,2.5],
+    ...lockers.map(l=>[l.x,l.z+l.face*.95,Math.min(4.2,l.width*.72),2.85]),
   ]){
     mesh('soft pavement reflection',B.MeshBuilder.CreateGround('reflection',{width:w,height:d},scene),
       x,.033,z,'reflection');
+  }
+  finishBatch();
+
+  // Soft ground occlusion is baked into geometry decals, avoiding an island-wide shadow render.
+  const occlusion=new B.DynamicTexture('Gates contact occlusion',{width:128,height:128},scene,true);
+  const canvas=occlusion.getContext(), shade=canvas.createRadialGradient(64,64,6,64,64,63);
+  for(const [stop,alpha] of [[0,.55],[.40,.43],[.74,.22],[1,0]])shade.addColorStop(stop,'rgba(6,11,20,'+alpha+')');
+  canvas.fillStyle=shade;
+  canvas.fillRect(0,0,128,128);
+  occlusion.hasAlpha=true;
+  occlusion.update();
+  const shadow=new B.StandardMaterial('Gates soft contact shadows',scene);
+  shadow.diffuseColor.set(.018,.027,.043);
+  shadow.disableLighting=true;
+  shadow.opacityTexture=occlusion;
+  shadow.disableDepthWrite=true;
+  materials.occlusion=shadow;
+  for(const [x,z,w,d] of [
+    ...stations.map(b=>[b.center.x+.45,b.center.z,15.8,18.4]),
+    [-59.7,avenue-7.55,5.7,4.2],[-59.7,avenue+7.55,5.7,4.2],[-53.6,5.5,10,6.1],
+    ...rows.flatMap(row=>[-21,-6.9,6.9,21].map(x=>[x,row.front-row.face*4.95,19.3,13.8])),
+  ]){
+    mesh('baked contact shadow',B.MeshBuilder.CreateGround('contact',{width:w,height:d},scene),
+      x,.010,z,'occlusion');
   }
   finishBatch();
 
@@ -911,7 +1156,7 @@ function createIslandOne(B, scene) {
       if(Math.hypot(x-station.use.x,z-station.use.z)<1.92) {
         if(!station.workshop)return { title:'Locker directory',kind:'directory' };
         return { title:'Service car',kind:'service',run(){
-          if(!station.contains(car.x,car.z)||Math.abs(car.x-station.center.x-1.4)>1.65||
+          if(!station.contains(car.x,car.z)||Math.abs(car.x-station.lift.x)>1.65||
             Math.abs(car.z-station.center.z)>1.10||Math.abs(car.speed)>.45)
             return 'Park the car on the lift to service it.';
           car.condition=100;
@@ -930,8 +1175,8 @@ function createIslandOne(B, scene) {
   const lampPositions=[
     [-64,3.4,avenue-5.88,15,1.01,[1,.66,.35]],
     [-64,3.4,avenue+5.88,15,1.01,[1,.66,.35]],
-    [-54.1,4.35,stations[0].center.z,11,1.3,[1,.74,.49]],
-    [-53.7,4.30,stations[1].center.z,11,1.34,[.65,.83,1]],
+    [stations[0].center.x,4.35,stations[0].center.z,11,1.3,[1,.74,.49]],
+    [stations[1].center.x,4.30,stations[1].center.z,11,1.34,[.65,.83,1]],
   ];
   const grounds=root.getChildMeshes();
   for(const [x,y,z,range,intensity,rgb] of lampPositions){
@@ -949,6 +1194,6 @@ function createIslandOne(B, scene) {
     for(const object of lamp.includedOnlyMeshes)if(object.material)object.material.maxSimultaneousLights=6;
   }
 
-  return { origin, root, bounds, arrival, lockers, rows, stations, car, canWalk, canDrive,
+  return { origin, root, setActive, bounds, arrival, lockers, rows, stations, car, canWalk, canDrive,
     drive, exitCar, step, nearbyLocker, nearbyStation, track, cameraClearance };
 }

@@ -1186,15 +1186,15 @@ function changeIsland(side){
     player.rotation.y=from.axis==='x'?-from.sign*Math.PI/2:from.sign>0?Math.PI:0;
   }
   testIslandRoot.setEnabled(!onIslandOne);
-  islandOne.root.setEnabled(onIslandOne);
+  islandOne.setActive(onIslandOne);
   // Both islands stay separated in world space. Test actors and activities resume on return.
   s.clearColor=onIslandOne?new B.Color4(.20,.27,.40,1):new B.Color4(.57,.72,.81,1);
   s.fogMode=onIslandOne?B.Scene.FOGMODE_LINEAR:B.Scene.FOGMODE_NONE;
-  s.fogStart=38;
-  s.fogEnd=185;
-  s.fogColor.set(.24,.31,.44);
-  light.intensity=onIslandOne?.80:.9;
-  sun.intensity=onIslandOne?.79:1.1;
+  s.fogStart=44;
+  s.fogEnd=192;
+  s.fogColor.set(.36,.40,.49);
+  light.intensity=onIslandOne?.85:.9;
+  sun.intensity=onIslandOne?1.0:1.1;
   cam.maxZ=onIslandOne?220:100;
   jumpTime=0;
   dancing=false;
