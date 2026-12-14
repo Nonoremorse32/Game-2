@@ -1933,7 +1933,8 @@ function createGotham(B, scene, origin) {
     const p=[0,0,-length*.5,-width*.36,.025,-length*.18,-width*.5,.02,length*.13,0,.03,length*.5,
       width*.5,.02,length*.13,width*.36,.025,-length*.18,0,.10*length,0];
     const ix=[];
-    for(let i=0;i<6;i++){ix.push(6,(i+1)%6,i,6,i,(i+1)%6);}
+    const back=p.slice();p.push(...back);
+    for(let i=0;i<6;i++)ix.push(6,(i+1)%6,i,13,i+7,(i+1)%6+7);
     const m=organicMesh(name,p,ix,key,g.root);
     add(g,m,u,y,v,key);m.rotation.y=angle;m.rotation.x=pitch;
     return m;
@@ -1944,7 +1945,7 @@ function createGotham(B, scene, origin) {
       const a=.30+(Math.PI*2-.60)*i/n,rr=r*(1+.028*Math.sin(i*2.1));
       pos.push(rr*Math.sin(a),.014*Math.cos(a*2),rr*Math.cos(a));
     }
-    for(let i=1;i<=n;i++)ind.push(0,i,i+1);
+    for(let i=1;i<=n;i++)ind.push(0,i+1,i);
     const leaf=organicMesh('notched floating water lily leaf',pos,ind,key,g.root);
     add(g,leaf,u,y,v,key);leaf.rotation.y=angle;
     for(let k=0;k<5;k++){
@@ -1973,13 +1974,14 @@ function createGotham(B, scene, origin) {
       const a=i*Math.PI*2/n;p.push(Math.cos(a)*w*scale,Math.sin(a)*h*scale,z*scale);
     }
     for(let j=0;j<rings.length-1;j++)for(let i=0;i<n;i++){
-      const a=j*n+i,b=j*n+(i+1)%n,c=a+n,d=b+n;ix.push(a,b,c,b,d,c);
+      const a=j*n+i,b=j*n+(i+1)%n,c=a+n,d=b+n;ix.push(a,c,b,b,c,d);
     }
     organicMesh('tapered koi body',p,ix,key,f);
     const tail=new B.TransformNode('flexing forked koi tail',scene);tail.parent=f;tail.position.z=-.43*scale;
     function fin(name,coords,tri,mat,parent){
-      const two=tri.slice();for(let i=0;i<tri.length;i+=3)two.push(tri[i],tri[i+2],tri[i+1]);
-      return organicMesh(name,coords.map(x=>x*scale),two,mat,parent);
+      const two=tri.slice(),count=coords.length/3;
+      for(let i=0;i<tri.length;i+=3)two.push(tri[i]+count,tri[i+2]+count,tri[i+1]+count);
+      return organicMesh(name,coords.concat(coords).map(x=>x*scale),two,mat,parent);
     }
     fin('forked translucent-looking tail',[0,0,0,-.19,.014,-.27,0,.01,-.18,.19,.014,-.27],[0,1,2,0,2,3],'koiFin',tail);
     for(const k of [-1,1]){
@@ -2296,7 +2298,7 @@ function createGotham(B, scene, origin) {
     const u=pond.u+Math.cos(a)*pond.rx*r,v=pond.v+Math.sin(a)*pond.rz*r;
     if(Math.abs(v-pond.v)<pondBridge.halfWidth+.55)continue;
     const radius=.29+(i%5)*.057;
-    sculptedLily(robinson,u,v,.083,radius,a,['lilyGreen','lilyLight','lilyDeep'][i%3],i%4===0?1+i%2:0);
+    sculptedLily(robinson,u,v,.083,radius,a,['lilyGreen','lilyLight','lilyDeep'][i%3],i%4===0?1+(Math.floor(i/4)%2):0);
   }
   for(let i=0;i<12;i++)makeFish(robinson,pond.u,pond.v,3.4+(i%3)*1.75,4.4+(i%3)*1.65,.060,
     i*2.399,.74+(i%4)*.12,['koiOrange','koiWhite','koiRed','koiBlack'][i%4]);
@@ -2674,6 +2676,7 @@ function createGotham(B, scene, origin) {
       }
       const {bw,bd,offset}=gardenDimensions(c);
       c.blockers=[-1,1].map(side=>({u:c.u+side*offset-bw/2,v:c.v-bd/2,w:bw,d:bd}));
+      for(const side of [-1,1])c.blockers.push({u:c.u+side*offset-.13,v:c.v-c.d/2+.47,w:.26,d:.26});
     }
   }
   function gardenVine(g,u,v,height,seed){
@@ -2774,6 +2777,7 @@ function createGotham(B, scene, origin) {
       beam(g,'arched garden entrance pergola',[x,y,entrance],[z,y2,entrance],.19,.21,'timber');
       organicLeaf(g,'overhead climbing vine canopy',x,y+.05,entrance,.49,.26,i*2.4,i%2?'gardenLeaf':'gardenYoung',.22);
     }
+    for(const side of [-1,1])beam(g,'garden sign suspension bracket',[u+side*.80,3.08,entrance-.12],[u+side*.80,3.10+Math.cos(.80/span*Math.PI)*.65,entrance],.055,.055,'metal');
     sign(g,'COMMUNITY GARDEN',u,2.91,entrance-.16,Math.min(2.65,span-.25),.40,'north','#d9edb9');
     // Water barrel and tools are tucked into the planting footprint, not the walkway.
     const bx=u+offset,bz=v+bd/2-.40;
