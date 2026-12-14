@@ -409,7 +409,9 @@ function createGotham(B, scene, origin) {
     }
   }
   // Connect the gaps behind the Old Gotham plots and Wayne Tower with service streets.
+  const garageSite={u:218.65,v:657.0,width:42.8,depth:34.9,step:3.25,entry:226.15};
   const rearLanes=[
+    [[[226,642],[garageSite.entry,657.12]],10],
     [[[318.6,608],[392.9,608]],5.7],
     [[[142,766],[319.8,766]],6.4],
     [[[319.9,767],[395.2,767]],6.4],
@@ -479,7 +481,7 @@ function createGotham(B, scene, origin) {
     return Math.abs(dx*p.heading[0]+dz*p.heading[1])<2.18&&Math.abs(dx*p.seg.side[0]+dz*p.seg.side[1])<p.seg.w/2+2.7;
   });
   function pavementHeight(u,v){
-    if(onBridge(u,v))return 0;
+    if(onBridge(u,v))return bridgeTop;
     const edge=streetEdge(u,v);
     if(edge<.04||edge>2.8)return 0;
     const crown=Math.min(1,edge/.24,(2.8-edge)/.65);
@@ -559,25 +561,66 @@ function createGotham(B, scene, origin) {
       }
     }
   }
-  function bridgeFurniture(seg){
-    const {a,b,w,l}=seg;
-    const [u,v]=streetPoint(seg,l*.5);
-    const deck=box(landGroup,'continuous bridge deck',u,-.21,v,w+.27,.42,l+1.3,'stone');
-    deck.rotation.y=Math.atan2(a[0]-b[0],b[1]-a[1]);
-    for(const side of [-1,1]){
-      const line=[streetPoint(seg,0,w/2*side),streetPoint(seg,l,w/2*side)];
-      for(const y of [.31,1.06])lines(line,'metal',landGroup,.17,y,.14);
-      for(let at=2;at<l;at+=5.2){
-        const [x,z]=streetPoint(seg,at,w/2*side);
-        box(landGroup,'bridge rail stanchion',x,.54,z,.14,1.08,.14,'tin');
-      }
+  // A single joined ribbon gives each bridge an uninterrupted deck and shared, mitred rail edges.
+  // Its asphalt sits above the structural deck and the roads that meet it.
+  const bridgeTop=.025;
+  function buildBridge(bridge){
+    const {path,width:w}=bridge,r=w/2;
+    const segments=path.slice(1).map((b,i)=>{
+      const a=path[i],l=Math.hypot(b[0]-a[0],b[1]-a[1]),dir=[(b[0]-a[0])/l,(b[1]-a[1])/l];
+      return {a,b,l,dir,side:[-dir[1],dir[0]],w};
+    });
+    function border(i,offset,y){
+      const old=segments[Math.max(0,i-1)].side,next=segments[Math.min(segments.length-1,i)].side;
+      const dx=old[0]+next[0],dz=old[1]+next[1],div=dx*next[0]+dz*next[1];
+      return [path[i][0]+dx*offset/div,y,path[i][1]+dz*offset/div];
     }
-    for(let at=5;at<l;at+=20){
-      const [x,z]=streetPoint(seg,at);
-      box(landGroup,'bridge pier',x,-1.52,z,2.6,2.48,3.1,'stone');
+    for(let i=0;i<segments.length;i++){
+      const seg=segments[i];
+      const travel=r-1.62;
+      streetQuad('asphalt',border(i,-travel,bridgeTop),border(i+1,-travel,bridgeTop),
+        border(i+1,travel,bridgeTop),border(i,travel,bridgeTop));
+      for(const sign of [-1,1]){
+        const edge=sign*r,outer=sign*(r+.22),pedestrian=sign*travel;
+        streetQuad('walk',border(i,pedestrian,bridgeTop),border(i+1,pedestrian,bridgeTop),
+          border(i+1,edge,bridgeTop),border(i,edge,bridgeTop));
+        streetQuad('stone',border(i,edge,bridgeTop),border(i+1,edge,bridgeTop),
+          border(i+1,outer,.095),border(i,outer,.095));
+        const a=border(i,outer,.095),b=border(i+1,outer,.095);
+        const c=border(i+1,outer,-.475),d=border(i,outer,-.475);
+        const outward=[-seg.side[0]*sign,0,seg.side[1]*sign];
+        streetTriangle('stone',[a,b,c],outward);streetTriangle('stone',[a,c,d],outward);
+        for(const y of [.38,1.08]){
+          beam(landGroup,'continuous mitred bridge handrail',border(i,edge,y),border(i+1,edge,y),
+            .137,.125,bridge.brass?'brass':'metal');
+        }
+        for(let t=2.5;t<seg.l-1.8;t+=4.8){
+          const [x,z]=streetPoint(seg,t,edge);
+          box(landGroup,'bridge rail stanchion',x,.55,z,.125,1.10,.13,'tin');
+          const stripe=sign*(travel-.14);
+          streetPatch('paint',seg,t-.43,t+.43,stripe-.048,stripe+.048,bridgeTop+.007);
+        }
+        if(i<segments.length-1){
+          const [x,,z]=border(i+1,edge,0);
+          box(landGroup,'bridge joint rail support',x,.55,z,.15,1.10,.15,'metal');
+        }
+      }
+      for(let t=8;t<seg.l-4;t+=19){
+        const [u,v]=streetPoint(seg,t);
+        const footing=box(landGroup,'pier with concrete cap',u,-1.43,v,4.1,2.65,3.8,'stone');
+        footing.rotation.y=Math.atan2(-seg.dir[0],seg.dir[1]);
+        const cap=box(landGroup,'bridge support crosshead',u,-.41,v,w+.15,.33,2.45,'concrete');
+        cap.rotation.y=footing.rotation.y;
+      }
+      for(let t=4;t<seg.l-2;t+=10.8)streetPatch('yellowPaint',seg,t-1.4,t+1.4,-.052,.052,bridgeTop+.01);
+    }
+    for(const i of [0,path.length-1]){
+      const a=border(i,-r,bridgeTop+.004),b=border(i,r,bridgeTop+.004);
+      beam(landGroup,'recessed end expansion strip',a,b,.118,.013,'metal');
     }
   }
   for(const seg of streetNetwork){
+    if(seg.bridge)continue;
     streetPatch('asphalt',seg,0,seg.l,-seg.w/2,seg.w/2,0);
     if(!seg.bridge&&seg.l>10){
       // Repaired service cuts and worn patches sit within lane shoulders.
@@ -589,10 +632,10 @@ function createGotham(B, scene, origin) {
         streetPatch('roof',seg,k+.70,k+.74,side-.43,side+.49,.005);
       }
     }
-    if(seg.bridge)bridgeFurniture(seg);
-    else {roadEnd(seg,0);roadEnd(seg,seg.l);pavement(seg);}
+    roadEnd(seg,0);roadEnd(seg,seg.l);pavement(seg);
     roadMarkings(seg);
   }
+  for(const bridge of bridges)buildBridge(bridge);
   for(const p of approaches){
     const {seg,at}=p;
     if(seg.w<9)continue;
@@ -1217,6 +1260,49 @@ function createGotham(B, scene, origin) {
     return furniture;
   }
 
+  function fireEscape(b,g){
+    if(b.h<8.4||(!b.style&&b.kind!=='home')||Math.round(b.u)%3===1)return;
+    const face=b.plan,side=face.side;
+    const lateral=face.span/2+1.10;
+    const [u,v]=face.pos(lateral,-face.depth*.13);
+    if(streetEdge(u,v)<.65||garageArea(u,v,.7)||buildings.some(other=>other!==b&&
+      overlap(other,{u:u-1.39,v:v-1.39,w:2.78,d:2.78},.32)))return;
+    const pos=(s,y,t)=>{
+      const [u,v]=face.pos(lateral+s,t-face.depth*.13);
+      return [u,y,v];
+    };
+    const floors=Math.min(3,Math.max(1,Math.floor((b.h-1.6)/3.35)));
+    for(let i=0;i<floors;i++){
+      const height=4.05+i*3.27;
+      for(let step=0;step<10;step++){
+        const [u,y,v]=pos(.065,height,-1.32+step*.289);
+        box(g,'fire escape galvanized grated landing',u,y,v,side[0]?1.50:.11,.10,side[0]?.11:1.50,'metal');
+      }
+      for(const y of [height+.49,height+.97]){
+        beam(g,'fire escape steel rail',pos(.83,y,-1.36),pos(.83,y,1.36),.055,.055,'metal');
+      }
+      for(let n=0;n<=10;n++){
+        const t=-1.36+n*.272;
+        beam(g,'riveted fire escape baluster',pos(.83,height+.05,t),pos(.83,height+.97,t),.039,.040,'metal');
+      }
+      for(const t of [-1.20,1.19]){
+        beam(g,'wall-anchored fire escape bracket',pos(-1.03,height-.87,t),pos(.77,height-.04,t),.088,.090,'metal');
+      }
+      if(i>0){
+        const end=i%2?1:-1,start=height-3.27;
+        for(let j=0;j<11;j++){
+          const [u,y,v]=pos(.11,start+j*.298,end*(-1.05+j*.211));
+          box(g,'open steel fire stair tread',u,y,v,side[0]?.69:.19,.095,side[0]?.19:.69,'metal');
+        }
+        for(const t of [-.28,.44])beam(g,'diagonal fire escape stringer',pos(t,start,end*-1.1),
+          pos(t,height,end*1.14),.067,.15,'metal');
+      }else{
+        for(const t of [-1.0,-.57])beam(g,'drop ladder rail',pos(.85,1.75,t),pos(.85,height,t),.045,.045,'metal');
+        for(let n=0;n<7;n++)beam(g,'drop ladder rung',pos(.85,1.87+n*.32,-1),pos(.85,1.87+n*.32,-.57),.044,.044,'metal');
+      }
+    }
+  }
+
   function detailed(b){
     const shell=group(b.name+' street level');
     const upper=group(b.name+' upper facade',shell.root);
@@ -1237,6 +1323,7 @@ function createGotham(B, scene, origin) {
         marquee.push(bulb);
       }
     }
+    fireEscape(b,upper);
     [shell,upper].forEach(finish);
     return {shell,upper,door,marquee};
   }
@@ -1542,6 +1629,57 @@ function createGotham(B, scene, origin) {
     }
   }
 
+  const wetTex=new B.DynamicTexture('Irregular wet pavement reflection',{width:128,height:64},scene,true);
+  const wetPaint=wetTex.getContext(), wetGradient=wetPaint.createRadialGradient(64,32,3,64,32,32);
+  wetGradient.addColorStop(0,'rgba(150,171,189,.52)');
+  wetGradient.addColorStop(.23,'rgba(92,115,139,.43)');
+  wetGradient.addColorStop(.6,'rgba(47,68,89,.39)');
+  wetGradient.addColorStop(1,'rgba(23,43,66,0)');
+  wetPaint.save();wetPaint.translate(64,0);wetPaint.scale(1.94,1);wetPaint.translate(-64,0);
+  wetPaint.fillStyle=wetGradient;wetPaint.fillRect(0,0,128,64);wetPaint.restore();
+  wetTex.hasAlpha=true;wetTex.update();
+  const wetMaterial=new B.StandardMaterial('Shallow rain puddle',scene);
+  wetMaterial.diffuseTexture=wetTex;
+  wetMaterial.useAlphaFromDiffuseTexture=true;wetMaterial.disableLighting=true;
+  wetMaterial.emissiveColor.set(.37,.49,.64);
+  wetMaterial.disableDepthWrite=true;
+  materials.streetWet=wetMaterial;
+
+  function wetCurb(g,u,v,seg,side,index){
+    const shift=seg.w/2-.88;
+    const x=u+seg.side[0]*side*shift,z=v+seg.side[1]*side*shift;
+    if(streetEdge(x,z)>-.32||rampAt(x,z)||onBridge(x,z))return;
+    const p=add(g,B.MeshBuilder.CreateGround('standing water at street gutter',{
+      width:1.42+index%3*.10,height:2.75+(index%4)*.44,subdivisions:1
+    },scene),x,.014,z,'streetWet');
+    p.rotation.y=Math.atan2(-seg.dir[0],seg.dir[1])+.095*(side<0?-1:1);
+  }
+
+  const serviceSites=[[238.4,645],[255.5,655],[242,687],[273,662],[342,607],[372,600],[536,571],[513,574],
+    [593,647],[699,749],[795,694],[713,851]];
+  function deliveryBay(g,u,v){
+    const w=3.35,d=6.8;
+    if(!land(u,v,4)||streetEdge(u,v)<3.50||garageArea(u,v,3.8)||
+      buildings.some(b=>overlap(b,{u:u-w/2,v:v-d/2,w,d},.22)))return;
+    box(g,'recessed brick service apron',u,.018,v,w,.036,d,'cobbles');
+    const du=u-.63,dv=v+1.44;
+    box(g,'commercial roll-away dumpster body',du,.62,dv,1.37,1.10,.93,'oxidized');
+    const lid=box(g,'hinged ribbed steel dumpster lid',du,1.21,dv,1.43,.105,1.04,'metal');
+    lid.rotation.x=-.055;
+    for(let i=0;i<6;i++)box(g,'pressed steel dumpster lid rib',du-.57+i*.225,1.276,dv,.061,.028,.91,'zinc');
+    for(const side of [-1,1]){
+      for(const end of [-1,1]){
+        const tire=cylinder(g,'industrial dumpster caster',du+side*.55,.125,dv+end*.34,.23,.105,'rubber');
+        tire.rotation.z=Math.PI/2;
+      }
+      box(g,'service yard safety bollard',u+side*1.48,.41,v-2.47,.122,.79,.122,'yellowPaint');
+    }
+    box(g,'weatherproof power cabinet',u+.80,.56,v+1.8,.72,1.11,.39,'zinc');
+    box(g,'louvered breaker cabinet door',u+.80,.71,v+1.59,.61,.54,.048,'metal');
+    for(let i=0;i<5;i++)box(g,'breaker ventilation slots',u+.80,.53+i*.082,v+1.556,.44,.040,.031,'tin');
+    for(let i=0;i<3;i++)box(g,'used wooden delivery pallet',u+.75,.078+i*.103,v+.88,1.20,.083,.88,'timber');
+  }
+
   function buildStreet(key,ux,vx){
     const g=group('Street detail '+key);
     g.signalsOnStreet=[];
@@ -1553,8 +1691,12 @@ function createGotham(B, scene, origin) {
           const [u,v]=streetPoint(seg,k,side*(seg.w/2+1.45));
           const clear=(x,z,r)=>inCell(x,z)&&land(x,z,1.0)&&streetEdge(x,z)>.60&&!rampAt(x,z)&&
             !buildings.some(b=>overlap(b,{u:x-r,v:z-r,w:r*2,d:r*2},.36));
-          if(!clear(u,v,.76))continue;
+          if(!clear(u,v,.76)||garageArea(u,v,1.6))continue;
           const n=Math.round(k/9.4);
+          if(n%2===1){
+            const [x,z]=streetPoint(seg,k);
+            wetCurb(g,x,z,seg,side,n);
+          }
           if(n%4===0){
             lamp(g,u,v,seg.w>16&&side===1);
             curbProps(g,u,v,seg,side);
@@ -1568,6 +1710,7 @@ function createGotham(B, scene, origin) {
     }
     for(const b of buildings)if(inCell(...b.plan.door))apron(g,b);
     squareFurnishings(g,inCell);
+    for(const [u,v] of serviceSites)if(inCell(u,v))deliveryBay(g,u,v);
     for(const [u,v,w,d] of parks){
       for(const side of [-1,1])for(let n=0;n<Math.floor(w/1.7);n++){
         const x=u+1+n*1.7,z=v+d/2+side*(d/2-1.05);
@@ -1627,6 +1770,171 @@ function createGotham(B, scene, origin) {
   sign(bridgeProps,'GOTHAM HARBOR',-1,3.84,647,7.5,.68,'west','#a5e1dd');
   sign(bridgeProps,'THE GATES',68,3.84,653,6.5,.68,'east','#ffd081');
   finish(bridgeProps);
+
+  const parkingGarage=group('Finger Avenue municipal parking garage');
+  const ceilingMaterial=materials.concrete.clone('Garage soffit with bounced light');
+  ceilingMaterial.emissiveColor.set(.102,.098,.102);
+  materials.soffit=ceilingMaterial;
+  const garageObstacles=[],garageFloors=[],garageRamps=[];
+  const gl=garageSite.u,gr=gl+garageSite.width,gn=garageSite.v,gs=gn+garageSite.depth;
+  const garageBase=.022,deck=garageSite.step,e1=garageBase+deck,e2=garageBase+2*deck;
+  const entrance=[220.1,233.35];
+  const rampEnds=[665.45,682.4],rampA=[241.6,249.25],rampB=[251.85,259.6];
+  const garageArea=(u,v,r=0)=>u>gl-r&&u<gr+r&&v>gn-r&&v<gs+r;
+  function barrier(name,a,b,c,d,bottom,top,mat){
+    box(parkingGarage,name,(a+b)/2,(bottom+top)/2,(c+d)/2,b-a,top-bottom,d-c,mat);
+    garageObstacles.push({u:a,v:c,w:b-a,d:d-c,bottom,top});
+  }
+  function parkingFloor(a,b,c,d,y,color){
+    garageFloors.push({a,b,c,d,y});
+    box(parkingGarage,'parking slab and soffit',(a+b)/2,y-.14,(c+d)/2,b-a,.28,d-c,color);
+  }
+  function floorAcross(c,d,y,openings){
+    let edge=gl+.19;
+    for(const [a,b] of openings){
+      parkingFloor(edge,a,c,d,y,'soffit');
+      edge=b;
+    }
+    parkingFloor(edge,gr-.19,c,d,y,'soffit');
+  }
+  for(const [floor,y] of [[1,garageBase],[2,e1],[3,e2]]){
+    const gaps=floor===1?[rampA]:floor===2?[rampA,rampB]:[rampB];
+    floorAcross(gn,rampEnds[0],y,[]);
+    floorAcross(rampEnds[0],rampEnds[1],y,gaps);
+    floorAcross(rampEnds[1],gs,y,[]);
+    const color=['green','amber','cold'][floor-1];
+    for(const [a,b,c,d] of [[gl,gl+.30,gn,gs],[gr-.30,gr,gn,gs],[gl,gr,gs-.30,gs]]){
+      barrier('reinforced parking perimeter',a,b,c,d,y-.26,y+.98,'concrete');
+      box(parkingGarage,'steel parapet coping',(a+b)/2,y+1.04,(c+d)/2,b-a+.06,.09,d-c+.06,'metal');
+    }
+    if(floor===1){
+      barrier('entrance return wall',gl,entrance[0],gn,gn+.27,y,y+2.80,'stone');
+      barrier('entrance return wall',entrance[1],gr,gn,gn+.27,y,y+2.80,'stone');
+    }else barrier('street-facing safety parapet',gl,gr,gn,gn+.27,y-.17,y+1.02,'concrete');
+    for(const u of [gl+.45,235.9,gr-.45]){
+      for(const v of [gn+.39,gs-.55]){
+        barrier('board-formed structural column',u-.36,u+.36,v-.38,v+.38,y-.08,y+(floor===3?1.12:3.25),'concrete');
+        box(parkingGarage,'column impact jacket',u,y+.46,v,.78,.9,.81,color);
+      }
+    }
+    for(const side of [-1,1]){
+      const u=side<0?gl+.145:gr-.145;
+      for(let v=gn+2;v<gs-1;v+=2.45){
+        // Upper stories remain visibly open through the steel sunshade.
+        if(floor<3)box(parkingGarage,'open side fin at parking bay',u,y+2.06,v,.36,2.08,.125,'metal');
+      }
+    }
+    for(let v=667.1;v<682.8;v+=2.65){
+      const u=gl+3.22;
+      box(parkingGarage,'painted parking stall divider',u,y+.009,v,5.7,.012,.095,'paint');
+      box(parkingGarage,'reflective rubber wheel stop',gl+1.28,y+.097,v+.78,.18,.19,1.36,'metal');
+      box(parkingGarage,'yellow wheel stop cap',gl+1.28,y+.203,v+.78,.15,.022,1.19,'yellowPaint');
+    }
+    if(floor<3){
+      for(const u of [226.0,239.1]){
+        for(const v of [661.5,671.8,685.6]){
+          box(parkingGarage,'caged ceiling luminaire',u,y+3.018,v,1.67,.098,.264,'metal');
+          box(parkingGarage,'warm parking light diffuser',u,y+2.95,v,1.44,.062,.153,'white');
+          const wash=box(parkingGarage,'soft light spill on garage floor',u,y+.018,v,3.6,.004,4.3,'lightPatch');
+          wash.rotation.y=.1;
+        }
+      }
+    }
+    for(const v of [664.1,670.9,678.0,684.5]){
+      const head=v+1.17;
+      box(parkingGarage,'floor directional lane stripe',233.1,y+.014,v,.13,.012,1.88,'paint');
+      for(const side of [-1,1])beam(parkingGarage,'painted driving arrow wing',
+        [233.1+side*.38,y+.021,head-.45],[233.1,y+.021,head],.107,.011,'paint');
+    }
+    for(let k=0;k<8;k++){
+      box(parkingGarage,'walkway paint at parking entrance',235.4+k*.30,y+.017,gn+1.77,.142,.012,.91,color);
+    }
+    for(const v of [659.6,687.8]){
+      box(parkingGarage,'traffic flow stripe',238.2,y+.009,v,.15,.014,2.21,color);
+    }
+    sign(parkingGarage,'LEVEL '+floor,gl+5.0,y+2.41,gs-.46,4.15,.64,'north');
+    sign(parkingGarage,floor===3?'ROOF PARKING':'PARKING  ·  LEVEL '+floor,246.0,y+(floor===3?.68:2.52),gn-.19,
+      9.0,.64,'north','#cce9eb');
+  }
+  function garageRamp(bounds,from,to){
+    const [a,b]=bounds,[c,d]=rampEnds;
+    const height=v=>from+(to-from)*(v-c)/(d-c);
+    garageRamps.push({a,b,c,d,height});
+    const slab=box(parkingGarage,'ribbed inclined reinforced ramp',(a+b)/2,(from+to)/2-.13,(c+d)/2,
+      b-a,.26,Math.hypot(to-from,d-c),'concrete');
+    slab.rotation.x=-Math.atan2(to-from,d-c);
+    for(const side of [a,b]){
+      beam(parkingGarage,'ramp crash rail',[side,from+.63,c],[side,to+.63,d],.14,.16,'metal');
+      for(let v=c+.48;v<d;v+=2.22){
+        box(parkingGarage,'ramp perimeter post',side,height(v)+.37,v,.14,.73,.14,'metal');
+      }
+    }
+    for(let v=c+1;v<d;v+=1.28){
+      const groove=box(parkingGarage,'molded ramp traction channel',(a+b)/2,height(v)+.016,v,b-a-.45,.011,.10,'grit');
+      groove.rotation.x=slab.rotation.x;
+    }
+    for(let v=c+1.2;v<d-1;v+=4.25){
+      const k=from<to?1:-1,u=(a+b)/2;
+      for(const face of [-1,1])beam(parkingGarage,'retroreflective incline direction chevron',
+        [u+face*.67,height(v-k*.50)+.024,v-k*.50],[u,height(v+k*.26)+.024,v+k*.26],.097,.018,'paint');
+    }
+  }
+  garageRamp(rampA,garageBase,e1);
+  garageRamp(rampB,e2,e1);
+  for(const [left,right,y] of [[...rampA,e1],[...rampB,e1],[...rampB,e2]]){
+    for(const u of [left,right]){
+      beam(parkingGarage,'ramp opening edge guard',[u,y+.68,rampEnds[0]],[u,y+.68,rampEnds[1]],.12,.13,'metal');
+    }
+  }
+  for(const [u,v,y,color] of [[222.4,672.3,garageBase,'terracotta'],[222.4,680.2,e1,'blueSteel'],
+    [222.4,674.9,e2,'ivory'],[222.4,677.4,e2,'zinc']]){
+    const display=group('parked garage car',parkingGarage.root);
+    streetVehicle(display,-86,657.4,'car',color);
+    finish(display);
+    const [x,z]=toWorld(u,v);
+    display.root.position.set(x,y,z);
+    display.root.rotation.y=Math.PI/2;
+    garageObstacles.push({u:u-2.32,v:v-.99,w:4.64,d:1.98,bottom:y,top:y+1.65});
+  }
+  for(const side of [-1,1]){
+    const u=garageSite.entry+side*4.82;
+    cylinder(parkingGarage,'bollard at driveway',u,.52,gn-.63,.17,1.04,'yellowPaint');
+  }
+  box(parkingGarage,'roll-up gate beam and clearance indicator',garageSite.entry,2.92,gn-.08,12.98,.28,.5,'metal');
+  sign(parkingGarage,'FINGER AVENUE  ·  MUNICIPAL PARKING',garageSite.entry+5.8,3.61,gn-.30,22.4,.82,'north','#fce1a8');
+  sign(parkingGarage,'ENTRANCE  ·  2.7 M',garageSite.entry,2.885,gn-.368,7.7,.25,'north','#fce1a8');
+  for(const u of [235.0,259.95]){
+    box(parkingGarage,'vertical parking sign blade',u,4.27,gn-.61,1.31,2.2,.35,'metal');
+    sign(parkingGarage,'P',u,4.29,gn-.823,1.08,1.78,'north','#86d3ec');
+  }
+  finish(parkingGarage);
+
+  function garageHeight(u,v,y=0){
+    if(!garageArea(u,v))return pavementHeight(u,v);
+    let best=Infinity,chosen=garageBase;
+    for(const p of garageFloors){
+      if(u<p.a-.005||u>p.b+.005||v<p.c-.005||v>p.d+.005)continue;
+      const d=Math.abs(y-p.y);
+      if(d<best){best=d;chosen=p.y;}
+    }
+    for(const p of garageRamps){
+      if(u<p.a||u>p.b||v<p.c||v>p.d)continue;
+      const top=p.height(v),d=Math.abs(y-top);
+      if(d<=best){best=d;chosen=top;}
+    }
+    return chosen;
+  }
+  function garageWall(u,v,r,y){
+    if(!garageArea(u,v,r))return false;
+    if(u<gl+.19+r||u>gr-.19-r||v>gs-.19-r)return true;
+    if(v<gn+r&&!(u>entrance[0]+r&&u<entrance[1]-r&&y<.3))return true;
+    return garageObstacles.some(b=>y+.42<b.top&&y+.24>=b.bottom&&
+      u>b.u-r&&u<b.u+b.w+r&&v>b.v-r&&v<b.v+b.d+r);
+  }
+  function parkingStatus(u,v,y,threshold){
+    const height=garageHeight(u,v,y);
+    return Math.abs(y-height)<=threshold?height:null;
+  }
 
   const harborMotion=group('Harbor signal boat');
   const boatBase=[884,870];
@@ -1803,10 +2111,14 @@ function createGotham(B, scene, origin) {
     const out=(u-p.door[0])*p.d[0]+(v-p.door[1])*p.d[1];
     return Math.abs(transverse)<doorWidth(b)/2-radius&&Math.abs(out)<.63;
   }
-  function playerCanWalk(x,z,radius=.29){
+  function playerCanWalk(x,z,radius=.29,y=0){
     const [u,v]=toCity(x,z);
     if(underground)return Math.abs(u-cave.u)<cave.width/2-1.25&&Math.abs(v-cave.v)<cave.depth/2-1.25;
     if(!land(u,v,radius))return false;
+    if(garageArea(u,v,radius)){
+      const level=parkingStatus(u,v,y,.73);
+      if(level===null||garageWall(u,v,radius,level))return false;
+    }else if(y>1&&garageArea(u,v,1.6))return false;
     if(parked.some(spot=>overlap({u,v,w:0,d:0},parkingBounds(spot),radius)))return false;
     for(const b of buildings){
       if(u<b.u-radius||u>b.u+b.w+radius||v<b.v-radius||v>b.v+b.d+radius)continue;
@@ -1817,10 +2129,16 @@ function createGotham(B, scene, origin) {
     }
     return true;
   }
-  function carCanDrive(x,z,yaw,hw,hd){
+  function carCanDrive(x,z,yaw,hw,hd,y=0){
     const [u,v]=toCity(x,z), sc=Math.sin(yaw),cc=Math.cos(yaw);
-    for(const side of [-1,1])for(const end of [-1,1]){
-      if(!land(u-side*cc*hw-end*sc*hd,v-side*sc*hw+end*cc*hd))return false;
+    const garage=garageArea(u,v,3.2);
+    for(const side of [-1,0,1])for(const end of [-1,0,1]){
+      const a=u-side*cc*hw-end*sc*hd,b=v-side*sc*hw+end*cc*hd;
+      if(!land(a,b))return false;
+      if(garage){
+        const level=parkingStatus(a,b,y,.69);
+        if(level===null||garageWall(a,b,.03,level))return false;
+      }
     }
     const c=Math.abs(cc),s=Math.abs(sc),xReach=hw*c+hd*s,zReach=hw*s+hd*c;
     const hits=b=>{
@@ -1828,6 +2146,7 @@ function createGotham(B, scene, origin) {
       return Math.abs(dx)<w+xReach&&Math.abs(dz)<d+zReach&&
         Math.abs(dx*cc+dz*sc)<hw+w*c+d*s&&Math.abs(-dx*sc+dz*cc)<hd+w*s+d*c;
     };
+    if(garage&&garageObstacles.some(b=>y+.42<b.top&&y+.24>=b.bottom&&hits(b)))return false;
     return !buildings.some(hits)&&!parked.some(p=>hits(parkingBounds(p)));
   }
   const estate=buildings.find(b=>b.kind==='manor');
@@ -1859,9 +2178,14 @@ function createGotham(B, scene, origin) {
     }
     return null;
   }
-  function camera(x,z,dx,dz,radius){
+  function camera(x,z,dx,dz,radius,y=0){
     if(underground)return Math.min(5,radius);
     const [u,v]=toCity(x,z);
+    if(garageArea(u,v)){
+      const limits=[dx>0?(u-gl)/dx:dx<0?(gr-u)/-dx:Infinity,
+        dz>0?(gs-v)/dz:dz<0?(v-gn)/-dz:Infinity];
+      return Math.max(.82,Math.min(radius,y<e2-.30?3.7:7,...limits)-.23);
+    }
     const b=buildings.find(k=>interiorPoint(u,v,k));
     if(b){
       const limits=[dx>0?(u-b.u)/dx:dx<0?(b.u+b.w-u)/-dx:Infinity,
@@ -1897,12 +2221,15 @@ function createGotham(B, scene, origin) {
     release(b.detail.shell);
     b.detail=null;
   }
-  function step(dt,x,z,cutaway,driving=false){
+  function step(dt,x,z,cutaway,driving=false,y=0){
     const [u,v]=toCity(x,z);
     elapsed+=dt;
     harborMotion.root.position.x=Math.sin(elapsed*.084)*24;
     harborMotion.root.position.z=Math.sin(elapsed*.14)*3.7;
-    activeRegion=underground?'Batcave':layout(u,v);
+    const inGarage=garageArea(u,v);
+    activeRegion=underground?'Batcave':inGarage?
+      'Finger Avenue Garage · Level '+(1+Math.max(0,Math.round(y/deck))):layout(u,v);
+    parkingGarage.root.setEnabled(!underground&&Math.hypot(u-(gl+gr)/2,v-(gn+gs)/2)<325);
     if(underground)return activeRegion;
     const current=driving?null:buildings.find(b=>interiorPoint(u,v,b));
     updateCityMotion(dt,u,v,!!current);
@@ -1952,7 +2279,8 @@ function createGotham(B, scene, origin) {
     return activeRegion;
   }
   return {
-    setActive, playerCanWalk, carCanDrive, floorHeight:(x,z)=>underground?cave.y:pavementHeight(...toCity(x,z)),
+    setActive, playerCanWalk, carCanDrive, floorHeight:(x,z,y=0)=>underground?cave.y:garageHeight(...toCity(x,z),y),
+    inGarage:(x,z)=>garageArea(...toCity(x,z)),
     nearby, step, camera, isBridge:(x,z)=>onBridge(...toCity(x,z)),
     inWorld:(x,z)=>land(...toCity(x,z)),
     get underground(){return underground;},

@@ -186,7 +186,7 @@ document.getElementById('bikini-toggle').onclick=()=>{game2BikiniVisible=!game2B
 const reticle=document.createElement('div');reticle.textContent='+';reticle.style.cssText='display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font:26px system-ui;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;z-index:5';document.body.append(reticle);
 function firstLook(){return new B.Vector3(-Math.cos(cam.alpha)*Math.sin(cam.beta),-Math.cos(cam.beta),-Math.sin(cam.alpha)*Math.sin(cam.beta)).normalize()}
 function playerVisibility(){if(firstPerson){for(const m of player.getChildMeshes())if(!hiddenPlayerMeshes.has(m)){hiddenPlayerMeshes.set(m,m.visibility);m.visibility=0}}else{for(const [m,v] of hiddenPlayerMeshes)if(!m.isDisposed())m.visibility=v;hiddenPlayerMeshes.clear()}}
-function updateGameCamera(){playerVisibility();if(firstPerson){const head=visuals[0].character?.joint('Head');const eye=player.position.add(new B.Vector3(0,1.60,0));if(head){const hp=jointPoint(head);eye.y=B.Scalar.Clamp(hp.y+.10,player.position.y+.60,player.position.y+1.75)}const look=firstLook();cam.target.copyFrom(eye.add(look.scale(.09)));cam.radius=.09}else{const distanceToGate=onIslandOne?islandOne.origin-59.5-player.position.x:0;const forecourt=onIslandOne?B.Scalar.Clamp(distanceToGate/11,0,1):0;const lookHeight=1+2.3*forecourt;if(onIslandOne)cam.fov=.65+.33*forecourt;cam.target.copyFrom(B.Vector3.Lerp(cam.target,player.position.add(new B.Vector3(0,lookHeight,0)),.12))}}
+function updateGameCamera(){playerVisibility();if(firstPerson){const head=visuals[0].character?.joint('Head');const eye=player.position.add(new B.Vector3(0,1.60,0));if(head){const hp=jointPoint(head);eye.y=B.Scalar.Clamp(hp.y+.10,player.position.y+.60,player.position.y+1.75)}const look=firstLook();cam.target.copyFrom(eye.add(look.scale(.09)));cam.radius=.09}else{const distanceToGate=onIslandOne?islandOne.origin-59.5-player.position.x:0;const forecourt=onIslandOne?B.Scalar.Clamp(distanceToGate/11,0,1):0;const garage=onIslandOne&&islandOne.inGarage(player.position.x-islandOne.origin,player.position.z);const lookHeight=garage?1.0:1+2.3*forecourt;if(onIslandOne)cam.fov=.65+.33*forecourt;cam.target.copyFrom(B.Vector3.Lerp(cam.target,player.position.add(new B.Vector3(0,lookHeight,0)),.12))}}
 function setCameraMode(on){if(on===firstPerson)return;firstPerson=on;if(on){thirdCamera={alpha:cam.alpha,beta:cam.beta,radius:cam.radius};cam.alpha=-Math.PI/2-player.rotation.y;cam.beta=Math.PI/2;cam.lowerRadiusLimit=.09;cam.upperRadiusLimit=.09;cam.radius=.09;cam.fov=.8;cam.minZ=.015;cam.lowerBetaLimit=.28;cam.upperBetaLimit=2.85}else{cam.fov=.60;cam.lowerRadiusLimit=onIslandOne?.82:4;cam.upperRadiusLimit=12;cam.radius=thirdCamera.radius;cam.alpha=thirdCamera.alpha;cam.beta=thirdCamera.beta;cam.lowerBetaLimit=.35;cam.upperBetaLimit=1.54;cam.minZ=.1}cam.inertialAlphaOffset=cam.inertialBetaOffset=cam.inertialRadiusOffset=0;reticle.style.display=on?'block':'none';document.getElementById('camera-toggle').textContent='Camera: '+(on?'First person':'Third person');try{localStorage.setItem('game2-camera',on?'first':'third')}catch{}updateGameCamera()}
 function setPaused(on){paused=on;pauseOverlay.hidden=!on;pauseOverlay.style.display=on?'flex':'none';joy.x=joy.y=0;knob.style.transform='';running=false;keys={};if(on){cam.detachControl();waterSound?.suspend().catch(()=>{})}else{if(!drivingIslandCar)cam.attachControl(canvas,true);waterSound?.resume().catch(()=>{})}}
 menuButton.onclick=()=>setPaused(!paused);document.getElementById('resume-game').onclick=()=>setPaused(false);document.getElementById('camera-toggle').onclick=()=>{setCameraMode(!firstPerson);s.render(true,true)};document.getElementById('refresh-game').onclick=()=>{const url=new URL(location.href);url.searchParams.delete('build');url.searchParams.set('refresh',Date.now().toString());location.replace(url.href)};
@@ -203,8 +203,8 @@ try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{
  const trees=s.meshes.filter(m=>m.name==='trunk').map(m=>m.position.clone());
  const stones=s.meshes.filter(m=>m.name==='path').map(m=>m.position.clone());
  function say(t){note.textContent=t;}
- function floor(x,z){if(onIslandOne)return islandOne.floorHeight(x-islandOne.origin,z);return stones.some(p=>(p.x-x)**2+(p.z-z)**2<.67**2)?.036:0;}
- function legal(x,z){if(onIslandOne)return !islandOne.leavesForTestIsland(x-islandOne.origin,z)&&islandOne.canWalk(x-islandOne.origin,z,.27)&&Math.hypot(x-player.position.x,z-player.position.z)>.75;return Math.abs(x)<=14&&Math.abs(z)<=14&&trees.every(p=>(p.x-x)**2+(p.z-z)**2>.65**2)&&actors.every(a=>(a.position.x-x)**2+(a.position.z-z)**2>.75**2);}
+ function floor(x,z){if(onIslandOne)return islandOne.floorHeight(x-islandOne.origin,z,root.position.y);return stones.some(p=>(p.x-x)**2+(p.z-z)**2<.67**2)?.036:0;}
+ function legal(x,z){if(onIslandOne)return !islandOne.leavesForTestIsland(x-islandOne.origin,z)&&islandOne.canWalk(x-islandOne.origin,z,.27,true,root.position.y)&&Math.hypot(x-player.position.x,z-player.position.z)>.75;return Math.abs(x)<=14&&Math.abs(z)<=14&&trees.every(p=>(p.x-x)**2+(p.z-z)**2>.65**2)&&actors.every(a=>(a.position.x-x)**2+(a.position.z-z)**2>.75**2);}
  function spawn(){for(const a of [2.35,-2.35,Math.PI,1.5,-1.5,0]){const yaw=player.rotation.y+a,x=player.position.x+Math.sin(yaw)*1.35,z=player.position.z+Math.cos(yaw)*1.35;if(legal(x,z)){root.position.set(x,floor(x,z),z);root.rotation.y=player.rotation.y;wanderGoal=null;restTime=1.2;blocked=0;speedNow=0;turnNow=0;inspectTime=0;lookDelay=0;recalling=false;idleRig?.gait?.reset();return true;}}return false;}
  function install(node,kind){
   node.computeWorldMatrix(true);for(const m of node.getChildMeshes())m.computeWorldMatrix(true);
@@ -1231,7 +1231,7 @@ function startIslandDrive(){
   jumpTime=0;
   document.body.classList.add('island-driving');
   islandCarCamera.alpha=-Math.PI/2-islandOne.car.yaw;
-  islandCarCamera.target.set(islandOne.origin+islandOne.car.x,1.02,islandOne.car.z);
+  islandCarCamera.target.set(islandOne.origin+islandOne.car.x,islandOne.car.y+1.02,islandOne.car.z);
   s.activeCamera=islandCarCamera;
   cam.detachControl();
   updateIslandAction('Exit car',stopIslandDrive,'Left stick or WASD to drive');
@@ -1243,7 +1243,7 @@ function stopIslandDrive(){
   drivingIslandCar=false;
   player.setEnabled(true);
   const car=islandOne.car;
-  player.position.set(exit.x,islandOne.floorHeight(exit.x-islandOne.origin,exit.z),exit.z);
+  player.position.set(exit.x,exit.y,exit.z);
   player.rotation.y=car.yaw;
   cam.alpha=-Math.PI/2-car.yaw;
   cam.target.copyFrom(player.position.add(new B.Vector3(0,1,0)));
@@ -1262,11 +1262,15 @@ function stepIsland(dt,gp,x,y,movePlayer){
   const actionDown=!!gp?.buttons[10]?.pressed;
   if(drivingIslandCar){
     i.drive(dt,B.Scalar.Clamp(x,-1,1),B.Scalar.Clamp(-y,-1,1));
-    player.position.set(i.origin+car.x,0,car.z);
+    player.position.set(i.origin+car.x,car.y,car.z);
     const delta=car.yaw-carCameraYaw;
     carCameraYaw+=Math.atan2(Math.sin(delta),Math.cos(delta))*Math.min(1,dt*5.5);
     islandCarCamera.alpha=-Math.PI/2-carCameraYaw;
-    islandCarCamera.target.set(player.position.x,1.02,player.position.z);
+    const covered=i.inGarage(car.x,car.z)&&car.y<6.25;
+    islandCarCamera.beta=covered?1.45:1.12;
+    islandCarCamera.radius=covered?i.cameraClearance(car.x,car.z,Math.cos(islandCarCamera.alpha),
+      Math.sin(islandCarCamera.alpha),4.4,car.y):8.5;
+    islandCarCamera.target.set(player.position.x,car.y+1.02,player.position.z);
     updateIslandAction('Exit car',stopIslandDrive,Math.abs(car.speed)>.45?(car.condition<100?'Vehicle condition '+car.condition+'%':'Stop to exit'):'Left stick or WASD to drive');
   }else{
     movePlayer();
@@ -1305,7 +1309,7 @@ function stepIsland(dt,gp,x,y,movePlayer){
           }
         }
       });
-    }else if(Math.hypot(px-car.x,pz-car.z)<3.15){
+    }else if(Math.hypot(px-car.x,pz-car.z)<3.15&&Math.abs(player.position.y-car.y)<1.2){
       updateIslandAction('Drive car',()=>{
         if(jumpTime||paused)return;
         carCameraYaw=car.yaw;
@@ -1328,7 +1332,7 @@ function stepIsland(dt,gp,x,y,movePlayer){
   if(actionDown&&!islandActionHeld&&!paused)islandActionHandler?.();
   islandActionHeld=actionDown;
   const xLocal=player.position.x-i.origin;
-  const district=i.step(dt,xLocal,player.position.z,!firstPerson||drivingIslandCar,drivingIslandCar);
+  const district=i.step(dt,xLocal,player.position.z,!firstPerson||drivingIslandCar,drivingIslandCar,player.position.y);
   islandLocation.textContent=district==='The Gates'?'Island 1 · The Gates':district;
   const wide=i.inGotham(xLocal,player.position.z);
   const cave=district==='Batcave';
@@ -1374,7 +1378,7 @@ if(onIslandOne){
     if(onIslandOne&&!firstPerson){
       islandZoom=B.Scalar.Clamp(islandZoom+cam.radius-islandAppliedZoom,4,12);
       const radius=islandOne.cameraClearance(player.position.x-islandOne.origin,player.position.z,
-        Math.cos(cam.alpha),Math.sin(cam.alpha),islandZoom);
+        Math.cos(cam.alpha),Math.sin(cam.alpha),islandZoom,player.position.y);
       if(radius<islandAppliedZoom)cam.radius=radius;
       else cam.radius=B.Scalar.Lerp(islandAppliedZoom,radius,.16);
       islandAppliedZoom=cam.radius;

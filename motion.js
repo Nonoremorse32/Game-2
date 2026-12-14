@@ -617,7 +617,8 @@ function moveOnGround(root, dx, dz) {
   const previousX = root.position.x, previousZ = root.position.z;
   if (onIslandOne && root === player) {
     const x = previousX - islandOne.origin, z = previousZ;
-    const legal = (nextX, nextZ) => islandOne.canWalk(nextX, nextZ);
+    let groundY=islandOne.floorHeight(x,z,root.position.y);
+    const legal=(nextX,nextZ)=>islandOne.canWalk(nextX,nextZ,.29,true,groundY);
     const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / .14));
     const stepX = dx / steps, stepZ = dz / steps;
     let nextX = x, nextZ = z;
@@ -629,10 +630,11 @@ function moveOnGround(root, dx, dz) {
         if (legal(nextX + stepX, nextZ)) nextX += stepX;
         if (legal(nextX, nextZ + stepZ)) nextZ += stepZ;
       }
+      groundY=islandOne.floorHeight(nextX,nextZ,groundY);
     }
     root.position.x = islandOne.origin + nextX;
     root.position.z = nextZ;
-    root.position.y = islandOne.floorHeight(root.position.x-islandOne.origin,root.position.z);
+    root.position.y = groundY;
     return Math.hypot(root.position.x-previousX,root.position.z-previousZ);
   }
   let x = B.Scalar.Clamp(previousX + dx, -14, 14);
