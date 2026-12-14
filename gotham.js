@@ -1869,6 +1869,7 @@ function createGotham(B, scene, origin) {
     for(const b of buildings)if(inCell(...b.plan.door))apron(g,b);
     squareFurnishings(g,inCell);
     for(const court of alleyCourts)if(inCell(court.u,court.v))decorateAlley(g,court);
+    for(const court of residentialCourts)if(inCell(court.u,court.v))decorateResidentialCourt(g,court);
     for(const [u,v] of serviceSites)if(inCell(u,v))deliveryBay(g,u,v);
     for(const subplot of parks){
       if(subplot===originalPark)continue;
@@ -2786,6 +2787,223 @@ function createGotham(B, scene, origin) {
     cylinder(g,'rain barrel closed lid',bx,1.29,bz,.45,.055,'timber');
     beam(g,'garden hose spigot',[bx,.82,bz],[bx-.31,.82,bz],.06,.06,'brass');
   }
+  // Old Gotham's larger shared courts are surveyed separately from tiny service yards.
+  // The existing city layout and building footprints remain unchanged.
+  const residentialCourts=[];
+  const surveyedCourts=[
+    [156,537,34.4,34.4],[462,831,28.4,34.4],[366,678,22.4,22.4],
+    [366,534,22.4,28.4],[462,756,28.4,22.4],[192,670.5,16.4,19.4],
+    [222,835.5,22.4,19.4],[270,528,16.4,16.4]
+  ];
+  const courtReserved=[[111,631],[110,684],[143,676],[174,686],[225,695],[300,695],
+    [238.4,645],[255.5,655],[242,687],[273,662],[342,607],[372,600],
+    [117,645.3],[414,712],[150,511.2],[303,632.7],[417,720],[118,670]];
+  function courtFree(x,z,r=.85,streetBuffer=3.05){
+    const rect={u:x-r,v:z-r,w:r*2,d:r*2};
+    return land(x,z,r)&&streetEdge(x,z)>=streetBuffer&&!garageArea(x,z,3+r)
+      &&!parkContains(x,z)&&!parks.some(([u,v,w,d])=>overlap(rect,{u,v,w,d},.7))
+      &&!buildings.some(b=>overlap(rect,b,.20))
+      &&!parked.some(p=>overlap(rect,parkingBounds(p),.55))
+      &&!alleyCourts.some(c=>overlap(rect,c.rect,.4))
+      &&!courtReserved.some(([u,v])=>Math.abs(x-u)<r+3&&Math.abs(z-v)<r+3);
+  }
+  function courtConnectionClear(a,b,width,streetBuffer=2.0){
+    const length=Math.hypot(b[0]-a[0],b[1]-a[1]),steps=Math.max(1,Math.ceil(length/.55));
+    for(let i=0;i<=steps;i++){
+      const t=i/steps,x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t;
+      if(!courtFree(x,z,width*.50,streetBuffer))return false;
+    }
+    return true;
+  }
+  function courtLayout(c){
+    const {u,v,w,d}=c,hw=w/2,hd=d/2,p=Math.min(4.6,Math.min(hw,hd)*.46),
+      loop=1.72,halfWalk=.94,gap=.20;
+    const blocks=[],paths=[],beds=[],benches=[],trees=[],lamps=[];
+    const path=(x,z,a,b)=>{if(a>.10&&b>.10)paths.push({u:x-a/2,v:z-b/2,w:a,d:b});};
+    const hard=(x,z,a,b)=>blocks.push({u:x-a/2,v:z-b/2,w:a,d:b});
+    path(u,v,2*p,2*p);
+    // Four cross-axis walks meet the central plaza and a continuous rectangular promenade.
+    path(u,v-(hd+p)/2,halfWalk*2,hd-p);path(u,v+(hd+p)/2,halfWalk*2,hd-p);
+    path(u-(hw+p)/2,v,hw-p,halfWalk*2);path(u+(hw+p)/2,v,hw-p,halfWalk*2);
+    for(const sign of [-1,1]){
+      path(u,v+sign*(hd-loop/2),w,loop);
+      path(u+sign*(hw-loop/2),v,loop,d-2*loop);
+    }
+    const r=Math.min(2.15,p*.49);
+    hard(u,v,r*2,r*2);
+    for(const sx of [-1,1])for(const sz of [-1,1]){
+      // Keep the central square unobstructed: L-shaped planting surrounds it, not the reverse.
+      const near=p+gap,farX=hw-loop-gap,farZ=hd-loop-gap;
+      const inner=halfWalk+gap;
+      if(farX>inner+1.25&&farZ>near+1.25){
+        const bw=farX-inner,bd=farZ-near,x=u+sx*(inner+bw/2),z=v+sz*(near+bd/2);
+        beds.push({x,z,w:bw,d:bd});hard(x,z,bw,bd);
+      }
+      if(farX>near+1.25&&Math.min(near,farZ)>inner+1.25){
+        const bw=farX-near,bd=Math.min(near,farZ)-inner,x=u+sx*(near+bw/2),z=v+sz*(inner+bd/2);
+        beds.push({x,z,w:bw,d:bd});hard(x,z,bw,bd);
+      }
+      const bx=u+sx*(p-.64),bz=v+sz*(p-.67);
+      benches.push([bx,bz,u,v]);hard(bx,bz,1.65,1.65);
+      const tx=u+sx*(hw-loop-.9),tz=v+sz*(hd-loop-.9);
+      // Trees stand within the outer beds, not in entrances or on the central path.
+      const treeBed=beds.find(b=>Math.abs(tx-b.x)<b.w*.5-.22&&Math.abs(tz-b.z)<b.d*.5-.22);
+      if(treeBed)trees.push([tx,tz,Math.min(1.95,1.23+Math.min(w,d)*.019)]);
+      else {
+        const fallback=beds.filter(b=>(b.x-u)*sx>0&&(b.z-v)*sz>0).sort((a,b)=>b.w*b.d-a.w*a.d)[0];
+        if(fallback)trees.push([fallback.x,fallback.z,Math.min(1.68,1.05+Math.min(w,d)*.019)]);
+      }
+      const lx=u+sx*(hw-loop-.24),lz=v+sz*(hd-loop-.24);
+      lamps.push([lx,lz]);hard(lx,lz,.32,.32);
+    }
+    // In tight courts the central square leaves four green pockets. Fill each deliberately.
+    for(const sx of [-1,1])for(const sz of [-1,1]){
+      const x0=halfWalk+.22,x1=Math.min(p-.15,hw-loop-.22);
+      const z0=halfWalk+.22,z1=Math.min(p-.15,hd-loop-.22);
+      if(x1<=x0||z1<=z0)continue;
+      // These pockets lie within the central plaza, so keep them open for seating.
+    }
+    c.blockers=blocks;c.paths=paths;c.beds=beds;c.benches=benches;c.trees=trees;c.lamps=lamps;c.fountainRadius=r;
+  }
+  function planResidentialCourts(){
+    for(const [u,v,w,d] of surveyedCourts){
+      const rect={u:u-w/2,v:v-d/2,w,d};
+      if(buildings.some(b=>overlap(rect,b,1.0))||alleyCourts.some(c=>overlap(rect,c.rect,.50))
+        ||residentialCourts.some(c=>overlap(rect,c.rect,4)))continue;
+      let safe=true;
+      for(let i=0;i<=Math.ceil(w/1.4)&&safe;i++)for(let j=0;j<=Math.ceil(d/1.4)&&safe;j++){
+        const x=rect.u+w*i/Math.ceil(w/1.4),z=rect.v+d*j/Math.ceil(d/1.4);
+        if(!courtFree(x,z,.08,3.03))safe=false;
+      }
+      if(!safe)continue;
+      const c={u,v,w,d,rect,kind:4,blockers:[],links:[]};courtLayout(c);
+      // Axial pedestrian links seek real city sidewalks; never extend onto the asphalt.
+      for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
+        const half=dx?w/2:d/2,a=[u+dx*half,v+dz*half];
+        for(let t=.45;t<=38;t+=.45){
+          const b=[a[0]+dx*t,a[1]+dz*t];
+          if(!courtConnectionClear(a,b,1.72,1.75))break;
+          if(streetEdge(...b)<=2.68){c.links.push([a,b]);break;}
+        }
+      }
+      // Connect unobstructed nearby front-door approaches to the perimeter promenade.
+      for(const b of buildings){
+        const [du,dv]=b.plan.d,door=b.plan.door,a=[door[0]+du*1.45,door[1]+dv*1.45];
+        if(Math.hypot(a[0]-u,a[1]-v)>Math.hypot(w,d)*.5+23)continue;
+        const q=[Math.max(rect.u,Math.min(rect.u+w,a[0])),Math.max(rect.v,Math.min(rect.v+d,a[1]))];
+        const len=Math.hypot(q[0]-a[0],q[1]-a[1]);
+        if(len<.25||len>22||(q[0]-a[0])*du+(q[1]-a[1])*dv<-.1)continue;
+        if(q[0]>rect.u+.01&&q[0]<rect.u+w-.01&&q[1]>rect.v+.01&&q[1]<rect.v+d-.01)continue;
+        if(courtConnectionClear(a,q,1.55,2.8))c.links.push([q,a]);
+        if(c.links.length>=8)break;
+      }
+      residentialCourts.push(c);
+    }
+  }
+  function drawCourtPaths(g,c){
+    // A union of convex strips eliminates overlapping tiles at every path junction.
+    const shapes=c.paths.map(p=>[[p.u,p.v],[p.u+p.w,p.v],[p.u+p.w,p.v+p.d],[p.u,p.v+p.d]]);
+    for(const [a,b] of c.links){
+      const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
+      if(len<.05)continue;
+      const ox=-dz/len*.80,oz=dx/len*.80;
+      shapes.push([[a[0]+ox,a[1]+oz],[a[0]-ox,a[1]-oz],[b[0]-ox,b[1]-oz],[b[0]+ox,b[1]+oz]]);
+    }
+    const positions=[],indices=[],normals=[],uvs=[],occupied=[];
+    for(const shape of shapes){
+      const poly=ccw(shape),bb=bounds(poly);let pieces=[poly];
+      for(const prior of occupied){
+        if(!overlaps(bb,prior.bb))continue;
+        pieces=pieces.flatMap(p=>overlaps(bounds(p),prior.bb)?subtractConvex(p,prior.poly):[p]);
+        if(!pieces.length)break;
+      }
+      for(const p of pieces){
+        if(!goodPoly(p))continue;
+        const q=ccw(p),base=positions.length/3;
+        for(const [u,v] of q){const [x,z]=toWorld(u,v);positions.push(x,.052,z);normals.push(0,1,0);uvs.push(u/2.7,v/2.7);}
+        for(let i=1;i<q.length-1;i++)indices.push(base,base+i+1,base+i);
+      }
+      occupied.push({poly,bb});
+    }
+    if(indices.length){
+      const m=new B.Mesh('continuous Old Gotham courtyard walking paths',scene),data=new B.VertexData();
+      Object.assign(data,{positions,indices,normals,uvs});data.applyToMesh(m);
+      add(g,m,-86,0,657.4,'cobbles');
+    }
+  }
+  function residentialFountain(g,c){
+    const {u,v,fountainRadius:r}=c;
+    const round=(name,y,h,diameter,key,top=diameter)=>add(g,B.MeshBuilder.CreateCylinder(name,
+      {height:h,diameterBottom:diameter,diameterTop:top,tessellation:28},scene),u,y,v,key);
+    round('Gotham courtyard fountain stepped stone base',.10,.20,r*2.18,'stone');
+    round('carved circular fountain basin',.27,.35,r*2,'parkBrick');
+    round('blue-green fountain water',.453,.028,r*1.78,'parkWater');
+    // A true hollow circular coping ring, with alternating shaped rim blocks.
+    const outer=ellipse(u,v,r,r,28),inner=ellipse(u,v,r*.87,r*.87,28);
+    for(let i=0;i<28;i++){
+      const j=(i+1)%28;
+      surface(g,'dressed fountain coping',[outer[i],outer[j],inner[j],inner[i]],.565,i%7===0?'ivory':'limestone');
+      beam(g,'outer fountain moulding',[outer[i][0],.47,outer[i][1]],[outer[j][0],.47,outer[j][1]],.14,.16,'stone');
+    }
+    round('fountain pedestal plinth',.55,.22,r*.55,'ivory');
+    round('tapered cast bronze fountain column',.94,.65,r*.29,'bronzeStatue',r*.19);
+    round('sculpted upper fountain bowl',1.35,.21,r*.85,'bronzeStatue',r*.96);
+    round('scalloped upper bowl rim',1.46,.08,r*.98,'brass');
+    round('fountain crown finial',1.67,.37,r*.17,'bronzeStatue',r*.05);
+    for(let k=0;k<6;k++){
+      const a=k*Math.PI/3,pts=Array.from({length:10},(_,j)=>{
+        const t=j/9,rr=r*(.19+.49*t),[x,z]=toWorld(u+Math.cos(a)*rr,v+Math.sin(a)*rr);
+        return new B.Vector3(x,1.44+Math.sin(t*Math.PI)*.16-t*.95,z);
+      });
+      add(g,B.MeshBuilder.CreateTube('graceful courtyard fountain stream',{path:pts,radius:.024,tessellation:5},scene),-86,0,657.4,'streamWater');
+    }
+    for(let k=0;k<3;k++)makeFish(g,u,v,r*(.51+k*.09),r*(.51+k*.09),.47,k*2.399,.48,['koiOrange','koiWhite','koiRed'][k]);
+  }
+  function residentialBed(g,b,index){
+    const {x,z,w,d}=b;
+    // Real raised soil beds with masonry side walls, caps, flower borders and layered greenery.
+    box(g,'large recessed garden soil bed',x,.105,z,w-.23,.20,d-.23,'gardenSoil');
+    for(const k of [-1,1]){
+      box(g,'garden limestone retaining wall',x+k*(w/2-.09),.17,z,.18,.34,d,'parkBrick');
+      box(g,'garden limestone retaining wall',x,.17,z+k*(d/2-.09),w-.36,.34,.18,'parkBrick');
+      box(g,'dressed stone garden cap',x+k*(w/2-.09),.35,z,.24,.085,d+.04,'limestone');
+      box(g,'dressed stone garden cap',x,.35,z+k*(d/2-.09),w-.40,.085,.24,'limestone');
+    }
+    // Plant around the edge and leave the tree's center root zone open.
+    const rows=Math.max(2,Math.min(8,Math.floor(d/.86))),cols=Math.max(2,Math.min(8,Math.floor(w/.86)));
+    for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
+      if(i!==0&&i!==cols-1&&j!==0&&j!==rows-1)continue;
+      const u=x-w/2+.44+i*(w-.88)/(cols-1),v=z-d/2+.44+j*(d-.88)/(rows-1);
+      const n=i*11+j+index*3;
+      if(n%3===0){
+        for(let k=0;k<3;k++)organicLeaf(g,'sculpted ornamental foliage',u,.32,v,.48,.19,n+k*2.1,k?'gardenLeaf':'gardenYoung',-.63);
+        const color=['petalPink','petalIvory','petalGold'][n%3];
+        for(let k=0;k<5;k++){
+          const a=k*Math.PI*2/5;
+          organicLeaf(g,'layered garden blossom',u+Math.sin(a)*.08,.52,v+Math.cos(a)*.08,.20,.105,a,color,-.25);
+        }
+        cylinder(g,'garden bloom center',u,.54,v,.085,.04,'petalGold');
+      }else shrub(g,u,v,.52+(n%3)*.10,.22,n%7===0);
+    }
+    if(w>3.4&&d>3.4)for(const side of [-1,1]){
+      const u=x+side*(w*.20);
+      for(let j=0;j<3;j++)shrub(g,u,z+(j-1)*d*.21,.73,.22,index%3===0);
+    }
+  }
+  function decorateResidentialCourt(g,c){
+    drawCourtPaths(g,c);residentialFountain(g,c);
+    for(const [i,b] of c.beds.entries())residentialBed(g,b,i);
+    for(const [u,v,scale] of c.trees)streetTree(g,u,v,scale,.22);
+    for(const [u,v,x,z] of c.benches)bench(g,u,v,x,z,.055);
+    for(const [u,v] of c.lamps)lamp(g,u,v);
+    // Bronze litter baskets and entrance nameplates, aligned to the main approach.
+    for(const side of [-1,1]){
+      const x=c.u+side*(c.w/2-2.1),z=c.v-c.d/2+1.12;
+      cylinder(g,'ornamental courtyard litter basket',x,.39,z,.38,.69,'metal',.44);
+      cylinder(g,'litter basket rim',x,.76,z,.49,.075,'brass');
+    }
+  }
+
   function decorateAlley(g,c){
     const {u,v,w,d,kind}=c;
     if(kind===2){decorateGarden(g,c);return;}
@@ -2839,6 +3057,7 @@ function createGotham(B, scene, origin) {
 
   planAlleyCourts();
   expandGardenCourts();
+  planResidentialCourts();
 
   const harborMotion=group('Harbor signal boat');
   const boatBase=[884,870];
@@ -3027,7 +3246,7 @@ function createGotham(B, scene, origin) {
     const [u,v]=toCity(x,z);
     if(underground)return Math.abs(u-cave.u)<cave.width/2-1.25&&Math.abs(v-cave.v)<cave.depth/2-1.25;
     if(!land(u,v,radius)||parkWalkBlocked(u,v,radius))return false;
-    for(const court of alleyCourts){
+    for(const court of [...alleyCourts,...residentialCourts]){
       if(u<court.rect.u-radius||u>court.rect.u+court.w+radius||v<court.rect.v-radius||v>court.rect.v+court.d+radius)continue;
       if(court.blockers.some(b=>overlap({u,v,w:0,d:0},b,radius)))return false;
     }
@@ -3064,7 +3283,7 @@ function createGotham(B, scene, origin) {
     };
     if(garage&&garageObstacles.some(b=>y+.42<b.top&&y+.24>=b.bottom&&hits(b)))return false;
     return !buildings.some(hits)&&!parked.some(p=>hits(parkingBounds(p)))&&
-      !alleyCourts.some(c=>hits(c.rect)&&c.blockers.some(hits));
+      !alleyCourts.some(c=>hits(c.rect)&&c.blockers.some(hits))&&!residentialCourts.some(c=>hits(c.rect));
   }
   const estate=buildings.find(b=>b.kind==='manor');
   function nearby(x,z){
