@@ -4498,7 +4498,7 @@ function createGotham(B, scene, origin) {
     const a=i*Math.PI*2/estateSlices,dx=Math.cos(a),dz=Math.sin(a);
     const inner=Math.min(63/Math.max(Math.abs(dx),1e-6),(dz<0?65:34)/Math.max(Math.abs(dz),1e-6));
     const shore=1/Math.hypot(dx/147,dz/118);
-    const outer=Math.max(inner+13,Math.min(shore-19,inner+42+9*Math.sin(a*3+.9)+6*Math.cos(a*5)));
+    const outer=Math.max(inner+13,Math.min(shore-19,inner+45+8*Math.sin(a*3+.9)+5*Math.cos(a*5)));
     const width=outer-inner;
     const beds=estateBeds.map(([q,y],j)=>{
       const crest=Math.sin(Math.PI*q),rock=estateSculptProfile(a+.19,j+3,y/24);
@@ -4625,63 +4625,79 @@ function createGotham(B, scene, origin) {
   function estateRing(name,inner,outer,key){const p=[],ix=[];for(let j=0;j<inner.length;j++)p.push(inner[j],outer[j]);for(let j=0;j<inner.length;j++){const k=(j+1)%inner.length;ix.push(j*2,k*2,j*2+1,j*2+1,k*2,k*2+1);}return estateMesh(name,p,ix,key);}
   surface(estateGroup,'full drivable dry sand shoreline',manor,-.015,'estateSand');
   estateRing('wet tidal beach slope',manor.map(([u,v])=>[u,-.015,v]),manor.map(([u,v])=>[514+(u-514)*1.035,-.55,107+(v-107)*1.035]),'estateWet');
-  const estateCliffMaterial=scene.getMaterialByName('Arkham exposed slate beds').clone('Wayne Manor jointed cliff stone');
-  estateCliffMaterial.diffuseColor.set(.64,.625,.67);
+  // Opaque exterior terrain. Use the original Arkham textures directly rather
+  // than cloning a dynamic-texture material (which can be unready on mobile).
+  const arkhamStone=scene.getMaterialByName('Arkham exposed slate beds');
+  const estateCliffMaterial=new B.StandardMaterial('Wayne Manor solid weathered cliff stone',scene);
+  estateCliffMaterial.diffuseColor.set(.69,.68,.72);
+  estateCliffMaterial.emissiveColor.set(.085,.083,.091);
   estateCliffMaterial.specularColor.set(.018,.021,.029);
-  for(const key of ['estateRock','estateRock2']){materials[key].diffuseTexture=estateCliffMaterial.diffuseTexture;materials[key].bumpTexture=estateCliffMaterial.bumpTexture;materials[key].specularColor.set(.018,.021,.029);}
-  // Build the cliff surface along its real sculpt-derived bed boundaries,
-  // rather than projecting it through a coarse rectangular heightfield.
-  const estateBands=[[0,2],[2,4],[4,6],[6,8],[8,10],[10,12],[12,14]],estateTones=[.98,.85,.99,.84,.95,.81,.88];
-  function estateCliffMesh(name,first,last,band,cap=false,roadApron=false){
-    const positions=[],indices=[],normals=[],uvs=[],colors=[],survey=[];
-    const subdivisions=3,rows=cap?57:roadApron?21:(last-first)*subdivisions+1,slices=estateRings.length;
-    for(let i=0;i<=slices;i++){
-      const ring=estateRings[i%slices],angle=i*Math.PI*2/slices,dx=Math.cos(angle),dz=Math.sin(angle);
-      for(let n=0;n<rows;n++){
-        let radius,rawY,bed;
-        if(cap){radius=ring.inner*(.001+.999*n/(rows-1));rawY=estateY;bed=0;}
-        else if(roadApron){radius=ring.outer+(ring.shore-1.5-ring.outer)*n/(rows-1);rawY=0;bed=14+n/(rows-1);}
-        else{bed=first+n/subdivisions;const j=Math.floor(bed),t=bed-j,a=ring.beds[j],b=ring.beds[Math.min(j+1,estateBeds.length-1)];radius=a[0]+(b[0]-a[0])*t;rawY=a[1]+(b[1]-a[1])*t;}
-        const u=514+dx*radius,v=107+dz*radius,y=estateGround(u,v,Math.max(0,rawY))-.035,[x,z]=toWorld(u,v);
-        positions.push(x,y,z);survey.push([u,v,y]);
-        uvs.push(cap?u/6:i*.32,cap?v/6:(rawY+bed*1.9+.34*Math.sin(angle*4))/5.0);
-        const tint=cap?.94:roadApron?.84:estateTones[band]*(.96+.045*Math.cos(angle*17+bed*.28)+.12*estateSculptProfile(angle+.19,Math.floor(bed)+3,Math.max(0,rawY)/24));
-        colors.push(tint*.98,tint*.975,tint,1);
-        if(i&&n){
-          const c=positions.length/3-1,a=c-rows-1,b=c-1,d=c-rows;
-          const portal=[a,b,c,d].map(k=>survey[k]);
-          if(roadApron&&portal.every(p=>p[2]<.02))continue;
-          // Preserve the existing carved tunnel entrance, leaving its arch and
-          // lintel to bridge the opening rather than spanning it with rock.
-          if(Math.min(...portal.map(p=>p[0]))<437&&Math.max(...portal.map(p=>p[0]))>=437&&Math.min(...portal.map(p=>p[1]))<115.5&&Math.max(...portal.map(p=>p[1]))>100.5)continue;
-          if((i+n)%2)indices.push(a,b,d,b,c,d);else indices.push(a,b,c,a,c,d);
-        }
-      }
-    }
-    B.VertexData.ComputeNormals(positions,indices,normals);
-    // Face winding in the cap is opposite to the outward-descending bands.
-    let ny=0;for(let i=1;i<normals.length;i+=3)ny+=normals[i];
-    if(ny<0){for(let j=0;j<indices.length;j+=3)[indices[j+1],indices[j+2]]=[indices[j+2],indices[j+1]];B.VertexData.ComputeNormals(positions,indices,normals);}
-    for(let j=0;j<rows;j++){
-      const a=j*3,b=(slices*rows+j)*3,x=normals[a]+normals[b],y=normals[a+1]+normals[b+1],z=normals[a+2]+normals[b+2],l=Math.hypot(x,y,z)||1;
-      for(const k of [a,b]){normals[k]=x/l;normals[k+1]=y/l;normals[k+2]=z/l;}
-    }
-    const m=new B.Mesh(name,scene),data=new B.VertexData();
-    Object.assign(data,{positions,indices,normals,uvs,colors});data.applyToMesh(m);
-    if(!cap&&!roadApron&&band%2===1){
-      m.convertToFlatShadedMesh();
-      const flat=m.getVerticesData(B.VertexBuffer.NormalKind);
-      for(let j=0;j<indices.length;j++){
-        const k=indices[j]*3,n=j*3,mix=.28+.35*esmooth((.66-Math.abs(flat[n+1]))/.55);
-        const x=flat[n]*mix+normals[k]*(1-mix),y=flat[n+1]*mix+normals[k+1]*(1-mix),z=flat[n+2]*mix+normals[k+2]*(1-mix),l=Math.hypot(x,y,z)||1;
-        flat[n]=x/l;flat[n+1]=y/l;flat[n+2]=z/l;
-      }m.setVerticesData(B.VertexBuffer.NormalKind,flat);
-    }
-    m.material=estateCliffMaterial;m.parent=estateGroup.root;m.isPickable=false;
+  estateCliffMaterial.alpha=1;estateCliffMaterial.backFaceCulling=false;
+  estateCliffMaterial.twoSidedLighting=true;
+  estateCliffMaterial.diffuseTexture=arkhamStone.diffuseTexture;
+  estateCliffMaterial.bumpTexture=arkhamStone.bumpTexture;
+  for(const key of ['estateRock','estateRock2']){
+    materials[key].diffuseTexture=arkhamStone.diffuseTexture;materials[key].bumpTexture=arkhamStone.bumpTexture;
+    materials[key].specularColor.set(.018,.021,.029);
   }
-  estateBands.forEach(([a,b],i)=>estateCliffMesh('Wayne Manor connected cliff bed '+(i+1),a,b,i));
-  estateCliffMesh('Wayne Manor continuous summit and graded road cuts',0,0,0,true);
-  estateCliffMesh('Wayne Manor connected lower road embankment',14,14,7,false,true);
+  // Render the same surveyed cliff surface that the collision system evaluates.
+  // A connected indexed shell with 0.95m sampling preserves the original sculpt
+  // relief and covers the entire road, summit and shoulders; it cannot leave
+  // open rings or empty bands between independently batched rock meshes.
+  const estateTerrainRoot=node('Wayne Manor exterior solid terrain',estateGroup.root);
+  const estateStep=.95,estateMinU=369,estateMinV=-10,estateNX=306,estateNZ=250;
+  const estateHeights=new Float32Array((estateNX+1)*(estateNZ+1));
+  const stride=estateNX+1;
+  for(let z=0;z<=estateNZ;z++)for(let x=0;x<=estateNX;x++){
+    const u=estateMinU+x*estateStep,v=estateMinV+z*estateStep;
+    estateHeights[z*stride+x]=estateIsHere(u,v)?estateGround(u,v):0;
+  }
+  function estateSurfaceSample(x,z){return estateHeights[Math.max(0,Math.min(estateNZ,z))*stride+Math.max(0,Math.min(estateNX,x))];}
+  function estateTerrainPatch(x0,z0,x1,z1){
+    const positions=[],normals=[],uvs=[],colors=[],indices=[],grid=new Map();
+    function vertex(x,z){
+      const k=z*stride+x;
+      if(grid.has(k))return grid.get(k);
+      const u=estateMinU+x*estateStep,v=estateMinV+z*estateStep;
+      const y=estateSurfaceSample(x,z),[wx,wz]=toWorld(u,v);
+      const dx=(estateSurfaceSample(x+1,z)-estateSurfaceSample(x-1,z))/(2*estateStep);
+      const dz=(estateSurfaceSample(x,z+1)-estateSurfaceSample(x,z-1))/(2*estateStep);
+      const len=Math.hypot(dx,1,dz);
+      const angle=Math.atan2(v-107,u-514);
+      const strata=.92+.085*Math.sin(y*1.58+.35*Math.sin(angle*5))+.045*estateSculptProfile(angle,Math.max(0,Math.min(14,Math.floor((24-y)/1.7))),Math.max(0,Math.min(1,y/24)));
+      const wet=.81+.19*esmooth(y/3.2);
+      const tone=Math.max(.64,Math.min(1.06,strata*wet));
+      const i=positions.length/3;grid.set(k,i);
+      positions.push(wx,y-.038,wz);normals.push(dx/len,1/len,-dz/len);
+      // Blend horizontal and vertical mapping on steep rock faces to avoid
+      // texture stretch on ledges and cliff walls.
+      const slope=esmooth((Math.hypot(dx,dz)-.32)/1.3);
+      uvs.push((u*.77+v*.64)/6,(v*(1-slope)+y*1.9*slope)/5.1);
+      colors.push(tone*.99,tone*.985,tone,1);return i;
+    }
+    for(let z=z0;z<z1;z++)for(let x=x0;x<x1;x++){
+      const u=estateMinU+x*estateStep,v=estateMinV+z*estateStep;
+      const y=[estateSurfaceSample(x,z),estateSurfaceSample(x+1,z),estateSurfaceSample(x,z+1),estateSurfaceSample(x+1,z+1)];
+      if(Math.max(...y)<.045)continue;
+      // Only remove the actual doorway crossing. The existing lintel seals
+      // the opening above the tunnel and the vault supports the roof.
+      if(u<437&&u+estateStep>=437&&v<115.5&&v+estateStep>100.5)continue;
+      const a=vertex(x,z),b=vertex(x+1,z),c=vertex(x,z+1),d=vertex(x+1,z+1);
+      if((x+z)%2)indices.push(a,c,d,a,d,b);else indices.push(a,c,b,b,c,d);
+    }
+    if(!indices.length)return;
+    const m=new B.Mesh('Wayne Manor solid cliff terrain '+x0+':'+z0,scene),data=new B.VertexData();
+    Object.assign(data,{positions,indices,normals,uvs,colors});data.applyToMesh(m);
+    m.parent=estateTerrainRoot;m.material=estateCliffMaterial;m.isPickable=false;
+    m.isVisible=true;m.visibility=1;m.hasVertexAlpha=false;m.setEnabled(true);
+    m.refreshBoundingInfo();
+  }
+  // Small independently culled chunks keep the iPhone vertex/index buffers
+  // comfortably below 16-bit limits and avoid merging terrain with buildings.
+  const estateChunk=64;
+  for(let z=0;z<estateNZ;z+=estateChunk)for(let x=0;x<estateNX;x+=estateChunk)
+    estateTerrainPatch(x,z,Math.min(estateNX,x+estateChunk),Math.min(estateNZ,z+estateChunk));
+  estateTerrainRoot.setEnabled(true);
   function estateBorder(j,off,dy=0){
     const p=estatePath[j];
     if(j===0||j===estatePath.length-1)return [p[0]+off,eh[j]+dy,p[1]];
