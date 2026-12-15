@@ -80,7 +80,17 @@ function createGotham(B, scene, origin) {
     [804,864],[776,901],[706,930],[630,946],[537,959],[492,965],[419,959],
     [347,942],[256,914],[190,881],[145,840],[117,793],[101,744],[80,695],
     [88,644],[84,603],[111,547],[97,499],[83,454]];
-  const manor=Array.from({length:96},(_,i)=>{const a=i*Math.PI/48,r=1+.012*Math.sin(a*5)+.01*Math.cos(a*9);return [514+147*Math.cos(a)*r,107+118*Math.sin(a)*r];});
+  // Keep the bridge landfall fixed while cutting coves and headlands into the coast.
+  function manorCoastScale(a){
+    const bridgeBuffer=Math.min(1,Math.abs(Math.cos(a))*4+Math.max(0,-Math.sin(a)));
+    const cove=(center,width)=>Math.exp(-(1-Math.cos(a-center))/(width*width));
+    return 1+.01*Math.cos(a*9)+bridgeBuffer*(.028*Math.sin(a*3+.8)+.017*Math.sin(a*7)
+      -.068*cove(3.45,.22)-.056*cove(5.4,.25)+.053*cove(2.65,.28));
+  }
+  const manor=Array.from({length:144},(_,i)=>{
+    const a=i*Math.PI/72,r=manorCoastScale(a);
+    return [514+147*Math.cos(a)*r,107+118*Math.sin(a)*r];
+  });
   // Surveyed shoreline and summit. The sculpted façade is independent of this terrain.
   const arkham=[[946,508],[953,491],[973,473],[1008,451],[1046,440],[1073,435],[1108,444],
     [1131,442],[1154,456],[1173,485],[1178,511],[1174,538],[1179,570],[1165,596],
@@ -4509,7 +4519,7 @@ function createGotham(B, scene, origin) {
     const a=i*Math.PI*2/estateSlices,dx=Math.cos(a),dz=Math.sin(a);
     const inner=Math.min((64.7+1.15*Math.cos(a*7))/Math.max(Math.abs(dx),1e-6),
       ((dz<0?66.6:35.8)+.9*Math.sin(a*5))/Math.max(Math.abs(dz),1e-6));
-    const shore=1/Math.hypot(dx/147,dz/118);
+    const shore=manorCoastScale(a)/Math.hypot(dx/147,dz/118);
     // Asymmetrical toes, scaled from the relief of the original sculpt sections.
     const toeShape=manorCliffRelief(a+.19,12,.18);
     const outer=Math.max(inner+14,Math.min(shore-20,inner+46+9*Math.sin(a*3+.9)+5*Math.cos(a*5)+3.8*toeShape));
@@ -4529,10 +4539,11 @@ function createGotham(B, scene, origin) {
       const lower=manorCliffRelief(a+.19,j+.34,ecl(y/24-.09,0,1));
       const lip=upper-lower;
       const split=triangular(joint+j*.173+.15*Math.cos(a*7-j*.19));
-      const terrace=longFault+.062*Math.cos(a*8+j*.92)+.043*split;
+      const terrace=longFault+.052*Math.cos(a*8+j*.61)+.034*split;
+      const buttress=Math.cos(a*6-j*.15)+.37*Math.sin(a*11+j*.22);
       const toe=Math.exp(-((q-.77)**2)/.019)*shoreRibs;
-      const radius=inner+width*(q+crest*terrace)+crest*(rock*8.8+split*1.75-(2.2+.8*Math.cos(j*.65))*cleft+toe*1.45+lip*3.1);
-      const height=y+crest*(1.55*pointyCove+1.15*Math.sin(a*4-j*.29)+.85*split-.94*cleft+1.65*rock+lip*.78);
+      const radius=inner+width*(q+crest*terrace)+crest*(rock*10.2+split*1.15-(1.4+.65*Math.cos(j*.65))*cleft+toe*1.75+lip*3.4+buttress*2.25);
+      const height=y+crest*(1.55*pointyCove+1.35*Math.sin(a*4-j*.21)+.57*split-.51*cleft+1.85*rock+lip*1.1);
       return [radius,height];
     });
     for(let j=1;j<beds.length-1;j++)beds[j][0]=Math.max(beds[j-1][0]+.48,Math.min(outer-(beds.length-1-j)*.48,beds[j][0]));
@@ -4548,7 +4559,9 @@ function createGotham(B, scene, origin) {
     // Actual relief on the exposed face, not a noise overlay on flat rock:
     // short offset seams and sloping crests fade to zero at summit and foot.
     const envelope=esmooth(fraction/.12)*esmooth((1-fraction)/.15);
-    const ribs=.22*Math.sin(u*.53+v*.29+fraction*4)+.16*Math.sin(u*.93-v*.47)+.09*Math.cos(u*1.4+v*.85);
+    const strike=u*.68+v*.31;
+    const bedding=.17*Math.sin(strike+fraction*42)+.085*Math.sin(strike*1.23-fraction*61);
+    const ribs=.28*Math.sin(u*.53+v*.29+fraction*4)+.19*Math.sin(u*.93-v*.47)+.09*Math.cos(u*1.4+v*.85)+bedding;
     const level=fraction*(estateBeds.length-1);
     const faults=manorCliffRelief(angle+.19,level,1-fraction);
     const grain=manorCliffRelief(angle+.19+.015*Math.sin(level*1.3),level+.42,ecl(1-fraction+.055,0,1))-faults;
@@ -4596,10 +4609,38 @@ function createGotham(B, scene, origin) {
       const key=x+':'+z;if(!estateRoadBuckets.has(key))estateRoadBuckets.set(key,[]);estateRoadBuckets.get(key).push(j);
     }
   }
+  function manorCoastAt(a,r=1){
+    const k=manorCoastScale(a)*r;
+    return [estateU+147*k*Math.cos(a),estateV+118*k*Math.sin(a)];
+  }
+  function beachHeight(u,v){
+    const du=u-estateU,dv=v-estateV,a=Math.atan2(dv,du),r=Math.hypot(du/147,dv/118)/manorCoastScale(a);
+    // A shallow crown leaves the whole coastal lane available to the Batmobile.
+    const quietApproach=1-(1-esmooth((Math.abs(u-510)-9)/9))*esmooth((v-187)/13);
+    return .073*quietApproach*esmooth((1-r)/.05)*esmooth((r-.57)/.25)
+      *(.58+.26*Math.sin(a*5+r*17)+.16*Math.cos(a*13-r*21));
+  }
+  function cascadeChannel(u){
+    const f=ecl((u-caveMouth)/14,0,1);
+    return {y:11.7+11.8*f+esmooth((u-451)/3)*.2, center:caveV+2.4*f+.45*Math.sin(f*5), half:1.65+4.45*(1-f)**2};
+  }
   function estateGround(u,v,nat=estateNatural(u,v)){
-    if(u<437&&u>400&&Math.abs(v-caveV)<7.5)return 0;
-    if(u>=420&&u<437&&cavePool(u,v))return 0;
-    if(u>=caveMouth&&u<=450&&Math.abs(v-caveV)<=7.5)return Math.max(10.4,nat);
+    const sand=beachHeight(u,v);
+    if(v>=213&&Math.abs(u-510)<9&&onBridge(u,v))return sand;
+    if(u<435.8&&u>399){
+      const lateral=Math.abs(v-caveV);
+      const pool=1-esmooth((Math.hypot((u-429)/7,(lateral-12.9)/5.7)-.82)/.42);
+      const apron=1-esmooth((lateral-6.5)/13.5);
+      const approach=esmooth((u-399)/14);
+      nat*=1-approach*Math.max(apron,pool);
+    }
+    if(u>=435.8&&u<=454&&Math.abs(v-caveV)<20){
+      const stream=cascadeChannel(u),lateral=Math.abs(v-stream.center);
+      const channelWeight=(1-esmooth((lateral-stream.half-.5)/8))*esmooth((454-u)/2.6);
+      const bank=esmooth((lateral-stream.half+.12)/2.9)*(2.0+.57*Math.sin(u*.6+v*.43));
+      nat=nat*(1-channelWeight)+(stream.y+bank)*channelWeight;
+    }
+    nat=Math.max(sand,nat);
     const segments=estateRoadBuckets.get(Math.floor(u/estateRoadCell)+':'+Math.floor(v/estateRoadCell))||[];
     let d=Infinity,y=0;
     for(const j of segments){
@@ -4610,7 +4651,7 @@ function createGotham(B, scene, origin) {
     if(estatePlaza(u,v)&&d>roadHalf+3.5)return estateY-.30;
     if(d>=roadHalf+15)return Math.max(0,nat);
     const cut=Math.max(-.014,y-.62);
-    if(d<=roadHalf+1.45)return cut;
+    if(d<=roadHalf+1.45)return Math.max(sand,cut);
     const angle=Math.atan2(v-107,u-514),height=ecl((Math.max(nat,cut))/24,0,1);
     const face=manorCliffRelief(angle+.19,(1-height)*14,height);
     const elevated=cut>nat;
@@ -4621,7 +4662,7 @@ function createGotham(B, scene, origin) {
     const ledge=4*Math.abs((f*2.5+.15*Math.sin(u*.24+v*.22))-Math.floor(f*2.5+.15*Math.sin(u*.24+v*.22)+.5))-1;
     const cutDetail=manorCliffRelief(angle+.19+f*.06,(1-height)*14+f*1.3,ecl(height-f*.14,0,1));
     const relief=Math.sin(Math.PI*f)*(.42*ledge+1.35*face+.70*(cutDetail-face)+.18*Math.sin(u*.7+v*.42));
-    return Math.max(0,cut*(1-t)+nat*t+relief);
+    return Math.max(sand,cut*(1-t)+nat*t+relief);
   }
   function caveLayer(u,v,y){
     if(!cavePass(u,v))return false;
@@ -4644,6 +4685,7 @@ function createGotham(B, scene, origin) {
   const estateHits=(u,v,r,b)=>u>b.u-r&&u<b.u+b.w+r&&v>b.v-r&&v<b.v+b.d+r;
   function estateFree(u,v,r=0,car=false,y=0,air=false){
     if(!land(u,v,r))return false;
+    if(v>=213&&onBridge(u,v,r))return true;
     if(caveLayer(u,v,y)&&cavePass(u,v,r))return hqFree(u,v,r,car,y,air);
     if(y<15&&cavePool(u,v,r))return false;
     const terrain=estateGround(u,v);
@@ -4671,14 +4713,44 @@ function createGotham(B, scene, origin) {
   }
   const eb=(name,u,y,v,w,h,d,key)=>box(estateGroup,name,u,y,v,w,h,d,key),ec=(name,u,y,v,d,h,key,top=d)=>cylinder(estateGroup,name,u,y,v,d,h,key,top),eBeam=(name,a,b,w,h,key)=>beam(estateGroup,name,a,b,w,h,key);
   function estateRing(name,inner,outer,key){const p=[],ix=[];for(let j=0;j<inner.length;j++)p.push(inner[j],outer[j]);for(let j=0;j<inner.length;j++){const k=(j+1)%inner.length;ix.push(j*2,k*2,j*2+1,j*2+1,k*2,k*2+1);}return estateMesh(name,p,ix,key);}
-  surface(estateGroup,'full drivable dry sand shoreline',manor,-.015,'estateSand');
-  estateRing('wet tidal beach slope',manor.map(([u,v])=>[u,-.015,v]),manor.map(([u,v])=>[514+(u-514)*1.035,-.55,107+(v-107)*1.035]),'estateWet');
+  // One graded beach, from compact dry sand through the dark intertidal
+  // strip to the seabed. The mesh extends past the playable shoreline.
+  const sandMap=new B.DynamicTexture('Manor sand and shale grains',{width:256,height:256},scene,true);
+  const sandContext=sandMap.getContext(),sandPixels=sandContext.createImageData(256,256);
+  for(let z=0;z<256;z++)for(let x=0;x<256;x++){
+    const hash=Math.imul(x+413,374761393)^Math.imul(z+81,668265263);
+    const fleck=((hash^(hash>>>11))&31)-15;
+    const shade=190+fleck*.85+10*Math.sin(x*Math.PI/32+Math.sin(z*Math.PI/64)*1.8)+7*Math.sin((x+z)*Math.PI/64);
+    sandPixels.data.set([shade,shade*.953,shade*.879,255],(z*256+x)*4);
+  }
+  sandContext.putImageData(sandPixels,0,0);sandMap.update(false);sandMap.anisotropicFilteringLevel=4;
+  materials.estateSand.diffuseTexture=sandMap;
+  materials.estateSand.diffuseColor.set(.82,.78,.72);
+  materials.estateSand.specularColor.set(.035,.031,.029);
+  const beachPositions=[],beachUvs=[],beachColors=[],beachIndices=[],beachNormals=[];
+  const shoreStations=[.05,.46,.63,.75,.84,.905,.949,.978,1,1.024,1.059,1.10,1.143];
+  for(let i=0;i<=432;i++){
+    const a=(i%432)*Math.PI/216;
+    for(let j=0;j<shoreStations.length;j++){
+      const r=shoreStations[j],[u,v]=manorCoastAt(a,r),[x,z]=toWorld(u,v);
+      const y=r<=1?beachHeight(u,v)-.019:-.019-(r-1)*(23+5*Math.sin(a*3)+2.4*Math.cos(a*11));
+      const tide=(1-esmooth((r-.91-.012*Math.sin(a*9))/ .121));
+      const dry=ecl(.8+.13*tide+.045*Math.sin(a*19+r*32),.59,1);
+      beachPositions.push(x,y,z);beachUvs.push(u/4,v/4);
+      beachColors.push(dry*(.82+.18*tide),dry*(.88+.12*tide),dry*(.96+.04*tide),1);
+      if(i&&j){const d=i*shoreStations.length+j,b=d-1,c=d-shoreStations.length,a=c-1;beachIndices.push(a,b,c,b,d,c);}
+    }
+  }
+  B.VertexData.ComputeNormals(beachPositions,beachIndices,beachNormals);
+  const beachMesh=new B.Mesh('Wayne Manor continuous tidal shoreline',scene),beachData=new B.VertexData();
+  Object.assign(beachData,{positions:beachPositions,indices:beachIndices,uvs:beachUvs,colors:beachColors,normals:beachNormals});
+  beachData.applyToMesh(beachMesh);add(estateGroup,beachMesh,-86,0,657.4,'estateSand',false);
   // Opaque exterior terrain. Use the original Arkham textures directly rather
   // than cloning a dynamic-texture material (which can be unready on mobile).
   const arkhamStone=scene.getMaterialByName('Arkham exposed slate beds');
   const estateCliffMaterial=new B.StandardMaterial('Wayne Manor solid weathered cliff stone',scene);
-  estateCliffMaterial.diffuseColor.set(.55,.57,.61);
-  estateCliffMaterial.emissiveColor.set(.047,.05,.057);
+  estateCliffMaterial.diffuseColor.set(.59,.61,.65);
+  estateCliffMaterial.emissiveColor.set(.025,.023,.024);
   estateCliffMaterial.specularColor.set(.018,.021,.029);
   estateCliffMaterial.alpha=1;estateCliffMaterial.backFaceCulling=false;
   estateCliffMaterial.twoSidedLighting=true;
@@ -4692,8 +4764,9 @@ function createGotham(B, scene, origin) {
   // Use Arkham's bed-aligned geometry, not a Cartesian grid that rounds off
   // cliff ledges. Each sector is a continuous mesh with hard geological
   // changes in normal at bed boundaries. Keep the proven opaque material.
+  materials.manorCollar=estateCliffMaterial;
   const estateTerrainRoot=node('Wayne Manor exterior solid terrain',estateGroup.root);
-  const manorRenderSlices=576,manorCapRows=44,manorBedSteps=4,manorApronRows=32;
+  const manorRenderSlices=448,manorCapRows=36,manorBedSteps=4,manorApronRows=29;
   const manorTerrainRings=Array.from({length:manorRenderSlices+1},(_,i)=>{
     const phase=i/manorRenderSlices*estateSlices,j=Math.floor(phase)%estateSlices,t=phase-Math.floor(phase);
     const a=estateRings[j],b=estateRings[(j+1)%estateSlices],angle=(i%manorRenderSlices)*Math.PI*2/manorRenderSlices;
@@ -4715,20 +4788,31 @@ function createGotham(B, scene, origin) {
     const toneBands=[.94,.84,.97,.86,.93,.81,.92,.86];
     for(let i=begin;i<=end;i++){
       const r=manorTerrainRings[i];
+      let textureDistance=0;
       for(let n=0;n<rows;n++){
         const p=manorTerrainPoint(r,kind,n,first);points.push(p);positions.push(p.x,p.y,p.z);
-        uvs.push(kind==='cap'?p.u/5.5:i*.19,kind==='cap'?p.v/5.5:(p.y+p.bed*1.8+.3*Math.sin(r.angle*4))/4.6);
+        if(n){
+          const prev=points.at(-2);
+          textureDistance+=Math.hypot(p.radius-prev.radius,p.y-prev.y);
+        }
+        const planar=kind==='cap';
+        uvs.push(planar?p.u/4.1:i*.25,planar?p.v/4.1:(textureDistance+first*5.1+.85*Math.sin(r.angle*7))/3.9);
         const wet=.80+.20*esmooth(p.y/3.8),source=manorCliffRelief(r.angle+.19,p.bed,ecl(p.rawY/24,0,1));
         const layer=kind==='bed'?toneBands[Math.floor(first/2)%toneBands.length]:.91;
-        const tone=ecl(layer*(.97+.045*Math.cos(r.angle*17+p.bed*.28)+.23*source)*wet,.59,1.08);
-        colors.push(tone*.965,tone*.985,tone,1);
+        const strata=.038*Math.sin(p.y*2.8+r.angle*13)+.04*Math.cos(p.y*.96+r.angle*8+p.radius*.29);
+        const mineralCrack=Math.abs(Math.sin((p.u*.48+p.v*.52)*.85+p.y*.39));
+        const stain=.072*Math.sin(r.angle*19+p.bed*.4)+.063*Math.sin(r.angle*41-p.bed*.52);
+        const tone=ecl(layer*(.96+stain+strata+.42*source-.10*(1-mineralCrack)**4)*wet,.47,1.08);
+        const mineral=.065*Math.sin(r.angle*5-p.bed*.37)+.024*Math.cos(r.angle*23);
+        colors.push(tone*(1+mineral),tone*(.98+mineral*.27),tone*(.96-mineral),1);
         if(i>begin&&n){
           const d=points.length-1,a=d-rows-1,b=d-1,c=d-rows;
           const p4=[points[a],points[b],points[c],points[d]];
-          if(kind==='apron'&&p4.every(q=>q.y<-.037)&&n>2)continue;
+          if(kind==='apron'&&p4.every(q=>q.y<beachHeight(q.u,q.v)-.032)&&n>2)continue;
           // The cave roof is sealed above the existing entrance arch, but
           // the face itself must not cover the drivable opening.
-          if(Math.min(...p4.map(q=>q.u))<437&&Math.max(...p4.map(q=>q.u))>=437&&Math.min(...p4.map(q=>q.v))<115.5&&Math.max(...p4.map(q=>q.v))>100.5)continue;
+          const minU=Math.min(...p4.map(q=>q.u)),maxU=Math.max(...p4.map(q=>q.u));
+          if(minU<435.8&&maxU>=435.8&&Math.min(...p4.map(q=>q.v))<116.5&&Math.max(...p4.map(q=>q.v))>99.5)continue;
           if((i+n)%2)indices.push(a,b,c,b,d,c);else indices.push(a,b,d,a,d,c);
         }
       }
@@ -4771,7 +4855,7 @@ function createGotham(B, scene, origin) {
     data.applyToMesh(m);m.parent=estateTerrainRoot;m.material=estateCliffMaterial;m.isPickable=false;
     m.isVisible=true;m.visibility=1;m.hasVertexAlpha=false;m.setEnabled(true);m.refreshBoundingInfo();
   }
-  const manorSectorSize=96;
+  const manorSectorSize=112;
   for(let i=0;i<manorRenderSlices;i+=manorSectorSize){
     const end=Math.min(manorRenderSlices,i+manorSectorSize),sector=i/manorSectorSize;
     manorTerrainBand('cap',0,0,sector,i,end);
@@ -5015,15 +5099,31 @@ function createGotham(B, scene, origin) {
   function estateRail(a,b){const n=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/2.2);eBeam('stone terrace top rail',[a[0],EY+1.03,a[1]],[b[0],EY+1.03,b[1]],.3,.28,'estateTrim');for(let j=0;j<=n;j++){const t=j/n,u=a[0]+(b[0]-a[0])*t,v=a[1]+(b[1]-a[1])*t;if(j%4===0)estateLantern(u,EY,v,.72);else ec('stone baluster',u,EY+.5,v,.33,.95,'estateTrim',.27);}}
   estateRail([451,42],[451,141]);estateRail([577,42],[577,141]);estateRail([451,141],[501,141]);estateRail([519,141],[577,141]);estateRail([451,42],[577,42]);
   for(const u of [469,559]){eb('dark hanging manor banner',u,EY-2.1,141.15,5.2,4.2,.14,'estateDark');estateBat(u,141.26,EY-1.85,3.6,'estateGold');}
-  // A clearly marked, level sandy coastal circuit: the surface stays beach, not asphalt.
-  const coastLoop=Array.from({length:120},(_,j)=>{const a=j*Math.PI/60;return [514+132*Math.cos(a),107+105*Math.sin(a)];});
-  // Subtle darker compacted sand tracks mark the drivable beach circuit without covering it in road.
-  for(const offset of [-1.05,1.05]){
-    const p=[],ix=[];
-    for(let j=0;j<coastLoop.length;j++){const [u,v]=coastLoop[j],a=j*Math.PI/60,nx=Math.cos(a),nz=Math.sin(a);p.push([u+nx*(offset-.16),.008,v+nz*(offset-.16)],[u+nx*(offset+.16),.008,v+nz*(offset+.16)]);}
-    for(let j=0;j<coastLoop.length;j++){const a=j*2,b=((j+1)%coastLoop.length)*2;ix.push(a,b,a+1,a+1,b,b+1);}
-    estateMesh('subtle compacted sand tire track',p,ix,'estateWet');
+  // Faint, worn-in tire grooves follow the beach contours and break at the
+  // causeway and cave approach. Vertex tint softens both edges of each groove.
+  const trackMaterial=new B.StandardMaterial('compacted sand in tire grooves',scene);
+  trackMaterial.diffuseColor.set(.37,.32,.27);trackMaterial.disableDepthWrite=true;
+  trackMaterial.useVertexColor=true;trackMaterial.backFaceCulling=false;
+  materials.estateTracks=trackMaterial;
+  const trackP=[],trackI=[],trackColors=[];
+  for(const offset of [-1.08,1.08]){
+    for(let j=0;j<=240;j++){
+      const a=j*Math.PI/120,r=.882+.016*Math.sin(a*3+.62)+.013*Math.cos(a*5);
+      const alpha=.24*esmooth((Math.abs(Math.cos(a))-.07)/.12+Math.max(0,-Math.sin(a))*4)
+        *esmooth((Math.abs(Math.sin(a))-.10)/.22+Math.max(0,Math.cos(a))*3)
+        *(.46+.52*esmooth(.48+.51*Math.cos(a*17+.4)));
+      for(let k=-1;k<=1;k++){
+        const [u,v]=manorCoastAt(a,r+(offset+k*.20)/128),[x,z]=toWorld(u,v);
+        trackP.push(x,beachHeight(u,v)+.002,z);
+        trackColors.push(1,1,1,k===0?alpha:0);
+      }
+      if(j){const d=trackP.length/3-1;for(let k=-1;k<=0;k++){const b=d+k,c=b-3;trackI.push(c-1,b-1,c,b-1,b,c);}}
+    }
   }
+  const trackMesh=new B.Mesh('worn coastal trail grooves',scene),trackData=new B.VertexData(),trackNormals=[];
+  B.VertexData.ComputeNormals(trackP,trackI,trackNormals);
+  Object.assign(trackData,{positions:trackP,indices:trackI,normals:trackNormals,colors:trackColors});
+  trackData.applyToMesh(trackMesh);trackMesh.hasVertexAlpha=true;add(estateGroup,trackMesh,-86,0,657.4,'estateTracks',false);
   // Distinct raised roof dormers on the front and rear wings; physical frames and pitched caps.
   for(const [u,w,d,v,h,rh] of [[514,58,49,75,19.2,13.6],[475,25,43,76,18.6,10],[553,25,43,76,18.6,10]]){
     for(const side of [-1,1])for(const x of (w>40?[-18,18]:[-6,6])){
@@ -5234,29 +5334,51 @@ function createGotham(B, scene, origin) {
   const cbeam=(name,a,b,w,h,key)=>beam(caveGroup,name,a,b,w,h,key);
   // Real 12.9m clear-width tunnel, standing sides and an angular vaulted roof.
   const section=[[-6.45,0],[-6.45,3.05],[-4.95,5.78],[-2.75,7.13],[0,7.55],[2.75,7.13],[4.95,5.78],[6.45,3.05],[6.45,0]];
-  const rockSection=section.map(([v,y])=>[v*1.16,y===0?0:y*1.15]);
+  for(const key of ['caveFrame','caveInner','caveRock']){
+    materials[key].diffuseTexture=arkhamStone.diffuseTexture;
+    materials[key].bumpTexture=arkhamStone.bumpTexture;
+    materials[key].specularColor.set(.032,.037,.048);
+  }
   function caveShell(name,stations,profiles,key){
-    const p=[],ix=[],n=section.length;
+    const p=[],ix=[],n=profiles[0].length;
     for(let j=0;j<stations.length;j++)for(const [z,y] of profiles[j])p.push([stations[j],y,caveV+z]);
     for(let j=0;j<stations.length-1;j++)for(let k=0;k<n-1;k++){
-      const a=j*n+k,b=a+1,c=a+n,d=c+1;ix.push(a,b,c,b,d,c);
+      const a=j*n+k,b=a+1,c=a+n,d=c+1;
+      if((j+k)%2)ix.push(a,b,d,a,d,c);else ix.push(a,b,c,b,d,c);
     }
-    return estateMesh(name,p,ix,key,true);
+    return estateMesh(name,p,ix,key);
   }
-  // Outer rocky roof at the opening, connected to the existing terrain grid.
-  caveShell('continuous angular rock arch at mountain mouth',[436.5,437,440,444,449],
-    [rockSection,rockSection,rockSection.map(([z,y])=>[z*1.04,y*1.09]),rockSection.map(([z,y])=>[z*1.12,y*1.20]),rockSection.map(([z,y])=>[z*1.16,y*1.30])],'estateRock');
-  // Seal the exposed cut in the heightfield ABOVE the opening only, never across the drivable space.
-  const headP=[],headI=[];
-  for(let j=0;j<=20;j++){
-    const z=-7.5+j*.75,az=Math.abs(z);
-    const y=az<=6.45?(az<2.75?7.55-.42*az/2.75:az<4.95?7.13-1.35*(az-2.75)/2.2:5.78-2.73*(az-4.95)/1.5):0;
-    headP.push([437,y+.35,caveV+z],[437,estateGround(437,caveV+z),caveV+z]);
-    if(j){const a=(j-1)*2;headI.push(a,a+1,a+2,a+1,a+3,a+2);}
+  const profileDetail=Array.from({length:33},(_,i)=>{
+    const j=Math.min(7,Math.floor(i/4)),t=i/4-j,a=section[j],b=section[j+1];
+    return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+  });
+  const stations=Array.from({length:31},(_,j)=>435.6+j*1.28);
+  caveShell('layered bedrock lining in the Batcave approach',stations,stations.map((u,j)=>profileDetail.map(([z,y],k)=>{
+    const face=sampleCliffFace(Math.floor(j/5)%6,Math.floor(k/11),j/5%1,k/32);
+    const bedding=.06*Math.sin(k*1.7+j*.2)+.08*Math.sin(k*.82-j*.33);
+    const relief=.32+face*.26+bedding+.16*Math.sin(j*.53+k*.46);
+    return [z+Math.sign(z)*relief*(.62+.38*Math.abs(z)/6.45),y?y+relief:0];
+  })),'caveRock');
+  // Connect the mountain cut to the open portal with a thick, stratified
+  // rock collar. Only the sides and the lintel have faces.
+  const collarP=[],collarI=[];
+  for(let j=0;j<=9;j++){
+    const t=j/9;
+    for(let k=0;k<profileDetail.length;k++){
+      const [z,y]=profileDetail[k],v=caveV+z*(1.04+.77*t);
+      const face=sampleCliffFace((Math.floor(k/6)+1)%6,j%3,k/32,t);
+      const u=435.86+.53*t+.22*face*t;
+      const shoulder=estateGround(436.2,v);
+      const edgeY=y===0?beachHeight(u,v):Math.max(y+.48,shoulder+.12);
+      const height=y*(1-t)+edgeY*t+.44*Math.sin(t*7.5)*face;
+      collarP.push([u,height,v]);
+      if(j&&k){const d=collarP.length-1,b=d-1,c=d-profileDetail.length,a=c-1;collarI.push(a,c,b,b,c,d);}
+    }
   }
-  estateMesh('solid rock lintel carved above tunnel',headP,headI,'estateRock2',true);
-  const stations=[437,440,444,449,454,459,464,469,474];
-  caveShell('continuous faceted inner cavern walls and roof',stations,stations.map((u,j)=>section.map(([z,y],k)=>[z+(k===0||k===8?0:.14*Math.sin(j*2.3+k)),y===0?0:y+.14*Math.sin(j*1.7+k*2)])),'caveRock');
+  const portalCollar=estateMesh('bedrock collar around waterfall portal',collarP,collarI,'manorCollar');
+  const collarUvs=[];
+  for(const [u,y,v] of collarP)collarUvs.push(v/3.9,(y+u*.21)/4.6);
+  portalCollar.setVerticesData(B.VertexBuffer.UVKind,collarUvs);
   // The original temporary wall is removed; the tunnel now opens directly into HQ.
   // Portal ribs use an open polygon ring, never a filled arch face.
   function portalRib(u,thickness,outer,key){
@@ -5268,10 +5390,10 @@ function createGotham(B, scene, origin) {
     }
     estateMesh('sculpted open reinforced portal ring',p,ix,key,true);
   }
-  portalRib(436.45,.92,1.17,'caveFrame');
-  portalRib(435.92,.16,1.06,'caveEdge');
+  portalRib(436.4,1.12,1.12,'caveFrame');
+  portalRib(435.81,.14,1.035,'caveEdge');
   for(const u of [443,450,457,464,471]){
-    portalRib(u,.45,1.035,'caveFrame');
+    portalRib(u,.58,1.12,'caveFrame');
     cb('recessed ceiling light housing',u,7.16,caveV,1.0,.24,2.5,'caveInner');
     cb('warm ceiling light',u,7.015,caveV,.74,.06,2.15,'caveWarm');
     for(const side of [-1,1]){
@@ -5293,89 +5415,164 @@ function createGotham(B, scene, origin) {
   estateMesh('raised bat crest concealed behind falls',crestP,crestI,'estateGold');
   // Beach approach is a level road with enough clearance to turn around.
   cb('concealed internal tunnel floor',455.1,caveFloor-.045,caveV,37.8,.09,12.9,'asphalt');
-  cb('natural compacted beach below waterfall',430.1,.006,caveV,10.2,.025,13.1,'estateSand');
+  // Broken surface puddles lead out from the drain, on the existing beach.
+  const entryWet=new B.StandardMaterial('washed sand at cave entrance',scene);
+  entryWet.diffuseTexture=sandMap;entryWet.diffuseColor.set(.36,.31,.25);
+  entryWet.backFaceCulling=false;entryWet.specularColor.set(.23,.24,.24);entryWet.disableDepthWrite=true;
+  materials.caveEntryWet=entryWet;
+  const dampP=[],dampI=[],dampC=[],dampUv=[],dampN=[];
+  for(let j=0;j<=22;j++){
+    const t=j/22,u=418+t*17.7,crown=(3.3+2.48*t)*esmooth(t*5);
+    for(let k=-4;k<=4;k++){
+      const q=k/4,v=caveV+q*crown+(1-t)*.85*Math.sin(t*4),[x,z]=toWorld(u,v);
+      dampP.push(x,beachHeight(u,v)+.003,z);dampUv.push(u/2.7,v/2.7);
+      dampC.push(1,1,1,esmooth((1-Math.abs(q))*3)*esmooth(t*4)*(.26+.21*Math.sin(t*12+q*3)**2));
+      if(j&&k>-4){const d=dampP.length/3-1;dampI.push(d-10,d-9,d-1,d-9,d,d-1);}
+    }
+  }
+  B.VertexData.ComputeNormals(dampP,dampI,dampN);
+  const dampM=new B.Mesh('damp sand in front of the Batcave',scene),dampD=new B.VertexData();
+  Object.assign(dampD,{positions:dampP,indices:dampI,normals:dampN,uvs:dampUv,colors:dampC});
+  dampD.applyToMesh(dampM);dampM.hasVertexAlpha=true;add(estateGroup,dampM,-86,0,657.4,'caveEntryWet',false);
+  for(const side of [-1,1]){
+    for(const [y,w] of [[.16,.27],[2.55,.12]]){
+      cbeam('recessed tunnel conduit',[441,y,caveV+side*6.40],[473,y,caveV+side*6.40],w,w,'caveInner');
+    }
+    for(let u=445;u<471;u+=7)cb('recessed tunnel cable bracket',u,2.55,caveV+side*6.32,.20,.33,.24,'caveFrame');
+  }
+
   for(const side of [-1,1]){
     cb('internal tunnel painted edge',455.8,caveFloor+.009,caveV+side*5.9,35.9,.018,.11,'yellowPaint');
   }
-  // The spring emerges from a rocky pocket just outside the manor terrace.
-  // Follow actual mountain elevations down to the broad waterfall lip.
-  const streamTop=449,streamEnd=437.1,streamHalf=3.0;
+  // One gradient of water from the mountain spring to the grated drain.
   const flowGroup=group('Batcave connected spring waterfall and runoff',estateGroup.root);
-  const waterTex=new B.DynamicTexture('flowing waterfall streaks',{width:256,height:256},scene,true),ctx=waterTex.getContext();
-  ctx.fillStyle='#79adbd';ctx.fillRect(0,0,256,256);
-  for(let j=0;j<70;j++){
-    const x=(j*47.37)%256,w=1+(j%5)*1.15,alpha=.16+(j%7)*.10;
-    const grad=ctx.createLinearGradient(0,0,0,256);grad.addColorStop(0,'rgba(222,249,255,0)');grad.addColorStop(.28,'rgba(222,249,255,'+alpha+')');grad.addColorStop(.71,'rgba(222,249,255,'+alpha*.6+')');grad.addColorStop(1,'rgba(222,249,255,0)');
-    ctx.fillStyle=grad;ctx.fillRect(x,0,w,256);
+  const waterTex=new B.DynamicTexture('aerated waterfall streaks',{width:256,height:256},scene,true);
+  const fallContext=waterTex.getContext(),fallPixels=fallContext.createImageData(256,256);
+  for(let y=0;y<256;y++)for(let x=0;x<256;x++){
+    const ax=x*Math.PI/128,ay=y*Math.PI/128;
+    const strands=.5+.30*Math.sin(ax*19+.76*Math.sin(ay*2+ax*4))+.19*Math.sin(ax*47+ay*3+Math.cos(ax*11));
+    const flutter=.57+.26*Math.sin(ay*4+ax*6)+.15*Math.sin(ay*9+ax*15);
+    const foam=ecl(strands*flutter,0,1);
+    fallPixels.data.set([158+92*foam,186+60*foam,194+58*foam,100+146*foam],(y*256+x)*4);
   }
-  waterTex.update();waterTex.wrapU=B.Texture.WRAP_ADDRESSMODE;waterTex.wrapV=B.Texture.WRAP_ADDRESSMODE;
-  const waterMat=new B.StandardMaterial('translucent moving cliff waterfall',scene);
-  waterMat.diffuseTexture=waterTex;waterMat.diffuseColor.set(.72,.91,1);waterMat.emissiveColor.set(.18,.30,.36);waterMat.specularColor.set(.55,.75,.82);waterMat.alpha=.77;waterMat.backFaceCulling=false;waterMat.disableDepthWrite=true;
+  fallContext.putImageData(fallPixels,0,0);waterTex.update(false);waterTex.hasAlpha=true;
+  const waterMat=new B.StandardMaterial('aerated moving waterfall sheets',scene);
+  waterMat.diffuseTexture=waterTex;waterMat.useAlphaFromDiffuseTexture=true;
+  waterMat.diffuseColor.set(.76,.86,.87);waterMat.emissiveColor.set(.36,.38,.37);
+  waterMat.specularColor.set(.23,.32,.32);waterMat.alpha=.92;waterMat.backFaceCulling=false;
+  waterMat.disableDepthWrite=true;
   materials.caveFalls=waterMat;
-  const poolMat=materials.estateWater.clone('cave plunge pool water');poolMat.diffuseTexture=pondTexture.clone();poolMat.diffuseColor.set(.20,.48,.56);poolMat.emissiveColor.set(.035,.13,.17);materials.cavePoolWater=poolMat;
-  function waterSurface(name,points,ix,uv,key){
-    const p=[],normals=[];for(const [u,y,v] of points){const [x,z]=toWorld(u,v);p.push(x,y,z);}
-    B.VertexData.ComputeNormals(p,ix,normals);const mesh=new B.Mesh(name,scene),data=new B.VertexData();Object.assign(data,{positions:p,indices:ix,normals,uvs:uv});data.applyToMesh(mesh);
+  const poolMat=materials.estateWater.clone('cave plunge pool water');
+  poolMat.diffuseTexture=pondTexture.clone();poolMat.diffuseColor.set(.20,.41,.44);
+  poolMat.emissiveColor.set(.031,.085,.097);materials.cavePoolWater=poolMat;
+  function waterSurface(name,points,ix,uv,key,colors){
+    const p=[],normals=[];
+    for(const [u,y,v] of points){const [x,z]=toWorld(u,v);p.push(x,y,z);}
+    B.VertexData.ComputeNormals(p,ix,normals);
+    const mesh=new B.Mesh(name,scene),data=new B.VertexData();
+    Object.assign(data,{positions:p,indices:ix,normals,uvs:uv,colors});
+    data.applyToMesh(mesh);mesh.hasVertexAlpha=Boolean(colors);
     return add(flowGroup,mesh,-86,0,657.4,key,false);
   }
-  // Spring head basin and raised stone banks: physically attached to the hillside.
-  const sourceY=estateGround(streamTop,caveV)+.23;
-  const sp=[],si=[],suv=[];
-  for(let j=0;j<=16;j++){
-    const u=streamTop-(streamTop-streamEnd)*j/16,y=estateGround(u,caveV)+.22,width=streamHalf+j/16*3.5;
-    sp.push([u,y,caveV-width],[u,y,caveV+width]);suv.push(0,j/4,1,j/4);
-    if(j){const a=(j-1)*2;si.push(a,a+1,a+2,a+1,a+3,a+2);}
-  }
-  waterSurface('mountain spring flowing downhill into broad spillway',sp,si,suv,'caveFalls');
-  // The spring banks are part of the sculpted terrain; remove the old blocky rock placeholders.
-  const lipY=estateGround(437.1,caveV)+.19;
-  // Shape the waterfall's lip as one uneven continuous stone edge.
+  const lipU=435.8;
+  const apronWater=q=>lipU-.13+.05*Math.sin(q*18)+.035*Math.cos(q*31);
+  // Round the bedrock lip where the shallow chute turns into free-falling water.
+  // The back row sinks under the terrain and the front row meets the portal collar.
   const lipP=[],lipI=[];
-  for(let j=0;j<=28;j++){const v=caveV-7.05+j*14.1/28,w=.18*Math.sin(j*.72)+.12*Math.sin(j*1.77);
-    lipP.push([436.25+w,lipY-.32+.09*Math.sin(j),v],[437.55+.12*Math.cos(j*.83),lipY-.12,v]);
-    if(j){const a=(j-1)*2;lipI.push(a,a+1,a+2,a+1,a+3,a+2);}
+  for(let j=0;j<=36;j++){
+    const q=j/36,stream=cascadeChannel(lipU),v=stream.center+(q*2-1)*(stream.half+.30);
+    const u=apronWater(q),y=estateGround(lipU+.025,v),back=estateGround(lipU+.72,v);
+    lipP.push([u+.05,y-.33,v],[u+.14,y+.025,v],[lipU+.72,back-.02,v]);
+    if(j){const d=j*3;for(let k=0;k<2;k++){const a=d-3+k,b=d+k;lipI.push(a,b,a+1,b,b+1,a+1);}}
   }
-  const lipMesh=estateMesh('sculpted uneven waterfall spillway edge',lipP,lipI,'estateRock2');
-  // One coherent falling curtain with curved cross section and uneven strands.
-  const fp=[],fi=[],fuv=[];
-  const cols=24,rows=10;
-  for(let j=0;j<=rows;j++)for(let k=0;k<=cols;k++){
-    const t=j/rows,q=k/cols,z=caveV+(q-.5)*(13.6+1.1*t),u=436.25-.95*t-.20*Math.sin(Math.PI*t)+.13*Math.sin(k*1.7);
-    fp.push([u,lipY*(1-t)+.065*t,z]);fuv.push(q*2.0,1-t*3.2);
-  }
-  for(let j=0;j<rows;j++)for(let k=0;k<cols;k++){const a=j*(cols+1)+k,b=a+1,c=a+cols+1,d=c+1;fi.push(a,b,c,b,d,c);}
-  const falls=waterSurface('full hidden entrance waterfall curtain',fp,fi,fuv,'caveFalls');falls.alphaIndex=4;falls.checkCollisions=false;falls.isPickable=false;falls.alwaysSelectAsActiveMesh=true;
-  // Catch drain and side plunge pools keep the driveway traversable.
-  cb('flush waterfall catch drain across entrance',435.23,.048,caveV,1.6,.08,13.2,'caveDrain');
-  for(let j=0;j<22;j++)cb('flush drainage grate slot',435.23,.098,caveV-6.25+j*.59,1.35,.018,.15,'estateDark');
-  for(const side of [-1,1]){
-    const z=caveV+side*12.9,outline=Array.from({length:40},(_,j)=>{const a=j*Math.PI/20;return [429+7*Math.cos(a),z+5.7*Math.sin(a)];});
-    surface(caveGroup,'dark plunge pool bed',outline,.018,'cavePoolBed');
-    const ring=outline.map(([u,v])=>[u,.22,v]),outer=ring.map(([u,y,v])=>[429+(u-429)*1.12,y+.18,z+(v-z)*1.10]);
-    estateRing('natural stone collection pool edge',ring,outer,'estateRock');
-    const pp=[[429,.12,z],...outline.map(([u,v])=>[u,.12,v])],ix=[],uv=pp.map(([u,y,v])=>[(u-422)/6,(v-z+5.7)/6]);
-    for(let j=1;j<pp.length;j++)ix.push(0,j,j===pp.length-1?1:j+1);
-    waterSurface('animated waterfall collection pool',pp,ix,uv.flat(),'cavePoolWater');
-    // Short visible runoff channel from the waterfall to each pool.
-    const q=[[435.0,.14,caveV+side*6.5],[433.7,.14,caveV+side*7.9],[430.8,.14,z],[433.1,.14,z+side*1.4]];
-    waterSurface('waterfall runoff into plunge pool',q,[0,1,2,0,2,3],[0,0,1,0,1,1,0,1],'cavePoolWater');
-    for(let j=0;j<9;j++){const a=j*Math.PI*2/9,u=429+7.65*Math.cos(a),v=z+6.25*Math.sin(a);if(Math.abs(v-caveV)>7.8)rock(caveGroup,'water-worn plunge pool boulder',u,.43,v,1.8,1.1,1.6,j%2?'estateRock':'estateRock2');}
-  }
-  const foamMat=new B.StandardMaterial('waterfall white foam',scene);foamMat.diffuseColor.set(.80,.93,.98);foamMat.emissiveColor.set(.35,.49,.53);foamMat.alpha=.56;foamMat.backFaceCulling=false;materials.caveFoam=foamMat;
-  const foam=[];
-  for(let j=0;j<12;j++){
-    const mesh=B.MeshBuilder.CreateSphere('animated falling water splash foam',{diameter:1,segments:4},scene);
-    add(flowGroup,mesh,435,.2,caveV-6.4+j*(12.8/11),'caveFoam',false);foam.push(mesh);
-  }
-  function animateCaveFalls(u,v,t){
-    const show=Math.hypot(u-caveMouth,v-caveV)<210;if(flowGroup.root.isEnabled()!==show)flowGroup.root.setEnabled(show);
-    if(!show)return;
-    waterTex.vOffset=(t*.48)%1;poolMat.diffuseTexture.uOffset=(t*.036)%1;poolMat.diffuseTexture.vOffset=(t*.02)%1;
-    if(Math.hypot(u-caveMouth,v-caveV)>90||Math.abs(u-caveMouth)<5)return;
-    for(let j=0;j<foam.length;j++){
-      const f=(t*.85+j*.137)%1,m=foam[j],[x,z]=toWorld(435.25-.8*f,caveV-6.4+j*(12.8/11)+.19*Math.sin(t*3+j));
-      m.position.set(x,.10+Math.sin(f*Math.PI)*.46,z);m.scaling.set(.32+f*.38,.13+f*.20,.44+f*.25);
+  const stoneLip=estateMesh('weathered spring ledge above the cave',lipP,lipI,'manorCollar');
+  stoneLip.setVerticesData(B.VertexBuffer.UVKind,lipP.flatMap(([u,y,v])=>[v/3.9,(y+u*.42)/4.6]));
+  const springP=[],springI=[],springUv=[],springColor=[];
+  const flowCols=32,flowRows=46;
+  for(let j=0;j<=flowRows;j++)for(let k=0;k<=flowCols;k++){
+    const t=j/flowRows,q=k/flowCols,e=2*q-1;
+    let u,y,v,opacity;
+    if(t<=.43){
+      const f=t/.43;
+      u=449.7+(apronWater(q)-449.7)*f;
+      const stream=cascadeChannel(u);
+      v=stream.center+e*stream.half*(.95+.04*Math.sin(q*19+t*10));
+      y=estateGround(Math.max(lipU+.025,u),v)+.11;
+      opacity=.70*esmooth(f*7);
+    }else{
+      const f=(t-.43)/.57,stream=cascadeChannel(apronWater(q));
+      v=stream.center+e*(stream.half*(.96+.04*Math.sin(q*19+4.3))+.45*f)+.18*f*Math.sin(q*17+f*7);
+      u=apronWater(q)-.44*f-1.02*f*f+.095*f*Math.sin(q*43+f*7);
+      const crest=estateGround(Math.max(lipU+.025,apronWater(q)),v)+.11;
+      y=crest*(1-f*f*.53-f*.47)+.13*f;
+      const split=.69+.16*Math.sin(q*23+f*1.06)+.15*Math.sin(q*58+f*2.4);
+      opacity=(.79+esmooth(f*1.15)*.32)*split;
     }
+    const edge=esmooth((1-Math.abs(e))*14);
+    springP.push([u,y,v]);springUv.push(q*2.35,1-t*4.7);
+    springColor.push(1,1,1,ecl(opacity*edge,0,1));
+    if(j&&k){const d=j*(flowCols+1)+k,b=d-1,c=d-flowCols-1,a=c-1;springI.push(a,b,c,b,d,c);}
+  }
+  const falls=waterSurface('spring-fed cascade and airy falling ribbons',springP,springI,springUv,'caveFalls',springColor);
+  falls.alphaIndex=4;
+  // Recessed drain stays level with the tunnel entrance.
+  cb('flush waterfall catch drain across entrance',434.48,.055,caveV,1.39,.063,13.52,'caveDrain');
+  for(let j=0;j<26;j++)cb('flush drainage grate slot',434.48,.09,caveV-6.46+j*.515,1.23,.013,.105,'estateDark');
+  for(const side of [-1,1]){
+    const z=caveV+side*12.9,outline=Array.from({length:48},(_,j)=>{
+      const a=j*Math.PI/24,r=1+.04*Math.sin(a*5)+.038*Math.cos(a*9);
+      return [429+6.8*r*Math.cos(a),z+5.35*r*Math.sin(a)];
+    });
+    surface(caveGroup,'dark bed of waterfall plunge basin',outline,.106,'cavePoolBed');
+    const rimP=[],rimI=[];
+    for(let j=0;j<=outline.length;j++){
+      const a=(j%outline.length)*Math.PI/24,[u,v]=outline[j%outline.length];
+      const [x,w]=[429+(u-429)*1.16,z+(v-z)*1.16],shore=beachHeight(x,w);
+      rimP.push([u,.112,v],[429+(u-429)*1.035,.25+.091*Math.sin(a*5),z+(v-z)*1.035],[x,shore-.008,w]);
+      if(j){const d=j*3;for(let k=0;k<2;k++){const a=d-3+k,b=d+k;rimI.push(a,b,a+1,b,b+1,a+1);}}
+    }
+    estateMesh('eroded rock shelf surrounding plunge basin',rimP,rimI,'estateRock');
+    const pp=[[429,.155,z],...outline.map(([u,v])=>[u,.155,v])],ix=[],uv=pp.flatMap(([u,y,v])=>[(u-422)/4,(v-z+5.7)/4]);
+    for(let j=1;j<pp.length;j++)ix.push(0,j,j===pp.length-1?1:j+1);
+    waterSurface('dark flowing water in plunge basin',pp,ix,uv,'cavePoolWater');
+    const q=[[434.3,.126,caveV+side*6.6],[433.6,.163,caveV+side*9.8],[430.9,.158,z],[432.2,.149,caveV+side*8.15]];
+    waterSurface('surface runoff into plunge basin',q,[0,1,2,0,2,3],[0,0,1,0,1,1,0,1],'cavePoolWater');
+  }
+  // A single fine spray mesh replaces visible bouncing foam balls.
+  const foamTex=new B.DynamicTexture('diffuse waterfall spray',{width:64,height:64},scene,true);
+  const foamContext=foamTex.getContext(),halo=foamContext.createRadialGradient(32,32,0,32,32,32);
+  halo.addColorStop(0,'rgba(218,233,228,.84)');halo.addColorStop(.34,'rgba(215,231,229,.37)');
+  halo.addColorStop(1,'rgba(188,207,207,0)');foamContext.fillStyle=halo;foamContext.fillRect(0,0,64,64);
+  foamTex.update();foamTex.hasAlpha=true;
+  const foamMat=new B.StandardMaterial('waterfall airborne spray',scene);
+  foamMat.diffuseTexture=foamTex;foamMat.useAlphaFromDiffuseTexture=true;
+  foamMat.emissiveColor.set(.88,.91,.90);foamMat.disableLighting=true;
+  foamMat.disableDepthWrite=true;foamMat.backFaceCulling=false;
+  const sprayCount=36,foamP=new Float32Array(sprayCount*12),foamIx=[],foamUv=[];
+  for(let i=0;i<sprayCount;i++){
+    const j=i*4;foamIx.push(j,j+1,j+2,j+1,j+3,j+2);foamUv.push(0,0,1,0,0,1,1,1);
+  }
+  const foamMesh=new B.Mesh('waterfall ground mist and splash',scene),foamData=new B.VertexData();
+  Object.assign(foamData,{positions:foamP,indices:foamIx,uvs:foamUv});
+  foamData.applyToMesh(foamMesh,true);
+  foamMesh.parent=flowGroup.root;foamMesh.material=foamMat;foamMesh.alphaIndex=5;
+  foamMesh.isPickable=false;foamMesh.alwaysSelectAsActiveMesh=true;
+  function animateCaveFalls(u,v,t){
+    const distance=Math.hypot(u-caveMouth,v-caveV),show=distance<210;
+    if(flowGroup.root.isEnabled()!==show)flowGroup.root.setEnabled(show);
+    if(!show)return;
+    waterTex.vOffset=(t*.64)%1;poolMat.diffuseTexture.uOffset=(t*.048)%1;poolMat.diffuseTexture.vOffset=(t*.023)%1;
+    const mist=distance<95;
+    if(foamMesh.isEnabled(false)!==mist)foamMesh.setEnabled(mist);
+    if(!mist)return;
+    for(let j=0;j<sprayCount;j++){
+      const f=(t*(.49+j%4*.11)+j*.618)%1,side=j%2===0?-1:1;
+      const spread=(j+.5)/sprayCount*12.6-6.3;
+      const [x,z]=toWorld(434.65-f*(.8+j%3*.50),caveV+spread+side*.6*f);
+      const y=.11+Math.sin(f*Math.PI)*(.34+j%5*.105),w=.24+1.12*f,h=.16+f*.46;
+      foamP.set([x,y-h,z-w,x,y-h,z+w,x,y+h,z-w,x,y+h,z+w],j*12);
+    }
+    foamMesh.updateVerticesData(B.VertexBuffer.PositionKind,foamP,false,false);
   }
   // Batcave HQ: two distinct, hand-built side modules based on the two supplied
   // Hunyuan sculpts, with a shared open central motor court and a walkable mezzanine.
@@ -5656,7 +5853,7 @@ function createGotham(B, scene, origin) {
   const exteriorDetail=group('Wayne estate grounds landscaping',estateGroup.root);
   const exteriorMotion=group('Wayne coast moving water and wildlife',estateGroup.root);
   const annex=group('Batcave lake, trophy gallery and containment',hq.root);
-  const animatedBats=[],shoreWaves=[],shoreCrabs=[],estateDrips=[];
+  const animatedBats=[],shoreCrabs=[],estateDrips=[];
   const extra={estateMoss:'#536649',estateGrass:'#647751',estateRose:'#a64253',estateRosePale:'#e8b4ad',estatePathStone:'#88828c',estateShell:'#e1c9ac',estateDrift:'#746252',estateWave:'#9cc7cc',estateCrab:'#a95d45',hqFungus:'#4ab3a5',hqCellGlass:'#30576a',hqSuit:'#252934',hqMist:'#8aafc4'};
   for(const [key,hex] of Object.entries(extra)){
     const mat=new B.StandardMaterial(key,scene);mat.diffuseColor=B.Color3.FromHexString(hex);mat.specularColor.set(.10,.11,.12);mat.backFaceCulling=false;
@@ -5667,32 +5864,59 @@ function createGotham(B, scene, origin) {
   }
   // Mountain geology is integrated into the connected cliff beds above; no isolated polyhedron rocks.
   // 2. Low shoreline vegetation, shells, driftwood, animated breakers and tide pools.
-  const coastAt=(a,r)=>[514+147*r*Math.cos(a),107+118*r*Math.sin(a)];
+
   for(let j=0;j<96;j++){
-    const a=j*Math.PI*2/96,[u,v]=coastAt(a,.825);
+    const a=j*Math.PI*2/96,[u,v]=manorCoastAt(a,.825);
     if(estateGround(u,v)>.23||estateRoadAt(u,v).d<10||Math.hypot(u-437,v-108)<35)continue;
     if(j%4===0)shrub(exteriorDetail,u,v,.66,.02);
     else for(let k=0;k<4;k++){
       const theta=k*1.57+j;beam(exteriorDetail,'coastal dune grass blade',[u,.02,v],[u+.19*Math.cos(theta),.38+(k%2)*.16,v+.19*Math.sin(theta)],.047,.05,'estateGrass');
     }
-    const [x,z]=coastAt(a,.965);
+    const [x,z]=manorCoastAt(a,.965);
     if(j%3===0)rock(exteriorDetail,'small weathered seashell',x,.07,z,.23,.12,.18,'estateShell');
     if(j%11===0)beam(exteriorDetail,'weathered beach driftwood',[x-.75,.13,z-.35],[x+.75,.17,z+.35],.23,.27,'estateDrift');
   }
-  for(let j=0;j<48;j++){
-    const a=j*Math.PI/24,[u,v]=coastAt(a,1.01);
-    const wave=box(exteriorMotion,'rolling shoreline foam crest',u,-.13,v,6.8,.035,.42,'estateWave',false);
-    const dx=-147*Math.sin(a),dz=118*Math.cos(a);wave.rotation.y=Math.atan2(dz,-dx);
-    shoreWaves.push({wave,a,phase:j*.37});
+  // Breaker streaks curve along the shoreline on one shared water-band mesh.
+  const surfTex=new B.DynamicTexture('broken coast breaker lines',{width:256,height:128},scene,true);
+  const surfContext=surfTex.getContext(),surfPixels=surfContext.createImageData(256,128);
+  for(let j=0;j<128;j++)for(let i=0;i<256;i++){
+    const a=i*Math.PI/128,t=j*Math.PI/64;
+    const crest=.5+.5*Math.cos(t+.42*Math.sin(3*a)+.2*Math.sin(a*13)+.1*Math.cos(a*29));
+    const breakup=esmooth((.55+.21*Math.sin(a*7)+.22*Math.sin(a*17)+.12*Math.sin(a*31)-.26)/.63);
+    surfPixels.data.set([179,201,201,Math.round(160*crest**18*breakup)],(j*256+i)*4);
   }
+  surfContext.putImageData(surfPixels,0,0);surfTex.update(false);surfTex.hasAlpha=true;
+  const surfMat=materials.estateWave;
+  surfMat.diffuseTexture=surfTex;surfMat.useAlphaFromDiffuseTexture=true;
+  surfMat.disableDepthWrite=true;surfMat.disableLighting=true;surfMat.alpha=.78;
+  const surfP=[],surfI=[],surfUv=[],surfColors=[],surfNormals=[];
+  for(let i=0;i<=288;i++){
+    const a=i*Math.PI/144,gradient=23+5*Math.sin(a*3)+2.4*Math.cos(a*11);
+    for(let j=0;j<=8;j++){
+      const f=j/8,r=1+2.59/gradient+f*.061,[u,v]=manorCoastAt(a,r),[x,z]=toWorld(u,v);
+      surfP.push(x,-2.558+f*.006,z);surfUv.push(i/32,f*1.7);
+      surfColors.push(1,1,1,esmooth((1-f)*4)*esmooth(f*8));
+      if(i&&j){const d=i*9+j;surfI.push(d-10,d-1,d-9,d-1,d,d-9);}
+    }
+  }
+  B.VertexData.ComputeNormals(surfP,surfI,surfNormals);
+  const surfMesh=new B.Mesh('breaking surf around manor shore',scene),surfData=new B.VertexData();
+  Object.assign(surfData,{positions:surfP,indices:surfI,uvs:surfUv,colors:surfColors,normals:surfNormals});
+  surfData.applyToMesh(surfMesh);surfMesh.hasVertexAlpha=true;add(exteriorMotion,surfMesh,-86,0,657.4,'estateWave',false);
   const tidePools=[];
   for(const a of [.45,2.1,3.7,5.6]){
-    const [u,v]=coastAt(a,.956);
+    const [u,v]=manorCoastAt(a,.956);
     if(estateRoadAt(u,v).d<10||Math.hypot(u-437,v-108)<30)continue;
     const pool=Array.from({length:24},(_,j)=>{const t=j*Math.PI/12;return [u+2.0*Math.cos(t),v+1.3*Math.sin(t)];});
-    surface(exteriorDetail,'small natural reflective tide pool',pool,.026,'cavePoolWater');
-    for(let j=0;j<10;j++){const t=j*Math.PI/5;rock(exteriorDetail,'tide pool water-worn stone',u+2.1*Math.cos(t),.18,v+1.4*Math.sin(t),.54,.35,.48,'estateRock2');}
-    for(let j=0;j<2;j++)tidePools.push(makeFish(exteriorMotion,u,v,1.1,.65,.035,j*Math.PI,.36,'estateGold'));
+    const poolSurface=beachHeight(u,v)+.026;
+    surface(exteriorDetail,'shallow water in tide pool',pool,poolSurface,'cavePoolWater');
+    const rim=pool.map(([x,z],j)=>[x,poolSurface+.018+.012*Math.cos(j*.76),z]);
+    const bank=pool.map(([x,z])=>{
+      const bu=u+(x-u)*1.2,bv=v+(z-v)*1.2;
+      return [bu,beachHeight(bu,bv)-.013,bv];
+    });
+    estateRing('tidal pools eroded shale lip',rim,bank,'estateRock');
+    for(let j=0;j<2;j++)tidePools.push(makeFish(exteriorMotion,u,v,1.1,.65,poolSurface+.004,j*Math.PI,.36,'estateGold'));
     const crab=group('small scuttling shore crab',exteriorMotion.root);
     const body=B.MeshBuilder.CreateSphere('crab shell',{diameter:.28,segments:6},scene);body.parent=crab.root;body.scaling.set(1,.55,.85);body.material=materials.estateCrab;
     for(const side of [-1,1])for(let k=0;k<3;k++){
@@ -6002,7 +6226,7 @@ function createGotham(B, scene, origin) {
     if(exteriorDetail.root.isEnabled()!==near)exteriorDetail.root.setEnabled(near);
     if(exteriorMotion.root.isEnabled()!==near)exteriorMotion.root.setEnabled(near);
     if(near&&outside&&Math.abs(u-caveMouth)>12&&Math.floor(t*12)!==Math.floor((t-dt)*12)){
-      for(const {wave,a,phase} of shoreWaves){const f=(t*.42+phase)%1,[x,z]=toWorld(...coastAt(a,1.018-f*.048));wave.position.set(x,-.13+.14*Math.sin(Math.PI*f),z);wave.scaling.z=.5+.7*f;}
+      surfTex.vOffset=(t*.26)%1;
       for(const fish of tidePools)if(fish?.f&&!fish.f.isDisposed())poseFish(fish,t);
       for(const {crab,u:cu,v:cv,a} of shoreCrabs){const [x,z]=toWorld(cu+2.6*Math.cos(a)+.3*Math.sin(t*.7+a),cv+1.9*Math.sin(a)+.25*Math.cos(t*.8+a));crab.root.position.set(x,.11,z);}
     }
@@ -6557,7 +6781,7 @@ function createGotham(B, scene, origin) {
     animatePark(u,v);
     animateEstateFountain(u,v,elapsed);
     animateCaveFalls(u,v,elapsed);
-    const hqVisible=y<15&&u>=425&&u<579&&Math.abs(v-caveV)<32;
+    const hqVisible=y<15&&u<579&&(u>=425&&Math.abs(v-caveV)<32||u>=406&&Math.abs(v-caveV)<9.3);
     if(hq.root.isEnabled()!==hqVisible)hq.root.setEnabled(hqVisible);
     for(const light of hqLights){const [lx,lz]=toCity(light.position.x,light.position.z);const d=Math.hypot(u-lx,v-lz);const on=hqVisible&&d<42;if(light.isEnabled(false)!==on)light.setEnabled(on);light.intensity=on?.48*Math.max(.18,1-d/48):0;}
     animateEstateExpansion(u,v,y,elapsed,dt);
