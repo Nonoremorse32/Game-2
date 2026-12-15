@@ -1,0 +1,23 @@
+name: Wayne Manor terrain review
+on:
+  push:
+    branches: [manor-review-297]
+permissions:
+  contents: read
+jobs:
+  manor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python -m pip install playwright==1.65.3
+      - run: python -m playwright install --with-deps chromium
+      - run: python tools/review_manor.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: manor-review-297
+          path: manor-review/
+          retention-days: 3
