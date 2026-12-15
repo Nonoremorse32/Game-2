@@ -81,8 +81,8 @@ function createGotham(B, scene, origin) {
     [347,942],[256,914],[190,881],[145,840],[117,793],[101,744],[80,695],
     [88,644],[84,603],[111,547],[97,499],[83,454]];
   const manor=Array.from({length:96},(_,i)=>{const a=i*Math.PI/48,r=1+.012*Math.sin(a*5)+.01*Math.cos(a*9);return [514+147*Math.cos(a)*r,107+118*Math.sin(a)*r];});
-  const arkham = [[1015,464],[1058,448],[1098,462],[1122,491],[1125,535],[1109,581],
-    [1070,610],[1029,610],[1004,588],[988,548],[984,518],[991,488]];
+  // Entire Arkham footprint replaced; rocky retaining walls, no beach.
+  const arkham = [[1001,467],[1031,450],[1100,446],[1145,458],[1162,481],[1168,531],[1163,585],[1141,613],[1088,622],[1026,610],[1000,587],[985,551],[985,509]];
   const islands = [main,manor,arkham];
   const bridges = [
     { name:'Storage Causeway', path:[[-16,647],[33,648],[91,654]], width:15, brass:true },
@@ -164,7 +164,7 @@ function createGotham(B, scene, origin) {
     [[[500,818],[544,818],[681,819],[704,821]],12],
     [[[540,733],[544,818],[544,875]],11],
     [[[844,390],[840,467],[870,505]],10],
-    [[[994,527],[1014,543],[1031,546]],10],
+    [[[994,531],[1007,534],[1019,534]],10],
     [[[765,506],[765,460]],10],
     [[[374.8,337.9],[374.8,289.5]],8.0],
     [[[840.4,814],[854.5,825.5],[875,825.5]],8.3],
@@ -185,7 +185,7 @@ function createGotham(B, scene, origin) {
     ['theatre','Monarch Theatre',434,773,43,30,19,'brickRed','theatre','north'],
     ['cityhall','Gotham City Hall',583,759,58,35,32,'plaster','civic','north'],
     ['iceberg','Iceberg Lounge',739,804,44,30,13,'slate','club','west'],
-    ['asylum','Arkham Asylum',1038,531,45,30,23,'slate','asylum','west'],
+    ['asylum','Arkham Asylum',1022,498,51,72,34,'asylumStone','asylum','west'],
     ['central-terminal','Gotham Central Station',702,443,46,34,24,'limestone','station','east'],
   ].map(([id,name,u,v,w,d,h,skin,kind,face])=>({id,name,u,v,w,d,h,skin,kind,face,open:false,detail:null,proxy:null,room:null}));
   for(let i=0;i<ridgeHouseLots.length;i++){
@@ -202,7 +202,7 @@ function createGotham(B, scene, origin) {
     [155,780,49,23],[283,893,66,21],[514,893,83,25],[781,532,47,41]
   ];
   const colors={
-    foreshore:'#3a434b', loam:'#323d34', sod:GAME_GRASS_COLOR, hedge:'#394d40',
+    asylumStone:'#77727a', asylumTrim:'#a39a96', asylumRoof:'#343648', foreshore:'#3a434b', loam:'#323d34', sod:GAME_GRASS_COLOR, hedge:'#394d40',
     leaf:'#405847', bark:'#554540', walk:'#666873', asphalt:'#343947', mortar:'#34313b',
     brick:'#605354', brickRed:'#744b4a', stone:'#6a6b74', plaster:'#a19a8d',
     tower:'#4b5c71', slate:'#344858', metal:'#283640', tin:'#627178', roof:'#303849',
@@ -636,11 +636,11 @@ function createGotham(B, scene, origin) {
   const landGroup=group('Gotham islands, boulevards and causeways');
   for(const [j,p] of islands.entries()){
     if(p===manor)continue;
-    surface(landGroup,'Gotham grass '+j,p,-.02,'sod');
+    surface(landGroup,p===arkham?'Arkham rocky institutional grounds':'Gotham grass '+j,p,-.02,p===arkham?'shale':'sod');
     for(let i=0;i<p.length;i++){
       const a=p[i],b=p[(i+1)%p.length];
       const q=box(landGroup,'harbor retaining blocks',(a[0]+b[0])/2,-1.21,(a[1]+b[1])/2,
-        1.6,2.30,Math.hypot(a[0]-b[0],a[1]-b[1])+.6,'stone');
+        p===arkham?2.3:1.6,p===arkham?3.1:2.30,Math.hypot(a[0]-b[0],a[1]-b[1])+.6,'stone');
       q.rotation.y=Math.atan2(a[0]-b[0],b[1]-a[1]);
       if(i%2===0)rock(landGroup,'riprap',a[0],-.94,a[1],2.8,1.3,3.7,'rock');
     }
@@ -1095,6 +1095,7 @@ function createGotham(B, scene, origin) {
   }
 
   function farBuilding(b){
+    if(b.kind==='asylum'){const g=group('Distant new Arkham Asylum');arkhamArchitecture(b,g,g,true);finish(g);return g;}
     const g=group('Distant '+b.name);g.root.position.y=b.level||0;
     if(b.style){infillUpper(b,g,0);districtSilhouette(b,g);finish(g);return g;}
     const center=b.plan.mid;
@@ -1769,7 +1770,134 @@ function createGotham(B, scene, origin) {
     }
   }
 
+
+  // 73 x 43 front depth samples from hy3d-model (26).glb, SHA256 c72e3eede3b253b07db984eac9e90de46c0fa12b749b5c0f75f5943718bd3155.
+  // The duplicated source rear and rocky pedestal are excluded.
+  function arkhamRelief(b,g,upper,far){
+    const raw="0:gYiNjperrK6v//+moqOgm5aVmZuT//+Lj7GysrLBytno9v////////////////+Oi4uQkpDk7Ozm2LzV3NzczsXMy8fDubWymw==\n0:Z3N6iZSZp6mqra2dnpyWj4SEhYqLh/+IjrGxsbHBzdvq+f/////98OPWx/////+LioqQko7X39OSkYzMzc+1usHIy8jBsrGukQ==\n0:TW51iIqGkpOVl5OAgIGIiIODhImLh/+Hjq+wsLG/wKKXlZT//5WVl6SmwsW0//+MioqOkY2Li4uRkIuLjKCxoa6xtbilq62Q\n0:SWlwiYuHhYWOkI1+fn+Hh39/gIiKg/+DjK+wsLG9u6KWlJT//5SUlqSltMGz//+GhoeNkIqHh4iOjoeHh6CjoZubn6OhjYJ9\n0:RE9SiYuGhIWOkI5+fn+Hh3+AgIeJhIODjK+wsLC8o6KVlP///5SUlqOks8Cy/5GIhoeMj4uHh4iOjYeHh5+hoJmZnqKhjIA=\n1:TVGGiIKBgYuOioB/gYeHgYCBh4mFg4SMj66urqyjopWUlP//lJSVo6KvwLCwkYqHh42QjIiHiI6NiYeInKCelZacoZ+C\n2:TYaIgIGAjI6JgoKBh4eDhISIiYWHh42Pra2uoqKilZSU/5SUlJWioq6vr66RiYqJjZCNioqLj46Ji4udoJ6Vlpygng==\n3:h4mBgYCNjoqCgoKIiIKCgoqLhoWFjpCtuq2io6KVlJSUlJSUlaOjrri6rpGMioqOkY6KiouRkIqKip6gn5aWnaCe\n3:iImEgYGNjouEhIWJiYaFhouMiYiJj5Gtu7ejpKOWlJSUlJSVl6Skrbm6rpKOjY2OkI+NjY6SkI2NjZ6hoJWWnaGf\n3:hYeDgYGKjH99fn6Hh39/f4iKhIKCjZCtu62hoqOdlZSUlJWVoKOirbe6rpGHhYWNkIyGhoePjoeHh5yfnZSVm5+e\n3:gYWDgICHiIB9fX6FhX9/gIaHg4KCjZCur66toKKimJWVlZaboqKgsLCwsJGIhYaMj4yFhYaNjYeHh4qcmpSVmp2a\n3:goWDgoOGhoB+fn+FhX9/goeIhIKDja+wsbGxoaCioZuWl5+ioqCksrKysq6MhoeMkI2GhYaNjYeHh4ubmpaYmJyZ\n3:goaBg4OGhn+BgYGGhoGDg4eJhYaGjq6wsLCvpaChoqKioqKioaGmsbGxsZKMiomMkIyJiYmOjYmKi4mbmpiYmJyZ\n3:hoeDhISJiYCAgICJiIOCgYmLhYSEjZCrq6uipKWgoaGioqGhoqajpa2trJGNiIeNkY6Hh4eQkImJiJmdnZqam5+d\n3:iImGhYWLi4eEhYeMi4aGho2OioiIjpCnqaeKoqKmpaGhoaOmpqKio6qrj5GOjIyRk5GMjI2Tko6Njpyfn5qanqCf\n3:hoeBgoGKioaGhoiLi4eHh4yNiomJjo+JpqKJoqKjpaWmpqWlo6Kjiqaoj5GPjI6Qk5CNjY6Sko+OjpmenpaXm5+e\n3:hYaAg4GIiHx8fYaGh31+foqJiX9/jo+JhaOIoqOkpKSkpKSkpKSjo6SHjpCNgoKNjIyCg4OPi42EhISbm5aXmJ6c\n3:hYaAg4KHh3Z2doaGd3d4d3iJiXl5jY+Khoiko6Kjo6SkpKOko6KkpIiIjpCNfHx7jXx8fXyNjI18fX2bm5aYl52c\n3:hYeBg4KHh3BwcHCFcXFxcXKJcnJyjY+KiYmIpKSipKOkpKSko6SkiYqKj5CNdXZ2i3Z2dnV2jHZ2dnacm5eZmJ6d\n2:gIiIhoeHiopqampqampra2tra2tsa5GSj42NjZOipKOgoaGhpKSUko6OjpKTkm9vb29vb29vb29vb2+bn5+cnJ6hoQ==\n2:hIqKiIiJjIuGaWlpamlqampqampqapGSkI2NjZOUk6Sko6Kko5OUko+Pj5OTk21tbW5ubm5ubm9ubm+doaGenp+iopk=\n3:iIh+f3+JiQBoAABoAAAAAGgAAAAAj5CMhoqIk5OTi4ykpIyLk5SSiIqGj5GQAAAAAGsAAGwAbQAAbACfn5WWlaCg\n3:hYN5eXmFhwAAAAAAAAAAAAAAAAAAAH6JhIiHlZWWi4aJiYeVlpaVh4iFiZAAAAAAAAAAAAAAAAAAAACdmpGRkZye\n3:hFh1dHWEhQAAAAAAAAAAAAAAAAAAAHmJhol9lJWWh4OJiISTlpWVgImHiJAAAAAAAAAAAAAAAAAAAACcdY6NjnWc\n3:gwBycXIASwAAAAAAAAAAAAAAAAAAAAB3iYh4j5GPh4OJiISHkZGLeImKd44AAAAAAAAAAAAAAAAAAACbAIuKi2ub\n5:b3BvAAAAAAAAAAAAAAAAAAAAAAAAcnV1dIyPjIeEiYiEh46PdXV1dQAAAAAAAAAAAAAAAAAAAAAAAACIiok=\n5:am1oAAAAAAAAAAAAAAAAAAAAAAAAAG9rAIqOi4eEiYmGh42OAABtbwAAAAAAAAAAAAAAAAAAAAAAAAAAhoI=\n6:agAAAAAAAAAAAAAAAAAAAAAAAAAAbgAAio6LhomKioiFjY4AAABuAAAAAAAAAAAAAAAAAAAAAAAAAACE\n6:aAAAAAAAAAAAAAAAAAAAAAAAAAAAbAAAjI6LhoqIiIqFjY4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACD\n30:jY+NioeIh4iKj4+G\n30:j5CRiYiIiIiKkZGP\n30:kpKSiYiIiIiJk5KS\n30:k5OTjoiIiIiPk5ST\n30:kJGOjYuHh4yOkJGO\n30:jI+Dg42Ji42Dio8=\n31:jX5/gI2NgH8Ajg==\n31:jAB8ent7ensAjA==\n34:d3Z2dw==\n34:dXZ2dQ==\n34:cnV1bQ==\n35:bm0=\n35:bA==\n0:";
+    const data=new Uint8Array(73*43);
+    raw.split('\n').forEach((row,j)=>{const [off,str]=row.split(':');const val=atob(str);for(let i=0;i<val.length;i++)data[j*73+Number(off)+i]=val.charCodeAt(i);});
+    const step=far?2:1,points=[],p=[],uv=[],color=[];
+    const mid=b.v+b.d/2;
+    for(let j=0;j<43;j+=step)for(let i=0;i<73;i+=step){
+      const q=data[j*73+i],y=.08+j/42*34.1,v=mid+(i/72-.5)*68.5;
+      const [x,z]=toWorld(b.u-.13-Math.max(0,(q-80)/175)*3.4,v);
+      p.push(x,y,z);uv.push(i/72,j/42);points.push({q,y,v});
+      const shade=.76+Math.min(.22,Math.max(0,(q-110)*.002));
+      color.push(shade,shade*.98,shade,1);
+    }
+    const cols=Math.ceil(73/step),rows=Math.ceil(43/step),low=[],high=[];
+    function tri(a,c,d){
+      const v=[points[a],points[c],points[d]];
+      if(v.some(x=>!x.q))return;
+      const y=v.reduce((n,x)=>n+x.y/3,0),z=v.reduce((n,x)=>n+x.v/3,0);
+      if(y<3.8&&Math.abs(z-mid)<1.95)return;
+      (y<4.15?low:high).push(a,c,d);
+    }
+    for(let j=0;j<rows-1;j++)for(let i=0;i<cols-1;i++){const a=j*cols+i,c=a+1,d=a+cols,e=d+1;tri(a,d,c);tri(c,d,e);}
+    function mesh(name,idx,target){
+      if(!idx.length)return;
+      const pos=[],tex=[],col=[],indices=[],map=new Map();
+      for(const n of idx){if(!map.has(n)){map.set(n,pos.length/3);pos.push(...p.slice(n*3,n*3+3));tex.push(...uv.slice(n*2,n*2+2));col.push(...color.slice(n*4,n*4+4));}indices.push(map.get(n));}
+      const normals=[];B.VertexData.ComputeNormals(pos,indices,normals);
+      // Front faces the positive world X direction.
+      if(normals.filter((_,i)=>i%3===0).reduce((a,b)=>a+b,0)<0){for(let i=0;i<indices.length;i+=3)[indices[i+1],indices[i+2]]=[indices[i+2],indices[i+1]];B.VertexData.ComputeNormals(pos,indices,normals);}
+      const m=new B.Mesh(name,scene),vd=new B.VertexData();
+      Object.assign(vd,{positions:pos,indices,normals,uvs:tex,colors:col});vd.applyToMesh(m);
+      m.parent=target.root;m.material=materials.asylumStone;m.isPickable=false;
+    }
+    mesh('Source-derived Arkham lower sculpt',low,g);mesh('Source-derived Arkham gothic towers and facade',high,upper);
+  }
+  function arkhamArchitecture(b,g,upper,far=false){
+    const x=b.u,z=b.v,back=x+b.w,end=z+b.d,mid=z+b.d/2,cx=x+b.w/2,h=15.5,door=3,side=(b.d-door)/2;
+    for(const k of [-1,1])box(g,'Arkham front structural masonry',x,2.075,mid+k*(door/2+side/2),.42,4.15,side,'asylumStone');
+    box(g,'Arkham entrance lintel',x,3.85,mid,.64,.60,door,'asylumTrim');
+    for(const v of [z,end])box(g,'Arkham ground floor side walls',cx,2.075,v,b.w,4.15,.42,'asylumStone');
+    box(g,'Arkham rear ground floor wall',back,2.075,mid,.42,4.15,b.d,'asylumStone');
+    box(upper,'Arkham front upper backing',x+.25,(h+4.15)/2,mid,.34,h-4.15,60,'asylumStone');
+    for(const v of [z,end])box(upper,'Arkham deep side wards',cx,(h+4.15)/2,v,b.w,h-4.15,.42,'asylumStone');
+    box(upper,'Arkham distinct rear facade',back,(h+4.15)/2,mid,.42,h-4.15,b.d,'asylumStone');
+    box(upper,'Arkham upper floor ceiling',cx,4.18,mid,b.w,.25,b.d,'asylumStone');
+    box(upper,'Arkham roof eaves',cx,h,mid,b.w+.6,.5,b.d+.5,'asylumTrim');
+    const rise=5.7,run=b.w/2;
+    for(const k of [-1,1]){
+      const roof=box(upper,'Arkham continuous slate roof',cx+k*run/2,h+rise/2,mid,Math.hypot(run,rise)+.6,.45,b.d+.7,'asylumRoof');
+      roof.rotation.z=k*Math.atan2(rise,run);
+      // solid triangular gable closes both ends of roof.
+      const v=k<0?z:end,positions=[],idx=[0,1,2,0,2,1];
+      for(const [a,y] of [[x,h],[back,h],[cx,h+rise]]){const [xx,zz]=toWorld(a,v);positions.push(xx,y,zz);}
+      const normals=[];B.VertexData.ComputeNormals(positions,idx,normals);
+      const m=new B.Mesh('Arkham end gable',scene),vd=new B.VertexData();Object.assign(vd,{positions,indices:idx,normals});vd.applyToMesh(m);m.parent=upper.root;m.material=materials.asylumStone;
+    }
+    box(upper,'Arkham roof ridge cap',cx,h+rise+.1,mid,.65,.48,b.d+.75,'asylumRoof');
+    for(const k of [-1,1]){
+      const v=mid+k*26;
+      box(upper,'Arkham rear ward tower',back-4,11,v,8,13.8,10,'asylumStone');
+      box(upper,'Rear tower stone cornice',back-4,18.1,v,8.55,.6,10.55,'asylumTrim');
+      cylinder(upper,'Rear tower slate spire',back-4,20.5,v,10.3,4.6,'asylumRoof',.9);
+      box(upper,'Rear tower observation window',back+.30,16,v,.11,2.2,1.6,'paneDark');
+      if(!far)for(const off of [-.52,0,.52])box(upper,'Rear tower iron window bar',back+.42,16,v+off,.09,2.3,.09,'metal');
+    }
+    for(const y of [4.3,8.2,12.1,15.1]){
+      for(const v of [z,end])box(upper,'Side masonry belt course',cx,y,v,b.w+.14,.22,.62,'asylumTrim');
+      box(upper,'Rear masonry belt course',back,y,mid,.62,.22,b.d+.15,'asylumTrim');
+    }
+    for(let i=1;i<13;i+=far?4:2){
+      const v=z+i*b.d/14;
+      for(const y of [6.2,10.1,14]){
+        box(upper,'Rear ward window surround',back+.22,y,v,.4,2.65,2.28,'asylumTrim');
+        box(upper,'Rear dark ward glazing',back+.46,y,v,.11,2.21,1.67,'paneDark');
+        if(!far)for(const k of [-.55,0,.55])box(upper,'Rear ward iron bars',back+.55,y,v+k,.10,2.24,.09,'metal');
+      }
+      if(!far)box(upper,'Rear masonry buttress',back+.25,8.8,v-2.55,.66,12.9,.74,'asylumTrim');
+    }
+    for(const v of [z,end])for(let i=1;i<9;i+=far?3:1){
+      const u=x+i*b.w/9;
+      for(const y of [6.2,10.1,14]){
+        box(upper,'Side ward recessed window surround',u,y,v,2.38,2.63,.62,'asylumTrim');
+        box(upper,'Side ward dark glazing',u,y,v+(v===z?-.36:.36),1.76,2.17,.10,'paneDark');
+      }
+    }
+    arkhamRelief(b,g,upper,far);
+    const panel=box(g,'Arkham iron entrance doors',x-.22,1.65,mid,.25,3.28,2.96,'metal',false);
+    if(!far)sign(g,'ARKHAM ASYLUM',x-3.6,4.4,mid,8.1,.82,'west','#e0d3ad');
+    return panel;
+  }
+  function arkhamCourtyard(g){
+    const a=1073,b=1141,c=493,d=575,m=(c+d)/2;
+    box(g,'Arkham paved secure exercise courtyard',(a+b)/2,.025,m,b-a,.09,d-c,'concrete');
+    function fence(x1,z1,x2,z2){
+      const l=Math.hypot(x2-x1,z2-z1),n=Math.ceil(l/2.65),dx=(x2-x1)/n,dz=(z2-z1)/n,ax=Math.abs(x2-x1)>Math.abs(z2-z1);
+      districtObstacles.push({u:Math.min(x1,x2)-.20,v:Math.min(z1,z2)-.20,w:Math.abs(x2-x1)+.40,d:Math.abs(z2-z1)+.40,bottom:0,top:5.3});
+      box(g,'Arkham security fence concrete footing',(x1+x2)/2,.28,(z1+z2)/2,ax?l:.48,.56,ax?.48:l,'stone');
+      for(const y of [.7,2.35,4.4,5.05])beam(g,'Arkham fence horizontal rails',[x1,y,z1],[x2,y,z2],.10,.12,'metal');
+      for(let i=0;i<=n;i++){
+        const u=x1+dx*i,v=z1+dz*i;
+        box(g,'Arkham fence heavy post',u,2.7,v,.23,5.4,.23,'metal');
+        beam(g,'Arkham fence crown',[u,4.6,v],[u+(ax?0:-.65),5.4,v+(ax?(z1===c?.65:-.65):0)],.09,.09,'tin');
+      }
+      for(let i=0;i<n;i++)for(let k=1;k<6;k++){const t=i+k/6;box(g,'Arkham vertical steel bars',x1+dx*t,2.78,z1+dz*t,.075,4.45,.075,'metal');}
+    }
+    fence(a,c,b,c);fence(a,d,b,d);fence(b,c,b,d);fence(a,c,a,498);fence(a,570,a,d);
+    for(const v of [c+2,d-2]){
+      box(g,'Arkham yard observation post',b-2,2.6,v,3.6,5.2,3.6,'asylumStone');
+      box(g,'Arkham observation post roof',b-2,5.35,v,4.2,.45,4.2,'asylumRoof');
+      box(g,'Arkham observation glazing',b-3.85,3.9,v,.12,1.1,2.4,'paneDark');
+    }
+    for(const v of [m-16,m+16]){
+      box(g,'Arkham exercise yard stone bench',(a+b)/2,.51,v,4.3,.16,.64,'stone');
+      for(const k of [-1,1])box(g,'Arkham bench support',(a+b)/2+k*1.6,.26,v,.32,.52,.52,'stone');
+    }
+    for(const [u,v] of [[a+3,c+3],[a+3,d-3],[b-5,c+7],[b-5,d-7]]){
+      cylinder(g,'Arkham courtyard floodlight pole',u,3.5,v,.23,7,'metal');
+      box(g,'Arkham floodlight casing',u,7,v,.70,.37,.55,'metal');
+      box(g,'Arkham floodlight lens',u-.38,7,v,.08,.25,.40,'white');
+    }
+    sign(g,'SECURE COURTYARD',a+.5,2.7,m,5.5,.5,'east','#e0d3ad');
+  }
+
   function detailed(b,full){
+    if(b.kind==='asylum'){const shell=group('New Arkham street level'),upper=group('New Arkham upper and roof',shell.root);const door=arkhamArchitecture(b,shell,upper);finish(shell);finish(upper);return {shell,upper,door,marquee:[],full};}
     const shell=group(b.name+' street level');
     const upper=group(b.name+' upper facade',shell.root);
     const door=b.style?infillFront(b,shell,upper,full):facade(b,shell,upper);
@@ -2274,7 +2402,7 @@ function createGotham(B, scene, origin) {
       }
     }
     for(const [u,v,h] of [[117,645.3,'GOTHAM HARBOR'],[516.7,350,'BURNSIDE HEIGHTS'],[518,491,'DIAMOND DISTRICT'],
-      [414,712,'OLD GOTHAM'],[1011,525,'ARKHAM ISLAND']]){
+      [414,712,'OLD GOTHAM'],[1008,521,'ARKHAM ISLAND']]){
       if(!inCell(u,v))continue;
       sign(g,h,u,3.04,v,4.65,.57,'south','#bee3dc','post');
     }
@@ -5485,7 +5613,8 @@ function createGotham(B, scene, origin) {
     {g:group('Burnside Ridge road and terraces'),build:buildRidge,u:375,v:302,range:395},
     {g:group('Gotham Central ground level plaza'),build:buildCentralPlaza,u:754,v:460,range:438},
     {g:group('Gotham Port quays and ferry terminal'),build:buildPort,u:885,v:825,range:355},
-    {g:group('Gotham service and pedestrian cut-throughs'),build:buildCutThroughs,u:526,v:670,range:393}
+    {g:group('Gotham service and pedestrian cut-throughs'),build:buildCutThroughs,u:526,v:670,range:393},
+    {g:group('New Arkham high security rear courtyard'),build:arkhamCourtyard,u:1107,v:534,range:300}
   ];
   for(const {g,build} of developments){build(g);finish(g);}
   buildOuterRail();
