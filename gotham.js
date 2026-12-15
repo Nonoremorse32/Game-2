@@ -164,7 +164,7 @@ function createGotham(B, scene, origin) {
     [[[500,818],[544,818],[681,819],[704,821]],12],
     [[[540,733],[544,818],[544,875]],11],
     [[[844,390],[840,467],[870,505]],10],
-    [[[994,531],[1007,534],[1019,534]],10],
+    [[[994,531],[1003,534],[1019,534]],10],
     [[[765,506],[765,460]],10],
     [[[374.8,337.9],[374.8,289.5]],8.0],
     [[[840.4,814],[854.5,825.5],[875,825.5]],8.3],
@@ -1824,10 +1824,10 @@ function createGotham(B, scene, origin) {
       const roof=box(upper,'Arkham continuous slate roof',cx+k*run/2,h+rise/2,mid,Math.hypot(run,rise)+.6,.45,b.d+.7,'asylumRoof');
       roof.rotation.z=k*Math.atan2(rise,run);
       // solid triangular gable closes both ends of roof.
-      const v=k<0?z:end,positions=[],idx=[0,1,2,0,2,1];
+      const v=k<0?z:end,positions=[],idx=k<0?[0,1,2]:[0,2,1];
       for(const [a,y] of [[x,h],[back,h],[cx,h+rise]]){const [xx,zz]=toWorld(a,v);positions.push(xx,y,zz);}
       const normals=[];B.VertexData.ComputeNormals(positions,idx,normals);
-      const m=new B.Mesh('Arkham end gable',scene),vd=new B.VertexData();Object.assign(vd,{positions,indices:idx,normals});vd.applyToMesh(m);m.parent=upper.root;m.material=materials.asylumStone;
+      const m=new B.Mesh('Arkham end gable',scene),vd=new B.VertexData();Object.assign(vd,{positions,indices:idx,normals});vd.applyToMesh(m);m.parent=upper.root;m.material=materials.asylumStone;m.isPickable=false;
     }
     box(upper,'Arkham roof ridge cap',cx,h+rise+.1,mid,.65,.48,b.d+.75,'asylumRoof');
     for(const k of [-1,1]){
@@ -1858,9 +1858,48 @@ function createGotham(B, scene, origin) {
         box(upper,'Side ward dark glazing',u,y,v+(v===z?-.36:.36),1.76,2.17,.10,'paneDark');
       }
     }
+    // Solid three-dimensional gothic tower cores follow the original frontal sculpture,
+    // with independent rear faces instead of a second copied relief.
+    for(const [off,w,top,spire] of [[0,12.8,27.2,6.5],[-29.5,7.6,22.0,3.9],[29.5,7.6,22.0,3.9],[-10.0,5.2,21.0,3.3],[10.0,5.2,21.0,3.3]]){
+      const v=mid+off,depth=off===0?12:8.4,center=x+depth*.48,baseY=4.30;
+      box(upper,'Solid Arkham gothic tower core',center,(top+baseY)/2,v,depth,top-baseY,w,'asylumStone');
+      for(const y of [8.8,15.0,top-.7])box(upper,'Tower projecting dressed stone stringcourse',center,y,v,depth+.65,.39,w+.65,'asylumTrim');
+      // Hipped caps and small finials keep the characteristic gothic silhouette from the side.
+      const cap=box(upper,'Gothic tower cap plinth',center,top+.15,v,depth+.7,.5,w+.7,'asylumTrim');
+      const roof=cylinder(upper,'Gothic tower tapered slate crown',center,top+spire/2,v,Math.min(w,depth)+.3,spire,'asylumRoof',.38);
+      roof.scaling.x=(depth+.65)/(Math.min(w,depth)+.3);
+      cylinder(upper,'Tower copper finial',center,top+spire+.35,v,.34,.75,'oxidized',.07);
+      if(!far){
+        for(const side of [-1,1]){
+          box(upper,'Tower side recessed lancet window',center,top-3.5,v+side*(w/2+.02),2.4,3.8,.16,'asylumTrim');
+          box(upper,'Tower side dark glazing',center,top-3.5,v+side*(w/2+.13),1.65,3.0,.07,'paneDark');
+          box(upper,'Tower side stone mullion',center,top-3.5,v+side*(w/2+.18),.10,3.0,.07,'metal');
+        }
+        box(upper,'Tower rear recessed lancet',x+depth+.03,top-3.7,v,.2,3.4,2.6,'asylumTrim');
+        box(upper,'Tower rear dark glazing',x+depth+.15,top-3.7,v,.08,2.85,1.78,'paneDark');
+      }
+    }
+    // Continuous plinth and side pilasters blend the sculpture into the deep wards.
+    for(const v of [z,end]){
+      box(g,'Arkham raised stone foundation course',cx,.34,v,b.w,.68,.82,'asylumTrim');
+      for(let i=1;i<8;i+=far?3:1){
+        const u=x+i*b.w/8;
+        box(upper,'Arkham projecting side stone pilaster',u,9.2,v+(v===z?-.38:.38),.66,10.1,.72,'asylumStone');
+        box(upper,'Arkham pilaster capital',u,14.36,v+(v===z?-.38:.38),1.01,.4,1.02,'asylumTrim');
+      }
+    }
     arkhamRelief(b,g,upper,far);
+    // A clearly defined arched entry, integrated at ground height rather than on a floating sign.
+    for(const k of [-1,1]){
+      box(g,'Gothic entrance dressed stone jamb',x-1.3,1.8,mid+k*1.85,2.65,3.6,.72,'asylumTrim');
+      box(g,'Gothic entrance jamb foot',x-1.3,.22,mid+k*1.85,2.85,.44,.95,'asylumStone');
+    }
+    for(let i=0;i<12;i++){
+      const a=i*Math.PI/12,beta=(i+1)*Math.PI/12;
+      beam(g,'Dressed stone arch voussoir',[x-2.57,3.0+2.0*Math.sin(a),mid+2.0*Math.cos(a)],[x-2.57,3.0+2.0*Math.sin(beta),mid+2.0*Math.cos(beta)],.43,.49,'asylumTrim');
+    }
     const panel=box(g,'Arkham iron entrance doors',x-.22,1.65,mid,.25,3.28,2.96,'metal',false);
-    if(!far)sign(g,'ARKHAM ASYLUM',x-3.6,4.4,mid,8.1,.82,'west','#e0d3ad');
+    if(!far)sign(g,'ARKHAM ASYLUM',x-2.84,5.45,mid,7.5,.72,'west','#e0d3ad');
     return panel;
   }
   function arkhamCourtyard(g){
@@ -1879,6 +1918,10 @@ function createGotham(B, scene, origin) {
       for(let i=0;i<n;i++)for(let k=1;k<6;k++){const t=i+k/6;box(g,'Arkham vertical steel bars',x1+dx*t,2.78,z1+dz*t,.075,4.45,.075,'metal');}
     }
     fence(a,c,b,c);fence(a,d,b,d);fence(b,c,b,d);fence(a,c,a,498);fence(a,570,a,d);
+    // No free gap between the building and fence returns; rear wall is the fourth side.
+    box(g,'Rear yard connection threshold',a+.35,.075,m,1.0,.10,5.2,'stone');
+    box(g,'Courtyard reinforced access door',a+.25,1.8,m,.28,3.6,3.5,'metal');
+    box(g,'Courtyard reinforced access door lintel',a+.46,3.72,m,.42,.28,3.9,'asylumTrim');
     for(const v of [c+2,d-2]){
       box(g,'Arkham yard observation post',b-2,2.6,v,3.6,5.2,3.6,'asylumStone');
       box(g,'Arkham observation post roof',b-2,5.35,v,4.2,.45,4.2,'asylumRoof');
@@ -1893,9 +1936,56 @@ function createGotham(B, scene, origin) {
       box(g,'Arkham floodlight casing',u,7,v,.70,.37,.55,'metal');
       box(g,'Arkham floodlight lens',u-.38,7,v,.08,.25,.40,'white');
     }
-    sign(g,'SECURE COURTYARD',a+.5,2.7,m,5.5,.5,'east','#e0d3ad');
+    sign(g,'SECURE COURTYARD',a+.55,4.25,m,5.5,.5,'east','#e0d3ad');
   }
 
+  // The main entry is distinct from the high-security rear courtyard.
+  function arkhamArrival(g){
+    const u=1006,v=534;
+    // Level paved forecourt and a deliberately wide, open vehicle passage.
+    box(g,'Arkham granite arrival forecourt',1012,.012,v,19,.05,19.5,'cobbles');
+    for(const side of [-1,1]){
+      const z=v+side*5.85;
+      districtBarrier(g,'Arkham gate masonry pier',u,z,1.8,1.8,0,5.0,'asylumStone');
+      box(g,'Arkham gateway stone base',u,.36,z,2.3,.72,2.3,'asylumTrim');
+      box(g,'Arkham gateway carved capital',u,4.88,z,2.25,.48,2.25,'asylumTrim');
+      cylinder(g,'Arkham gothic gate pier spire',u,5.83,z,1.9,1.6,'asylumRoof',.14);
+      box(g,'Arkham lantern bracket',u-.89,3.15,z,.62,.14,.26,'metal');
+      box(g,'Arkham gate lantern warm glass',u-1.23,3.05,z,.38,.54,.38,'windowWarm');
+      box(g,'Arkham gate lantern cap',u-1.23,3.39,z,.52,.17,.52,'metal');
+      // The iron gate leaves are visibly folded open along the approaches, keeping the road clear.
+      const end=u+4.1;
+      for(const y of [.45,2.9,3.25])beam(g,'Open wrought iron gate leaf rail',[u+.9,y,z],[end,y,z],.12,.13,'metal');
+      for(let i=0;i<=8;i++){
+        const x=u+.9+i*.4;
+        box(g,'Open wrought iron gate leaf spindle',x,1.89,z,.10,2.95,.11,'metal');
+        cylinder(g,'Open gate spear finial',x,3.48,z,.22,.3,'metal',.025);
+      }
+      districtObstacles.push({u:u+.8,v:z-.17,w:3.6,d:.34,bottom:0,top:3.65});
+      for(const dz of [0,1]){
+        const a=z+side*.9,b=z+side*(4.0+dz*2.5);
+        if(!land(u,b,.5))continue;
+        for(const y of [.5,2.2,3.1])beam(g,'Front approach ornamental fence rail',[u,y,a],[u,y,b],.09,.11,'metal');
+        for(let j=0;j<=6;j++){const zz=a+(b-a)*j/6;box(g,'Front approach ornamental iron bar',u,1.81,zz,.10,2.7,.10,'metal');}
+      }
+    }
+    // Tall arch with room for the Batmobile and a clean, straight approach.
+    for(let i=0;i<16;i++){
+      const a=i*Math.PI/16,b=(i+1)*Math.PI/16;
+      beam(g,'Arkham main gate curved arch',[u,4.65+2.2*Math.sin(a),v+5.85*Math.cos(a)],[u,4.65+2.2*Math.sin(b),v+5.85*Math.cos(b)],.54,.65,'asylumTrim');
+    }
+    box(g,'Arkham main gate sign support',u,6.17,v,.38,.93,5.7,'asylumStone');
+    sign(g,'ARKHAM ASYLUM',u-.27,6.17,v,5.4,.65,'west','#f0d9a6');
+    // Low landscaping outside the clear driving lane, no sand and no road obstacles.
+    for(const side of [-1,1]){
+      const z=v+side*12;
+      if(land(1012,z,2)){
+        box(g,'Arkham stone planter',1012,.28,z,4.6,.56,2.8,'stone');
+        box(g,'Arkham planter soil',1012,.57,z,4.2,.06,2.4,'mulch');
+        for(let i=0;i<3;i++)shrub(g,1010.6+i*1.4,z,.64,.60);
+      }
+    }
+  }
   function detailed(b,full){
     if(b.kind==='asylum'){const shell=group('New Arkham street level'),upper=group('New Arkham upper and roof',shell.root);const door=arkhamArchitecture(b,shell,upper);finish(shell);finish(upper);return {shell,upper,door,marquee:[],full};}
     const shell=group(b.name+' street level');
@@ -5614,7 +5704,8 @@ function createGotham(B, scene, origin) {
     {g:group('Gotham Central ground level plaza'),build:buildCentralPlaza,u:754,v:460,range:438},
     {g:group('Gotham Port quays and ferry terminal'),build:buildPort,u:885,v:825,range:355},
     {g:group('Gotham service and pedestrian cut-throughs'),build:buildCutThroughs,u:526,v:670,range:393},
-    {g:group('New Arkham high security rear courtyard'),build:arkhamCourtyard,u:1107,v:534,range:300}
+    {g:group('New Arkham high security rear courtyard'),build:arkhamCourtyard,u:1107,v:534,range:300},
+    {g:group('Arkham main arrival gate and forecourt'),build:arkhamArrival,u:1006,v:534,range:320}
   ];
   for(const {g,build} of developments){build(g);finish(g);}
   buildOuterRail();
