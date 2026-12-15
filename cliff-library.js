@@ -22,7 +22,7 @@
  const panel=document.createElement('div');panel.id='cliff-library-panel';panel.style.cssText='position:fixed;top:90px;left:12px;z-index:12;max-width:calc(100vw - 24px);background:#14251dee;color:white;border:1px solid #91a19a;border-radius:9px;padding:9px;font:13px system-ui;touch-action:auto';
  const status=document.createElement('div');status.textContent='Cliff sculpt library · checking stored originals';panel.append(status);
  const importButton=document.createElement('button');importButton.textContent='Import six original cliffs';panel.append(importButton);
- const file=document.createElement('input');file.type='file';file.accept='.cliffpack,application/octet-stream';file.style.display='none';panel.append(file);importButton.onclick=()=>file.click();
+ const file=document.createElement('input');file.type='file';file.accept='.cliffpack,application/octet-stream,.glb';file.multiple=true;file.style.display='none';panel.append(file);importButton.onclick=()=>file.click();
  const exit=document.createElement('button');exit.textContent='Return to Test Island';exit.style.marginLeft='6px';exit.onclick=()=>{const u=new URL(location.href);u.searchParams.delete('cliffs');location.href=u.href;};panel.append(exit);
  document.body.append(panel);
  function database(){return new Promise((resolve,reject)=>{const r=indexedDB.open('Game2CliffLibrary',1);r.onupgradeneeded=()=>r.result.createObjectStore('packs');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
@@ -44,7 +44,7 @@
    const holder=new B.TransformNode('Original cliff '+slot.id,s);holder.parent=gallery;
    const nodes=[...new Set([...result.meshes,...(result.transformNodes||[])])];for(const node of nodes)if(!node.parent)node.parent=holder;
    const meshes=result.meshes.filter(m=>m.getTotalVertices()>0);let lo=new B.Vector3(Infinity,Infinity,Infinity),hi=new B.Vector3(-Infinity,-Infinity,-Infinity);
-   for(const m of meshes){m.computeWorldMatrix(true);const bb=m.getBoundingInfo().boundingBox;lo=B.Vector3.Minimize(lo,bb.minimumWorld);hi=B.Vector3.Maximize(hi,bb.maximumWorld);m.material=material;m.isPickable=false;}
+   for(const m of meshes){m.computeWorldMatrix(true);const bb=m.getBoundingInfo().boundingBox;lo=B.Vector3.Minimize(lo,bb.minimumWorld);hi=B.Vector3.Maximize(hi,bb.maximumWorld);if(!m.material)m.material=material;m.isPickable=false;}
    const size=hi.subtract(lo),scale=5.5/Math.max(size.x,size.y,size.z);
    if(!Number.isFinite(scale)||scale<=0){holder.dispose();throw Error('Invalid cliff geometry '+slot.id);}
    holder.scaling.setAll(scale);holder.position.set(slot.x-(lo.x+hi.x)*scale/2,.17-lo.y*scale,slot.z-(lo.z+hi.z)*scale/2);slot.root=holder;
@@ -54,8 +54,14 @@
   status.textContent='6/6 original cliff sculpts · '+(save?'saved on this browser':'loaded from project archive');
  }
  async function load(buf,save){if(busy)return;busy=true;importButton.disabled=true;try{await populate(buf,save);}catch(e){status.textContent='Cliff library: '+e.message;}finally{busy=false;importButton.disabled=false;}}
- file.onchange=async()=>{if(file.files[0])await load(await file.files[0].arrayBuffer(),true);file.value='';};
+ file.onchange=async()=>{try{
+  const chosen=Array.from(file.files);if(!chosen.length)return;
+  if(chosen.length===1){await load(await chosen[0].arrayBuffer(),true);return;}
+  if(chosen.length!==6)throw Error('Select the archive or all six original GLBs');
+  const byHash=new Map();for(const f of chosen){const data=await f.arrayBuffer(),hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),x=>x.toString(16).padStart(2,'0')).join('');if(!hashes.includes(hash)||byHash.has(hash))throw Error('Unexpected or duplicate original');byHash.set(hash,data);}
+  const total=12+ids.reduce((n,id,i)=>n+8+byHash.get(hashes[i]).byteLength,0),pack=new ArrayBuffer(total),u8=new Uint8Array(pack),dv=new DataView(pack);u8.set(new TextEncoder().encode('CLIFFS01'));dv.setUint32(8,6,true);let at=12;for(let i=0;i<6;i++){const b=byHash.get(hashes[i]);dv.setUint32(at,ids[i],true);dv.setUint32(at+4,b.byteLength,true);at+=8;u8.set(new Uint8Array(b),at);at+=b.byteLength;}await load(pack,true);
+ }catch(e){status.textContent='Cliff library: '+e.message;}finally{file.value='';}};
  (async()=>{try{const r=await fetch('assets/cliff-library.cliffpack',{cache:'no-store'});if(r.ok&&(await r.clone().arrayBuffer()).byteLength===4325484){await load(await r.arrayBuffer(),false);return;}}catch{}
  try{const buf=await stored();if(buf){await load(buf,true);return;}}catch{}
- status.textContent='6 labeled slots ready · import the original cliff pack';})();
+ status.textContent='0/6 models — archive missing from server. Import the cliff pack or all six GLBs.';})();
 })();

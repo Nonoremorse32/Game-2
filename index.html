@@ -1597,14 +1597,14 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
  const size=.89,halfX=2.5*size,halfZ=1.14*size;
  const vehicle=new B.TransformNode('Batmobile',s);
  const wheelRadius=.515;
- vehicle.position.set(4.6,.018,-3.7);vehicle.scaling.setAll(size);
- let ready=false,driving=false,speed=0,steering=0,spin=0,held=false,oldCamera=null,carOnIsland=false,transferCooldown=0;
+ vehicle.scaling.setAll(size);vehicle.setEnabled(false);
+ let ready=false,driving=false,speed=0,steering=0,spin=0,held=false,oldCamera=null,carOnIsland=true,transferCooldown=0,batmobilePlaced=false;
  const wheels=[],clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
  const local=(x,z,cx=vehicle.position.x,cz=vehicle.position.z,yaw=vehicle.rotation.y)=>{
    const dx=x-cx,dz=z-cz,c=Math.cos(yaw),t=Math.sin(yaw);return [dx*c-dz*t,dx*t+dz*c];
  };
  window.testBatmobileBlocked=(x,z,pad=.27)=>{
-   if(!ready||carOnIsland!==onIslandOne)return false;const [a,b]=local(x,z);return Math.abs(a)<halfX+pad&&Math.abs(b)<halfZ+pad;
+   if(!ready||!onIslandOne||!batmobilePlaced||Math.abs(player.position.y-vehicle.position.y)>2)return false;const [a,b]=local(x,z);return Math.abs(a)<halfX+pad&&Math.abs(b)<halfZ+pad;
  };
  window.testBatmobileResolve=(x,z,oldX,oldZ)=>{
    if(!window.testBatmobileBlocked(x,z))return{x,z};
@@ -1899,7 +1899,13 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    console.info('Batmobile ready with four closed radial tires');
  }
  window.syncBatmobileIsland=()=>{
-   const visible=carOnIsland===onIslandOne;
+   if(onIslandOne&&islandOne&&!batmobilePlaced){
+     // The only initial Batmobile spawn is the center of the Batcave turntable (531,108).
+     const x=-86-531,z=108-657.4;
+     vehicle.position.set(islandOne.origin+x,islandOne.floorHeight(x,z,.045),z);
+     vehicle.rotation.set(0,0,0);batmobilePlaced=true;
+   }
+   const visible=onIslandOne&&batmobilePlaced;
    vehicle.setEnabled(visible);
    if(window.testBatmobileGlow)window.testBatmobileGlow.isEnabled=visible;
  };
@@ -1925,23 +1931,8 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    chase.target.copyFrom(vehicle.position.add(new B.Vector3(0,.83,0)));
  }
  window.batmobileCameraPause=on=>{if(!driving)return;if(on)chase.detachControl();else chase.attachControl(canvas,true);};
- function crossIsland(toCity,side={axis:'x',sign:1}){
-   changeIsland(side);
-   carOnIsland=toCity;
-   if(toCity){
-     const x=-72.5,z=-10.4;
-     vehicle.position.set(islandOne.origin+x,islandOne.floorHeight(x,z),z);
-     vehicle.rotation.y=Math.PI;
-   }else{
-     vehicle.position.set(side.axis==='x'?side.sign*10.7:0,.018,side.axis==='z'?side.sign*10.7:0);
-     vehicle.rotation.y=side.axis==='x'?(side.sign>0?0:Math.PI):(side.sign>0?-Math.PI/2:Math.PI/2);
-   }
-   transferCooldown=2;speed=0;steering=0;
-   player.position.copyFrom(vehicle.position);window.syncBatmobileIsland();
-   chase.alpha=-vehicle.rotation.y;camera();s.activeCamera=chase;
- }
  function enter(){
-   if(!ready||driving||paused||carOnIsland!==onIslandOne||jumpTime||bathroomActive)return;
+   if(!ready||!batmobilePlaced||!onIslandOne||driving||paused||jumpTime||bathroomActive||Math.abs(player.position.y-vehicle.position.y)>1.5)return;
    if(Math.hypot(player.position.x-vehicle.position.x,player.position.z-vehicle.position.z)>3.5)return;
    oldCamera={alpha:cam.alpha,beta:cam.beta,radius:cam.radius};
    driving=true;drivingIslandCar=true;speed=0;steering=0;player.gaitSpeed=0;player.setEnabled(false);
@@ -1977,7 +1968,7 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    if(op==='lift'&&d<2.2){vehicle.position.y+=value;return true;}
    return false;
  };
- window.testBatmobileActionAvailable=()=>ready&&carOnIsland===onIslandOne&&(driving||Math.hypot(player.position.x-vehicle.position.x,player.position.z-vehicle.position.z)<3.4&&Math.abs(player.position.y-vehicle.position.y)<1.5);
+ window.testBatmobileActionAvailable=()=>ready&&batmobilePlaced&&onIslandOne&&(driving||Math.hypot(player.position.x-vehicle.position.x,player.position.z-vehicle.position.z)<3.4&&Math.abs(player.position.y-vehicle.position.y)<1.5);
  window.testBatmobilePrompt=(gp,fromIsland=false)=>{
    const down=!!gp?.buttons[10]?.pressed;
    if(window.testBatmobileActionAvailable()){
@@ -2001,14 +1992,8 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
      const turnAngle=Math.tan(steering)*step/2.30;
      const yaw=vehicle.rotation.y+turnAngle,mid=vehicle.rotation.y+turnAngle/2;
      const x=vehicle.position.x-Math.cos(mid)*step,z=vehicle.position.z+Math.sin(mid)*step;
-     if(!carOnIsland&&transferCooldown===0){
-       const axis=Math.abs(x)>Math.abs(z)?'x':'z',long=axis==='x'?x:z,lateral=axis==='x'?z:x;
-       if(Math.abs(long)>13.8&&Math.abs(lateral)<1.55){crossIsland(true,{axis,sign:Math.sign(long)});return true;}
-     }
-     if(carOnIsland&&transferCooldown===0&&x-islandOne.origin<-73.8&&x-islandOne.origin>-78.2&&
-        Math.abs(z+16.0)<2.55&&x<vehicle.position.x){
-       crossIsland(false,crossingSide||{axis:'x',sign:1});return true;
-     }
+     // Batmobile may travel through Gotham, but never cross into the Test Island sandbox.
+     if(islandOne.leavesForTestIsland(x-islandOne.origin,z)){speed=0;break;}
      if(!legal(x,z,yaw)){speed=0;break;}
      traveled+=step;
      vehicle.position.x=x;vehicle.position.z=z;vehicle.rotation.y=yaw;
@@ -2050,14 +2035,11 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
      cam.alpha=-Math.PI/2-player.rotation.y;cam.target.copyFrom(player.position.add(new B.Vector3(0,firstPerson?1:3.15,0)));
      islandLocation.textContent=arkhamSpawn?'Arkham Island':'Wayne Manor';
    }
-   carOnIsland=true;
-   const carX=arkhamSpawn?-1097.8:-617,carZ=arkhamSpawn?-126.13:-549.4;
-   vehicle.position.set(islandOne.origin+carX,islandOne.floorHeight(carX,carZ,0),carZ);
-   vehicle.rotation.y=arkhamSpawn?0:Math.PI;
+   window.syncBatmobileIsland();
  }
  else{
    player.position.set(4.2,0,.35);player.rotation.y=Math.PI;
-   vehicle.position.set(4.6,.018,-2.75);
+   window.syncBatmobileIsland();
    cam.alpha=Math.PI/2;cam.radius=7.4;cam.beta=1.30;cam.target.copyFrom(player.position.add(new B.Vector3(0,1,0)));
    islandLocation.textContent='Test Island';
  }
