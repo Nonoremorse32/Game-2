@@ -88,12 +88,17 @@ function createGotham(B, scene, origin) {
   const arkhamEase=x=>{x=arkhamClamp(x);return x*x*(3-2*x);};
   function arkhamRamp(u){const t=Math.max(0,Math.min(45,u-955)),e=5,g=12/40;return t<e?g*t*t/(2*e):t>40?12-g*(45-t)**2/(2*e):g*(t-e/2);}
   function arkhamHeight(u,v){
-    // The entire summit is flat, including the building, rear yard and front approach.
-    const west=arkhamRamp(u);
-    const north=arkhamEase((v-446)/39);
-    const south=arkhamEase((626-v)/43);
-    const east=arkhamEase((1174-u)/27);
-    return Math.min(west,arkhamY*north,arkhamY*south,arkhamY*east);
+    const west=arkhamRamp(u),north=arkhamEase((v-446)/39),south=arkhamEase((626-v)/43),east=arkhamEase((1174-u)/27);
+    const base=Math.min(west,arkhamY*north,arkhamY*south,arkhamY*east);
+    // Real rock deformation: ridges and eroded gullies are part of the height field,
+    // not separate decorative rocks. Preserve the whole road and the institutional plateau.
+    const roadClear=arkhamEase((Math.abs(v-534)-8)/13);
+    const slope=Math.sin(Math.PI*base/12);
+    const strata=Math.sin(.49*u+.24*v+1.15*Math.sin(.13*v));
+    const ridges=1-2*Math.abs(Math.sin(.19*u-.37*v+.65*Math.sin(.10*u)));
+    const erosion=Math.sin(.86*u-.31*v)*Math.sin(.22*v+.18*u);
+    const detail=(1.35*strata+1.75*ridges+.58*erosion)*slope*roadClear;
+    return Math.max(0,Math.min(12,base+detail));
   }
   function arkhamGrade(u,v){return Math.hypot(arkhamHeight(u+.5,v)-arkhamHeight(u-.5,v),arkhamHeight(u,v+.5)-arkhamHeight(u,v-.5));}
   const islands = [main,manor,arkham];
@@ -657,26 +662,34 @@ function createGotham(B, scene, origin) {
       positions.push(x,y-.04,z);uvs.push(u/6,v/6);
       const du=arkhamHeight(u+.05,v)-arkhamHeight(u-.05,v),dv=arkhamHeight(u,v+.05)-arkhamHeight(u,v-.05),len=Math.hypot(du,.1,dv);
       normals.push(du/len,.1/len,-dv/len);
-      const plateau=y>11.96,shade=.87+.07*Math.sin(u*.43+v*.61)+.045*Math.cos(u*.79-v*.37);
-      colors.push(shade,shade*(plateau?1:.97),shade,1);map.set(key,n);return n;
+      const plateau=y>11.96,shade=plateau?.93:.72+.13*Math.sin(y*1.9+u*.18)+.09*Math.cos(v*.72+u*.42);
+      colors.push(shade,shade*(plateau?1:.95),shade*(plateau?.97:.92),1);map.set(key,n);return n;
     }
-    for(let u=949;u<1176;u+=2)for(let v=438;v<634;v+=2){
-      let p=clip(arkham,0,u,1);if(p.length<3)continue;p=clip(p,0,u+2,-1);p=clip(p,1,v,1);p=clip(p,1,v+2,-1);
+    for(let u=949;u<1176;u+=1.5)for(let v=438;v<634;v+=1.5){
+      let p=clip(arkham,0,u,1);if(p.length<3)continue;p=clip(p,0,u+1.5,-1);p=clip(p,1,v,1);p=clip(p,1,v+1.5,-1);
       if(p.length<3)continue;for(let i=1;i<p.length-1;i++){const a=p[0],b=p[i],c=p[i+1],cross=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);if(Math.abs(cross)<1e-8)continue;indices.push(vert(...a),...(cross>0?[vert(...c),vert(...b)]:[vert(...b),vert(...c)]));}
     }
     const mesh=new B.Mesh('New Arkham solid summit ground',scene),data=new B.VertexData();
     Object.assign(data,{positions,indices,normals,uvs,colors});data.applyToMesh(mesh);mesh.parent=g.root;mesh.material=materials.shale;mesh.isPickable=false;
-    // Natural cliff faces: a closed perimeter extending below the waterline, never above the terrain.
-    const p=[],ix=[],uv=[],co=[];
+    // One continuous multi-ring cliff mesh, with undercuts, tilted strata and weathered ledges.
+    const coast=[];
     for(let i=0;i<arkham.length;i++){
-      const a=arkham[i],b=arkham[(i+1)%arkham.length],count=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/3);
-      for(let k=0;k<count;k++){
-        const points=[k/count,(k+1)/count].map(t=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]);const n=p.length/3;
-        for(const [u,v] of points){const [x,z]=toWorld(u,v),y=arkhamHeight(u,v)-.04;for(const h of [y,-3.5]){p.push(x,h,z);uv.push((u+v)/6,h/6);const q=.68+.10*Math.sin(u*.93+v*.52+h);co.push(q,q,q,1);}}
-        ix.push(n,n+2,n+1,n+1,n+2,n+3,n,n+1,n+2,n+1,n+3,n+2);
+      const a=arkham[i],b=arkham[(i+1)%arkham.length],count=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/2);
+      for(let k=0;k<count;k++)coast.push([a[0]+(b[0]-a[0])*k/count,a[1]+(b[1]-a[1])*k/count]);
+    }
+    const p=[],ix=[],uv=[],co=[],rings=7;
+    for(let i=0;i<coast.length;i++){
+      const [u,v]=coast[i],prev=coast[(i+coast.length-1)%coast.length],next=coast[(i+1)%coast.length],dx=next[0]-prev[0],dz=next[1]-prev[1],len=Math.hypot(dx,dz)||1,nu=dz/len,nv=-dx/len,top=arkhamHeight(u,v)-.04;
+      for(let j=0;j<rings;j++){
+        const t=j/(rings-1),y=top+(-3.5-top)*t;
+        const wave=Math.sin(i*.63+j*.8)+.6*Math.sin(i*.27-j*1.9),offset=Math.sin(Math.PI*t)*(1.1+wave*.72)+t*.65;
+        const [x,z]=toWorld(u+nu*offset,v+nv*offset);p.push(x,y,z);uv.push(i*.35,y*.25);
+        const q=.69+.13*Math.sin(y*2.1+i*.21)+.07*Math.cos(i*.63+j);co.push(q,q*.95,q*.90,1);
       }
     }
-    const nn=[];B.VertexData.ComputeNormals(p,ix,nn);const cliff=new B.Mesh('New Arkham closed rocky shoreline',scene),cd=new B.VertexData();Object.assign(cd,{positions:p,indices:ix,normals:nn,uvs:uv,colors:co});cd.applyToMesh(cliff);cliff.parent=g.root;cliff.material=materials.rock;cliff.isPickable=false;
+    for(let i=0;i<coast.length;i++)for(let j=0;j<rings-1;j++){const a=i*rings+j,b=((i+1)%coast.length)*rings+j;ix.push(a,b,a+1,a+1,b,b+1);}
+    const nn=[];B.VertexData.ComputeNormals(p,ix,nn);
+    const cliff=new B.Mesh('Sculpted continuous Arkham rock strata',scene),cd=new B.VertexData();Object.assign(cd,{positions:p,indices:ix,normals:nn,uvs:uv,colors:co});cd.applyToMesh(cliff);cliff.parent=g.root;const cliffMat=materials.rock.clone('Arkham two-sided rock');cliffMat.backFaceCulling=false;cliff.material=cliffMat;cliff.isPickable=false;
     function strip(name,left,right,key,lift){
       const p=[],ix=[],uv=[],norm=[];
       for(let u=955;u<=1037;u++){for(const offset of [left,right]){const [x,z]=toWorld(u,534+offset),y=arkhamRamp(u);p.push(x,y+lift,z);uv.push(u/5,(534+offset)/5);}
@@ -1833,78 +1846,43 @@ function createGotham(B, scene, origin) {
 
   // 73 x 43 front depth samples from hy3d-model (26).glb, SHA256 c72e3eede3b253b07db984eac9e90de46c0fa12b749b5c0f75f5943718bd3155.
   // The duplicated source rear and rocky pedestal are excluded.
-  // Entire previous height-map facade removed. New solid Gothic wards follow the uploaded sculpt.
+  // Original uploaded GLB, clipped horizontally above its attached rock pedestal and
+  // quadric-decimated for mobile. Encoded indexed vertices, not a facade height map.
+  const arkhamSculptData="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";
   function arkhamArchitecture(b,g,upper,far=false){
-    const x=b.u,z=b.v,back=x+b.w,end=z+b.d,mid=z+b.d/2,cx=x+b.w/2;
-    // All geometry is local to the building and begins at the summit floor.
-    const wall='asylumStone',trim='asylumTrim',roof='asylumRoof';
-    function faceWindow(target,u,v,y,w,h,face){
-      const front=face==='west', rear=face==='east', side=front||rear,sign=front?-1:rear?1:face==='north'?-1:1;
-      const pos=(offset)=>side?[u+offset*sign,v]:[u,v+offset*sign];
-      function panel(name,offset,wide,height,key,yy=y){const [a,c]=pos(offset);return box(target,name,a,yy,c,side?.12:wide,height,side?wide:.12,key);}
-      panel('Deep Gothic stone window surround',.17,w+.55,h+.55,trim);
-      panel('Recessed dark glass',.25,w,h,'paneDark');
-      panel('Stone window mullion',.33,.12,h,'metal');
-      for(const off of [-.36,.36]){const [a,c]=pos(.34);box(target,'Gothic window crossbar',a,y+h*off,c,side?.12:w,.11,side?w:.12,'metal');}
-      if(!far){
-        for(let j=0;j<8;j++){const a=j*Math.PI/8,beta=(j+1)*Math.PI/8,r=w*.53;const q=pos(.28),aa=side?[q[0],y+h/2+r*.55*Math.sin(a),q[1]+r*Math.cos(a)]:[q[0]+r*Math.cos(a),y+h/2+r*.55*Math.sin(a),q[1]],bb=side?[q[0],y+h/2+r*.55*Math.sin(beta),q[1]+r*Math.cos(beta)]:[q[0]+r*Math.cos(beta),y+h/2+r*.55*Math.sin(beta),q[1]];beam(target,'Pointed window stone arch',aa,bb,.16,.20,trim);}
+    const raw=Uint8Array.from(atob(arkhamSculptData),c=>c.charCodeAt(0)),count=raw[0]+raw[1]*256;
+    const points=[],indices=[],mid=b.v+b.d/2,cx=b.u+b.w/2;
+    for(let i=0;i<count;i++){
+      const at=2+i*3,xx=raw[at]/255*1.65-.85,yy=raw[at+1]/255*.77,zz=raw[at+2]/255*.64-.32;
+      const u=cx-zz*56.25,v=mid+xx*40.8,y=yy*40.3;
+      const [x,z]=toWorld(u,v);points.push({x,y,z,u,v});
+    }
+    let last=0;
+    for(let k=2+count*3;k<raw.length;){let d=0,shift=0,byte;do{byte=raw[k++];d|=(byte&127)<<shift;shift+=7;}while(byte&128);last+=(d&1)?-(d+1)/2:d/2;indices.push(last);}
+    if(count!==684||indices.length!==3897||indices.some(i=>i<0||i>=count))throw Error('Arkham sculpt checksum failed');
+    const low=[],high=[];
+    for(let i=0;i<indices.length;i+=3){
+      // Mapping source x->z, z->x reverses handedness.
+      const tri=[indices[i],indices[i+2],indices[i+1]],p=tri.map(i=>points[i]);
+      const u=p.reduce((a,b)=>a+b.u,0)/3,v=p.reduce((a,b)=>a+b.v,0)/3,y=p.reduce((a,b)=>a+b.y,0)/3;
+      // Create a doorway through the sculpt, rather than superimposing a fake entrance.
+      if(y<3.7&&Math.abs(v-mid)<1.8&&u<b.u+6)continue;
+      (y<4.1?low:high).push(...tri);
+    }
+    function make(name,faces,target){
+      const p=[],uv=[],co=[],ix=[],map=new Map();
+      for(const i of faces){
+        if(!map.has(i)){const a=points[i];map.set(i,p.length/3);p.push(a.x,a.y,a.z);uv.push(a.v/3,a.y/3);
+          const roof=a.y>22,shade=roof?.69:.88+.08*Math.sin(a.v*.48+a.y*.72);co.push(shade,shade*(roof?.98:.96),shade*(roof?1.09:.93),1);}
+        ix.push(map.get(i));
       }
+      const normals=[];B.VertexData.ComputeNormals(p,ix,normals);
+      const m=new B.Mesh(name,scene),vd=new B.VertexData();Object.assign(vd,{positions:p,indices:ix,normals,uvs:uv,colors:co});vd.applyToMesh(m);
+      m.parent=target.root;m.material=materials.asylumStone;m.isPickable=false;
     }
-    // Closed rear and side walls, actual ground-floor entrance opening.
-    const doorway=3.4,wing=(b.d-doorway)/2;
-    for(const sign of [-1,1])box(g,'New front ground-floor masonry',x,2.05,mid+sign*(doorway/2+wing/2),.5,4.1,wing,wall);
-    box(g,'New entrance lintel',x,3.85,mid,.5,.5,doorway,trim);
-    for(const v of [z,end])box(g,'New ground-floor side ward',cx,2.05,v,b.w,4.1,.5,wall);
-    box(g,'New ground-floor rear wall',back,2.05,mid,.5,4.1,b.d,wall);
-    // Stepped ward volumes: solid walls, roof and two lateral tower blocks.
-    box(upper,'Main asylum upper volume',cx,9.25,mid,b.w,10.3,b.d,wall);
-    box(upper,'Main masonry cornice',cx,14.65,mid,b.w+.65,.7,b.d+.65,trim);
-    const rise=4.8,run=b.w/2;
-    for(const k of [-1,1]){
-      const r=box(upper,'Deep slate ward roof',cx+k*run/2,14.9+rise/2,mid,Math.hypot(run,rise)+.55,.42,b.d+.9,roof);r.rotation.z=k*Math.atan2(rise,run);
-      const v=k<0?z:end,p=[],ix=k<0?[0,1,2]:[0,2,1],n=[];for(const [u,y] of [[x,14.9],[back,14.9],[cx,14.9+rise]]){const [a,c]=toWorld(u,v);p.push(a,y,c);}B.VertexData.ComputeNormals(p,ix,n);const m=new B.Mesh('Closed ward roof gable',scene),d=new B.VertexData();Object.assign(d,{positions:p,indices:ix,normals:n});d.applyToMesh(m);m.parent=upper.root;m.material=materials[wall];m.isPickable=false;
-    }
-    box(upper,'Roof ridge',cx,19.8,mid,.6,.42,b.d+.8,roof);
-    for(const side of [-1,1]){
-      for(const off of [10.5,17.0,23.0]){
-        const v=mid+side*off;
-        for(const y of [2.3,6.5,10.7])faceWindow(y<4?g:upper,x-.28,v,y,2.4,2.1,'west');
-        if(!far)box(upper,'Front Gothic buttress',x-.45,8.1,v+side*3.0,.90,12.2,.72,trim);
-      }
-      const v=mid+side*29,depth=9.2,u=x+depth/2-.7;
-      box(g,'Corner tower stone base',u,2.05,v,depth,4.1,9.1,wall);
-      box(upper,'Full-depth corner tower',u,13.15,v,depth,18.1,9.1,wall);
-      for(const y of [5.2,12.0,21.8])box(upper,'Corner tower stone belt',u,y,v,depth+.75,.42,9.75,trim);
-      cylinder(upper,'Corner tower pointed slate roof',u,24.45,v,9.8,5.0,roof,.65);
-      for(const k of [-1,1])for(const t of [-1,1])cylinder(upper,'Corner tower pinnacles',u+k*3.8,23.3,v+t*3.75,.87,2.2,trim,.12);
-      for(const y of [7.1,13.8,18.4])faceWindow(upper,u-depth/2-.06,v,y,2.55,2.6,'west');
-    }
-    // The central Gothic tower has real depth and volume, not a projected terrain relief.
-    const towerDepth=12,tu=x+5.1;
-    box(upper,'Central clock tower body',tu,15.4,mid,towerDepth,22.6,14.0,wall);
-    for(const y of [8.8,15.7,24.9,26.8])box(upper,'Central tower projecting stone belt',tu,y,mid,towerDepth+.65,.43,14.65,trim);
-    cylinder(upper,'Central tower steep slate crown',tu,29.1,mid,13.4,5.2,roof,.55);
-    for(const a of [-1,1])for(const c of [-1,1])cylinder(upper,'Central tower corner pinnacle',tu+a*5.4,27.8,mid+c*6,.90,3.4,trim,.10);
-    faceWindow(upper,tu-towerDepth/2-.1,mid,20,3.1,4.7,'west');
-    for(const y of [7.0,11.0])for(const off of [-4,4])faceWindow(upper,tu-towerDepth/2-.1,mid+off,y,2.25,2.7,'west');
-    // Facade bands and visibly distinct rear ward windows.
-    for(const y of [4.3,8.4,12.5]){
-      box(upper,'Front dressed stone course',x-.24,y,mid,.32,.22,b.d+.15,trim);
-      box(upper,'Rear dressed stone course',back+.21,y,mid,.35,.22,b.d+.15,trim);
-      for(const v of [z,end])box(upper,'Side dressed stone course',cx,y,v,b.w+.15,.22,.35,trim);
-    }
-    for(const v of [z,end])for(let k=1;k<7;k+=far?2:1)for(const y of [2.2,6.2,10.3])faceWindow(y<4?g:upper,x+k*b.w/7,v,y,2.3,2.2,v===z?'north':'south');
-    for(let k=1;k<10;k+=far?2:1)for(const y of [2.2,6.2,10.3])faceWindow(y<4?g:upper,back, z+k*b.d/10,y,2.55,2.2,'east');
-    // Open portal: no overlapping flat relief, no floating slabs above the entry.
-    for(const sign of [-1,1]){
-      box(g,'Entry stone pier',x-1.08,1.8,mid+sign*2.15,2.35,3.6,.78,trim);
-      box(g,'Entry pier foundation',x-1.08,.24,mid+sign*2.15,2.5,.48,1.0,wall);
-    }
-    for(let j=0;j<16;j++){const a=j*Math.PI/16,c=(j+1)*Math.PI/16;beam(g,'Solid entry arch stone',[x-2.32,3.25+2.15*Math.sin(a),mid+2.15*Math.cos(a)],[x-2.32,3.25+2.15*Math.sin(c),mid+2.15*Math.cos(c)],.52,.56,trim);}
-    box(g,'Entry threshold',x-1.5,.045,mid,3.1,.09,5.4,trim);
-    const panel=box(g,'Arkham entry doors',x-.30,1.76,mid,.22,3.52,3.34,'metal',false);
-    if(!far)sign(g,'ARKHAM ASYLUM',x-2.62,5.78,mid,7.5,.60,'west','#e0d3ad');
-    return panel;
+    make('Original GLB sculpt lower masonry',low,g);make('Original GLB sculpt towers and wards',high,upper);
+    const door=box(g,'Arkham functional entry door',b.u+.32,1.72,mid,.18,3.44,3.20,'metal',false);
+    return door;
   }
   function arkhamCourtyard(g){
     const a=1073,b=1141,c=496,d=572,m=(c+d)/2;
