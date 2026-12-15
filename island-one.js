@@ -403,50 +403,32 @@ function createIslandOne(B, scene) {
     }
     surface(name,points,tris,material,0,0,0,.07);
   }
-  coast('tidal shelf',84,71,-.24,2.6,'cliff');
-  coast('shingle beach',82,69,-.105,.18,'sand');
   coast('coastal meadow',78.5,66.1,-.042,.13,'grass');
-  for(let i=0;i<64;i++){
-    const angle=i*Math.PI/32;
-    const x=Math.sign(Math.cos(angle))*Math.abs(Math.cos(angle))**.43*82;
-    const z=Math.sign(Math.sin(angle))*Math.abs(Math.sin(angle))**.43*69;
-    if(Math.abs(z-avenue)<9 && x<0) continue;
-    const boulder=sphere('wave-cut basalt',x,-.36,z,2+rand()*4,.7+rand()*1.9,1.5+rand()*2.6,i%4?'cliff':'stoneFace');
-    boulder.rotation.y=rand()*6;
-    boulder.rotation.z=(rand()-.5)*.35;
-  }
-  function seawallSide(east) {
-    const count=east?11:15, span=east?104:123;
-    const gap=span/count;
-    for(let i=0;i<count;i++){
-      const t=-span/2+(i+.5)*gap;
-      const p=(inland)=>east?[inland,t]:[t,inland];
-      const high=east?77.77:64.91, low=high+4.25;
-      for(const [depth,y,h,thickness,material] of [
-        [high+.10,-.46,1.31,2.02,'stone'],[high+.27,.18,.22,1.67,'stoneFace'],
-        [high+2.0,-1.27,1.37,2.19,'stoneFace'],[low,-1.97,1.26,2.58,'cliff'],
-      ]){
-        const [x,z]=p(depth);
-        box('stepped seawall masonry',x,y,z,east?thickness:gap+.05,h,east?gap+.05:thickness,material);
-      }
-      const [buttressX,buttressZ]=p(high+1.37);
-      box('seawall buttress',buttressX,-.74,buttressZ,east?1.64:.79,1.57,east?.79:1.64,'stoneFace');
-      const [mouthX,mouthZ]=p(high+3.16);
-      const collar=cylinder('stormwater outlet collar',mouthX,-1.28,mouthZ,.73,.14,'galvanizedDark');
-      collar.rotation[east?'z':'x']=Math.PI/2;
-      const mouth=cylinder('stormwater outlet aperture',mouthX+(east?.077:0),-1.28,mouthZ+(east?0:.077),.54,.025,'black');
-      mouth.rotation[east?'z':'x']=Math.PI/2;
-      for(let j=0;j<3;j++){
-        const [rx,rz]=p(high+2.6+rand()*2.0);
-        const rock=mesh('angular harbor riprap',B.MeshBuilder.CreatePolyhedron('riprap',{type:1,size:1,flat:true},scene),
-          rx+(east?0:(j-1)*gap*.28),-1.95+rand()*.44,rz+(east?(j-1)*gap*.28:0),j%2?'cliff':'stoneFace');
-        rock.scaling.set(.61+rand()*.75,.48+rand()*.44,.70+rand()*.85);
-        rock.rotation.set(rand()*.72,rand()*Math.PI,rand()*.7);
-      }
+  const storageShore=scene.getMaterialByName('Gotham coastal bedrock');
+  const shorePoints=[],shoreFaces=[],shoreColors=[];
+  const shoreRings=[[0,-.052],[.55,-.32],[1.32,-.63],[2.3,-1.46],[3.55,-1.76],[4.9,-2.6],[7.1,-3.5],[9,-4.6]];
+  const samples=256;
+  for(let i=0;i<=samples;i++){
+    const a=(i%samples)*Math.PI*2/samples,c=Math.cos(a),sn=Math.sin(a);
+    const swell=1+.045*Math.sin(5*a)+.023*Math.cos(13*a);
+    let x=Math.sign(c)*Math.abs(c)**.43*78.5*swell,z=Math.sign(sn)*Math.abs(sn)**.43*66.1*swell;
+    if(z>64.6&&Math.abs(x)<63.4)z=64.6;
+    if(x>77.3&&Math.abs(z)<54.5)x=77.3;
+    const approach=x<0?Math.max(0,Math.min(1,(Math.abs(z-avenue)-7.8)/9)):1;
+    const reach=.72+.34*Math.sin(a*7+.6)+.21*Math.cos(a*21);
+    for(let j=0;j<shoreRings.length;j++){
+      const [r,y]=shoreRings[j],blend=j/(shoreRings.length-1);
+      const relief=Math.sin(blend*Math.PI)*(.27*Math.cos(a*46+j*.73)+.17*Math.sin(a*81-j*.6));
+      const extension=(.19+.81*approach)*Math.max(0,r*reach+relief);
+      shorePoints.push([x+c*extension,y+relief*approach,z+sn*extension]);
+      const tone=.89-.25*blend+.075*Math.sin(a*32+j*.6)-.057*(j%2);
+      shoreColors.push(tone*.97,tone,tone*1.035,1);
+      if(i&&j){const d=i*shoreRings.length+j,b=d-1,c=d-shoreRings.length,a=c-1;shoreFaces.push(a,b,c,b,d,c);}
     }
   }
-  seawallSide(false);
-  seawallSide(true);
+  const storageCliff=surface('Layered coastal bedrock around Storage Island',shorePoints,shoreFaces,'cliff',0,0,0,.19);
+  storageCliff.material=storageShore;
+  storageCliff.setVerticesData(B.VertexBuffer.ColorKind,shoreColors);
   box('north shore inspection walk',0,.008,61.65,121,.032,2.45,'slate');
   for(let x=-57;x<=57;x+=6)box('seawall expansion joint',x,.029,61.65,.041,.008,2.32,'damp');
   box('facility pavement', 0, -.045, 0, 120, .09, 90, 'asphalt');

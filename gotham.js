@@ -226,9 +226,19 @@ function createGotham(B, scene, origin) {
   ];
   const harborDeckAt=(u,v,r=0)=>harborDecks.find(d=>
     u>=d.u+r&&u<=d.u+d.w-r&&v>=d.v+r&&v<=d.v+d.d-r);
+  const ridgeMouths=[
+    {a:[200,350],b:[304,334],toward:[18,-28.92]},
+    {a:[396,339],b:[500,339],toward:[-13,-15]}
+  ];
+  function ridgeStreetBoundary(mouth,u,v){
+    const {a,b,toward}=mouth,dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz);
+    const nx=dz/l,nz=-dx/l;
+    const shift=(6.5-(u-a[0])*nx-(v-a[1])*nz)/(toward[0]*nx+toward[1]*nz);
+    return [u+shift*toward[0],v+shift*toward[1]];
+  }
   const ridgePath=[
-    [272,338.92,0],[290,310,3.2],[319,303,5.9],[348,302,6.2],
-    [418,302,6.2],[447,307,5.6],[467,324,2.2],[480,339,0]
+    [...ridgeStreetBoundary(ridgeMouths[0],272,338.92),0],[290,310,3.2],[319,303,5.9],[348,302,6.2],
+    [418,302,6.2],[447,307,5.6],[467,324,2.2],[...ridgeStreetBoundary(ridgeMouths[1],480,339),0]
   ];
   const ridgeDeckHalf=5.2, ridgeWalkHalf=7.0;
   const ridgeSegments=ridgePath.slice(1).map((b,i)=>{
@@ -238,7 +248,10 @@ function createGotham(B, scene, origin) {
   function ridgeOffset(i,d){
     const a=ridgeSegments[Math.max(0,i-1)],b=ridgeSegments[Math.min(i,ridgeSegments.length-1)];
     const divisor=1+a.ux*b.ux+a.uz*b.uz,[u,v]=ridgePath[i];
-    return [u-(a.uz+b.uz)*d/divisor,v+(a.ux+b.ux)*d/divisor];
+    const x=u-(a.uz+b.uz)*d/divisor,z=v+(a.ux+b.ux)*d/divisor;
+    if(i===0)return ridgeStreetBoundary(ridgeMouths[0],x,z);
+    if(i===ridgePath.length-1)return ridgeStreetBoundary(ridgeMouths[1],x,z);
+    return [x,z];
   }
   function ridgeJoinFootprints(half){
     const last=ridgePath.length-1;
@@ -270,6 +283,7 @@ function createGotham(B, scene, origin) {
   // Shared physical ground for the Burnside escarpment and its two road embankments.
   function ridgeGround(u,v,deck=ridgeAt(u,v,24)){
     if(u<260||u>492||v<266||v>350)return 0;
+    if(v>315&&streetEdge(u,v)<.38)return 0;
     const ease=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
     const cut=(v>282&&v<341)?ease((Math.abs(u-375)-7.9)/5.6):1;
     if(!cut)return 0;
@@ -1120,7 +1134,8 @@ function createGotham(B, scene, origin) {
     }
   }
   function ridgeStreetMerge(u,v){
-    return (u<311||u>448)&&v>315&&ridgeAt(u,v)?.dist<ridgeDeckHalf+1.6;
+    return Math.hypot(u-272,v-338.92)<11||Math.hypot(u-480,v-339)<11||
+      (u<311||u>448)&&v>315&&ridgeAt(u,v)?.dist<ridgeDeckHalf+1.6;
   }
   function roadMarkings(seg,length=seg.l){
     if(seg.w<11)return;
@@ -6434,46 +6449,61 @@ function createGotham(B, scene, origin) {
     stone.backFaceCulling=false;stone.twoSidedLighting=true;
     materials.burnsideRock=stone;
 
-    const columns=226,rows=87,positions=[],points=[],indices=[],uvs=[],colors=[];
+    const columns=226,rows=87,positions=[],points=[],indices=[],grassIndices=[],uvs=[],grassUV=[],colors=[];
+    stone.forceDepthWrite=true;
     for(let j=0;j<=rows;j++)for(let i=0;i<=columns;i++){
       const u=260+232*i/columns,v=266+84*j/rows,[x,z]=toWorld(u,v);
       const height=ridgeGround(u,v);
-      points.push({height,land:inside(u,v,main)});
+      const deck=ridgeAt(u,v);
+      const beneathDeck=deck&&deck.dist<ridgeDeckHalf+.32&&!underpassAt(u,v);
+      points.push({height,land:inside(u,v,main)&&!beneathDeck&&!(v>315&&streetEdge(u,v)<.38)});
       positions.push(x,height-.023,z);
       // Include height in the UVs to retain texture detail on the steep ledges.
-      uvs.push(u/4.6+height*.17,(v+height*.78)/4.2);
+      uvs.push(u/4.6+height*.17,(v+height*.78)/4.2);grassUV.push(u/8,v/8);
       const mottling=.5+.25*Math.cos(u*.39+v*.36)+.25*Math.sin(u*.17-v*.54);
-      const soil=Math.max(0,1-height/1.95)*(.72+.28*mottling);
+      const blend=arkhamEase((height-.16-mottling*.31)/1.45);
       const band=.76+.16*mottling+.095*Math.sin(height*6.2+u*.11)+.04*Math.sin(u*1.7+v*.54);
-      colors.push(band*(1-.21*soil),band*(1+.08*soil),band*(1-.30*soil),1);
+      colors.push(band,band,band,blend);
       if(i&&j){
         const d=points.length-1,b=d-1,c=d-columns-1,a=c-1;
         const quad=[points[a],points[b],points[c],points[d]];
-        if(quad.every(p=>p.land)&&quad.some(p=>p.height>.10)){
-          if((i+j)%2)indices.push(a,c,b,b,c,d);else indices.push(a,d,b,a,c,d);
+        if(quad.every(p=>p.land)&&quad.some(p=>p.height>.003)){
+          const faces=(i+j)%2?[a,c,b,b,c,d]:[a,d,b,a,c,d];
+          if(quad.some(p=>p.height>.17))indices.push(...faces);
+          if(quad.some(p=>p.height<2.7))grassIndices.push(...faces);
         }
       }
     }
     const rock=organicMesh('Burnside continuous mountain, terraces and road shoulders',positions,indices,'burnsideRock',g.root);
     rock.setVerticesData(B.VertexBuffer.UVKind,uvs);
     rock.setVerticesData(B.VertexBuffer.ColorKind,colors);
+    rock.hasVertexAlpha=true;
+    const grass=organicMesh('Burnside hillside turf matching Gotham meadow',positions.map((y,i)=>i%3===1?y-.009:y),grassIndices,'sod',g.root);
+    grass.setVerticesData(B.VertexBuffer.UVKind,grassUV);
     const normals=rock.getVerticesData(B.VertexBuffer.NormalKind);
     let up=0;
     for(let i=1;i<normals.length;i+=3)up+=normals[i];
-    if(up<0)rock.flipFaces(true);
+    if(up<0){rock.flipFaces(true);grass.flipFaces(true);}
+    const grassNormals=grass.getVerticesData(B.VertexBuffer.NormalKind);
+    for(let i=0;i<grassNormals.length;i+=3){
+      const f=arkhamEase(points[i/3].height/.75);
+      grassNormals[i]*=f;grassNormals[i+1]=Math.abs(grassNormals[i+1])*f+1-f;grassNormals[i+2]*=f;
+    }
+    grass.setVerticesData(B.VertexBuffer.NormalKind,grassNormals);
   }
 
   function buildRidge(g){
     buildRidgeEscarpment(g);
     function offset(i,d,y){
       const [u,v]=ridgeOffset(i,d),h=ridgePath[i][2];
-      return [u,h+Math.min(y,h*.14),v];
+      const atMouth=(i===0||i===ridgePath.length-1);
+      return [u,h+(atMouth&&y===.115?.154:Math.min(y,h*.14)),v];
     }
     function strip(name,lo,hi,height,key){
       const p=[],ix=[],uv=[];
       for(let i=0;i<ridgePath.length;i++)for(const d of [lo,hi]){
         const [u,y,v]=offset(i,d,height),[x,z]=toWorld(u,v);
-        p.push(x,y,z);uv.push(u/4,v/4);
+        p.push(x,y,z);const scale=key==='asphalt'?5:key==='walk'?3.6:4;uv.push(u/scale,v/scale);
       }
       for(let i=0;i<ridgePath.length-1;i++){
         const a=i*2;ix.push(a,a+2,a+1,a+1,a+2,a+3);
@@ -6490,7 +6520,7 @@ function createGotham(B, scene, origin) {
       strip('Burnside raised pedestrian sidewalk',lo,hi,.115,'walk');
       strip('Burnside continuous granite curb',side*5.2-.09,side*5.2+.09,.132,'stone');
       for(let i=0;i<ridgePath.length-1;i++){
-        beam(g,'ridge retaining-wall cope',offset(i,side*7,.24),offset(i+1,side*7,.24),.27,.22,'limestone');
+        if(i>0&&i<ridgePath.length-2)beam(g,'ridge retaining-wall cope',offset(i,side*7,.24),offset(i+1,side*7,.24),.27,.22,'limestone');
         const seg=ridgeSegments[i];
         for(let t=2;t<seg.length;t+=2.5){
           const u=seg.a[0]+seg.ux*t-seg.uz*side*6.93,v=seg.a[1]+seg.uz*t+seg.ux*side*6.93;
@@ -6572,7 +6602,7 @@ function createGotham(B, scene, origin) {
     for(let i=1;i<count;i++){const a=path[i-1],b=path[i],len=Math.hypot(b[0]-a[0],b[1]-a[1]);if(len<.001)continue;const dx=(b[0]-a[0])/len,dz=(b[1]-a[1])/len,at=(d,o=0)=>[a[0]+dx*(d-distance)-dz*o,a[1]+dz*(d-distance)+dx*o];
       while(tieAt<distance+len){const [u,v]=at(tieAt);const m=box(g,'rail timber sleeper',u,7.33,v,.29,.17,6.5,'timber');m.rotation.y=Math.atan2(dz,dx);tieAt+=3.1;}
       while(braceAt<distance+len){for(const side of [-1,1]){const [u,v]=at(braceAt,side*3.19),[x,z]=at(Math.min(distance+len,braceAt+2.6),side*3.19);if(Math.hypot(x-u,z-v)>.3)beam(g,'elevated steel lattice brace',[u,6.58,v],[x,7.25,z],.093,.13,'oxidized');}braceAt+=5.8;}
-      while(supportAt<distance+len){const [u,v]=at(supportAt),blocked=buildings.some(b=>overlap(b,{u:u-.85,v:v-.85,w:1.7,d:1.7},.5))||parkContains(u,v)||ridgeAt(u,v)?.dist<ridgeWalkHalf+1||approaches.some(p=>Math.hypot(u-p.center[0],v-p.center[1])<9)||parked.some(p=>overlap(parkingBounds(p),{u:u-.8,v:v-.8,w:1.6,d:1.6},.3));
+      while(supportAt<distance+len){const [u,v]=at(supportAt),blocked=buildings.some(b=>overlap(b,{u:u-.85,v:v-.85,w:1.7,d:1.7},.5))||parkContains(u,v)||ridgeStreetMerge(u,v)||ridgeAt(u,v)?.dist<ridgeWalkHalf+1||approaches.some(p=>Math.hypot(u-p.center[0],v-p.center[1])<9)||parked.some(p=>overlap(parkingBounds(p),{u:u-.8,v:v-.8,w:1.6,d:1.6},.3));
         if(!blocked&&land(u,v,1.2)){districtBarrier(g,'elevated steel support column',u,v,1.05,1.05,0,6.29,'blueSteel');box(g,'granite rail footing',u,.24,v,1.45,.48,1.45,'stone');const m=box(g,'transverse rail crosshead',u,6.4,v,.54,.69,6.62,'blueSteel');m.rotation.y=Math.atan2(dz,dx);for(const side of [-1,1])beam(g,'rail steel knee brace',[u-dz*side*.37,5.37,v+dx*side*.37],[u-dz*side*2.97,6.66,v+dx*side*2.97],.22,.24,'oxidized');}supportAt+=18;}
       distance+=len;
     }
