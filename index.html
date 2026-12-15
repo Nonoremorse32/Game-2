@@ -1257,7 +1257,9 @@ const islandCarCamera=new B.ArcRotateCamera('runabout camera',-Math.PI/2,1.12,8.
 islandCarCamera.fov=.72;
 islandCarCamera.maxZ=840;
 let carCameraYaw=0;
+let estateLiftTransit=null;
 function stepIsland(dt,gp,x,y,movePlayer){
+  if(estateLiftTransit){const q=estateLiftTransit;q.t+=dt;const opacity=Math.sin(Math.PI*Math.min(1,q.t/1.3));q.cover.style.opacity=String(Math.max(0,opacity));if(q.t>=.65&&!q.arrived){q.arrived=true;const [x,z,y]=q.position;player.position.set(islandOne.origin+x,y,z);cam.target.copyFrom(player.position.add(new B.Vector3(0,1,0)));jumpTime=0;}if(q.t>=1.3){q.cover.remove();estateLiftTransit=null;}return;}
   const i=islandOne,car=i.car;
   const actionDown=!!gp?.buttons[10]?.pressed;
   if(drivingIslandCar){
@@ -1282,14 +1284,16 @@ function stepIsland(dt,gp,x,y,movePlayer){
     }
     const locker=i.nearbyLocker(px,pz);
     const station=i.nearbyStation(px,pz);
-    const city=i.cityAction(px,pz);
+    const city=i.cityAction(px,pz,player.position.y);
     if(window.testBatmobileActionAvailable?.()){
       window.testBatmobilePrompt?.(gp,true);
     }else if(city){
       updateIslandAction(city.title,()=>{
         if(paused)return;
         const result=city.run();
-        if(result.position){
+        if(result.elevator&&result.position){
+          const cover=document.createElement('div');Object.assign(cover.style,{position:'fixed',inset:'0',background:'#101923',opacity:'0',zIndex:'9999',pointerEvents:'none'});document.body.appendChild(cover);estateLiftTransit={t:0,position:result.position,cover,arrived:false};
+        }else if(result.position){
           const [x,z,y]=result.position;
           player.position.set(i.origin+x,y,z);
           cam.target.copyFrom(player.position.add(new B.Vector3(0,1,0)));
@@ -1964,6 +1968,14 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    cam.target.copyFrom(player.position.add(new B.Vector3(0,1,0)));s.activeCamera=cam;cam.attachControl(canvas,true);
    updateIslandAction('',null);
  }
+ window.game2ParkedVehicle=(op,u,v,value)=>{
+   if(!ready||!carOnIsland||driving||Math.abs(speed)>.05)return false;
+   const x=islandOne.origin-86-u,z=v-657.4,d=Math.hypot(vehicle.position.x-x,vehicle.position.z-z);
+   if(op==='check')return d<value&&vehicle.position.y<3;
+   if(op==='rotate'&&d<5){vehicle.rotation.y+=value;return true;}
+   if(op==='lift'&&d<2.2){vehicle.position.y+=value;return true;}
+   return false;
+ };
  window.testBatmobileActionAvailable=()=>ready&&carOnIsland===onIslandOne&&(driving||Math.hypot(player.position.x-vehicle.position.x,player.position.z-vehicle.position.z)<3.4&&Math.abs(player.position.y-vehicle.position.y)<1.5);
  window.testBatmobilePrompt=(gp,fromIsland=false)=>{
    const down=!!gp?.buttons[10]?.pressed;
