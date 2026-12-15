@@ -1,3 +1,4 @@
+import { gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { repairChloeNeck } from './chloe-neck242.mjs';
 import { finishHarley25 } from './harley-finish25.mjs';
@@ -123,7 +124,7 @@ await Promise.all([
   readFile('assets/tv-test-license.txt').then(bytes=>writeFile('dist/tv-test-license.txt',bytes)),
   readFile('belly-590.js').then(bytes=>writeFile('dist/belly-590.js',bytes)),
   readFile('cliff-library.js').then(bytes=>writeFile('dist/cliff-library.js',bytes)),
-  readFile('assets/cliff-library.cliffpack').then(bytes=>writeFile('dist/assets/cliff-library.cliffpack',bytes)).catch(e=>{if(e.code!=='ENOENT')throw e;}),
+  Promise.all([1,2,3].map(n=>readFile('assets/cliff-archive-'+n+'.gz.part'))).then(parts=>{const bytes=gunzipSync(Buffer.concat(parts));if(bytes.length!==4325484||digest(bytes)!=='17c377f157e19f04ed8b4f129ae0d90d11120a652a6b9f31cc97033f1329ed77')throw Error('Cliff archive integrity check failed');return writeFile('dist/assets/cliff-library.cliffpack',bytes);}),
   readFile('asset-studio.html').then(bytes => writeFile('dist/asset-studio.html', bytes)),
   readFile('chloe-lab.html').then(bytes => writeFile('dist/chloe-lab.html', bytes)),
   readFile('chloe-lab-model.js').then(bytes => writeFile('dist/chloe-lab-model.js', bytes)),
