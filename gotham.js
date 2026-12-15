@@ -3809,20 +3809,32 @@ function createGotham(B, scene, origin) {
   const estateIsHere=(u,v)=>inside(u,v,manor);
   const estatePlaza=(u,v)=>u>=451&&u<=577&&v>=42&&v<=141;
   function estateNatural(u,v){const dx=Math.max(451-u,0,u-577),dz=Math.max(42-v,0,v-141),d=Math.hypot(dx/27,dz/22);if(d>=1)return 0;const coast=Math.hypot((u-514)/147,(v-107)/118);return Math.max(0,estateY*(1-esmooth(d))+Math.sin(u*.29+v*.15)*Math.cos(v*.31-u*.14)*2.0*Math.sin(Math.PI*d))*(1-esmooth((coast-.73)/.12));}
-  function estateGround(u,v){const road=estateRoadAt(u,v),nat=estateNatural(u,v);if(estatePlaza(u,v)&&road.d>roadHalf+3.5)return estateY-.30;
+  // Front-facing right side of manor (world +X, decreasing city U).
+  const caveV=108,caveMouth=437,caveEnd=474,caveHalf=6.45,caveFloor=.045;
+  const caveLow=(u,v,y=0)=>y<9&&u>=caveMouth-5&&u<=caveEnd+1&&Math.abs(v-caveV)<8.2;
+  const cavePass=(u,v,r=0)=>u>=400&&u<=caveEnd-r-.48&&Math.abs(v-caveV)<caveHalf-r;
+  const cavePool=(u,v,r=0)=>[95.1,120.9].some(z=>Math.hypot((u-429)/(7.0+r),(v-z)/(5.7+r))<1);
+  function estateGround(u,v){const road=estateRoadAt(u,v),nat=estateNatural(u,v);
+    // Flatten the beach approach, sculpt the stream's collection basins into the foot.
+    if(u<437&&u>400&&Math.abs(v-caveV)<7.5)return 0;
+    if(u>=420&&u<437&&cavePool(u,v))return 0;
+    if(u>=caveMouth&&u<=450&&Math.abs(v-caveV)<=7.5)return Math.max(10.4,nat);if(estatePlaza(u,v)&&road.d>roadHalf+3.5)return estateY-.30;
     const cut=Math.max(-.014,road.y-.62);
     if(road.d<=roadHalf+3.5)return cut;
     const t=esmooth((road.d-roadHalf-3.5)/4.5);
     return Math.max(0,cut*(1-t)+nat*t);}
-  function estateFloor(u,v){if(v>=213&&onBridge(u,v))return bridgeTop;const road=estateRoadAt(u,v);if(road.d<=roadHalf+.12)return road.y;if(estatePlaza(u,v))return estateY;return 0;}
+  function estateFloor(u,v,y=0){if(y<9&&cavePass(u,v))return caveFloor;if(v>=213&&onBridge(u,v))return bridgeTop;const road=estateRoadAt(u,v);if(road.d<=roadHalf+.12)return road.y;if(estatePlaza(u,v))return estateY;return 0;}
   const estateWalls=[],estateFixtures=[],estateDoorway={u:514,v:102.57,w:5.5},estateRooms=[
     {u:485,v:50.5,w:58,d:49},{u:462.5,v:54.5,w:25,d:43},{u:540.5,v:54.5,w:25,d:43},{u:506,v:98.9,w:16,d:3.75}
   ];
   let estateDoorOpen=false;
   const estateInside=(u,v)=>estateRooms.some(b=>u>b.u+.20&&u<b.u+b.w-.20&&v>b.v+.20&&v<b.v+b.d+.20);
   const estateHits=(u,v,r,b)=>u>b.u-r&&u<b.u+b.w+r&&v>b.v-r&&v<b.v+b.d+r;
-  function estateFree(u,v,r=0,car=false){
-    if(!land(u,v,r))return false;const road=estateRoadAt(u,v);
+  function estateFree(u,v,r=0,car=false,y=0){
+    if(!land(u,v,r))return false;
+    if(y<9&&cavePass(u,v,r))return true;
+    if(y<9&&(caveLow(u,v,y)||cavePool(u,v,r)))return false;
+    const road=estateRoadAt(u,v);
     if(road.d<=roadHalf-r+.05)return true;
     if(estatePlaza(u,v)&&u>=452+r&&u<=576-r&&v>=43+r&&v<=140-r){
       if(estateWalls.some(b=>estateHits(u,v,r,b))||estateFixtures.some(b=>estateHits(u,v,r,b)))return false;
@@ -3844,7 +3856,8 @@ function createGotham(B, scene, origin) {
   estateRing('wet tidal beach slope',manor.map(([u,v])=>[u,-.015,v]),manor.map(([u,v])=>[514+(u-514)*1.035,-.55,107+(v-107)*1.035]),'estateWet');
   const tp=[],nu=98,nv=80,rockIndices=[[],[]];
   for(let j=0;j<nv;j++)for(let k=0;k<nu;k++){const u=392+k*2.5,v=8+j*2.5;tp.push([u,estateGround(u,v),v]);}
-  for(let j=0;j<nv-1;j++)for(let k=0;k<nu-1;k++){const a=j*nu+k,b=a+1,c=a+nu,d=c+1;if([a,b,c,d].some(n=>!estateIsHere(tp[n][0],tp[n][2]))||Math.max(...[a,b,c,d].map(n=>tp[n][1]))<.075)continue;rockIndices[(Math.floor(k/3)+Math.floor(j/4))%5===0?1:0].push(a,c,b,b,c,d);}
+  for(let j=0;j<nv-1;j++)for(let k=0;k<nu-1;k++){const a=j*nu+k,b=a+1,c=a+nu,d=c+1;if(tp[b][0]===caveMouth&&tp[a][2]>=100.5&&tp[c][2]<=115.5)continue; // OPEN portal, no heightfield face across its mouth
+    if([a,b,c,d].some(n=>!estateIsHere(tp[n][0],tp[n][2]))||Math.max(...[a,b,c,d].map(n=>tp[n][1]))<.075)continue;rockIndices[(Math.floor(k/3)+Math.floor(j/4))%5===0?1:0].push(a,c,b,b,c,d);}
   estateMesh('continuous faceted sculpted mountain',tp,rockIndices[0],'estateRock',true);estateMesh('alternate mountain strata',tp,rockIndices[1],'estateRock2',true);
   function estateBorder(j,off,dy=0){
     const p=estatePath[j];
@@ -4288,6 +4301,164 @@ function createGotham(B, scene, origin) {
   ib('ornate fireplace mantel',514,3.86,51.75,7.2,.44,1.45,'estateGold');
   finish(interiorGroup);
   interiorGroup.root.setEnabled(false);
+  // Batcave entrance: reconstructed from the uploaded faceted rock / angular
+  // reinforced arch maquette. Its original solid tunnel is intentionally not imported.
+  const caveGroup=group('Batcave actual carved drive-through entrance',estateGroup.root);
+  for(const [key,hex] of Object.entries({caveFrame:'#4c4b59',caveEdge:'#777583',caveInner:'#31313c',caveRock:'#434353',caveCyan:'#49b9df',caveWarm:'#e5af62',cavePoolBed:'#254b59',caveDrain:'#333a44'})){
+    const m=new B.StandardMaterial(key,scene);m.diffuseColor=B.Color3.FromHexString(hex);m.specularColor.set(.12,.12,.15);m.backFaceCulling=false;
+    if(key==='caveCyan')m.emissiveColor.set(.14,.56,.74);
+    if(key==='caveWarm')m.emissiveColor.set(.60,.35,.12);
+    materials[key]=m;
+  }
+  const cb=(name,u,y,v,w,h,d,key)=>box(caveGroup,name,u,y,v,w,h,d,key);
+  const cbeam=(name,a,b,w,h,key)=>beam(caveGroup,name,a,b,w,h,key);
+  // Real 12.9m clear-width tunnel, standing sides and an angular vaulted roof.
+  const section=[[-6.45,0],[-6.45,3.05],[-4.95,5.78],[-2.75,7.13],[0,7.55],[2.75,7.13],[4.95,5.78],[6.45,3.05],[6.45,0]];
+  const rockSection=section.map(([v,y])=>[v*1.16,y===0?0:y*1.15]);
+  function caveShell(name,stations,profiles,key){
+    const p=[],ix=[],n=section.length;
+    for(let j=0;j<stations.length;j++)for(const [z,y] of profiles[j])p.push([stations[j],y,caveV+z]);
+    for(let j=0;j<stations.length-1;j++)for(let k=0;k<n-1;k++){
+      const a=j*n+k,b=a+1,c=a+n,d=c+1;ix.push(a,b,c,b,d,c);
+    }
+    return estateMesh(name,p,ix,key,true);
+  }
+  // Outer rocky roof at the opening, connected to the existing terrain grid.
+  caveShell('continuous angular rock arch at mountain mouth',[436.5,437,440,444,449],
+    [rockSection,rockSection,rockSection.map(([z,y])=>[z*1.04,y*1.09]),rockSection.map(([z,y])=>[z*1.12,y*1.20]),rockSection.map(([z,y])=>[z*1.16,y*1.30])],'estateRock');
+  // Seal the exposed cut in the heightfield ABOVE the opening only, never across the drivable space.
+  const headP=[],headI=[];
+  for(let j=0;j<=20;j++){
+    const z=-7.5+j*.75,az=Math.abs(z);
+    const y=az<=6.45?(az<2.75?7.55-.42*az/2.75:az<4.95?7.13-1.35*(az-2.75)/2.2:5.78-2.73*(az-4.95)/1.5):0;
+    headP.push([437,y+.35,caveV+z],[437,estateGround(437,caveV+z),caveV+z]);
+    if(j){const a=(j-1)*2;headI.push(a,a+1,a+2,a+1,a+3,a+2);}
+  }
+  estateMesh('solid rock lintel carved above tunnel',headP,headI,'estateRock2',true);
+  const stations=[437,440,444,449,454,459,464,469,474];
+  caveShell('continuous faceted inner cavern walls and roof',stations,stations.map((u,j)=>section.map(([z,y],k)=>[z+(k===0||k===8?0:.14*Math.sin(j*2.3+k)),y===0?0:y+.14*Math.sin(j*1.7+k*2)])),'caveRock');
+  // Solid back wall for this first pass; future interior modules connect here.
+  cb('temporary solid cavern end wall',474.25,3.85,caveV,.55,7.7,13.2,'caveInner');
+  // Portal ribs use an open polygon ring, never a filled arch face.
+  function portalRib(u,thickness,outer,key){
+    const p=[],ix=[],n=section.length;
+    for(const x of [u-thickness/2,u+thickness/2])for(const scale of [1,outer])for(const [z,y] of section)p.push([x,y*scale,caveV+z*scale]);
+    for(let k=0;k<n-1;k++){
+      const a=k,b=k+1,c=k+n,d=k+n+1,e=k+2*n,f=e+1,g=k+3*n,h=g+1;
+      ix.push(a,c,b,b,c,d,e,f,g,f,h,g,a,b,e,b,f,e,c,g,d,d,g,h);
+    }
+    estateMesh('sculpted open reinforced portal ring',p,ix,key,true);
+  }
+  portalRib(436.45,.92,1.17,'caveFrame');
+  portalRib(435.92,.16,1.06,'caveEdge');
+  for(const u of [443,450,457,464,471]){
+    portalRib(u,.45,1.035,'caveFrame');
+    cb('recessed ceiling light housing',u,7.16,caveV,1.0,.24,2.5,'caveInner');
+    cb('warm ceiling light',u,7.015,caveV,.74,.06,2.15,'caveWarm');
+    for(const side of [-1,1]){
+      cb('low tunnel light recessed housing',u,.62,caveV+side*6.30,.68,.8,.18,'caveFrame');
+      cb('cyan tunnel guide light',u,.62,caveV+side*6.185,.45,.56,.055,'caveCyan');
+    }
+  }
+  // Sculpted exterior pilasters and crest, based on the front of the supplied maquette.
+  for(const side of [-1,1]){
+    const z=caveV+side*7.06;
+    cb('reinforced portal plinth',436.05,.48,z,1.8,.96,1.45,'caveFrame');
+    cb('tapered portal pier',436.18,2.16,z,1.22,3.3,1.04,'caveFrame');
+    cb('portal pier projecting capital',436.05,3.91,z,1.56,.34,1.35,'caveEdge');
+    cb('recessed pier lamp',435.40,2.48,z,.12,1.28,.57,'caveWarm');
+    cbeam('angled portal shoulder trim',[436.1,4.05,z],[436.1,6.80,caveV+side*4.0],.28,.30,'caveEdge');
+  }
+  const crestP=[[435.8,8.22,caveV],...([[-1,.11],[-.82,.45],[-.48,.52],[-.36,.28],[-.16,.22],[-.14,.65],[-.06,.50],[.06,.50],[.14,.65],[.16,.22],[.36,.28],[.48,.52],[.82,.45],[1,.11],[.62,.13],[.44,-.12],[.29,.04],[.12,-.12],[0,-.45],[-.12,-.12],[-.29,.04],[-.44,-.12],[-.62,.13]].map(([x,y])=>[435.8,8.22+y*1.12,caveV+x*2.02]))],crestI=[];
+  for(let j=1;j<crestP.length;j++)crestI.push(0,j,j===crestP.length-1?1:j+1);
+  estateMesh('raised bat crest concealed behind falls',crestP,crestI,'estateGold');
+  // Beach approach is a level road with enough clearance to turn around.
+  cb('continuous asphalt cave driveway',427.5,caveFloor-.045,caveV,93,.09,12.9,'asphalt');
+  for(const side of [-1,1]){
+    cb('driveway painted gold edge',427.5,caveFloor+.009,caveV+side*5.9,93,.018,.11,'yellowPaint');
+    for(const u of [412,421,430])cb('small recessed approach marker',u,.065,caveV+side*6.22,.6,.13,.18,'caveWarm');
+  }
+  // The spring emerges from a rocky pocket just outside the manor terrace.
+  // Follow actual mountain elevations down to the broad waterfall lip.
+  const streamTop=449,streamEnd=437.1,streamHalf=3.0;
+  const flowGroup=group('Batcave connected spring waterfall and runoff',estateGroup.root);
+  const waterTex=new B.DynamicTexture('flowing waterfall streaks',{width:256,height:256},scene,true),ctx=waterTex.getContext();
+  ctx.fillStyle='#79adbd';ctx.fillRect(0,0,256,256);
+  for(let j=0;j<70;j++){
+    const x=(j*47.37)%256,w=1+(j%5)*1.15,alpha=.16+(j%7)*.10;
+    const grad=ctx.createLinearGradient(0,0,0,256);grad.addColorStop(0,'rgba(222,249,255,0)');grad.addColorStop(.28,'rgba(222,249,255,'+alpha+')');grad.addColorStop(.71,'rgba(222,249,255,'+alpha*.6+')');grad.addColorStop(1,'rgba(222,249,255,0)');
+    ctx.fillStyle=grad;ctx.fillRect(x,0,w,256);
+  }
+  waterTex.update();waterTex.wrapU=B.Texture.WRAP_ADDRESSMODE;waterTex.wrapV=B.Texture.WRAP_ADDRESSMODE;
+  const waterMat=new B.StandardMaterial('translucent moving cliff waterfall',scene);
+  waterMat.diffuseTexture=waterTex;waterMat.diffuseColor.set(.72,.91,1);waterMat.emissiveColor.set(.18,.30,.36);waterMat.specularColor.set(.55,.75,.82);waterMat.alpha=.77;waterMat.backFaceCulling=false;waterMat.disableDepthWrite=true;
+  materials.caveFalls=waterMat;
+  const poolMat=materials.estateWater.clone('cave plunge pool water');poolMat.diffuseTexture=pondTexture.clone();poolMat.diffuseColor.set(.20,.48,.56);poolMat.emissiveColor.set(.035,.13,.17);materials.cavePoolWater=poolMat;
+  function waterSurface(name,points,ix,uv,key){
+    const p=[],normals=[];for(const [u,y,v] of points){const [x,z]=toWorld(u,v);p.push(x,y,z);}
+    B.VertexData.ComputeNormals(p,ix,normals);const mesh=new B.Mesh(name,scene),data=new B.VertexData();Object.assign(data,{positions:p,indices:ix,normals,uvs:uv});data.applyToMesh(mesh);
+    return add(flowGroup,mesh,-86,0,657.4,key,false);
+  }
+  // Spring head basin and raised stone banks: physically attached to the hillside.
+  const sourceY=estateGround(streamTop,caveV)+.23;
+  const sp=[],si=[],suv=[];
+  for(let j=0;j<=16;j++){
+    const u=streamTop-(streamTop-streamEnd)*j/16,y=estateGround(u,caveV)+.22,width=streamHalf+j/16*3.5;
+    sp.push([u,y,caveV-width],[u,y,caveV+width]);suv.push(0,j/4,1,j/4);
+    if(j){const a=(j-1)*2;si.push(a,a+1,a+2,a+1,a+3,a+2);}
+  }
+  waterSurface('mountain spring flowing downhill into broad spillway',sp,si,suv,'caveFalls');
+  for(const side of [-1,1]){
+    for(let j=0;j<9;j++){
+      const u=449-j*1.4,z=caveV+side*(3.6+j*.40),y=estateGround(u,z);
+      rock(caveGroup,'natural spring channel rock bank',u,y+.28,z,2.6,1.3+(j%3)*.40,2.5,'estateRock2');
+    }
+    rock(caveGroup,'upper spring source boulder',450.5,sourceY+.4,caveV+side*2.7,4.2,2.7,3.4,'estateRock');
+  }
+  const lipY=estateGround(437.1,caveV)+.19;
+  cb('natural broad stone waterfall lip',436.9,lipY-.22,caveV,1.3,.65,14.1,'estateRock2');
+  // One coherent falling curtain with curved cross section and uneven strands.
+  const fp=[],fi=[],fuv=[];
+  const cols=40,rows=15;
+  for(let j=0;j<=rows;j++)for(let k=0;k<=cols;k++){
+    const t=j/rows,q=k/cols,z=caveV+(q-.5)*(13.6+1.1*t),u=436.25-.95*t-.20*Math.sin(Math.PI*t)+.13*Math.sin(k*1.7);
+    fp.push([u,lipY*(1-t)+.065*t,z]);fuv.push(q*2.0,1-t*3.2);
+  }
+  for(let j=0;j<rows;j++)for(let k=0;k<cols;k++){const a=j*(cols+1)+k,b=a+1,c=a+cols+1,d=c+1;fi.push(a,b,c,b,d,c);}
+  const falls=waterSurface('full hidden entrance waterfall curtain',fp,fi,fuv,'caveFalls');falls.alphaIndex=4;
+  // Catch drain and side plunge pools keep the driveway traversable.
+  cb('flush waterfall catch drain across entrance',435.23,.048,caveV,1.6,.08,13.2,'caveDrain');
+  for(let j=0;j<22;j++)cb('flush drainage grate slot',435.23,.098,caveV-6.25+j*.59,1.35,.018,.15,'estateDark');
+  for(const side of [-1,1]){
+    const z=caveV+side*12.9,outline=Array.from({length:40},(_,j)=>{const a=j*Math.PI/20;return [429+7*Math.cos(a),z+5.7*Math.sin(a)];});
+    surface(caveGroup,'dark plunge pool bed',outline,.018,'cavePoolBed');
+    const ring=outline.map(([u,v])=>[u,.22,v]),outer=ring.map(([u,y,v])=>[429+(u-429)*1.12,y+.18,z+(v-z)*1.10]);
+    estateRing('natural stone collection pool edge',ring,outer,'estateRock');
+    const pp=[[429,.12,z],...outline.map(([u,v])=>[u,.12,v])],ix=[],uv=pp.map(([u,y,v])=>[(u-422)/6,(v-z+5.7)/6]);
+    for(let j=1;j<pp.length;j++)ix.push(0,j,j===pp.length-1?1:j+1);
+    waterSurface('animated waterfall collection pool',pp,ix,uv.flat(),'cavePoolWater');
+    // Short visible runoff channel from the waterfall to each pool.
+    const q=[[435.0,.14,caveV+side*6.5],[433.7,.14,caveV+side*7.9],[430.8,.14,z],[433.1,.14,z+side*1.4]];
+    waterSurface('waterfall runoff into plunge pool',q,[0,1,2,0,2,3],[0,0,1,0,1,1,0,1],'cavePoolWater');
+    for(let j=0;j<9;j++){const a=j*Math.PI*2/9,u=429+7.65*Math.cos(a),v=z+6.25*Math.sin(a);if(Math.abs(v-caveV)>7.8)rock(caveGroup,'water-worn plunge pool boulder',u,.43,v,1.8,1.1,1.6,j%2?'estateRock':'estateRock2');}
+  }
+  const foamMat=new B.StandardMaterial('waterfall white foam',scene);foamMat.diffuseColor.set(.80,.93,.98);foamMat.emissiveColor.set(.35,.49,.53);foamMat.alpha=.56;foamMat.backFaceCulling=false;materials.caveFoam=foamMat;
+  const foam=[];
+  for(let j=0;j<22;j++){
+    const mesh=B.MeshBuilder.CreateSphere('animated falling water splash foam',{diameter:1,segments:4},scene);
+    add(flowGroup,mesh,435,.2,caveV-6.4+j*.61,'caveFoam',false);foam.push(mesh);
+  }
+  function animateCaveFalls(u,v,t){
+    const show=Math.hypot(u-caveMouth,v-caveV)<210;flowGroup.root.setEnabled(show);
+    if(!show)return;
+    waterTex.vOffset=(t*.48)%1;poolMat.diffuseTexture.uOffset=(t*.036)%1;poolMat.diffuseTexture.vOffset=(t*.02)%1;
+    if(Math.hypot(u-caveMouth,v-caveV)>90)return;
+    for(let j=0;j<foam.length;j++){
+      const f=(t*.85+j*.137)%1,m=foam[j],[x,z]=toWorld(435.25-.8*f,caveV-6.4+j*.61+.19*Math.sin(t*3+j));
+      m.position.set(x,.10+Math.sin(f*Math.PI)*.46,z);m.scaling.set(.32+f*.38,.13+f*.20,.44+f*.25);
+    }
+  }
+  finish(caveGroup);animateCaveFalls(437,108,0);
   finish(estateGroup);
   console.info('Wayne Manor: new road length',el.toFixed(1),'rise',estateY,'grade',((estateY-bridgeTop)/(el-39)*100).toFixed(1)+'% average climbing grade');
   function districtBarrier(g,name,u,v,w,d,bottom,height,key){
@@ -4638,7 +4809,7 @@ function createGotham(B, scene, origin) {
     if(harborDeckAt(u,v))return 'Gotham Port';
     if(ridgeLevel(u,v,y)>2.5)return 'Burnside Ridge';
     if(u < 89)return u< -18?'The Gates':'Storage Causeway';
-    if(inside(u,v,manor))return estateInside(u,v)?'Wayne Manor · Grand Hall':'Wayne Manor';
+    if(inside(u,v,manor))return caveLow(u,v,y)&&u>=437?'Batcave · Entrance Tunnel':estateInside(u,v)?'Wayne Manor · Grand Hall':'Wayne Manor';
     if(Math.abs(u-508)<28&&v>=272&&v<309)return 'Wayne Manor Approach';
     if(inside(u,v,arkham))return 'Arkham Island';
     if(onBridge(u,v))return v<272?'Manor Bridge':'Arkham Bridge';
@@ -4666,7 +4837,7 @@ function createGotham(B, scene, origin) {
     return Math.abs(transverse)<doorWidth(b)/2-radius&&Math.abs(out)<.63;
   }
   function cityFloor(u,v,y=0){
-    if(estateIsHere(u,v))return estateFloor(u,v);
+    if(estateIsHere(u,v))return estateFloor(u,v,y);
     return ridgeLevel(u,v,y)??(harborDeckAt(u,v)?.10:garageHeight(u,v,y));
   }
   function raisedEdge(u,v,y){
@@ -4679,7 +4850,7 @@ function createGotham(B, scene, origin) {
   }
   function playerCanWalk(x,z,radius=.29,y=0){
     const [u,v]=toCity(x,z);
-    if(estateIsHere(u,v))return estateFree(u,v,radius,false);
+    if(estateIsHere(u,v))return estateFree(u,v,radius,false,y);
     if(!land(u,v,radius)||parkWalkBlocked(u,v,radius)||raisedEdge(u,v,y))return false;
     if(districtObstacles.some(b=>y>=b.bottom-.15&&y<b.top&&overlap(b,{u,v,w:0,d:0},radius)))return false;
     for(const court of [...alleyCourts,...residentialCourts]){
@@ -4708,8 +4879,8 @@ function createGotham(B, scene, origin) {
       if(!land(a,b)||parkContains(a,b)||raisedEdge(a,b,y)||harborDeckAt(a,b)?.drive===false)return false;
       const rise=ridgeLevel(a,b,y);
       if(rise!==null&&Math.abs(rise-y)>1.4)return false;
-      if(estateIsHere(a,b)&&!estateFree(a,b,0,true))return false;
-      if(estate&&estateIsHere(a,b)&&Math.abs(estateFloor(a,b)-estateFloor(u,v))>1.2)return false;
+      if(estateIsHere(a,b)&&!estateFree(a,b,0,true,y))return false;
+      if(estate&&estateIsHere(a,b)&&Math.abs(estateFloor(a,b,y)-estateFloor(u,v,y))>1.2)return false;
       if(garage){
         const level=parkingStatus(a,b,y,.69);
         if(level===null||garageWall(a,b,.03,level))return false;
@@ -4745,6 +4916,7 @@ function createGotham(B, scene, origin) {
   function camera(x,z,dx,dz,radius,y=0){
     if(underground)return Math.min(5,radius);
     const [u,v]=toCity(x,z);
+    if(caveLow(u,v,y)&&u>=437)return Math.max(.82,Math.min(radius,4.6));
     if(estateIsHere(u,v)&&estateInside(u,v))return Math.min(radius,6.2);
     if(garageArea(u,v)){
       const limits=[dx>0?(u-gl)/dx:dx<0?(gr-u)/-dx:Infinity,
@@ -4800,6 +4972,7 @@ function createGotham(B, scene, origin) {
     parkingGarage.root.setEnabled(!underground&&Math.hypot(u-(gl+gr)/2,v-(gn+gs)/2)<325);
     animatePark(u,v);
     animateEstateFountain(u,v,elapsed);
+    animateCaveFalls(u,v,elapsed);
     if(!underground)for(const tile of streetTiles.values())for(const fish of tile.fish||[])
       if(Math.hypot(u-fish.cu,v-fish.cv)<65)poseFish(fish,elapsed);
     actorShadows.root.setEnabled(!underground&&u>20);
