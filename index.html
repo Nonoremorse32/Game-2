@@ -1208,7 +1208,7 @@ function changeIsland(side={axis:'z',sign:1},startInCity=false){
   for(const prop of puddles)prop.m.dispose();
   shots.length=droplets.length=puddles.length=0;
   document.body.classList.toggle('island-one',onIslandOne);
-  islandLocation.textContent=onIslandOne?(startInCity?'Old Gotham':'Island 1 · The Gates'):'Test Island';
+  islandLocation.textContent=onIslandOne?(startInCity?'Wayne Manor Approach':'Island 1 · The Gates'):'Test Island';
 }
 
 function updateIslandAction(text, handler, hint=''){
@@ -1985,7 +1985,7 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    buildCar(bytes);
  }
  const selected=new URLSearchParams(location.search).get('island');
- if(selected==='city'||selected==='1')changeIsland(undefined,true);
+ if(selected===null||selected==='city'||selected==='1')changeIsland(undefined,true);
  else{
    player.position.set(4.2,0,.35);player.rotation.y=Math.PI;
    cam.alpha=Math.PI/2;cam.radius=7.4;cam.beta=1.30;cam.target.copyFrom(player.position.add(new B.Vector3(0,1,0)));

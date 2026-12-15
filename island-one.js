@@ -5,8 +5,8 @@ function createIslandOne(B, scene) {
   root.position.x = origin;
   const walls = [], lockers = [], roofs = [], stations = [], movingDoors = [];
   const arrival = { x: -73, z: -10.4, yaw: Math.PI/2 };
-  // City coordinates u=355.4, v=617.25 face the south gate of Robinson Park.
-  const cityArrival={x:-441.4,z:-40.15,yaw:Math.PI};
+  // The east sidewalk at the Gotham end of Manor Bridge, facing the estate.
+  const cityArrival={x:-604.9,z:-373.0,yaw:Math.PI};
   const avenue = -10.4;
   const dock = { west:-58.5, east:-51.5, rampEnd:-46.65, south:1.0, north:15.7,
     rampSouth:11.7, rampNorth:14.4, height:.78 };
