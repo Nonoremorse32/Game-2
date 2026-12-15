@@ -136,16 +136,6 @@ function createGotham(B, scene, origin) {
     if(underpassAt(u,v)&&y<2.5)return null;
     return deck.y+(deck.dist>ridgeDeckHalf?.115:.042);
   };
-  const railStart=541,railEnd=867,railZ=504.45,platformStart=735,platformEnd=768,platformY=8.05;
-  const stairStart=703,stairEnd=platformStart,stairZ=515.0;
-  function railLevel(u,v,y){
-    if(u>=stairStart&&u<stairEnd&&Math.abs(v-stairZ)<.97){
-      const rise=(u-stairStart)/(stairEnd-stairStart)*platformY;
-      return y>=rise-.52?rise:null;
-    }
-    if(y>platformY-1.3&&u>=platformStart&&u<=platformEnd&&v>509.1&&v<515.96)return platformY;
-    return null;
-  }
   const districtObstacles=[];
   const roads = [
     [[[490,924],[490,876],[500,730],[500,504],[500,339],[507,303],[508,272]],19],
@@ -2288,14 +2278,6 @@ function createGotham(B, scene, origin) {
       if(!inCell(u,v))continue;
       sign(g,h,u,3.04,v,4.65,.57,'south','#bee3dc','post');
     }
-    // For the harbor blocks, silhouettes of street furniture and lit kiosks replace pedestrians.
-    for(const [u,v] of [[770,870],[810,880],[853,830],[126,679],[422,494],[685,513]]){
-      if(!inCell(u,v))continue;
-      box(g,'closed street kiosk',u,1.30,v,2.51,2.60,1.67,'stone');
-      box(g,'kiosk light',u,1.82,v+.854,1.87,.72,.052,'amber');
-      box(g,'awning',u,2.38,v+.60,2.74,.12,1.76,'roof');
-      box(g,'trash bin',u+1.72,.52,v+.22,.53,1.04,.55,'metal');
-    }
     for(const junction of junctions.values()){
       if(junction.width<11||junction.approaches.length<3)continue;
       for(const leg of junction.approaches){
@@ -3796,6 +3778,8 @@ function createGotham(B, scene, origin) {
   const em={estateStone:'#66616e',estateTrim:'#928795',estateRoof:'#2b3d60',estateGold:'#d0a14e',estateDark:'#25242e',estateGlass:'#edb45c',estateDoor:'#514035',estateRock:'#575466',estateRock2:'#656174',estateSand:'#a99f8d',estateWet:'#827d77',estatePaving:'#77727e',estateWater:'#438b9b'};
   for(const [key,hex] of Object.entries(em)){const m=new B.StandardMaterial('Wayne estate '+key,scene);m.diffuseColor=B.Color3.FromHexString(hex);m.specularColor.set(.09,.08,.10);m.backFaceCulling=false;if(key==='estateGlass')m.emissiveColor.set(.82,.43,.09);if(key==='estateGold')m.specularColor.set(.35,.27,.13);if(key==='estateWater')m.specularColor.set(.4,.55,.6);materials[key]=m;}
   materials.estatePaving.diffuseTexture=materials.cobbles.diffuseTexture;
+  materials.estateStone.diffuseTexture=materials.stone.diffuseTexture;
+  materials.estateRoof.diffuseTexture=materials.roof.diffuseTexture;
   const ecl=(n,a,b)=>Math.max(a,Math.min(b,n)),esmooth=t=>{t=ecl(t,0,1);return t*t*(3-2*t);};
   // Radius-controlled turns keep the two lanes and shoulders separated through both hairpins.
   const estatePath=[[510,213]];
@@ -3831,11 +3815,19 @@ function createGotham(B, scene, origin) {
     const t=esmooth((road.d-roadHalf-3.5)/4.5);
     return Math.max(0,cut*(1-t)+nat*t);}
   function estateFloor(u,v){if(v>=213&&onBridge(u,v))return bridgeTop;const road=estateRoadAt(u,v);if(road.d<=roadHalf+.12)return road.y;if(estatePlaza(u,v))return estateY;return 0;}
+  const estateWalls=[],estateFixtures=[],estateDoorway={u:514,v:102.57,w:5.5},estateRooms=[
+    {u:485,v:50.5,w:58,d:49},{u:462.5,v:54.5,w:25,d:43},{u:540.5,v:54.5,w:25,d:43},{u:506,v:98.9,w:16,d:3.75}
+  ];
+  let estateDoorOpen=false;
+  const estateInside=(u,v)=>estateRooms.some(b=>u>b.u+.20&&u<b.u+b.w-.20&&v>b.v+.20&&v<b.v+b.d+.20);
+  const estateHits=(u,v,r,b)=>u>b.u-r&&u<b.u+b.w+r&&v>b.v-r&&v<b.v+b.d+r;
   function estateFree(u,v,r=0,car=false){
     if(!land(u,v,r))return false;const road=estateRoadAt(u,v);
     if(road.d<=roadHalf-r+.05)return true;
     if(estatePlaza(u,v)&&u>=452+r&&u<=576-r&&v>=43+r&&v<=140-r){
-      if(u>454-r&&u<574+r&&v>44-r&&v<107+r)return false;
+      if(estateWalls.some(b=>estateHits(u,v,r,b))||estateFixtures.some(b=>estateHits(u,v,r,b)))return false;
+      if(!estateDoorOpen&&Math.abs(u-514)<2.8+r&&Math.abs(v-102.57)<.22+r)return false;
+      if(car&&(estateInside(u,v)||Math.abs(u-514)<3.5+r&&v>98.8-r&&v<103.1+r))return false;
       if(Math.hypot(u-514,v-122)<5.7+r)return false;
       return true;
     }return estateGround(u,v)<.11;
@@ -3895,24 +3887,83 @@ function createGotham(B, scene, origin) {
   ec('fountain pool',514,EY+.55,122,9.55,.07,'estateWater');
   ec('fountain carved column',514,EY+1.4,122,1.6,1.65,'estateTrim',.84);ec('lower fountain bowl',514,EY+2.17,122,2.8,.46,'estateGold',4.05);ec('upper fountain column',514,EY+2.95,122,.73,1.25,'estateTrim',.38);ec('upper bowl',514,EY+3.48,122,1.65,.30,'estateGold',2.45);ec('finial',514,EY+3.94,122,.30,.65,'estateGold',.08);
   // Rebuilt solid architectural geometry, with windows and ornament on all elevations.
-  function estateArch(name,u,v,y,w,h,face,key,depth=.02){const r=w/2,shoulder=h*.58,poly=[[-r,0],[r,0],[r,shoulder]];for(let j=1;j<=10;j++){const a=j*Math.PI/10;poly.push([r*Math.cos(a),shoulder+(h-shoulder)*Math.sin(a)]);}const n=poly.length,p=[],ix=[],point=(a,b,d)=>face==='south'?[u+a,y+b,v+d]:face==='north'?[u-a,y+b,v-d]:face==='east'?[u+d,y+b,v-a]:[u-d,y+b,v+a];for(const d of [0,depth])for(const [a,b] of poly)p.push(point(a,b,d));for(let j=1;j<n-1;j++)ix.push(0,j+1,j,n,n+j,n+j+1);for(let j=0;j<n;j++){const k=(j+1)%n;ix.push(j,k,n+j,k,n+k,n+j);}estateMesh(name,p,ix,key);}
+  function estateArch(name,u,v,y,w,h,face,key,depth=.02){const r=w/2,shoulder=h*.52,poly=[[-r,0],[r,0],[r,shoulder]];for(let j=1;j<=12;j++){const t=j/12,x=r*(1-2*t),yy=shoulder+(h-shoulder)*(1-Math.pow(Math.abs(1-2*t),1.5));poly.push([x,yy]);}const n=poly.length,p=[],ix=[],point=(a,b,d)=>face==='south'?[u+a,y+b,v+d]:face==='north'?[u-a,y+b,v-d]:face==='east'?[u+d,y+b,v-a]:[u-d,y+b,v+a];for(const d of [0,depth])for(const [a,b] of poly)p.push(point(a,b,d));for(let j=1;j<n-1;j++)ix.push(0,j+1,j,n,n+j,n+j+1);for(let j=0;j<n;j++){const k=(j+1)%n;ix.push(j,k,n+j,k,n+k,n+j);}estateMesh(name,p,ix,key);}
   function estateWindow(u,v,y,w,h,face){const d=face==='south'?[0,1]:face==='north'?[0,-1]:face==='east'?[1,0]:[-1,0];estateArch('sculpted stone arch surround',u,v,y-.24,w+.74,h+.56,face,'estateTrim',.26);const a=u+d[0]*.285,b=v+d[1]*.285;estateArch('inset black window frame',a,b,y,w+.18,h+.12,face,'estateDark',.09);estateArch('golden arched glass',a+d[0]*.095,b+d[1]*.095,y+.08,w-.24,h-.19,face,'estateGlass',.02);const p=[a+d[0]*.13,y+h*.48,b+d[1]*.13],sd=d[1]?[1,0]:[0,1];eb('window mullion',p[0],y+h*.48,p[2],.105,h*.89,.105,'estateDark');eBeam('window cross mullion',[p[0]-sd[0]*w*.43,y+h*.44,p[2]-sd[1]*w*.43],[p[0]+sd[0]*w*.43,y+h*.44,p[2]+sd[1]*w*.43],.11,.12,'estateDark');eb('projecting window sill',u+d[0]*.30,y-.20,v+d[1]*.30,d[1]?w+.66:.64,.22,d[1]?.64:w+.66,'estateTrim');}
   function hipRoof(name,u,v,y,w,d,h){const p=[],ix=[],rings=[[y,w/2,d/2],[y+h*.16,w*.47,d*.47],[y+h*.86,w*.29,.55],[y+h,w*.27,.24]];for(const [a,b,c] of rings)p.push([u-b,a,v-c],[u+b,a,v-c],[u+b,a,v+c],[u-b,a,v+c]);for(let k=0;k<3;k++)for(let j=0;j<4;j++){const a=k*4+j,b=k*4+(j+1)%4;ix.push(a,b,a+4,b,b+4,a+4);}ix.push(12,13,14,12,14,15);estateMesh(name,p,ix,'estateRoof',true);eb('gold roof cornice',u,y+.04,v,w+.24,.24,d+.24,'estateGold');eBeam('gold roof ridge',[u-w*.27,y+h+.16,v],[u+w*.27,y+h+.16,v],.21,.21,'estateGold');for(const side of [-1,1])ec('gilded roof finial',u+side*w*.27,y+h+.76,v,.46,1.5,'estateGold',.05);}
+  function estateWall(name,u,v,w,d,height=8.1,bottom=0,key='estateStone',block=true){
+    eb(name,u,EY+bottom+height/2,v,w,height,d,key);
+    if(block&&bottom<2.2)estateWalls.push({u:u-w/2,v:v-d/2,w,d});
+  }
+  function estateWallLine(name,a,b,fixed,axis,gaps=[],height=8.1){
+    let cursor=a;
+    const add=(lo,hi)=>{if(hi-lo<.05)return;const mid=(lo+hi)/2,len=hi-lo;
+      if(axis==='u')estateWall(name,mid,fixed,len,.55,height);else estateWall(name,fixed,mid,.55,len,height);};
+    for(const [lo,hi] of gaps){add(cursor,lo);cursor=hi;}
+    add(cursor,b);
+    for(const [lo,hi] of gaps){const mid=(lo+hi)/2,len=hi-lo;if(axis==='u')estateWall('lintel above open passage',mid,fixed,len,.55,height-5.9,5.9,'estateStone',false);else estateWall('lintel above open passage',fixed,mid,.55,len,height-5.9,5.9,'estateStone',false);}
+  }
   function estateBlock(u,v,w,d,h,rh){
-    eb('three storey manor masonry',u,EY+h/2,v,w,h,d,'estateStone');for(const y of [EY+.65,EY+6.1,EY+12.1,EY+h-.24])eb('masonry cornice',u,y,v,w+.55,.37,d+.55,'estateTrim');hipRoof('steep slate roof',u,v,EY+h,w+.9,d+.9,rh);
+    const x0=u-w/2,x1=u+w/2,z0=v-d/2,z1=v+d/2,central=u===514;
+    // Upper stories remain a full exterior envelope; the ground floor is truly hollow.
+    eb('upper storey manor masonry',u,EY+8.1+(h-8.1)/2,v,w,h-8.1,d,'estateStone');
+    estateWallLine('north exterior masonry wall',x0,x1,z0,'u');
+    estateWallLine('south exterior masonry wall',x0,x1,z1,'u',central?[[510.9,517.1]]:[]);
+    estateWallLine('west masonry wall',z0,z1,x0,'v',central||u===553?[[71,79]]:[]);
+    estateWallLine('east masonry wall',z0,z1,x1,'v',central||u===475?[[71,79]]:[]);
+    // No solid cornice crosses the playable interior. Exterior horizontal bands only.
+    for(const y of [EY+.65,EY+6.1,EY+12.1,EY+h-.24]){
+      for(const side of [-1,1]){
+        if(central&&side===1&&y<EY+2){
+          for(const x of [-1,1])eb('split stone exterior belt course',u+x*(w/4+1.55),y,z1,(w-6.2)/2,.37,.58,'estateTrim');
+        }else eb('exterior horizontal stone belt course',u,y,v+side*d/2,w+.55,.37,.58,'estateTrim');
+        if(y>EY+2||(!central&&((side===-1&&u===475)||(side===1&&u===553))))eb('side exterior stone belt course',u+side*w/2,y,v,.58,.37,d+.55,'estateTrim');
+      }
+    }
+    hipRoof('steep slate roof',u,v,EY+h,w+.9,d+.9,rh);
     const nx=Math.max(2,Math.floor(w/6.5)),nz=Math.max(2,Math.floor(d/7.2));
     for(const face of ['north','south'])for(let j=0;j<nx;j++)for(let floor=0;floor<3;floor++){const x=u-w/2+(j+.5)*w/nx;if(face==='south'&&Math.abs(x-514)<8&&v+d/2>98)continue;estateWindow(x,v+(face==='south'?1:-1)*(d/2+.015),EY+1.1+floor*6,2.55,4.15,face);}
     for(const face of ['east','west'])for(let j=0;j<nz;j++)for(let floor=0;floor<3;floor++)estateWindow(u+(face==='east'?1:-1)*(w/2+.015),v-d/2+(j+.5)*d/nz,EY+1.1+floor*6,2.55,4.15,face);
     for(const side of [-1,1]){eb('stone chimney',u+side*w*.31,EY+h+rh*.6,v-3,2,7,2.3,'estateStone');eb('chimney lip',u+side*w*.31,EY+h+rh*.6+3.5,v-3,2.4,.4,2.7,'estateTrim');}
   }
   estateBlock(514,75,58,49,19.2,13.6);estateBlock(475,76,25,43,18.6,10);estateBlock(553,76,25,43,18.6,10);
-  for(const u of [481,547])for(const v of [56,98]){ec('octagonal turret masonry',u,EY+10.4,v,11,20.8,'estateStone');for(let floor=0;floor<3;floor++){ec('turret story band',u,EY+floor*6.1+.65,v,11.6,.42,'estateTrim');for(const [face,du,dv] of [['north',0,-1],['south',0,1],['east',1,0],['west',-1,0]])estateWindow(u+du*5.1,v+dv*5.1,EY+1.1+floor*6.1,2.45,4.2,face);}ec('turret gold eave',u,EY+20.65,v,12.1,.56,'estateGold');ec('turret slate pavilion',u,EY+25.4,v,12.3,9.6,'estateRoof',.34);ec('turret gold finial',u,EY+30.7,v,.64,1.9,'estateGold',.04);}
-  eb('central projecting tower bay',514,EY+11.5,100.3,16,23,3.4,'estateStone');
+  for(const u of [481,547])for(const v of [56,98]){ec('octagonal turret masonry',u,EY+10.4,v,11,20.8,'estateStone');estateWalls.push({u:u-5.0,v:v-5.0,w:10,d:10});for(let floor=0;floor<3;floor++){ec('turret story band',u,EY+floor*6.1+.65,v,11.6,.42,'estateTrim');for(const [face,du,dv] of [['north',0,-1],['south',0,1],['east',1,0],['west',-1,0]])estateWindow(u+du*5.45,v+dv*5.45,EY+1.1+floor*6.1,2.45,4.2,face);}ec('turret gold eave',u,EY+20.65,v,12.1,.56,'estateGold');ec('turret slate pavilion',u,EY+25.4,v,12.3,9.6,'estateRoof',.34);ec('turret gold finial',u,EY+30.7,v,.64,1.9,'estateGold',.04);}
+  eb('central projecting upper tower bay',514,EY+8.1+(23-8.1)/2,100.3,16,23-8.1,3.4,'estateStone');
+  estateWallLine('projecting vestibule side wall',98.85,102.0,506,'v');
+  estateWallLine('projecting vestibule side wall',98.85,102.0,522,'v');
+  estateWallLine('front vestibule masonry with open door aperture',506,522,102.0,'u',[[511.0,517.0]]);
+  // More faithful pointed central gable, gold-edged masonry and steep roof silhouette.
+  const gp=[[504,EY+22.8,102.1],[524,EY+22.8,102.1],[514,EY+34.0,102.1],[504,EY+22.8,99.0],[524,EY+22.8,99.0],[514,EY+34.0,99.0]];
+  estateMesh('central Gothic gable solid sculpture',gp,[0,1,2,3,5,4,0,3,4,0,4,1,0,2,5,0,5,3,1,4,5,1,5,2],'estateRoof',true);
+  for(const side of [-1,1])eBeam('gilded central gable rake',[514+side*10,EY+22.8,102.27],[514,EY+34,102.27],.35,.35,'estateGold');
+  ec('central gilded spire',514,EY+35.05,102.0,.76,2.1,'estateGold',.045);
   estateArch('central grand stone tracery',514,102.08,EY+8,12.2,14.5,'south','estateTrim',.43);estateArch('central grand golden glass',514,102.55,EY+8.45,10.6,13.4,'south','estateGlass',.08);
   for(const x of [-3.4,0,3.4])eb('central tall mullion',514+x,EY+14,102.70,.20,10.7,.16,'estateDark');eb('central transom',514,EY+13,102.7,10.3,.2,.16,'estateDark');
   function estateBat(u,v,y,w,key){const shape=[[-1,.11],[-.82,.45],[-.48,.52],[-.36,.28],[-.16,.22],[-.14,.65],[-.06,.50],[.06,.50],[.14,.65],[.16,.22],[.36,.28],[.48,.52],[.82,.45],[1,.11],[.62,.13],[.44,-.12],[.29,.04],[.12,-.12],[0,-.45],[-.12,-.12],[-.29,.04],[-.44,-.12],[-.62,.13]],p=[[u,y,v],...shape.map(([a,b])=>[u+a*w*.5,y+b*w*.5,v])],ix=[];for(let j=1;j<p.length;j++)ix.push(0,j,j===p.length-1?1:j+1);estateMesh('sculpted bat crest',p,ix,key);}
-  estateBat(514,102.84,EY+18.2,7.6,'estateDark');estateArch('front doorway arch',514,102.15,EY+.7,6.8,7.1,'south','estateTrim',.35);estateArch('double manor doors',514,102.57,EY+.95,5.9,6.1,'south','estateDoor',.1);eb('door seam',514,EY+3.6,102.72,.10,5.1,.12,'estateDark');
-  for(const side of [-1,1]){ec('portico stone column',514+side*6.8,EY+4.4,106,1.45,8.8,'estateTrim',1.12);eb('gold column capital',514+side*6.8,EY+8.75,106,1.9,.56,1.9,'estateGold');ec('brass door pull',514+side*.48,EY+3,102.8,.14,.72,'estateGold');estateLantern(514+side*9.3,EY,104.5,.9);}
+  estateBat(514,102.84,EY+18.2,7.6,'estateDark');
+  // Real open arch, rather than a filled decorative polygon in front of the door.
+  for(const side of [-1,1]){
+    eb('carved door jamb',514+side*3.12,EY+2.53,102.34,.53,5.06,.75,'estateTrim');
+    eb('gilded inner doorway molding',514+side*2.84,EY+2.5,102.77,.10,5,.14,'estateGold');
+  }
+  for(let j=0;j<20;j++){
+    const a=j*Math.PI/20,b=(j+1)*Math.PI/20,r=3.12;
+    eBeam('carved doorway voussoir',[514+r*Math.cos(a),EY+4.95+2.35*Math.sin(a),102.41],[514+r*Math.cos(b),EY+4.95+2.35*Math.sin(b),102.41],.54,.59,'estateTrim');
+    eBeam('gold doorway arch inner trim',[514+2.84*Math.cos(a),EY+4.95+2.10*Math.sin(a),102.77],[514+2.84*Math.cos(b),EY+4.95+2.10*Math.sin(b),102.77],.105,.105,'estateGold');
+  }
+  // Door leaves are independently hinged meshes. No permanent invisible wall behind them.
+  const estateDoorGroup=group('Manor hinged front doors',estateGroup.root),estateDoorLeaves=[];
+  for(const side of [-1,1]){
+    const hinge=node('manor door hinge',estateDoorGroup.root),[x,z]=toWorld(514+side*2.78,102.57);
+    hinge.position.set(x,EY,z);
+    const leaf=(name,x,y,z,w,h,d,key)=>{const m=B.MeshBuilder.CreateBox(name,{width:w,height:h,depth:d},scene);m.parent=hinge;m.position.set(x,y,z);m.material=materials[key];return m;};
+    leaf('solid carved walnut door',side*1.39,2.78,0,2.76,5.56,.19,'estateDoor');
+    for(const y of [1.34,3.68]){leaf('recessed dark timber panel',side*1.39,y,.115,2.14,1.80,.07,'estateDark');leaf('raised walnut panel',side*1.39,y,.165,1.91,1.57,.08,'estateDoor');}
+    leaf('brass door pull',side*2.45,2.75,.21,.13,.63,.16,'estateGold');
+    estateDoorLeaves.push({hinge,side});
+  }
+  function estateOpenDoor(){estateDoorOpen=true;for(const {hinge,side} of estateDoorLeaves)hinge.rotation.y=side*Math.PI*.48;}
+
+  for(const side of [-1,1]){ec('portico stone column',514+side*6.8,EY+4.4,106,1.45,8.8,'estateTrim',1.12);estateWalls.push({u:514+side*6.8-.75,v:105.25,w:1.5,d:1.5});eb('gold column capital',514+side*6.8,EY+8.75,106,1.9,.56,1.9,'estateGold');estateLantern(514+side*9.3,EY,104.5,.9);}
   eb('portico cornice',514,EY+9.15,104.5,17.1,.7,7.1,'estateTrim');hipRoof('portico pediment',514,104.5,EY+9.55,17.5,7.4,3.8);
   function estateRail(a,b){const n=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/2.2);eBeam('stone terrace top rail',[a[0],EY+1.03,a[1]],[b[0],EY+1.03,b[1]],.3,.28,'estateTrim');for(let j=0;j<=n;j++){const t=j/n,u=a[0]+(b[0]-a[0])*t,v=a[1]+(b[1]-a[1])*t;if(j%4===0)estateLantern(u,EY,v,.72);else ec('stone baluster',u,EY+.5,v,.33,.95,'estateTrim',.27);}}
   estateRail([451,42],[451,141]);estateRail([577,42],[577,141]);estateRail([451,141],[501,141]);estateRail([519,141],[577,141]);estateRail([451,42],[577,42]);
@@ -3940,6 +3991,78 @@ function createGotham(B, scene, origin) {
     estateArch('summit retaining masonry arch',u,141.08,EY-5.0,5.0,4.5,'south','estateTrim',.20);
     estateArch('inset retaining arch stone shadow',u,141.31,EY-4.8,4.45,4.05,'south','estateRock',.04);
   }
+  // Architectural depth: raised pilasters, capitals, stone courses and ornate roof cresting.
+  for(const [u,w,d,v,h,rh] of [[514,58,49,75,19.2,13.6],[475,25,43,76,18.6,10],[553,25,43,76,18.6,10]]){
+    for(const face of [-1,1])for(let n=0;n<=Math.floor(w/6.5);n++){
+      const x=u-w/2+n*w/Math.floor(w/6.5),z=v+face*(d/2+.22);
+      if(face===1&&u===514&&Math.abs(x-514)<8)continue;
+      eb('raised Gothic facade pilaster',x,EY+h*.50,z,.46,h-.65,.48,'estateTrim');
+      eb('carved pilaster capital',x,EY+h-.57,z,.93,.62,.75,'estateTrim');
+      eb('pilaster plinth',x,EY+.38,z,.90,.76,.70,'estateStone');
+    }
+    for(const face of [-1,1])for(let n=0;n<Math.floor(w/1.8);n++){
+      const x=u-w/2+.9+n*1.8,z=v+face*d/2;
+      eb('gilded eave dentil',x,EY+h-.33,z,.24,.31,.36,'estateGold');
+    }
+    for(let n=0;n<=Math.floor(w*.54/1.75);n++){
+      const x=u-w*.27+n*1.75;
+      ec('ornate gold roof crest spike',x,EY+h+rh+.48,v,.30,.70,'estateGold',.025);
+    }
+  }
+  for(const u of [481,547])for(const v of [56,98])for(let n=0;n<8;n++){
+    const a=n*Math.PI/4,dx=Math.cos(a),dz=Math.sin(a);
+    eb('turret vertical stone rib',u+dx*5.1,EY+10.15,v+dz*5.1,.30,19.2,.30,'estateTrim');
+  }
+  // Front landing and short, walkable decorative threshold; no tall stair blocker.
+  eb('wide manor porch landing',514,EY+.035,105.5,15.5,.07,6.5,'estateTrim');
+  // Actual playable ground-floor rooms. Separate wall collision matches the physical layout.
+  const floorMat='estatePaving';
+  eb('grand hall polished floor',514,EY+.025,75,57.3,.05,48.4,floorMat);
+  for(const u of [475,553])eb('wing polished floor',u,EY+.025,76,24.3,.05,42.2,floorMat);
+  eb('vestibule polished floor',514,EY+.026,100.5,15.4,.052,4.1,floorMat);
+  for(const u of [475,553])eb('wing paneled ceiling',u,EY+7.92,76,24.1,.18,42.1,'estateTrim');
+  eb('great hall coffered ceiling',514,EY+7.94,75,57.2,.16,48.3,'estateTrim');
+  const interiorGroup=group('Wayne Manor furnished ground floor',estateGroup.root);
+  function ib(name,u,y,v,w,h,d,key,collision=false){const m=box(interiorGroup,name,u,EY+y,v,w,h,d,key);if(collision)estateFixtures.push({u:u-w/2,v:v-d/2,w,d});return m;}
+  function ic(name,u,y,v,d,h,key,top=d){return cylinder(interiorGroup,name,u,EY+y,v,d,h,key,top);}
+  // Symmetrical entry hall runner, decorative paneling, chandeliers and columns.
+  ib('long crimson entrance runner',514,.065,86,6.8,.035,23.5,'rug');
+  for(const side of [-1,1]){
+    ib('runner gold border',514+side*3.25,.085,86,.12,.022,23.3,'estateGold');
+    for(const z of [62,84,94]){
+      ic('marble foyer pillar',514+side*10,3.72,z,1.20,7.44,'estateTrim',1.05);
+      ic('gold pillar capital',514+side*10,7.28,z,1.61,.37,'estateGold');
+      estateFixtures.push({u:514+side*10-.68,v:z-.68,w:1.36,d:1.36});
+    }
+  }
+  for(const z of [65,86]){
+    ic('chandelier central stem',514,6.62,z,.12,1.5,'estateGold');
+    ic('chandelier brass bowl',514,5.96,z,1.25,.20,'estateGold',1.65);
+    for(let j=0;j<8;j++){const a=j*Math.PI/4,u=514+Math.cos(a)*1.15,v=z+Math.sin(a)*1.15;ic('chandelier warm candle',u,6.10,v,.20,.32,'estateGlass');}
+  }
+  // Furnished west library and east lounge, connected by open internal doorways.
+  for(const side of [-1,1]){
+    const u=514+side*39;
+    for(const z of [59,65,87,93]){
+      ib(side<0?'library timber bookshelf':'lounge timber display cabinet',u+side*10,2.05,z,1.2,4.10,4.0,'timber',true);
+      for(const y of [.76,1.60,2.44,3.28])ib('wood shelf ledge',u+side*9.32,y,z,.16,.10,3.85,'estateTrim');
+      if(side<0)for(let j=0;j<7;j++)for(let k=0;k<4;k++)ib('individual library book',u+side*9.18,.98+k*.84,z-1.53+j*.46,.27,.36+(j%3)*.10,.28,['rug','estateRoof','estateGold','estateDark'][j%4]);
+    }
+    ib('wing area rug',u,.06,76,10,.03,13,'rug');
+    ib(side<0?'library reading table':'lounge coffee table',u, .83,76,3.2,.20,2.0,'timber',true);
+    for(const dx of [-1,1])for(const dz of [-1,1])ib('carved table leg',u+dx*1.25,.38,76+dz*.72,.15,.76,.15,'estateDoor');
+    for(const z of [71,81]){
+      ib('velvet settee seat',u,.54,z,3.3,.64,1.16,'velvet',true);
+      ib('velvet settee back',u,1.05,z+(z<76?-.45:.45),3.3,.95,.28,'velvet');
+      for(const x of [-1,1])ib('settee carved arm',u+x*1.55,.90,z,.23,.70,1.18,'estateDoor');
+    }
+  }
+  // Large rear fireplace and a sculpted decorative mantel in the great hall.
+  ib('fireplace stone surround',514,2.0,51.05,6.8,4.0,1.0,'estateTrim',true);
+  ib('recessed dark fireplace opening',514,1.35,51.61,4.7,2.5,.10,'estateDark');
+  ib('ornate fireplace mantel',514,3.86,51.75,7.2,.44,1.45,'estateGold');
+  finish(interiorGroup);
+  interiorGroup.root.setEnabled(false);
   finish(estateGroup);
   console.info('Wayne Manor: new road length',el.toFixed(1),'rise',estateY,'grade',((estateY-bridgeTop)/(el-39)*100).toFixed(1)+'% average climbing grade');
   function districtBarrier(g,name,u,v,w,d,bottom,height,key){
@@ -4133,67 +4256,9 @@ function createGotham(B, scene, origin) {
   function buildOuterRail(){
     const chunk=100;
     for(let i=0;i<railLoopPoints.length-1;i+=chunk){const end=Math.min(railLoopPoints.length-1,i+chunk),path=railLoopPoints.slice(i,end+1),mid=path[Math.floor(path.length/2)],g=group('Gotham elevated perimeter rail section '+i);buildRailRibbon(g,path,railLoopPoints[i===0?railLoopPoints.length-2:i-1],railLoopPoints[end===railLoopPoints.length-1?1:end+1]);finish(g);railDevelopments.push({g,u:mid[0],v:mid[1],range:390});}
-    const chord=group('Central cross-city elevated extension');buildRailRibbon(chord,[[125,503],[261,504],[393,505],[500,504],[railStart,railZ]]);finish(chord);railDevelopments.push({g:chord,u:333,v:504,range:490});
-    const east=group('Central east elevated junction');buildRailRibbon(east,[[railEnd,railZ],[870.1,505.1]]);finish(east);railDevelopments.push({g:east,u:869,v:505,range:360});
     console.info('Gotham elevated perimeter closed route length',railLoopLength.toFixed(1));
   }
-  function buildElevated(g){
-    for(let u=railStart;u<railEnd;u+=3.1)
-      box(g,'elevated track timber cross tie',u,7.33,railZ,.29,.17,6.5,'timber');
-    for(const s of [-1,1]){
-      const line=railZ+s*1.78;
-      box(g,'elevated viaduct continuous plate girder',(railStart+railEnd)/2,6.87,railZ+s*3.12,
-        railEnd-railStart,.86,.31,'blueSteel');
-      for(const n of [-1,1])box(g,'elevated steel running rail',(railStart+railEnd)/2,7.49,line+n*.75,
-        railEnd-railStart,.12,.115,'tin');
-      for(let u=railStart+1;u<railEnd;u+=4.4){
-        beam(g,'viaduct balanced diagonal lattice brace',[u,6.58,railZ+s*3.19],
-          [u+3.90,7.25,railZ+s*3.19],.093,.13,'oxidized');
-      }
-    }
-    for(let u=548;u<861;u+=17.6){
-      if([568,610,635,681,765,840].some(x=>Math.abs(x-u)<7.2))continue;
-      districtBarrier(g,'elevated rail median column and granite bollard',u,railZ,1.12,1.29,0,6.29,'blueSteel');
-      box(g,'railway spread footing',u,.345,railZ,1.43,.69,1.93,'stone');
-      box(g,'viaduct deep steel crosshead',u,6.40,railZ,.54,.69,6.62,'blueSteel');
-      for(const side of [-1,1])beam(g,'steel knee brace below viaduct',[u,5.37,railZ+side*.37],
-        [u,6.66,railZ+side*2.97],.22,.24,'oxidized');
-    }
-    const length=platformEnd-platformStart,mid=(platformStart+platformEnd)/2;
-    box(g,'Central elevated walkable platform',mid,platformY-.195,512.52,length,.39,6.8,'concrete');
-    box(g,'platform tactile safety edge',mid,platformY+.011,509.49,length,.022,.43,'yellowPaint');
-    for(let i=0;i<48;i++){
-      const x=stairStart+(i+.5)*(stairEnd-stairStart)/48;
-      const h=platformY*(i+1)/48;
-      box(g,'Central elevated open-steel stair tread',x,h-.069,stairZ,(stairEnd-stairStart)/48+.012,.138,1.92,'grit');
-      box(g,'stair nosing',x-.29,h+.006,stairZ,.083,.026,1.91,'yellowPaint');
-    }
-    for(const side of [-1,1]){
-      beam(g,'elevated stair welded stringer',[stairStart,-.013,stairZ+side*.90],
-        [stairEnd,platformY-.10,stairZ+side*.90],.17,.19,'blueSteel');
-      beam(g,'sloping railway stair handrail',[stairStart,.92,stairZ+side*.93],
-        [stairEnd,platformY+.92,stairZ+side*.93],.10,.10,'oxidized');
-      for(let i=0;i<10;i++){
-        const u=stairStart+i*3.2,y=platformY*(u-stairStart)/(stairEnd-stairStart);
-        cylinder(g,'stair handrail support',u,y+.47,stairZ+side*.93,.068,.94,'metal');
-      }
-    }
-    for(let u=platformStart+2;u<platformEnd;u+=6){
-      box(g,'station platform canopy upright',u,platformY+1.37,515.68,.18,2.74,.18,'metal');
-      box(g,'canopy opal light fixture',u,platformY+2.61,513.52,1.24,.10,.24,'cold');
-      if(u%3===2)box(g,'slatted station platform bench',u,platformY+.49,515.05,2.07,.27,.68,'timber');
-    }
-    box(g,'ribbed elevated platform canopy',mid,platformY+2.85,513.65,length+.9,.23,4.94,'oxidized');
-    sign(g,'CENTRAL · ELEVATED LINE',mid,platformY+2.59,511.27,7.26,.52,'north','#d4e8dd');
-    for(const u of [741,753]){
-      box(g,'retired riveted elevated carriage shell',u,8.97,506.28,11.5,2.54,2.68,'oxidized');
-      box(g,'carriage rounded roof fascia',u,10.23,506.28,11.60,.36,2.51,'blueSteel');
-      for(let j=-4;j<=4;j++){
-        box(g,'inset train window',u+j*1.12,9.28,507.626,.84,.84,.025,'paneOffice');
-        box(g,'inset train window',u+j*1.12,9.28,504.932,.84,.84,.025,'paneDark');
-      }
-      for(const side of [-1,1])box(g,'closed carriage end door',u+side*5.76,8.84,506.28,.045,1.82,.83,'metal');
-    }
+  function buildCentralPlaza(g){
     const [u,v]=[754.1,460];
     box(g,'Gotham Central inlaid civic plaza',u,.035,v,12.05,.073,30,'parkBrick');
     box(g,'central station transverse taxi apron',u,.072,v,12.1,.025,7.45,'cobbles');
@@ -4203,7 +4268,6 @@ function createGotham(B, scene, origin) {
       lamp(g,758.1,z);
     }
     sign(g,'GOTHAM CENTRAL',756,3.04,473.62,5.6,.57,'south','#f4deb7','post');
-    sign(g,'CENTRAL · PLATFORM STAIRS',705.8,2.57,515.77,4.35,.41,'south','#d2eee3','post');
   }
 
   function dockHull(g,u,v){
@@ -4333,7 +4397,7 @@ function createGotham(B, scene, origin) {
   }
   const developments=[
     {g:group('Burnside Ridge road and terraces'),build:buildRidge,u:375,v:302,range:395},
-    {g:group('Gotham elevated tracks and central plaza'),build:buildElevated,u:705,v:500,range:438},
+    {g:group('Gotham Central ground level plaza'),build:buildCentralPlaza,u:754,v:460,range:438},
     {g:group('Gotham Port quays and ferry terminal'),build:buildPort,u:885,v:825,range:355},
     {g:group('Gotham service and pedestrian cut-throughs'),build:buildCutThroughs,u:526,v:670,range:393}
   ];
@@ -4345,12 +4409,11 @@ function createGotham(B, scene, origin) {
     return u>b.u+.25&&u<b.u+b.w-.25&&v>b.v+.25&&v<b.v+b.d-.25;
   }
   function layout(u,v,y=0) {
-    if((railLevel(u,v,y)??0)>3)return 'Gotham Elevated · Central';
     if(u>701&&u<762&&v>442&&v<478)return 'Gotham Central Station';
     if(harborDeckAt(u,v))return 'Gotham Port';
     if(ridgeLevel(u,v,y)>2.5)return 'Burnside Ridge';
     if(u < 89)return u< -18?'The Gates':'Storage Causeway';
-    if(inside(u,v,manor))return 'Wayne Manor';
+    if(inside(u,v,manor))return estateInside(u,v)?'Wayne Manor · Grand Hall':'Wayne Manor';
     if(Math.abs(u-508)<28&&v>=272&&v<309)return 'Wayne Manor Approach';
     if(inside(u,v,arkham))return 'Arkham Island';
     if(onBridge(u,v))return v<272?'Manor Bridge':'Arkham Bridge';
@@ -4379,14 +4442,10 @@ function createGotham(B, scene, origin) {
   }
   function cityFloor(u,v,y=0){
     if(estateIsHere(u,v))return estateFloor(u,v);
-    return railLevel(u,v,y)??ridgeLevel(u,v,y)??(harborDeckAt(u,v)?.10:garageHeight(u,v,y));
+    return ridgeLevel(u,v,y)??(harborDeckAt(u,v)?.10:garageHeight(u,v,y));
   }
   function raisedEdge(u,v,y){
     if(y<1.1)return false;
-    if(u>stairStart-1&&u<platformEnd+1&&v>507.5&&v<517.5&&y<platformY+2){
-      const rail=railLevel(u,v,y);
-      if(rail===null&&y>1.8)return true;
-    }
     if(u>265&&u<488&&v>274&&v<347){
       const ridge=ridgeLevel(u,v,y);
       if((ridge===null&&y>1.8)||(ridge!==null&&Math.abs(ridge-y)>1.65))return true;
@@ -4422,8 +4481,6 @@ function createGotham(B, scene, origin) {
     for(const side of [-1,0,1])for(const end of [-1,0,1]){
       const a=u-side*cc*hw-end*sc*hd,b=v-side*sc*hw+end*cc*hd;
       if(!land(a,b)||parkContains(a,b)||raisedEdge(a,b,y)||harborDeckAt(a,b)?.drive===false)return false;
-      const rail=railLevel(a,b,y);
-      if(rail!==null&&rail>y+.35)return false;
       const rise=ridgeLevel(a,b,y);
       if(rise!==null&&Math.abs(rise-y)>1.4)return false;
       if(estateIsHere(a,b)&&!estateFree(a,b,0,true))return false;
@@ -4444,7 +4501,10 @@ function createGotham(B, scene, origin) {
     return !buildings.some(hits)&&!parked.some(p=>hits(parkingBounds(p)))&&
       !alleyCourts.some(c=>hits(c.rect)&&c.blockers.some(hits))&&!residentialCourts.some(c=>hits(c.rect));
   }
-  function nearby(x,z){const [u,v]=toCity(x,z);if(estateIsHere(u,v))return null;
+  function nearby(x,z){const [u,v]=toCity(x,z);if(estateIsHere(u,v)){
+    if(!estateDoorOpen&&Math.abs(u-514)<4.0&&Math.abs(v-102.57)<3.9)return {title:'Open Wayne Manor doors',kind:'door',run(){estateOpenDoor();interiorGroup.root.setEnabled(true);return {message:'Wayne Manor · Grand Hall'};}};
+    return null;
+  }
     for(const b of buildings){
       if(Math.hypot(u-b.plan.door[0],v-b.plan.door[1])<3.2 && !b.open){
         return {title:'Open door',kind:'door',run(){
@@ -4460,6 +4520,7 @@ function createGotham(B, scene, origin) {
   function camera(x,z,dx,dz,radius,y=0){
     if(underground)return Math.min(5,radius);
     const [u,v]=toCity(x,z);
+    if(estateIsHere(u,v)&&estateInside(u,v))return Math.min(radius,6.2);
     if(garageArea(u,v)){
       const limits=[dx>0?(u-gl)/dx:dx<0?(gr-u)/-dx:Infinity,
         dz>0?(gs-v)/dz:dz<0?(v-gn)/-dz:Infinity];
@@ -4506,6 +4567,7 @@ function createGotham(B, scene, origin) {
     harborMotion.root.position.x=Math.sin(elapsed*.084)*24;
     harborMotion.root.position.z=Math.sin(elapsed*.14)*3.7;
     const inGarage=garageArea(u,v);
+    interiorGroup.root.setEnabled(estateDoorOpen&&Math.hypot(u-514,v-85)<80);
     activeRegion=underground?'Batcave':inGarage?
       'Finger Avenue Garage · Level '+(1+Math.max(0,Math.round(y/deck))):parkContains(u,v)?'Robinson Park':layout(u,v,y);
     for(const {g,u:cu,v:cv,range} of [...developments,...railDevelopments])
