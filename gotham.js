@@ -96,6 +96,7 @@ function createGotham(B, scene, origin) {
     const t=arkhamClamp((u-arkhamRampStart)/(arkhamRampEnd-arkhamRampStart));
     return arkhamRoadV+8.5*Math.sin(Math.PI*t)**2;
   }
+  let arkhamSculptField=null;
   function arkhamHeight(u,v){
     const dx=(u-1063)/119,dz=(v-533)/98,a=Math.atan2(dz,dx);
     const radial=Math.hypot(dx,dz),foot=1+.026*Math.sin(a*5+.6)+.042*Math.cos(a*3-1);
@@ -109,7 +110,7 @@ function createGotham(B, scene, origin) {
     const fissures=1-2*Math.abs(Math.sin(.21*u-.33*v+2.7*cut));
     const exposed=Math.sin(Math.PI*arkhamClamp((cut+.16)/.92));
     const flank=3.38*lower+4.21*middle+4.41*upper+
-      (1.42*joints+.72*fissures+.38*Math.sin(u*.67+v*.39)+.23*Math.sin(u*.93-v*.57))*exposed-.75*(1-lower);
+      (arkhamSculptField?arkhamSculptField(u,v):(.65*joints+.25*fissures))*exposed-.75*(1-lower);
     const pad=Math.min(arkhamEase((u-998)/13),arkhamEase((1163-u)/12),
       arkhamEase((v-481)/10),arkhamEase((590-v)/11));
     let height=flank+(arkhamY-flank)*pad;
@@ -672,7 +673,7 @@ function createGotham(B, scene, origin) {
   function buildArkhamMountain(g){
     const p=[],ix=[],uv=[],co=[],n=[],map=new Map();
     const rockMaterial=materials.rock.clone('Arkham exposed slate beds');
-    rockMaterial.backFaceCulling=false;rockMaterial.diffuseColor.set(.36,.38,.43);
+    rockMaterial.backFaceCulling=false;rockMaterial.diffuseColor.set(.52,.54,.57);
     rockMaterial.specularColor.set(.018,.021,.029);
     const stone=new B.DynamicTexture('Fractured slate and mineral grain',{width:128,height:128},scene,true);
     const ctx=stone.getContext(),pixels=ctx.createImageData(128,128);
@@ -707,7 +708,7 @@ function createGotham(B, scene, origin) {
       co.push(strata*wet*.94,strata*wet*.963,strata*wet,1);
       return i;
     }
-    const spacing=1.10;
+    const spacing=.88;
     for(let u=945;u<1180;u+=spacing)for(let v=434;v<630;v+=spacing){
       let poly=clip(arkham,0,u,1);if(poly.length<3)continue;
       poly=clip(poly,0,u+spacing,-1);poly=clip(poly,1,v,1);poly=clip(poly,1,v+spacing,-1);
@@ -779,76 +780,87 @@ function createGotham(B, scene, origin) {
   buildArkhamMountain(arkhamTerrainGroup);finish(arkhamTerrainGroup);
   // Rebuild the exposed mountain with the six original sculpted cliff meshes.
   // The continuous surveyed terrain remains the collision substrate; road and summit stay clear.
-  async function dressArkhamCliffs(){
-    const ids=[27,28,29,30,31,33], response=await fetch('assets/cliff-library.cliffpack');
+  // Derive a continuous height field from the actual six sculpt surfaces, rather
+  // than placing meshes on top of an unrelated mountain.
+  async function sculptArkhamMountain(){
+    const response=await fetch('assets/cliff-library.cliffpack');
     if(!response.ok)throw Error('Cliff archive HTTP '+response.status);
-    const pack=await response.arrayBuffer(), dv=new DataView(pack);
+    const pack=await response.arrayBuffer(),dv=new DataView(pack),ids=[27,28,29,30,31,33];
     if(pack.byteLength!==4325484||new TextDecoder().decode(new Uint8Array(pack,0,8))!=='CLIFFS01'||dv.getUint32(8,true)!==6)throw Error('Invalid cliff archive');
-    const models=new Map();let offset=12;
+    const profiles=[];let offset=12;
+    const N=48;
     for(let i=0;i<6;i++){
       const id=dv.getUint32(offset,true),size=dv.getUint32(offset+4,true);offset+=8;
-      if(!ids.includes(id)||models.has(id)||offset+size>pack.byteLength)throw Error('Invalid cliff entry');
-      models.set(id,pack.slice(offset,offset+size));offset+=size;
+      if(!ids.includes(id)||offset+size>pack.byteLength)throw Error('Invalid cliff entry');
+      const url=URL.createObjectURL(new Blob([pack.slice(offset,offset+size)],{type:'model/gltf-binary'}));offset+=size;
+      let container;
+      try{
+        container=await B.SceneLoader.LoadAssetContainerAsync('',url,scene,undefined,'.glb');
+        const triangles=[],lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+        for(const mesh of container.meshes){
+          const verts=mesh.getVerticesData(B.VertexBuffer.PositionKind),ix=mesh.getIndices();
+          if(!verts||!ix||!mesh.getTotalVertices())continue;
+          const matrix=mesh.computeWorldMatrix(true),p=[];
+          for(let k=0;k<verts.length;k+=3){
+            const v=B.Vector3.TransformCoordinates(new B.Vector3(verts[k],verts[k+1],verts[k+2]),matrix);
+            p.push([v.x,v.y,v.z]);for(let j=0;j<3;j++){lo[j]=Math.min(lo[j],p[p.length-1][j]);hi[j]=Math.max(hi[j],p[p.length-1][j]);}
+          }
+          for(let k=0;k<ix.length;k+=3)triangles.push([p[ix[k]],p[ix[k+1]],p[ix[k+2]]]);
+        }
+        const span=hi.map((v,j)=>v-lo[j]);
+        if(!triangles.length||span.some(v=>!Number.isFinite(v)||v<1e-6))throw Error('Invalid sculpt '+id);
+        // Rasterize the true triangle surfaces from above, retaining actual ridges,
+        // ledges and fissures, not just bounding boxes or random vertices.
+        const field=new Float32Array(N*N);field.fill(-1);
+        for(const tri of triangles){
+          const [a,b,c]=tri.map(p=>[(p[0]-lo[0])/span[0]*(N-1),(p[1]-lo[1])/span[1],(p[2]-lo[2])/span[2]*(N-1)]);
+          const d=(b[2]-c[2])*(a[0]-c[0])+(c[0]-b[0])*(a[2]-c[2]);if(Math.abs(d)<1e-7)continue;
+          for(let z=Math.max(0,Math.ceil(Math.min(a[2],b[2],c[2])));z<=Math.min(N-1,Math.floor(Math.max(a[2],b[2],c[2])));z++)
+          for(let x=Math.max(0,Math.ceil(Math.min(a[0],b[0],c[0])));x<=Math.min(N-1,Math.floor(Math.max(a[0],b[0],c[0])));x++){
+            const w=((b[2]-c[2])*(x-c[0])+(c[0]-b[0])*(z-c[2]))/d,t=((c[2]-a[2])*(x-c[0])+(a[0]-c[0])*(z-c[2]))/d;
+            if(w>=-1e-5&&t>=-1e-5&&w+t<=1.00001)field[z*N+x]=Math.max(field[z*N+x],w*a[1]+t*b[1]+(1-w-t)*c[1]);
+          }
+        }
+        const valid=Array.from(field).filter(v=>v>=0);if(valid.length<N)throw Error('Insufficient sculpt surface '+id);
+        // Extend uncovered corners with nearest actual surface samples.
+        for(let pass=0;pass<N;pass++){const next=field.slice();let missing=0;
+          for(let z=0;z<N;z++)for(let x=0;x<N;x++){const k=z*N+x;if(field[k]>=0)continue;let sum=0,n=0;
+            for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){const a=x+dx,b=z+dz;if(a>=0&&a<N&&b>=0&&b<N&&field[b*N+a]>=0){sum+=field[b*N+a];n++;}}
+            if(n)next[k]=sum/n;else missing++;
+          }field.set(next);if(!missing)break;
+        }
+        profiles.push(field);
+      }finally{container?.dispose();URL.revokeObjectURL(url);}
     }
-    const host=new B.TransformNode('Arkham sculpted bedrock formations',scene);host.parent=arkhamTerrainGroup.root;
-    host.setEnabled(false);
-    const stone=materials.rock.clone('Arkham sculpted weathered slate');
-    stone.diffuseColor.set(.39,.41,.45);stone.specularColor.set(.025,.028,.035);stone.backFaceCulling=false;
-    const sources=[];
-    try{
-      for(const id of ids){
-        const url=URL.createObjectURL(new Blob([models.get(id)],{type:'model/gltf-binary'}));
-        let result;
-        try{result=await B.SceneLoader.ImportMeshAsync(null,'',url,scene,undefined,'.glb');}finally{URL.revokeObjectURL(url);}
-        const nodes=[...new Set([...result.meshes,...(result.transformNodes||[])])];
-        const pos=[],indices=[];
-        for(const mesh of result.meshes){
-          if(!mesh.getTotalVertices())continue;
-          const vertices=mesh.getVerticesData(B.VertexBuffer.PositionKind),ix=mesh.getIndices();
-          if(!vertices||!ix)continue;
-          const matrix=mesh.computeWorldMatrix(true),base=pos.length/3;
-          for(let k=0;k<vertices.length;k+=3){const p=B.Vector3.TransformCoordinates(new B.Vector3(vertices[k],vertices[k+1],vertices[k+2]),matrix);pos.push(p.x,p.y,p.z);}
-          for(let k=0;k<ix.length;k+=3){if(matrix.determinant()<0)indices.push(base+ix[k],base+ix[k+2],base+ix[k+1]);else indices.push(base+ix[k],base+ix[k+1],base+ix[k+2]);}
-        }
-        for(const n of nodes.filter(n=>!n.parent))n.dispose(false,false);
-        if(!indices.length)throw Error('Empty sculpt '+id);
-        const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
-        for(let k=0;k<pos.length;k++){const a=k%3;lo[a]=Math.min(lo[a],pos[k]);hi[a]=Math.max(hi[a],pos[k]);}
-        const span=hi.map((v,i)=>v-lo[i]);if(span.some(v=>!Number.isFinite(v)||v<1e-5))throw Error('Flat sculpt '+id);
-        for(let k=0;k<pos.length;k++){const a=k%3;pos[k]=(pos[k]-(a===1?lo[a]:(lo[a]+hi[a])/2))/span[a];}
-        const normals=[];B.VertexData.ComputeNormals(pos,indices,normals);
-        const source=new B.Mesh('Arkham cliff sculpt '+id,scene),data=new B.VertexData();
-        data.positions=pos;data.indices=indices;data.normals=normals;data.applyToMesh(source);
-        source.parent=host;source.material=stone;source.isPickable=false;source.isVisible=false;sources.push(source);
+    function sample(field,x,z){
+      x=arkhamClamp(x)*(N-1);z=arkhamClamp(z)*(N-1);
+      const a=Math.floor(x),b=Math.floor(z),c=Math.min(N-1,a+1),d=Math.min(N-1,b+1),f=x-a,g=z-b;
+      return (field[b*N+a]*(1-f)+field[b*N+c]*f)*(1-g)+(field[d*N+a]*(1-f)+field[d*N+c]*f)*g;
+    }
+    // Blend adjacent source sculpts across the entire perimeter. Three continuous
+    // rock beds use different stretch ratios and staggered source seams.
+    arkhamSculptField=(u,v)=>{
+      const dx=(u-1063)/119,dz=(v-533)/98,a=Math.atan2(dz,dx),rad=Math.hypot(dx,dz);
+      const phase=(a+Math.PI)/(2*Math.PI)*18;
+      let relief=0;
+      for(let bed=0;bed<3;bed++){
+        const q=phase+bed*.43,k=Math.floor(q),t=q-k,w=arkhamEase(t);
+        const r=arkhamClamp((rad-(.53+bed*.12))/.23+.5);
+        const f=sample(profiles[((k+bed*2)%6+6)%6],t*.76+.12,r);
+        const h=sample(profiles[((k+1+bed*2)%6+6)%6],t*.76+.12,r);
+        const envelope=Math.exp(-(((rad-(.60+bed*.15))/.16)**2));
+        relief+=((f*(1-w)+h*w)-.46)*envelope*(3.3+bed*.55);
       }
-      // Irregular staggered beds, with a conservative footprint clearance from the road,
-      // the security compound, and the shoreline. All six shapes are reused.
-      let count=0;
-      for(let ring=0;ring<3;ring++){
-        const total=[19,17,13][ring],rad=[.83,.72,.61][ring];
-        for(let i=0;i<total;i++){
-          const a=(i+.31*ring)*Math.PI*2/total+.075*Math.sin(i*4.1+ring);
-          const u=1063+119*rad*Math.cos(a),v=533+98*rad*Math.sin(a);
-          const width=12+5*Math.sin(i*2.7+ring)**2,depth=8+4*Math.cos(i*1.9)**2;
-          const clearance=Math.hypot(width,depth)/2+1;
-          if(u<1048&&Math.abs(v-arkhamLane(u))<clearance+10)continue;
-          if(u>998-clearance&&u<1163+clearance&&v>481-clearance&&v<590+clearance)continue;
-          if(!inside(u,v,arkham))continue;
-          const edge=arkham.reduce((m,p,j)=>Math.min(m,distance(u,v,p,arkham[(j+1)%arkham.length])),Infinity);
-          if(edge<clearance)continue;
-          const y=arkhamHeight(u,v),height=4.5+3.2*Math.sin(i*1.73+ring*.8)**2;
-          const mesh=sources[count%sources.length].createInstance('Arkham embedded slate formation '+count);
-          mesh.parent=host;mesh.isVisible=true;mesh.isPickable=false;
-          const [x,z]=toWorld(u,v);mesh.position.set(x,y-height*.72,z);
-          mesh.scaling.set(width,height,depth);mesh.rotation.y=a+Math.PI/2+.20*Math.sin(i*3.2);
-          count++;
-        }
-      }
-      host.setEnabled(true);
-      console.info('Arkham: '+count+' formations from six original cliff sculpts');
-    }catch(error){host.dispose(false,true);throw error;}
+      return relief;
+    };
+    // Replace the visible mesh and its continuous coastline together.
+    // Collision and terrain queries now use the exact same sculpt-derived heights.
+    const old=arkhamTerrainGroup.root.getChildren().slice();
+    buildArkhamMountain(arkhamTerrainGroup);finish(arkhamTerrainGroup);
+    for(const node of old)node.dispose(false,false);
+    console.info('Arkham: continuous mountain rebuilt from all six sculpt surfaces');
   }
-  dressArkhamCliffs().catch(error=>console.warn('Arkham cliff archive unavailable; solid terrain retained',error));
+  sculptArkhamMountain().catch(error=>{arkhamSculptField=null;console.warn('Arkham sculpt rebuild failed; original terrain retained',error);});
   for(const [j,p] of islands.entries()){
     if(p===manor||p===arkham)continue;
     surface(landGroup,'Gotham grass '+j,p,-.02,'sod');
