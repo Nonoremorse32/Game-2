@@ -2040,9 +2040,9 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
  if(selected===null||selected==='city'||selected==='1'||selected==='manor'||selected==='arkham'){
    changeIsland(undefined,true);
    // Default spawn outside the new Arkham entry gate, facing the asylum.
-   // Survey coordinates u=1002.5,v=534 => local x=-1088.5,z=-123.4.
+   // Summit arrival faces the open wrought-iron estate gate.
    const arkhamSpawn=selected===null||selected==='arkham',manorSpawn=selected==='manor';
-   const spawn=arkhamSpawn?{x:-1083,z:-123.4,yaw:-Math.PI/2}:manorSpawn?{x:-591,z:-535.4,yaw:-Math.PI/2}:islandOne.cityArrival;
+   const spawn=arkhamSpawn?{x:-1099,z:-123.4,yaw:-Math.PI/2}:manorSpawn?{x:-591,z:-535.4,yaw:-Math.PI/2}:islandOne.cityArrival;
    const {x,z}=spawn;
    if(arkhamSpawn||manorSpawn){
      if(arkhamSpawn){if(firstPerson)setCameraMode(false);cam.radius=islandZoom=islandAppliedZoom=12;cam.beta=1.30;}
@@ -2051,9 +2051,9 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
      islandLocation.textContent=arkhamSpawn?'Arkham Island':'Wayne Manor';
    }
    carOnIsland=true;
-   const carX=arkhamSpawn?-1081.5:-617,carZ=arkhamSpawn?-127.0:-549.4;
+   const carX=arkhamSpawn?-1097.8:-617,carZ=arkhamSpawn?-126.13:-549.4;
    vehicle.position.set(islandOne.origin+carX,islandOne.floorHeight(carX,carZ,0),carZ);
-   vehicle.rotation.y=arkhamSpawn?-Math.PI/2:Math.PI;
+   vehicle.rotation.y=arkhamSpawn?0:Math.PI;
  }
  else{
    player.position.set(4.2,0,.35);player.rotation.y=Math.PI;
