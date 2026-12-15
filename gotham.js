@@ -235,14 +235,14 @@ function createGotham(B, scene, origin) {
     const a=ridgePath[i], length=Math.hypot(b[0]-a[0],b[1]-a[1]);
     return {a,b,length,ux:(b[0]-a[0])/length,uz:(b[1]-a[1])/length};
   });
-  function ridgeAt(u,v){
-    if(u<264||u>489||v<290||v>348)return null;
+  function ridgeAt(u,v,range=ridgeWalkHalf+1){
+    if(u<258||u>494||v<269||v>351)return null;
     let nearest=null;
     for(const seg of ridgeSegments){
       const {a,b,length,ux,uz}=seg;
       const t=Math.max(0,Math.min(1,((u-a[0])*ux+(v-a[1])*uz)/length));
       const dist=Math.hypot(u-a[0]-t*length*ux,v-a[1]-t*length*uz);
-      if((!nearest||dist<nearest.dist)&&dist<ridgeWalkHalf+1)
+      if((!nearest||dist<nearest.dist)&&dist<range)
         nearest={dist,y:a[2]+(b[2]-a[2])*t};
     }
     return nearest;
@@ -256,12 +256,44 @@ function createGotham(B, scene, origin) {
   const ridgeTerraces=[[322,275,365,297],[388,275,429,297]];
   const onRidgeTerrace=(u,v)=>ridgeTerraces.some(([a,b,c,d])=>u>a&&u<c&&v>b&&v<d);
   const underpassAt=(u,v)=>u>367.2&&u<382.8&&v>284&&v<340;
+  // Shared physical ground for the Burnside escarpment and its two road embankments.
+  function ridgeGround(u,v,deck=ridgeAt(u,v,24)){
+    if(u<260||u>492||v<266||v>350)return 0;
+    const ease=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
+    const cut=(v>282&&v<341)?ease((Math.abs(u-375)-7.9)/5.6):1;
+    if(!cut)return 0;
+    const shelf=(gap,width,level)=>{
+      if(gap>=width)return 0;
+      const f=Math.max(0,gap/width),t=ease(f);
+      const seam=Math.sin(u*.31+v*.23);
+      const slot=Math.floor(u/7),shape=sampleCliffFace((slot+6)%6,slot%3,u/7-slot,1-f);
+      const steps=.08*Math.sin(f*15.5+seam*.44)+.033*seam+.047*shape;
+      return level*Math.max(0,1-t+steps*Math.sin(Math.PI*f));
+    };
+    let earth=0;
+    if(deck){
+      const width=10.4+2*Math.cos(u*.12)+1.5*Math.sin(u*.29);
+      earth=shelf(deck.dist-6.75,width,Math.max(0,deck.y-.065));
+    }
+    for(const [a,b,c,d] of ridgeTerraces){
+      const gap=Math.hypot(Math.max(0,a+.12-u,u-c+.12),Math.max(0,b+.12-v,v-d+.12));
+      earth=Math.max(earth,shelf(gap,11.4+1.7*Math.sin(u*.33),6.095));
+    }
+    if(v>313&&(!deck||deck.dist>6.8)){
+      // Leave ordinary roads and their sidewalks at street level where the grade ends.
+      const streetSide=ease((streetEdge(u,v)-1.75)/4.2);
+      const shoulder=deck?1-ease((deck.dist-6.8)/3.8):0;
+      earth*=Math.max(streetSide,shoulder);
+    }
+    return earth*cut;
+  }
   const ridgeLevel=(u,v,y)=>{
     if(onRidgeTerrace(u,v)&&y>4.5)return 6.2;
-    const deck=ridgeAt(u,v);
-    if(!deck||deck.dist>ridgeWalkHalf)return null;
-    if(underpassAt(u,v)&&y<2.5)return null;
-    return deck.y+(deck.dist>ridgeDeckHalf?.115:.042);
+    const deck=ridgeAt(u,v,24);
+    if(deck&&deck.dist<=ridgeWalkHalf&&(!underpassAt(u,v)||y>=2.5))
+      return deck.y+(deck.dist>ridgeDeckHalf?.115:.042);
+    const ground=ridgeGround(u,v,deck);
+    return ground>.075?ground:null;
   };
   const districtObstacles=[];
   const roads = [
@@ -6314,7 +6346,43 @@ function createGotham(B, scene, origin) {
     }
   }
 
+  function buildRidgeEscarpment(g){
+    const stone=estateCliffMaterial.clone('Burnside exposed shale and soil');
+    stone.diffuseColor.set(.61,.64,.58);
+    stone.emissiveColor.set(.025,.026,.023);
+    materials.burnsideRock=stone;
+
+    const columns=226,rows=87,positions=[],points=[],indices=[],uvs=[],colors=[];
+    for(let j=0;j<=rows;j++)for(let i=0;i<=columns;i++){
+      const u=260+232*i/columns,v=266+84*j/rows,[x,z]=toWorld(u,v);
+      const height=ridgeGround(u,v);
+      points.push({height,land:inside(u,v,main)});
+      positions.push(x,height-.023,z);
+      // Include height in the UVs to retain texture detail on the steep ledges.
+      uvs.push(u/4.6+height*.17,(v+height*.78)/4.2);
+      const mottling=.5+.25*Math.cos(u*.39+v*.36)+.25*Math.sin(u*.17-v*.54);
+      const soil=Math.max(0,1-height/2.25);
+      const band=.70+.14*mottling+.055*Math.sin(height*5.2+u*.065);
+      colors.push(band*(1-.21*soil),band*(1+.08*soil),band*(1-.30*soil),1);
+      if(i&&j){
+        const d=points.length-1,b=d-1,c=d-columns-1,a=c-1;
+        const quad=[points[a],points[b],points[c],points[d]];
+        if(quad.every(p=>p.land)&&quad.some(p=>p.height>.10)){
+          if((i+j)%2)indices.push(a,c,b,b,c,d);else indices.push(a,d,b,a,c,d);
+        }
+      }
+    }
+    const rock=organicMesh('Burnside continuous mountain, terraces and road shoulders',positions,indices,'burnsideRock',g.root);
+    rock.setVerticesData(B.VertexBuffer.UVKind,uvs);
+    rock.setVerticesData(B.VertexBuffer.ColorKind,colors);
+    const normals=rock.getVerticesData(B.VertexBuffer.NormalKind);
+    let up=0;
+    for(let i=1;i<normals.length;i+=3)up+=normals[i];
+    if(up<0)rock.flipFaces(true);
+  }
+
   function buildRidge(g){
+    buildRidgeEscarpment(g);
     function offset(i,d,y){
       const a=ridgeSegments[Math.max(0,i-1)],b=ridgeSegments[Math.min(i,ridgeSegments.length-1)];
       const nx=-a.uz-b.uz,nz=a.ux+b.ux,div=1+a.ux*b.ux+a.uz*b.uz,[u,v,h]=ridgePath[i];
@@ -6371,7 +6439,7 @@ function createGotham(B, scene, origin) {
         cuts.sort((a,b)=>a-b);
         for(let j=1;j<cuts.length;j++){
           const at=t=>a.map((x,k)=>x+(b[k]-x)*t),q=at(cuts[j-1]),r=at(cuts[j]),m=at((cuts[j]+cuts[j-1])/2);
-          if(underpassAt(m[0],m[2]))continue;
+          if(underpassAt(m[0],m[2])||ridgeGround(m[0],m[2])>m[1]-.27)continue;
           const n=p.length/3;for(const [u,y,v] of [q,r,[r[0],-.04,r[2]],[q[0],-.04,q[2]]]){const [x,z]=toWorld(u,v);p.push(x,y,z);uv.push((u+v)/4,y/3);}
           ix.push(...(side>0?[n,n+1,n+2,n,n+2,n+3]:[n,n+2,n+1,n,n+3,n+2]));
         }
@@ -6397,7 +6465,7 @@ function createGotham(B, scene, origin) {
       box(g,'amber underpass strip lamp',u,5.12,302.0,3.0,.06,.24,'windowWarm');
     }
     for(const [a,b,c,d] of ridgeTerraces){
-      box(g,'Burnside stepped raised terrace retaining block',(a+c)/2,3.035,(b+d)/2,c-a,6.07,d-b,'stone');
+      box(g,'Burnside stone terrace foundation',(a+c)/2,5.98,(b+d)/2,c-a,.22,d-b,'stone');
       box(g,'Burnside terrace cobbles',(a+c)/2,6.159,(b+d)/2,c-a,.088,d-b,'cobbles');
       for(let u=a+1;u<c;u+=2.9){
         const edge=u-a<3||c-u<3;
