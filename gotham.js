@@ -4476,24 +4476,47 @@ function createGotham(B, scene, origin) {
   const estatePlaza=(u,v)=>u>=451&&u<=577&&v>=42&&v<=141;
   // Reuse the six original cliff face profiles and Arkham's layered reconstruction.
   const estateBeds=[[0,24],[.10,23.9],[.17,22.9],[.23,20.1],[.29,17.9],[.37,17.2],[.44,16.6],[.50,13.1],[.57,10.8],[.65,10.1],[.71,8.9],[.77,5.1],[.84,3.2],[.91,1.3],[1,0]];
-  const estateRings=Array.from({length:384},(_,i)=>{
-    const a=i*Math.PI*2/384,dx=Math.cos(a),dz=Math.sin(a);
+  // The archived sculpt depth fields are the primary cliff relief. Keep each
+  // original's three sections distinct, and crossfade just the connecting seams.
+  const estateSlices=448,estateSourceUsage=new Set();
+  function estateSculptProfile(angle,bed,y){
+    const phase=((angle/(Math.PI*2)+1)%1)*18+bed*.39+.21*Math.sin(angle*3+bed*.31);
+    const k=Math.floor(phase),t=phase-k;
+    const section=(slot,s)=>{
+      slot=((slot%18)+18)%18;
+      const model=(slot*5+Math.floor(bed/3)+Math.floor(slot/6))%6;
+      const piece=(slot+Math.floor(slot/3)+bed)%3;
+      estateSourceUsage.add(model+':'+piece);
+      return sampleCliffFace(model,piece,slot%2?s:1-s,y);
+    };
+    const p=section(k,t);
+    if(t<.13){const w=.5+.5*esmooth(t/.13);return section(k-1,1)*(1-w)+p*w;}
+    if(t>.87){const w=.5*esmooth((t-.87)/.13);return p*(1-w)+section(k+1,0)*w;}
+    return p;
+  }
+  const estateRings=Array.from({length:estateSlices},(_,i)=>{
+    const a=i*Math.PI*2/estateSlices,dx=Math.cos(a),dz=Math.sin(a);
     const inner=Math.min(63/Math.max(Math.abs(dx),1e-6),(dz<0?65:34)/Math.max(Math.abs(dz),1e-6));
     const shore=1/Math.hypot(dx/147,dz/118);
-    const outer=Math.max(inner+13,Math.min(shore-19,inner+39+8*Math.sin(a*3+.9)+5*Math.cos(a*5)));
+    const outer=Math.max(inner+13,Math.min(shore-19,inner+42+9*Math.sin(a*3+.9)+6*Math.cos(a*5)));
     const width=outer-inner;
     const beds=estateBeds.map(([q,y],j)=>{
-      const crest=Math.sin(Math.PI*q),rock=cliffProfile(a+.19,j+3,y/24);
-      const joint=a/(Math.PI*2)*32+.31*Math.sin(a*5)+j*.21;
-      const frac=joint-Math.floor(joint),cleft=Math.pow(Math.max(0,1-Math.min(frac,1-frac)/.23),2);
-      return [inner+width*q+crest*(rock*7.1+3.1*Math.sin(a*7+j*.52)+2.4*Math.cos(a*13-j*.31)-2.3*cleft),y+crest*(rock*2.7+1.15*Math.sin(a*5+j*.36)-.85*cleft)];
+      const crest=Math.sin(Math.PI*q),rock=estateSculptProfile(a+.19,j+3,y/24);
+      // Broad connected buttresses carry the upper ledges into the lower rock;
+      // smaller fissures shift with height instead of forming vertical stripes.
+      const joint=a/(Math.PI*2)*26+.53*Math.sin(a*5)+j*.24+.17*Math.cos(a*8+j*.31);
+      const frac=joint-Math.floor(joint),cleft=Math.pow(Math.max(0,1-Math.min(frac,1-frac)/.25),2);
+      const buttress=3.8*Math.sin(a*5+.55)+2.0*Math.cos(a*9-j*.23);
+      const shelf=2.05*Math.sin(a*7+j*.59);
+      return [inner+width*q+crest*(rock*11.5+buttress+shelf-2.25*cleft),
+        y+crest*(rock*3.5+1.05*Math.sin(a*5+j*.36)-.68*cleft)];
     });
     for(let j=1;j<beds.length-1;j++)beds[j][0]=Math.max(beds[j-1][0]+.55,Math.min(outer-(beds.length-1-j)*.55,beds[j][0]));
-    return {inner,outer,beds};
+    return {inner,outer,shore,beds};
   });
   function estateNatural(u,v){
-    const dx=u-514,dz=v-107,r=Math.hypot(dx,dz),phase=((Math.atan2(dz,dx)/(Math.PI*2)+1)%1)*384;
-    const i=Math.floor(phase),t=phase-i,a=estateRings[i],b=estateRings[(i+1)%384];
+    const dx=u-514,dz=v-107,r=Math.hypot(dx,dz),phase=((Math.atan2(dz,dx)/(Math.PI*2)+1)%1)*estateSlices;
+    const i=Math.floor(phase),t=phase-i,a=estateRings[i],b=estateRings[(i+1)%estateSlices];
     const mix=(j,k)=>a.beds[j][k]*(1-t)+b.beds[j][k]*t;
     if(r<=mix(0,0))return estateY;
     for(let j=1;j<estateBeds.length;j++){const outer=mix(j,0);if(r<=outer){const inner=mix(j-1,0),f=ecl((r-inner)/(outer-inner),0,1);return Math.max(0,mix(j-1,1)*(1-f)+mix(j,1)*f);}}
@@ -4528,15 +4551,30 @@ function createGotham(B, scene, origin) {
     return !hqFixtures.some(b=>(air?y:floor)>=b.bottom-.20&&(air?y:floor)<b.top&&u>b.u-r&&u<b.u+b.w+r&&v>b.v-r&&v<b.v+b.d+r);
   }
   const cavePool=(u,v,r=0)=>[95.1,120.9].some(z=>Math.hypot((u-429)/(7.0+r),(v-z)/(5.7+r))<1);
-  function estateGround(u,v){const road=estateRoadAt(u,v),nat=estateNatural(u,v);
-    // Flatten the beach approach, sculpt the stream's collection basins into the foot.
+  const estateRoadBuckets=new Map(),estateRoadCell=12;
+  for(let j=1;j<estatePath.length;j++){
+    const [a,b]=[estatePath[j-1],estatePath[j]];
+    for(let x=Math.floor((Math.min(a[0],b[0])-14)/estateRoadCell);x<=Math.floor((Math.max(a[0],b[0])+14)/estateRoadCell);x++)
+    for(let z=Math.floor((Math.min(a[1],b[1])-14)/estateRoadCell);z<=Math.floor((Math.max(a[1],b[1])+14)/estateRoadCell);z++){
+      const key=x+':'+z;if(!estateRoadBuckets.has(key))estateRoadBuckets.set(key,[]);estateRoadBuckets.get(key).push(j);
+    }
+  }
+  function estateGround(u,v,nat=estateNatural(u,v)){
     if(u<437&&u>400&&Math.abs(v-caveV)<7.5)return 0;
     if(u>=420&&u<437&&cavePool(u,v))return 0;
-    if(u>=caveMouth&&u<=450&&Math.abs(v-caveV)<=7.5)return Math.max(10.4,nat);if(estatePlaza(u,v)&&road.d>roadHalf+3.5)return estateY-.30;
-    const cut=Math.max(-.014,road.y-.62);
-    if(road.d<=roadHalf+3.5)return cut;
-    const t=esmooth((road.d-roadHalf-3.5)/4.5);
-    return Math.max(0,cut*(1-t)+nat*t);}
+    if(u>=caveMouth&&u<=450&&Math.abs(v-caveV)<=7.5)return Math.max(10.4,nat);
+    const segments=estateRoadBuckets.get(Math.floor(u/estateRoadCell)+':'+Math.floor(v/estateRoadCell))||[];
+    let d=Infinity,y=0;
+    for(const j of segments){
+      const a=estatePath[j-1],b=estatePath[j],dx=b[0]-a[0],dz=b[1]-a[1],t=ecl(((u-a[0])*dx+(v-a[1])*dz)/(dx*dx+dz*dz),0,1);
+      const gap=Math.hypot(u-a[0]-t*dx,v-a[1]-t*dz);
+      if(gap<d){d=gap;y=eh[j-1]+(eh[j]-eh[j-1])*t;}
+    }
+    if(estatePlaza(u,v)&&d>roadHalf+3.5)return estateY-.30;
+    if(d>=roadHalf+8)return Math.max(0,nat);
+    const cut=Math.max(-.014,y-.62),t=esmooth((d-roadHalf-3.5)/4.5);
+    return roadHalf+3.5>=d?cut:Math.max(0,cut*(1-t)+nat*t);
+  }
   function caveLayer(u,v,y){
     if(!cavePass(u,v))return false;
     if(u<437)return y<5;
@@ -4588,52 +4626,31 @@ function createGotham(B, scene, origin) {
   surface(estateGroup,'full drivable dry sand shoreline',manor,-.015,'estateSand');
   estateRing('wet tidal beach slope',manor.map(([u,v])=>[u,-.015,v]),manor.map(([u,v])=>[514+(u-514)*1.035,-.55,107+(v-107)*1.035]),'estateWet');
   const estateCliffMaterial=scene.getMaterialByName('Arkham exposed slate beds').clone('Wayne Manor jointed cliff stone');
-  estateCliffMaterial.diffuseColor.set(.60,.585,.64);
+  estateCliffMaterial.diffuseColor.set(.64,.625,.67);
   estateCliffMaterial.specularColor.set(.018,.021,.029);
+  for(const key of ['estateRock','estateRock2']){materials[key].diffuseTexture=estateCliffMaterial.diffuseTexture;materials[key].bumpTexture=estateCliffMaterial.bumpTexture;materials[key].specularColor.set(.018,.021,.029);}
   // Build the cliff surface along its real sculpt-derived bed boundaries,
   // rather than projecting it through a coarse rectangular heightfield.
-  const estateRoadBuckets=new Map(),estateRoadCell=12;
-  for(let j=1;j<estatePath.length;j++){
-    const [a,b]=[estatePath[j-1],estatePath[j]];
-    for(let x=Math.floor((Math.min(a[0],b[0])-14)/estateRoadCell);x<=Math.floor((Math.max(a[0],b[0])+14)/estateRoadCell);x++)
-    for(let z=Math.floor((Math.min(a[1],b[1])-14)/estateRoadCell);z<=Math.floor((Math.max(a[1],b[1])+14)/estateRoadCell);z++){
-      const key=x+':'+z;if(!estateRoadBuckets.has(key))estateRoadBuckets.set(key,[]);estateRoadBuckets.get(key).push(j);
-    }
-  }
-  function estateCliffHeight(u,v,nat){
-    if(u<437&&u>400&&Math.abs(v-caveV)<7.5)return 0;
-    if(u>=420&&u<437&&cavePool(u,v))return 0;
-    if(u>=caveMouth&&u<=450&&Math.abs(v-caveV)<=7.5)return Math.max(10.4,nat);
-    const segments=estateRoadBuckets.get(Math.floor(u/estateRoadCell)+':'+Math.floor(v/estateRoadCell))||[];
-    let d=Infinity,y=0;
-    for(const j of segments){
-      const a=estatePath[j-1],b=estatePath[j],dx=b[0]-a[0],dz=b[1]-a[1],t=ecl(((u-a[0])*dx+(v-a[1])*dz)/(dx*dx+dz*dz),0,1);
-      const gap=Math.hypot(u-a[0]-t*dx,v-a[1]-t*dz);
-      if(gap<d){d=gap;y=eh[j-1]+(eh[j]-eh[j-1])*t;}
-    }
-    if(estatePlaza(u,v)&&d>roadHalf+3.5)return estateY-.30;
-    if(d>=roadHalf+8)return nat;
-    const cut=Math.max(-.014,y-.62),t=esmooth((d-roadHalf-3.5)/4.5);
-    return Math.max(-.014,cut*(1-t)+nat*t);
-  }
-  const estateBands=[[0,2],[2,4],[4,6],[6,8],[8,10],[10,12],[12,14]],estateTones=[.98,.80,1.04,.83,.96,.75,.89];
-  function estateCliffMesh(name,first,last,band,cap=false){
+  const estateBands=[[0,2],[2,4],[4,6],[6,8],[8,10],[10,12],[12,14]],estateTones=[.98,.85,.99,.84,.95,.81,.88];
+  function estateCliffMesh(name,first,last,band,cap=false,roadApron=false){
     const positions=[],indices=[],normals=[],uvs=[],colors=[],survey=[];
-    const subdivisions=3,rows=cap?41:(last-first)*subdivisions+1,slices=estateRings.length;
+    const subdivisions=3,rows=cap?57:roadApron?21:(last-first)*subdivisions+1,slices=estateRings.length;
     for(let i=0;i<=slices;i++){
       const ring=estateRings[i%slices],angle=i*Math.PI*2/slices,dx=Math.cos(angle),dz=Math.sin(angle);
       for(let n=0;n<rows;n++){
         let radius,rawY,bed;
         if(cap){radius=ring.inner*(.001+.999*n/(rows-1));rawY=estateY;bed=0;}
+        else if(roadApron){radius=ring.outer+(ring.shore-1.5-ring.outer)*n/(rows-1);rawY=0;bed=14+n/(rows-1);}
         else{bed=first+n/subdivisions;const j=Math.floor(bed),t=bed-j,a=ring.beds[j],b=ring.beds[Math.min(j+1,estateBeds.length-1)];radius=a[0]+(b[0]-a[0])*t;rawY=a[1]+(b[1]-a[1])*t;}
-        const u=514+dx*radius,v=107+dz*radius,y=estateCliffHeight(u,v,Math.max(0,rawY))-.035,[x,z]=toWorld(u,v);
+        const u=514+dx*radius,v=107+dz*radius,y=estateGround(u,v,Math.max(0,rawY))-.035,[x,z]=toWorld(u,v);
         positions.push(x,y,z);survey.push([u,v,y]);
         uvs.push(cap?u/6:i*.32,cap?v/6:(rawY+bed*1.9+.34*Math.sin(angle*4))/5.0);
-        const tint=cap?.94:estateTones[band]*(.94+.07*Math.cos(angle*17+bed*.28)+.09*cliffProfile(angle+.19,Math.floor(bed)+3,Math.max(0,rawY)/24));
+        const tint=cap?.94:roadApron?.84:estateTones[band]*(.96+.045*Math.cos(angle*17+bed*.28)+.12*estateSculptProfile(angle+.19,Math.floor(bed)+3,Math.max(0,rawY)/24));
         colors.push(tint*.98,tint*.975,tint,1);
         if(i&&n){
           const c=positions.length/3-1,a=c-rows-1,b=c-1,d=c-rows;
           const portal=[a,b,c,d].map(k=>survey[k]);
+          if(roadApron&&portal.every(p=>p[2]<.02))continue;
           // Preserve the existing carved tunnel entrance, leaving its arch and
           // lintel to bridge the opening rather than spanning it with rock.
           if(Math.min(...portal.map(p=>p[0]))<437&&Math.max(...portal.map(p=>p[0]))>=437&&Math.min(...portal.map(p=>p[1]))<115.5&&Math.max(...portal.map(p=>p[1]))>100.5)continue;
@@ -4651,7 +4668,7 @@ function createGotham(B, scene, origin) {
     }
     const m=new B.Mesh(name,scene),data=new B.VertexData();
     Object.assign(data,{positions,indices,normals,uvs,colors});data.applyToMesh(m);
-    if(!cap&&band%2===1){
+    if(!cap&&!roadApron&&band%2===1){
       m.convertToFlatShadedMesh();
       const flat=m.getVerticesData(B.VertexBuffer.NormalKind);
       for(let j=0;j<indices.length;j++){
@@ -4664,6 +4681,7 @@ function createGotham(B, scene, origin) {
   }
   estateBands.forEach(([a,b],i)=>estateCliffMesh('Wayne Manor connected cliff bed '+(i+1),a,b,i));
   estateCliffMesh('Wayne Manor continuous summit and graded road cuts',0,0,0,true);
+  estateCliffMesh('Wayne Manor connected lower road embankment',14,14,7,false,true);
   function estateBorder(j,off,dy=0){
     const p=estatePath[j];
     if(j===0||j===estatePath.length-1)return [p[0]+off,eh[j]+dy,p[1]];
