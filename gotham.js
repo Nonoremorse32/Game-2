@@ -4497,18 +4497,24 @@ function createGotham(B, scene, origin) {
     if(t>.87){const w=.5*esmooth((t-.87)/.13);return p*(1-w)+section(k+1,0)*w;}
     return p;
   }
+  // Fine relief is sampled from the original six GLB depth profiles at two
+  // different scales. Preserve the main strata, but let their exposed surfaces
+  // inherit the irregular recesses and raised lips of the actual source pieces.
+  function manorCliffRelief(angle,level,height){
+    const b=Math.floor(level),t=esmooth(level-b);
+    const a=estateSculptProfile(angle,b+3,height),z=estateSculptProfile(angle,b+4,height);
+    return a+(z-a)*t;
+  }
   const estateRings=Array.from({length:estateSlices},(_,i)=>{
     const a=i*Math.PI*2/estateSlices,dx=Math.cos(a),dz=Math.sin(a);
-    // The entire courtyard remains supported; a mildly irregular summit
-    // rim extends outside its rectangular architectural footprint.
     const inner=Math.min((64.7+1.15*Math.cos(a*7))/Math.max(Math.abs(dx),1e-6),
       ((dz<0?66.6:35.8)+.9*Math.sin(a*5))/Math.max(Math.abs(dz),1e-6));
     const shore=1/Math.hypot(dx/147,dz/118);
-    const outer=Math.max(inner+14,Math.min(shore-20,inner+46+9*Math.sin(a*3+.9)+5*Math.cos(a*5)));
+    // Asymmetrical toes, scaled from the relief of the original sculpt sections.
+    const toeShape=manorCliffRelief(a+.19,12,.18);
+    const outer=Math.max(inner+14,Math.min(shore-20,inner+46+9*Math.sin(a*3+.9)+5*Math.cos(a*5)+3.8*toeShape));
     const width=outer-inner;
     const triangular=x=>4*Math.abs(x-Math.floor(x+.5))-1;
-    // Use the same faults, staggered joints and buttress formation as Arkham,
-    // scaled to the larger mountain rather than evenly spaced sine ridges.
     const longFault=.090*Math.sin(5*a-.5)+.039*Math.cos(13*a+1.2);
     const joint=a/(Math.PI*2)*39+.34*Math.sin(a*6+.9);
     const seam=joint-Math.floor(joint);
@@ -4516,16 +4522,19 @@ function createGotham(B, scene, origin) {
     const shoreRibs=triangular(joint)*1.25+triangular(joint*.512+.34)*1.31;
     const pointyCove=Math.cos(a*3+.9);
     const beds=estateBeds.map(([q,y],j)=>{
-      const crest=Math.sin(Math.PI*q);
-      const rock=estateSculptProfile(a+.19,j+3,y/24);
+      const crest=Math.sin(Math.PI*q),rock=estateSculptProfile(a+.19,j+3,y/24);
+      // Differential erosion across the original rock faces: offsets vary
+      // with both height and angle, not independent repeated primitive rocks.
+      const upper=manorCliffRelief(a+.19,j+.34,ecl(y/24+.09,0,1));
+      const lower=manorCliffRelief(a+.19,j+.34,ecl(y/24-.09,0,1));
+      const lip=upper-lower;
       const split=triangular(joint+j*.173+.15*Math.cos(a*7-j*.19));
       const terrace=longFault+.062*Math.cos(a*8+j*.92)+.043*split;
       const toe=Math.exp(-((q-.77)**2)/.019)*shoreRibs;
-      const radius=inner+width*(q+crest*terrace)+crest*(rock*7.8+split*1.85-(2.2+.8*Math.cos(j*.65))*cleft+toe*1.55);
-      const height=y+crest*(1.75*pointyCove+1.3*Math.sin(a*4-j*.29)+1.0*split-1.15*cleft+1.35*rock);
+      const radius=inner+width*(q+crest*terrace)+crest*(rock*8.8+split*1.75-(2.2+.8*Math.cos(j*.65))*cleft+toe*1.45+lip*3.1);
+      const height=y+crest*(1.55*pointyCove+1.15*Math.sin(a*4-j*.29)+.85*split-.94*cleft+1.65*rock+lip*.78);
       return [radius,height];
     });
-    // Keep the radial topology monotone; no folded or crossing cliff beds.
     for(let j=1;j<beds.length-1;j++)beds[j][0]=Math.max(beds[j-1][0]+.48,Math.min(outer-(beds.length-1-j)*.48,beds[j][0]));
     return {inner,outer,shore,beds};
   });
@@ -4540,11 +4549,13 @@ function createGotham(B, scene, origin) {
     // short offset seams and sloping crests fade to zero at summit and foot.
     const envelope=esmooth(fraction/.12)*esmooth((1-fraction)/.15);
     const ribs=.22*Math.sin(u*.53+v*.29+fraction*4)+.16*Math.sin(u*.93-v*.47)+.09*Math.cos(u*1.4+v*.85);
-    const faults=estateSculptProfile(angle+.19,Math.floor(fraction*13)+3,1-fraction);
+    const level=fraction*(estateBeds.length-1);
+    const faults=manorCliffRelief(angle+.19,level,1-fraction);
+    const grain=manorCliffRelief(angle+.19+.015*Math.sin(level*1.3),level+.42,ecl(1-fraction+.055,0,1))-faults;
     for(let j=1;j<estateBeds.length;j++){
       const outer=mix(j,0);
       if(r<=outer){const inner=mix(j-1,0),f=ecl((r-inner)/(outer-inner),0,1);
-        return Math.max(0,mix(j-1,1)*(1-f)+mix(j,1)*f+envelope*(ribs+.52*faults));}
+        return Math.max(0,mix(j-1,1)*(1-f)+mix(j,1)*f+envelope*(ribs+.90*faults+.52*grain));}
     }
     return 0;
   }
@@ -4601,14 +4612,15 @@ function createGotham(B, scene, origin) {
     const cut=Math.max(-.014,y-.62);
     if(d<=roadHalf+1.45)return cut;
     const angle=Math.atan2(v-107,u-514),height=ecl((Math.max(nat,cut))/24,0,1);
-    const face=estateSculptProfile(angle+.19,Math.floor(height*14)+3,height);
+    const face=manorCliffRelief(angle+.19,(1-height)*14,height);
     const elevated=cut>nat;
     // Wide talus toes below the elevated switchbacks; narrower cliff cuts
     // where the road is carved into rock. Both fade to the untouched terrain.
     const reach=elevated?11.6+1.8*Math.sin(u*.18+v*.12):8.1+1.7*Math.cos(u*.23-v*.17);
     const f=ecl((d-roadHalf-1.45)/reach,0,1),t=esmooth(f);
     const ledge=4*Math.abs((f*2.5+.15*Math.sin(u*.24+v*.22))-Math.floor(f*2.5+.15*Math.sin(u*.24+v*.22)+.5))-1;
-    const relief=Math.sin(Math.PI*f)*(.6*ledge+.85*face+.30*Math.sin(u*.7+v*.42));
+    const cutDetail=manorCliffRelief(angle+.19+f*.06,(1-height)*14+f*1.3,ecl(height-f*.14,0,1));
+    const relief=Math.sin(Math.PI*f)*(.42*ledge+1.35*face+.70*(cutDetail-face)+.18*Math.sin(u*.7+v*.42));
     return Math.max(0,cut*(1-t)+nat*t+relief);
   }
   function caveLayer(u,v,y){
@@ -4681,7 +4693,7 @@ function createGotham(B, scene, origin) {
   // cliff ledges. Each sector is a continuous mesh with hard geological
   // changes in normal at bed boundaries. Keep the proven opaque material.
   const estateTerrainRoot=node('Wayne Manor exterior solid terrain',estateGroup.root);
-  const manorRenderSlices=512,manorCapRows=44,manorBedSteps=3,manorApronRows=24;
+  const manorRenderSlices=576,manorCapRows=44,manorBedSteps=4,manorApronRows=32;
   const manorTerrainRings=Array.from({length:manorRenderSlices+1},(_,i)=>{
     const phase=i/manorRenderSlices*estateSlices,j=Math.floor(phase)%estateSlices,t=phase-Math.floor(phase);
     const a=estateRings[j],b=estateRings[(j+1)%estateSlices],angle=(i%manorRenderSlices)*Math.PI*2/manorRenderSlices;
@@ -4700,20 +4712,20 @@ function createGotham(B, scene, origin) {
   function manorTerrainBand(kind,first,last,sector,begin,end){
     const rows=kind==='cap'?manorCapRows+1:kind==='apron'?manorApronRows+1:(last-first)*manorBedSteps+1;
     const positions=[],indices=[],uvs=[],colors=[],normals=[],points=[];
-    const toneBands=[.90,.77,.99,.82,.95,.74,.91,.82];
+    const toneBands=[.94,.84,.97,.86,.93,.81,.92,.86];
     for(let i=begin;i<=end;i++){
       const r=manorTerrainRings[i];
       for(let n=0;n<rows;n++){
         const p=manorTerrainPoint(r,kind,n,first);points.push(p);positions.push(p.x,p.y,p.z);
         uvs.push(kind==='cap'?p.u/5.5:i*.19,kind==='cap'?p.v/5.5:(p.y+p.bed*1.8+.3*Math.sin(r.angle*4))/4.6);
-        const wet=.78+.22*esmooth(p.y/3.8),source=estateSculptProfile(r.angle+.19,Math.floor(p.bed)+3,ecl(p.rawY/24,0,1));
+        const wet=.80+.20*esmooth(p.y/3.8),source=manorCliffRelief(r.angle+.19,p.bed,ecl(p.rawY/24,0,1));
         const layer=kind==='bed'?toneBands[Math.floor(first/2)%toneBands.length]:.91;
-        const tone=ecl(layer*(.95+.075*Math.cos(r.angle*17+p.bed*.28)+.11*source)*wet,.57,1.08);
+        const tone=ecl(layer*(.97+.045*Math.cos(r.angle*17+p.bed*.28)+.23*source)*wet,.59,1.08);
         colors.push(tone*.965,tone*.985,tone,1);
         if(i>begin&&n){
           const d=points.length-1,a=d-rows-1,b=d-1,c=d-rows;
           const p4=[points[a],points[b],points[c],points[d]];
-          if(kind==='apron'&&p4.every(q=>q.y<.008))continue;
+          if(kind==='apron'&&p4.every(q=>q.y<-.037)&&n>2)continue;
           // The cave roof is sealed above the existing entrance arch, but
           // the face itself must not cover the drivable opening.
           if(Math.min(...p4.map(q=>q.u))<437&&Math.max(...p4.map(q=>q.u))>=437&&Math.min(...p4.map(q=>q.v))<115.5&&Math.max(...p4.map(q=>q.v))>100.5)continue;
@@ -4750,7 +4762,7 @@ function createGotham(B, scene, origin) {
         const mid=points[ids[1]],nearby=estateRoadBuckets.get(Math.floor(mid.u/estateRoadCell)+':'+Math.floor(mid.v/estateRoadCell))||[];
         let distance=Infinity;for(const j of nearby){const a=estatePath[j-1],b=estatePath[j],dx=b[0]-a[0],dz=b[1]-a[1],t=ecl(((mid.u-a[0])*dx+(mid.v-a[1])*dz)/(dx*dx+dz*dz),0,1);distance=Math.min(distance,Math.hypot(mid.u-a[0]-t*dx,mid.v-a[1]-t*dz));}
         const natural=esmooth((distance-roadHalf-1.5)/5);
-        const faceting=(.34+.39*esmooth((.75-Math.abs(y))/.60))*natural;
+        const faceting=(.22+.40*esmooth((.78-Math.abs(y))/.60))*natural;
         for(const k of ids){const p=k*3,nx=x*faceting+normals[p]*(1-faceting),ny=y*faceting+normals[p+1]*(1-faceting),nz=z*faceting+normals[p+2]*(1-faceting),len=Math.hypot(nx,ny,nz)||1;
           ix.push(pp.length/3);pp.push(...positions.slice(p,p+3));nn.push(nx/len,ny/len,nz/len);uv.push(...uvs.slice(k*2,k*2+2));cc.push(...colors.slice(k*4,k*4+4));}
       }
@@ -4759,7 +4771,7 @@ function createGotham(B, scene, origin) {
     data.applyToMesh(m);m.parent=estateTerrainRoot;m.material=estateCliffMaterial;m.isPickable=false;
     m.isVisible=true;m.visibility=1;m.hasVertexAlpha=false;m.setEnabled(true);m.refreshBoundingInfo();
   }
-  const manorSectorSize=128;
+  const manorSectorSize=96;
   for(let i=0;i<manorRenderSlices;i+=manorSectorSize){
     const end=Math.min(manorRenderSlices,i+manorSectorSize),sector=i/manorSectorSize;
     manorTerrainBand('cap',0,0,sector,i,end);
