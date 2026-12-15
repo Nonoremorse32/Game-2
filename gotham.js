@@ -272,7 +272,7 @@ function createGotham(B, scene, origin) {
     };
     let earth=0;
     if(deck){
-      const width=10.4+2*Math.cos(u*.12)+1.5*Math.sin(u*.29);
+      const width=14+2.1*Math.cos(u*.12)+1.4*Math.sin(u*.29);
       earth=shelf(deck.dist-6.75,width,Math.max(0,deck.y-.065));
     }
     for(const [a,b,c,d] of ridgeTerraces){
@@ -6347,9 +6347,13 @@ function createGotham(B, scene, origin) {
   }
 
   function buildRidgeEscarpment(g){
-    const stone=estateCliffMaterial.clone('Burnside exposed shale and soil');
+    const stone=new B.StandardMaterial('Burnside exposed shale and soil',scene);
+    stone.diffuseTexture=estateCliffMaterial.diffuseTexture;
+    stone.bumpTexture=estateCliffMaterial.bumpTexture;
     stone.diffuseColor.set(.61,.64,.58);
     stone.emissiveColor.set(.025,.026,.023);
+    stone.specularColor.set(.02,.023,.02);
+    stone.backFaceCulling=false;stone.twoSidedLighting=true;
     materials.burnsideRock=stone;
 
     const columns=226,rows=87,positions=[],points=[],indices=[],uvs=[],colors=[];
