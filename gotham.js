@@ -4474,7 +4474,31 @@ function createGotham(B, scene, origin) {
   function estateRoadAt(u,v){let best={d:Infinity,y:0};for(let j=1;j<estatePath.length;j++){const a=estatePath[j-1],b=estatePath[j],dx=b[0]-a[0],dz=b[1]-a[1],t=ecl(((u-a[0])*dx+(v-a[1])*dz)/(dx*dx+dz*dz),0,1),d=Math.hypot(u-a[0]-t*dx,v-a[1]-t*dz);if(d<best.d)best={d,y:eh[j-1]+(eh[j]-eh[j-1])*t};}return best;}
   const estateIsHere=(u,v)=>inside(u,v,manor);
   const estatePlaza=(u,v)=>u>=451&&u<=577&&v>=42&&v<=141;
-  function estateNatural(u,v){const dx=Math.max(451-u,0,u-577),dz=Math.max(42-v,0,v-141),d=Math.hypot(dx/27,dz/22);if(d>=1)return 0;const coast=Math.hypot((u-514)/147,(v-107)/118);return Math.max(0,estateY*(1-esmooth(d))+(Math.sin(u*.29+v*.15)*Math.cos(v*.31-u*.14)*2.0+1.15*Math.sin(u*.76+v*.39)*Math.sin(v*.54-u*.31))*Math.sin(Math.PI*d))*(1-esmooth((coast-.73)/.12));}
+  // Reuse the six original cliff face profiles and Arkham's layered reconstruction.
+  const estateBeds=[[0,24],[.10,23.9],[.17,22.9],[.23,20.1],[.29,17.9],[.37,17.2],[.44,16.6],[.50,13.1],[.57,10.8],[.65,10.1],[.71,8.9],[.77,5.1],[.84,3.2],[.91,1.3],[1,0]];
+  const estateRings=Array.from({length:384},(_,i)=>{
+    const a=i*Math.PI*2/384,dx=Math.cos(a),dz=Math.sin(a);
+    const inner=Math.min(63/Math.max(Math.abs(dx),1e-6),(dz<0?65:34)/Math.max(Math.abs(dz),1e-6));
+    const shore=1/Math.hypot(dx/147,dz/118);
+    const outer=Math.max(inner+13,Math.min(shore-19,inner+35+8*Math.sin(a*3+.9)+5*Math.cos(a*5)));
+    const width=outer-inner;
+    const beds=estateBeds.map(([q,y],j)=>{
+      const crest=Math.sin(Math.PI*q),rock=cliffProfile(a+.19,j+3,y/24);
+      const joint=a/(Math.PI*2)*32+.31*Math.sin(a*5)+j*.21;
+      const frac=joint-Math.floor(joint),cleft=Math.pow(Math.max(0,1-Math.min(frac,1-frac)/.23),2);
+      return [inner+width*q+crest*(rock*7.1+3.1*Math.sin(a*7+j*.52)+2.4*Math.cos(a*13-j*.31)-2.3*cleft),y+crest*(rock*2.7+1.15*Math.sin(a*5+j*.36)-.85*cleft)];
+    });
+    for(let j=1;j<beds.length-1;j++)beds[j][0]=Math.max(beds[j-1][0]+.55,Math.min(outer-(beds.length-1-j)*.55,beds[j][0]));
+    return {inner,outer,beds};
+  });
+  function estateNatural(u,v){
+    const dx=u-514,dz=v-107,r=Math.hypot(dx,dz),phase=((Math.atan2(dz,dx)/(Math.PI*2)+1)%1)*384;
+    const i=Math.floor(phase),t=phase-i,a=estateRings[i],b=estateRings[(i+1)%384];
+    const mix=(j,k)=>a.beds[j][k]*(1-t)+b.beds[j][k]*t;
+    if(r<=mix(0,0))return estateY;
+    for(let j=1;j<estateBeds.length;j++){const outer=mix(j,0);if(r<=outer){const inner=mix(j-1,0),f=ecl((r-inner)/(outer-inner),0,1);return Math.max(0,mix(j-1,1)*(1-f)+mix(j,1)*f);}}
+    return 0;
+  }
   // Front-facing right side of manor (world +X, decreasing city U).
   const caveV=108,caveMouth=437,caveEnd=474,caveHalf=6.45,caveFloor=.045;
   const hqEnd=577,hqHalf=25,hqDeck=4.15,hqFixtures=[];
@@ -4563,11 +4587,25 @@ function createGotham(B, scene, origin) {
   function estateRing(name,inner,outer,key){const p=[],ix=[];for(let j=0;j<inner.length;j++)p.push(inner[j],outer[j]);for(let j=0;j<inner.length;j++){const k=(j+1)%inner.length;ix.push(j*2,k*2,j*2+1,j*2+1,k*2,k*2+1);}return estateMesh(name,p,ix,key);}
   surface(estateGroup,'full drivable dry sand shoreline',manor,-.015,'estateSand');
   estateRing('wet tidal beach slope',manor.map(([u,v])=>[u,-.015,v]),manor.map(([u,v])=>[514+(u-514)*1.035,-.55,107+(v-107)*1.035]),'estateWet');
-  const tp=[],nu=98,nv=80,rockIndices=[[],[]];
-  for(let j=0;j<nv;j++)for(let k=0;k<nu;k++){const u=392+k*2.5,v=8+j*2.5;tp.push([u,estateGround(u,v),v]);}
-  for(let j=0;j<nv-1;j++)for(let k=0;k<nu-1;k++){const a=j*nu+k,b=a+1,c=a+nu,d=c+1;if(tp[b][0]===caveMouth&&tp[a][2]>=100.5&&tp[c][2]<=115.5)continue; // OPEN portal, no heightfield face across its mouth
-    if([a,b,c,d].some(n=>!estateIsHere(tp[n][0],tp[n][2]))||Math.max(...[a,b,c,d].map(n=>tp[n][1]))<.075)continue;rockIndices[(Math.floor(k/3)+Math.floor(j/4))%5===0?1:0].push(a,c,b,b,c,d);}
-  estateMesh('continuous faceted sculpted mountain',tp,rockIndices[0],'estateRock',true);estateMesh('alternate mountain strata',tp,rockIndices[1],'estateRock2',true);
+  const tp=[],nu=234,nv=190,rockIndices=[];
+  const estateMeshStep=1.25;
+  for(let j=0;j<nv;j++)for(let k=0;k<nu;k++){const u=368+k*estateMeshStep,v=-11+j*estateMeshStep;tp.push([u,estateGround(u,v),v]);}
+  for(let j=0;j<nv-1;j++)for(let k=0;k<nu-1;k++){
+    const a=j*nu+k,b=a+1,c=a+nu,d=c+1;
+    if(tp[a][0]<caveMouth&&tp[b][0]>=caveMouth&&tp[a][2]<115.5&&tp[c][2]>100.5)continue;
+    if([a,b,c,d].some(n=>!estateIsHere(tp[n][0],tp[n][2]))||Math.max(...[a,b,c,d].map(n=>tp[n][1]))<.075)continue;
+    rockIndices.push(a,c,b,b,c,d);
+  }
+  const mountain=estateMesh('Wayne Manor joined sculpted cliff mountain',tp,rockIndices,'estateRock',false);
+  const estateMountainTint=[],estateMountainPositions=mountain.getVerticesData(B.VertexBuffer.PositionKind);
+  for(let i=0;i<estateMountainPositions.length;i+=3){
+    const y=estateMountainPositions[i+1],x=estateMountainPositions[i],z=estateMountainPositions[i+2];
+    const band=.88+.10*Math.sin(y*1.8+x*.075+z*.046)+.06*Math.cos(x*.38-z*.25);
+    estateMountainTint.push(band*.99,band*.98,band,1);
+  }
+  mountain.setVerticesData(B.VertexBuffer.ColorKind,estateMountainTint);
+  materials.estateRock.diffuseColor.set(.57,.55,.59);
+  materials.estateRock.specularColor.set(.025,.025,.03);
   function estateBorder(j,off,dy=0){
     const p=estatePath[j];
     if(j===0||j===estatePath.length-1)return [p[0]+off,eh[j]+dy,p[1]];
