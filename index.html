@@ -1586,10 +1586,11 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
 })();
 </script><script>
 
-/* Batmobile .263: sculpt refinement, free orbit and persistent inter-island driving. */
+/* Batmobile body, rolling chassis and persistent inter-island driving. */
 (function(){
  const size=.89,halfX=2.5*size,halfZ=1.14*size;
- const vehicle=new B.TransformNode('Test Island Batmobile',s);
+ const vehicle=new B.TransformNode('Batmobile',s);
+ const wheelRadius=.515;
  vehicle.position.set(4.6,.018,-3.7);vehicle.scaling.setAll(size);
  let ready=false,driving=false,speed=0,steering=0,spin=0,held=false,oldCamera=null,carOnIsland=false,transferCooldown=0;
  const wheels=[],clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
@@ -1622,11 +1623,12 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
      const x=source[k],y=source[k+1],z=source[k+2],az=Math.abs(z);
      const hood=smooth(.66,1.02,-x)*smooth(.90,1.12,y)*(1-smooth(1.30,1.48,y))*(1-smooth(.62,.92,az));
      const fin=smooth(.84,1.26,x)*smooth(1.47,1.93,y)*smooth(.32,.70,az);
-     source[k+1]+=hood*.035+fin*.065;
-     source[k+2]+=Math.sign(z)*fin*.024;
+     const shoulder=smooth(.63,.91,az)*smooth(.98,1.11,y)*(1-smooth(1.28,1.45,y));
+     source[k+1]+=hood*.035+fin*.049+shoulder*.016;
+     source[k+2]+=Math.sign(z)*(fin*.018+shoulder*.017);
    }
-   const mats=[paint('uniform satin graphite body','#292b32',.19),paint('matching satin graphite armor','#292b32',.19),
-     paint('rubber tires','#16181b',.025),paint('dark machined alloy','#343840',.24),
+   const mats=[paint('satin graphite body','#30353f',.29),paint('graphite armor shoulders','#363d49',.32),
+     paint('rubber tires','#151719',.035),paint('dark machined alloy','#46505b',.34),
      paint('brushed steel bat insignia','#858991',.27),paint('smoked teal window glass','#163a49',.33),
      paint('recessed cyan optical elements','#39cde1',.08),paint('dark ventilation recesses','#202229',.055)];
    mats[5].alpha=.80;mats[5].transparencyMode=B.Material.MATERIAL_ALPHABLEND;
@@ -1638,7 +1640,7 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    for(const x of [-1.2,1.445])for(const side of [-1,1]){
      const pivot=new B.TransformNode('Batmobile steering knuckle',s);pivot.parent=vehicle;pivot.position.set(x,.515,side*.91);
      const roll=new B.TransformNode('Batmobile rolling axle',s);roll.parent=pivot;
-     wheels.push({x,y:.515,z:side*.91,side,pivot,roll,front:x<0,count:0});
+     wheels.push({x,y:wheelRadius,z:side*.91,side,pivot,roll,front:x<0});
    }
    function addFace(group,mat,ids){
      const key=group+':'+mat;let q=buckets.get(key);
@@ -1646,8 +1648,8 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
      for(const id of ids){
        let j=q.map.get(id);
        if(j===undefined){
-         j=q.p.length/3;q.map.set(id,j);const i=id*3,w=group>=0?wheels[group]:null;
-         q.p.push(source[i]-(w?.x||0),source[i+1]-(w?.y||0),-source[i+2]-(w?.z||0));
+         j=q.p.length/3;q.map.set(id,j);const i=id*3;
+         q.p.push(source[i],source[i+1],-source[i+2]);
          q.n.push(normals[i],normals[i+1],-normals[i+2]);
        }
        q.ix.push(j);
@@ -1736,31 +1738,20 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
      for(let i=0;i<ids.length;i+=3){
        const tri=[ids[i],ids[i+2],ids[i+1]],x=tri.reduce((a,k)=>a+source[k*3]/3,0),
          y=tri.reduce((a,k)=>a+source[k*3+1]/3,0),z=-tri.reduce((a,k)=>a+source[k*3+2]/3,0);
-       let group=-1,m=mat;
-       for(let k=0;k<wheels.length;k++){
-         const w=wheels[k],r=Math.hypot(x-w.x,y-w.y);
-         if(Math.sign(z)!==w.side||Math.abs(z)<.61||r>(mat===2?.565:.50))continue;
-         if(y>1.025||mat===5)continue;
-         group=k;w.count++;
-         // Tire tread stays black; the hub retains its inset sculpt and dark alloy.
-         m=r>.385||Math.abs(z)<.84?2:3;
-         break;
-       }
-       if(group<0){
-         // Every opaque body triangle receives the SAME finish; no remnant of the old region masks.
-         // Ignore the old painted glass mask completely; only the traced apertures are glass.
-         if(traceGlass(tri))continue;
-         m=0;
-         staticFaces.push(tri.map(k=>[source[k*3],source[k*3+1],-source[k*3+2]]));
-       }
-       addFace(group,m,tri);
+       // Remove the separated tire and hub fragments before installing complete wheels.
+       const wheelFace=wheels.some(w=>Math.sign(z)===w.side&&Math.abs(z)>.605&&y<1.035&&
+         Math.hypot(x-w.x,y-w.y)<(mat===2?.59:.515)&&mat!==5);
+       if(wheelFace)continue;
+       if(traceGlass(tri))continue;
+       const armor=y>1.12&&Math.abs(z)>.48&&mat===1;
+       staticFaces.push(tri.map(k=>[source[k*3],source[k*3+1],-source[k*3+2]]));
+       addFace(-1,armor?1:0,tri);
      }
    }
-   console.info('Batmobile .263 traced glass surface areas',windowStats);
    for(const q of buckets.values()){
-     const mesh=new B.Mesh(q.group<0?'Batmobile sculpt body panel':'Batmobile original rotating wheel surface',s);
+     const mesh=new B.Mesh('Batmobile sculpt body panel',s);
      const data=new B.VertexData();Object.assign(data,{positions:q.p,normals:q.n,indices:q.ix});data.applyToMesh(mesh);
-     mesh.parent=q.group<0?vehicle:wheels[q.group].roll;mesh.material=mats[q.mat];mesh.isPickable=true;
+     mesh.parent=vehicle;mesh.material=mats[q.mat];mesh.isPickable=true;
      if(q.mat===6)glow.addIncludedOnlyMesh(mesh);
    }
    // Clean vector artwork is projected onto the ACTUAL body triangles. Each decal triangle
@@ -1847,15 +1838,45 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    }
    tally.push(decal('Rear turbine cyan optical trim',rearSegments,1,mats[6],'rear'));
    console.info('Batmobile surface-conforming paint triangles',tally);
-   // Continuous optical rings fixed to each wheel hub, never floating outside the tire.
+   // Revolve a closed radial profile about the rolling axle. Every section has 64 vertices.
+   const profile=[
+     [.307,-.167],[.342,-.187],[.448,-.189],[.490,-.155],[wheelRadius,-.111],
+     [wheelRadius,.111],[.490,.155],[.448,.189],[.342,.187],[.307,.167]
+   ];
+   const tireVertices=new B.VertexData(), positions=[],indices=[],tireNormals=[];
+   const segments=64;
+   for(const [radius,z] of profile)for(let i=0;i<segments;i++){
+     const angle=i*Math.PI*2/segments;
+     positions.push(Math.cos(angle)*radius,Math.sin(angle)*radius,z);
+   }
+   for(let ring=0;ring<profile.length;ring++)for(let i=0;i<segments;i++){
+     const next=(ring+1)%profile.length, j=(i+1)%segments;
+     const a=ring*segments+i,b=ring*segments+j,c=next*segments+i,d=next*segments+j;
+     indices.push(a,c,b,b,c,d);
+   }
+   B.VertexData.ComputeNormals(positions,indices,tireNormals);
+   Object.assign(tireVertices,{positions,indices,normals:tireNormals});
+   const radial=(name,w,diameter,width,z,mat)=>{
+     const m=B.MeshBuilder.CreateCylinder(name,{diameter,height:width,tessellation:segments},s);
+     m.parent=w.roll;m.rotation.x=Math.PI/2;m.position.z=w.side*z;
+     m.material=mats[mat];m.isPickable=false;
+     return m;
+   };
    for(const w of wheels){
-     if(w.count<100)throw Error('Wheel segmentation insufficient');
-     const ring=B.MeshBuilder.CreateTorus('Inset cyan wheel light ring',{diameter:.73,thickness:.020,tessellation:48},s);
-     ring.parent=w.roll;ring.rotation.x=Math.PI/2;ring.position.z=w.side*.202;ring.material=mats[6];
-     ring.isPickable=false;glow.addIncludedOnlyMesh(ring);
-     // A small dark inboard wheel disc backs the sculpt where it separates from the arch.
-     const backing=B.MeshBuilder.CreateCylinder('Wheel inner backing plate',{diameter:.89,height:.06,tessellation:32},s);
-     backing.parent=w.roll;backing.rotation.x=Math.PI/2;backing.position.z=-w.side*.12;backing.material=mats[2];backing.isPickable=false;
+     const tire=new B.Mesh('Batmobile continuous radial tire',s);
+     tireVertices.applyToMesh(tire);tire.parent=w.roll;tire.material=mats[2];tire.isPickable=false;
+     radial('Closed wheel barrel',w,.649,.332,0,3);
+     radial('Recessed wheel hub',w,.374,.043,.175,7);
+     radial('Machined center cap',w,.205,.058,.177,4);
+     for(let i=0;i<8;i++){
+       const angle=i*Math.PI/4;
+       const spoke=B.MeshBuilder.CreateBox('Radiating alloy spoke',{width:.132,height:.047,depth:.038},s);
+       spoke.parent=w.roll;spoke.position.set(Math.cos(angle)*.242,Math.sin(angle)*.242,w.side*.177);
+       spoke.rotation.z=angle;spoke.material=mats[3];spoke.isPickable=false;
+     }
+     const ring=B.MeshBuilder.CreateTorus('Inset cyan wheel light ring',{diameter:.624,thickness:.012,tessellation:segments},s);
+     ring.parent=w.roll;ring.rotation.x=Math.PI/2;ring.position.z=w.side*.198;
+     ring.material=mats[6];ring.isPickable=false;glow.addIncludedOnlyMesh(ring);
    }
    // Visible cockpit furnishings behind the lightly translucent original window faces.
    const interior=paint('cockpit soft black upholstery','#25282d',.04);
@@ -1869,7 +1890,7 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    }
    seat('dashboard',-.43,1.13,0,.24,.16,1.12);
    vehicle.computeWorldMatrix(true);ready=true;window.syncBatmobileIsland();
-   console.info('Batmobile .263 ready; four wheel face counts',wheels.map(w=>w.count));
+   console.info('Batmobile ready with four closed radial tires');
  }
  window.syncBatmobileIsland=()=>{
    const visible=carOnIsland===onIslandOne;
@@ -1955,26 +1976,38 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    if(!driving)return false;
    const input=playerInput(gp),throttle=clamp(-input.y,-1,1),turn=clamp(input.x,-1,1);
    transferCooldown=Math.max(0,transferCooldown-dt);
-   const target=throttle>=0?throttle*(carOnIsland?10.0:7.0):throttle*3.2;
+   const target=throttle>=0?throttle*(carOnIsland?20:14):throttle*6.4;
    speed+=(target-speed)*Math.min(1,dt*(Math.abs(throttle)>.05?2.5:5.5));
-   steering+=(turn*.42-steering)*Math.min(1,dt*7);
-   const yaw=vehicle.rotation.y+Math.tan(steering)*speed/2.30*dt;
-   const x=vehicle.position.x-Math.cos(yaw)*speed*dt,z=vehicle.position.z+Math.sin(yaw)*speed*dt;
+   const steeringLimit=.42/(1+.95*(Math.abs(speed)/20)**2);
+   steering+=(turn*steeringLimit-steering)*Math.min(1,dt*7);
    let traveled=0;
-   if(!carOnIsland&&transferCooldown===0){
-     const axis=Math.abs(x)>Math.abs(z)?'x':'z',long=axis==='x'?x:z,lateral=axis==='x'?z:x;
-     if(Math.abs(long)>13.8&&Math.abs(lateral)<1.55){crossIsland(true,{axis,sign:Math.sign(long)});return true;}
-   }
-   // The designated Test Island return lane sits on the south side of the west approach,
-   // separate from the central Gotham causeway.
-   if(carOnIsland&&transferCooldown===0&&x-islandOne.origin<-73.8&&x-islandOne.origin>-78.2&&Math.abs(z+16.0)<2.55&&x<vehicle.position.x){
-     crossIsland(false,crossingSide||{axis:'x',sign:1});return true;
-   }
-   if(legal(x,z,yaw)){
-     traveled=speed*dt;vehicle.position.x=x;vehicle.position.z=z;vehicle.rotation.y=yaw;
+   const splits=Math.max(1,Math.ceil(Math.abs(speed*dt)/.20));
+   const step=speed*dt/splits;
+   for(let i=0;i<splits;i++){
+     const turnAngle=Math.tan(steering)*step/2.30;
+     const yaw=vehicle.rotation.y+turnAngle,mid=vehicle.rotation.y+turnAngle/2;
+     const x=vehicle.position.x-Math.cos(mid)*step,z=vehicle.position.z+Math.sin(mid)*step;
+     if(!carOnIsland&&transferCooldown===0){
+       const axis=Math.abs(x)>Math.abs(z)?'x':'z',long=axis==='x'?x:z,lateral=axis==='x'?z:x;
+       if(Math.abs(long)>13.8&&Math.abs(lateral)<1.55){crossIsland(true,{axis,sign:Math.sign(long)});return true;}
+     }
+     if(carOnIsland&&transferCooldown===0&&x-islandOne.origin<-73.8&&x-islandOne.origin>-78.2&&
+        Math.abs(z+16.0)<2.55&&x<vehicle.position.x){
+       crossIsland(false,crossingSide||{axis:'x',sign:1});return true;
+     }
+     if(!legal(x,z,yaw)){speed=0;break;}
+     traveled+=step;
+     vehicle.position.x=x;vehicle.position.z=z;vehicle.rotation.y=yaw;
      if(carOnIsland)vehicle.position.y=islandOne.floorHeight(x-islandOne.origin,z,vehicle.position.y);
-   }else speed=0;
-   spin+=traveled/(.515*size);
+   }
+   if(carOnIsland){
+     const x=vehicle.position.x-islandOne.origin,z=vehicle.position.z,y=vehicle.position.y;
+     const forwardX=-Math.cos(vehicle.rotation.y),forwardZ=Math.sin(vehicle.rotation.y);
+     const rise=islandOne.floorHeight(x+forwardX*.93,z+forwardZ*.93,y)-
+       islandOne.floorHeight(x-forwardX*.93,z-forwardZ*.93,y);
+     vehicle.rotation.z+=(-clamp(Math.atan(rise/1.86),-.25,.25)-vehicle.rotation.z)*Math.min(1,dt*9);
+   }else vehicle.rotation.z=0;
+   spin+=traveled/(wheelRadius*size);
    for(const w of wheels){w.roll.rotation.z=spin;w.pivot.rotation.y=w.front?steering:0;}
    player.position.copyFrom(vehicle.position);camera(dt,gp);
    if(carOnIsland){const district=islandOne.step(dt,vehicle.position.x-islandOne.origin,vehicle.position.z,true,true,vehicle.position.y);islandLocation.textContent=district||'Island 1 · The Gates';}
@@ -1990,12 +2023,20 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    buildCar(bytes);
  }
  const selected=new URLSearchParams(location.search).get('island');
- if(selected===null||selected==='city'||selected==='1')changeIsland(undefined,true);
+ if(selected===null||selected==='city'||selected==='1'){
+   changeIsland(undefined,true);
+   const {x,z}=islandOne.cityArrival;
+   carOnIsland=true;
+   // Park by the starting sidewalk with the nose pointing into Gotham.
+   vehicle.position.set(islandOne.origin+x+2.85,islandOne.floorHeight(x+2.85,z+.20),z+.20);
+   vehicle.rotation.y=Math.PI/2;
+ }
  else{
    player.position.set(4.2,0,.35);player.rotation.y=Math.PI;
+   vehicle.position.set(4.6,.018,-2.75);
    cam.alpha=Math.PI/2;cam.radius=7.4;cam.beta=1.30;cam.target.copyFrom(player.position.add(new B.Vector3(0,1,0)));
    islandLocation.textContent='Test Island';
  }
- install().catch(e=>console.error('Batmobile .263 setup failed',e));
+ install().catch(e=>console.error('Batmobile setup failed',e));
 })();
 </script></body></html>

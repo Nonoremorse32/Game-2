@@ -89,6 +89,63 @@ function createGotham(B, scene, origin) {
     { name:'Manor Bridge', path:[[508,272],[508,239],[510,222],[510,213]], width:15, brass:true },
     { name:'Arkham Bridge', path:[[901,514],[938,520],[972,522],[1001,531]], width:15 },
   ];
+  const harborDecks=[
+    {u:874,v:786,w:54,d:12,drive:false},
+    {u:854,v:817,w:73,d:17,drive:true},
+    {u:842,v:835,w:21,d:39,drive:true},
+    {u:848,v:865,w:59,d:11,drive:true},
+    {u:904,v:833,w:8,d:38,drive:false}
+  ];
+  const harborDeckAt=(u,v,r=0)=>harborDecks.find(d=>
+    u>=d.u+r&&u<=d.u+d.w-r&&v>=d.v+r&&v<=d.v+d.d-r);
+  const ridgePath=[
+    [272,338.92,0],[290,310,3.2],[319,303,5.9],[348,302,6.2],
+    [418,302,6.2],[447,307,5.6],[467,324,2.2],[480,339,0]
+  ];
+  const ridgeDeckHalf=5.2, ridgeWalkHalf=7.0;
+  const ridgeSegments=ridgePath.slice(1).map((b,i)=>{
+    const a=ridgePath[i], length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    return {a,b,length,ux:(b[0]-a[0])/length,uz:(b[1]-a[1])/length};
+  });
+  function ridgeAt(u,v){
+    if(u<264||u>489||v<290||v>348)return null;
+    let nearest=null;
+    for(const seg of ridgeSegments){
+      const {a,b,length,ux,uz}=seg;
+      const t=Math.max(0,Math.min(1,((u-a[0])*ux+(v-a[1])*uz)/length));
+      const dist=Math.hypot(u-a[0]-t*length*ux,v-a[1]-t*length*uz);
+      if((!nearest||dist<nearest.dist)&&dist<ridgeWalkHalf+1)
+        nearest={dist,y:a[2]+(b[2]-a[2])*t};
+    }
+    return nearest;
+  }
+  const ridgeHouseLots=[
+    {u:327,v:278,w:16,d:16,level:6.2},
+    {u:346,v:278,w:19,d:16,level:6.2},
+    {u:390,v:278,w:17,d:16,level:6.2},
+    {u:409,v:278,w:18,d:16,level:6.2}
+  ];
+  const ridgeTerraces=[[322,275,365,297],[388,275,429,297]];
+  const onRidgeTerrace=(u,v)=>ridgeTerraces.some(([a,b,c,d])=>u>a&&u<c&&v>b&&v<d);
+  const underpassAt=(u,v)=>u>367.2&&u<382.8&&v>284&&v<340;
+  const ridgeLevel=(u,v,y)=>{
+    if(onRidgeTerrace(u,v)&&y>4.5)return 6.2;
+    const deck=ridgeAt(u,v);
+    if(!deck||deck.dist>ridgeWalkHalf)return null;
+    if(underpassAt(u,v)&&y<2.5)return null;
+    return deck.y+(deck.dist>ridgeDeckHalf?.11:0);
+  };
+  const railStart=541,railEnd=867,railZ=504.45,platformStart=735,platformEnd=768,platformY=8.05;
+  const stairStart=703,stairEnd=platformStart,stairZ=515.0;
+  function railLevel(u,v,y){
+    if(u>=stairStart&&u<stairEnd&&Math.abs(v-stairZ)<.97){
+      const rise=(u-stairStart)/(stairEnd-stairStart)*platformY;
+      return y>=rise-.52?rise:null;
+    }
+    if(y>platformY-1.3&&u>=platformStart&&u<=platformEnd&&v>509.1&&v<515.96)return platformY;
+    return null;
+  }
+  const districtObstacles=[];
   const roads = [
     [[[490,924],[490,876],[500,730],[500,504],[500,339],[507,303],[508,272]],19],
     [[[118,503],[261,504],[393,505],[500,504],[681,504],[870,505],[907,515]],18],
@@ -117,6 +174,10 @@ function createGotham(B, scene, origin) {
     [[[540,733],[544,818],[544,875]],11],
     [[[844,390],[840,467],[870,505]],10],
     [[[994,527],[1014,543],[1031,546]],10],
+    [[[765,506],[765,460]],10],
+    [[[374.8,337.9],[374.8,289.5]],8.0],
+    [[[840.4,814],[854.5,825.5],[875,825.5]],8.3],
+    [[[805,846.8],[828,848.5],[850,850]],8.0],
   ];
   // The height describes the exterior envelope. Ground-floor rooms are what this release opens.
   const buildings = [
@@ -134,7 +195,12 @@ function createGotham(B, scene, origin) {
     ['cityhall','Gotham City Hall',583,759,58,35,32,'plaster','civic','north'],
     ['iceberg','Iceberg Lounge',739,804,44,30,13,'slate','club','west'],
     ['asylum','Arkham Asylum',1038,531,45,30,23,'slate','asylum','west'],
+    ['central-terminal','Gotham Central Station',702,443,46,34,24,'limestone','station','east'],
   ].map(([id,name,u,v,w,d,h,skin,kind,face])=>({id,name,u,v,w,d,h,skin,kind,face,open:false,detail:null,proxy:null,room:null}));
+  for(let i=0;i<ridgeHouseLots.length;i++){
+    buildings.push({id:'ridge-'+i,name:'Burnside Terrace '+(i+1),...ridgeHouseLots[i],
+      h:12+i%3,skin:i%2?'brownstone':'brickRed',kind:'home',face:'south',open:false,detail:null,proxy:null,room:null});
+  }
   const originalPark=[333,562,42,37];
   const parkOutline=[[352.55,516.0],[383.7,516.0],[384.34,615.45],
     [326.95,615.45],[326.73,544.25],[352.55,544.25]];
@@ -449,7 +515,7 @@ function createGotham(B, scene, origin) {
     return bridges.some(b=>b.path.slice(1).some((p,i)=>distance(u,v,b.path[i],p)<b.width/2-w));
   }
   function land(u,v,w=0){
-    if(onBridge(u,v,w))return true;
+    if(onBridge(u,v,w)||harborDeckAt(u,v,w))return true;
     return islands.some(p=>inside(u,v,p)&&(!w||p.every((q,i)=>distance(u,v,q,p[(i+1)%p.length])>=w)));
   }
   const districtProfiles={
@@ -526,6 +592,7 @@ function createGotham(B, scene, origin) {
     const footprint=[[u,v],[u+w,v],[u,v+d],[u+w,v+d],[u+w/2,v+d/2]];
     if(footprint.some(([x,z])=>!inside(x,z,main)))return false;
     if(buildings.some(b=>overlap(lot,b,2.35)))return false;
+    if(overlap(lot,{u:698,v:514,w:74,d:2.2},.13))return false;
     if(parks.some(([u,v,w,d])=>overlap(lot,{u,v,w,d},1.6)))return false;
     // Sample the footprint edges and interior so even an oblique road crossing a corner wins.
     for(let i=0;i<=4;i++)for(let j=0;j<=4;j++){
@@ -879,10 +946,6 @@ function createGotham(B, scene, origin) {
 
     }
   }
-  for(const [u,v] of [[892,815],[844,858],[811,892]]){
-    box(landGroup,'harbor cargo pier',u+20,-.25,v,42,.45,8.1,'stone');
-    for(let i=0;i<5;i++)cylinder(landGroup,'mooring capstan',u+i*8,.25,v-3.5,.37,.58,'metal');
-  }
   finish(landGroup);
 
   const faceInfo={north:[0,-1],south:[0,1],east:[1,0],west:[-1,0]};
@@ -897,6 +960,7 @@ function createGotham(B, scene, origin) {
 
   function cityDistrict(b){
     const [u,v]=b.plan.mid;
+    if(v<490&&u<501)return 'burnside';
     if(v>747&&u>500)return 'harbor';
     if(u>505)return 'financial';
     return 'historic';
@@ -904,7 +968,7 @@ function createGotham(B, scene, origin) {
 
   function districtSilhouette(b,g){
     const {mid:[u,v],pos,depth,d,span}=b.plan, district=cityDistrict(b);
-    if(district==='historic' && (b.style==='townhouse'||b.kind==='home'||b.style==='midrise')){
+    if((district==='historic'||district==='burnside') && (b.style==='townhouse'||b.kind==='home'||b.style==='midrise')){
       const signature=Math.floor(b.u+b.v)%4;
       const corner=(signature===0||signature===3)?-.30:.30;
       const [a,z]=pos(corner*span,depth*.34);
@@ -941,11 +1005,12 @@ function createGotham(B, scene, origin) {
   function facadeCharacter(b,g,full){
     const f=b.plan,{d,span,depth,pos}=f,district=cityDistrict(b);
     const out=depth/2;
+    if(b.kind==='station')return;
     const oriented=(name,s,y,t,w,h,l,material)=>{
       const [u,v]=pos(s,t);
       return box(g,name,u,y,v,d[0]?l:w,h,d[0]?w:l,material);
     };
-    if(district==='historic' && (b.kind==='home'||b.style==='townhouse'||b.style==='midrise')){
+    if((district==='historic'||district==='burnside') && (b.kind==='home'||b.style==='townhouse'||b.style==='midrise')){
       const n=Math.min(3,Math.floor((b.h-4)/3.0));
       const width=Math.min(span*.20,2.35);
       if(full)for(const side of [-1,1])for(let floor=0;floor<n;floor++){
@@ -957,12 +1022,31 @@ function createGotham(B, scene, origin) {
         oriented('bay window mullion',s,y+.10,out+.50,.079,1.62,.071,'metal');
         oriented('overhanging bay cornice',s,y+1.12,out+.35,width+.29,.21,.83,'roof');
       }
+      if(full&&district==='burnside'){
+        const w=Math.min(span-1,doorWidth(b)+2.1);
+        oriented('Burnside dressed granite entrance landing',0,.091,out+.48,w,.18,.89,'limestone');
+        for(const side of [-1,1]){
+          oriented('Burnside wrought-iron stoop rail',side*w*.48,.91,out+.57,.078,.085,1.01,'oxidized');
+          for(const at of [.15,.54,.99])oriented('Burnside square iron baluster',
+            side*w*.48,.50,out+at,.065,.87,.065,'metal');
+        }
+      }
       for(const side of [-1,1]){
         oriented('dressed stone doorway quoin',side*(doorWidth(b)/2+.23),1.82,out+.29,.21,3.64,.34,'limestone');
       }
     }else if(district==='financial'){
       const W=Math.min(span*.85,18);
       oriented('downtown bronze entrance header',0,3.32,out+.19,W,.30,.34,'brass');
+      if(full&&span>12){
+        const lintel=Math.min(8.8,W*.60);
+        oriented('Art Deco bronze canopy rim',0,3.42,out+.93,lintel,.20,1.59,'brass');
+        oriented('art deco lobby opal light strip',0,3.30,out+1.36,lintel-.25,.045,.22,'windowWarm');
+        for(const side of [-1,1]){
+          const x=side*(doorWidth(b)*.5+.51);
+          oriented('bronze fluted lobby door jamb',x,1.58,out+.43,.48,3.15,.35,'brass');
+          for(let rib=-1;rib<=1;rib++)oriented('ribbed lobby jamb highlight',x+rib*.135,1.58,out+.62,.042,2.91,.025,'ivory');
+        }
+      }
       if(full&&span>12)for(const side of [-1,1]){
         oriented('dark polished stone entry pilaster',side*W*.44,1.76,out+.25,.36,3.52,.49,'dark');
         oriented('bronze entrance pilaster collar',side*W*.44,3.42,out+.30,.52,.19,.54,'brass');
@@ -970,6 +1054,14 @@ function createGotham(B, scene, origin) {
     }else if(b.style||b.kind==='club'){
       const W=Math.min(11,span*.62);
       oriented('riveted dock lintel',0,3.35,out+.21,W,.33,.47,'oxidized');
+      if(full&&b.style==='loft'&&span>12){
+        const x=span*.29,w=Math.min(3.75,span*.30);
+        oriented('harbor loading door rolled steel panel',x,1.56,out+.345,w,2.52,.095,'zinc');
+        for(let slot=0;slot<9;slot++)oriented('shadow between dock shutter slats',
+          x,.44+slot*.276,out+.40,w-.084,.035,.028,'blueSteel');
+        oriented('loading door overhead steel hood',x,2.95,out+.48,w+.31,.34,.32,'oxidized');
+        oriented('dock impact bumper and loading step',x,.22,out+.56,w+.19,.28,.47,'metal');
+      }
       if(full)for(let n=-2;n<=2;n++){
         oriented('harbor lintel bolt head',n*W*.17,3.35,out+.463,.105,.098,.06,'silver');
       }
@@ -991,7 +1083,7 @@ function createGotham(B, scene, origin) {
   }
 
   function farBuilding(b){
-    const g=group('Distant '+b.name);
+    const g=group('Distant '+b.name);g.root.position.y=b.level||0;
     if(b.style){infillUpper(b,g,0);districtSilhouette(b,g);finish(g);return g;}
     const center=b.plan.mid;
     const inheritedStyle=b.kind==='home'||b.kind==='manor'?'townhouse':b.kind==='tower'?'tower':'midrise';
@@ -1402,6 +1494,7 @@ function createGotham(B, scene, origin) {
     for(const [fx,fz] of frontage){
       const len=fx?b.d:b.w, center=b.plan.mid;
       const isFront=fx===d[0]&&fz===d[1];
+      if(isFront&&b.kind==='station')continue;
       const near=fx?b.w/2:b.d/2;
       const paint=b.kind==='tower'?'tin':'ivory';
       for(let u=-len/2+1.32;u<len/2-1;u+=b.kind==='home'?2.6:3.7){
@@ -1423,6 +1516,7 @@ function createGotham(B, scene, origin) {
     const step=b.kind==='tower'?4.2:3.5,windowHeight=b.kind==='tower'?2.5:1.64;
     for(let y=ground+1.69;y<b.h-1.30;y+=step){
       for(const [dx,dz] of frontage){
+        if(b.kind==='station'&&dx===d[0]&&dz===d[1])continue;
         const extent=dx?b.w/2:b.d/2, length=dx?b.d:b.w;
         const windowStep=b.kind==='tower'?3.75:b.kind==='home'?2.9:4.15;
         for(let t=-length/2+1.6;t<length/2-.9;t+=windowStep){
@@ -1587,8 +1681,16 @@ function createGotham(B, scene, origin) {
         }
       }
       item('shop floor runner',0,.039,depth*.14,1.8,.025,depth*.36,'rug');
+    }else if(b.kind==='station'){
+      item('station concourse center aisle',0,.044,1,6.2,.043,depth*.82,'ivory');
+      item('main ticket board',0,3.07,-depth*.40,12,1.14,.14,'glass');
+      for(const side of [-1,1]){
+        furnitureItem('stone ticket counter',side*8.5,1.14,-5.8,4.8,1.28,'limestone');
+        item('bronze ticket counter grille',side*8.5,1.78,-6.0,4.67,1.37,.10,'brass');
+        for(let k=0;k<3;k++)furnitureItem('concourse bench',side*10.5,.66,5-k*3.2,3.25,.87,'timber');
+      }
     }else if(b.kind==='club'){
-      item('dance platform',0,.042,0,span*.48,.057,depth*.39,'glass');
+      item('dance platform' ,0,.042,0,span*.48,.057,depth*.39,'glass');
       furnitureItem('back bar',0,1.11,-depth*.42,span*.71,1.15,'timber');
       item('underlit bar front',0,1.21,-depth*.36,span*.71,.07,.18,'cold');
       for(const side of [-1,1])for(let k=0;k<3;k++){
@@ -1659,6 +1761,12 @@ function createGotham(B, scene, origin) {
     const shell=group(b.name+' street level');
     const upper=group(b.name+' upper facade',shell.root);
     const door=b.style?infillFront(b,shell,upper,full):facade(b,shell,upper);
+    if(b.kind==='station')terminalFacade(b,shell,upper);
+    if(b.level){
+      shell.root.position.y=b.level;
+      const [x,z]=b.plan.mid;
+      box(shell,'raised brownstone basement foundation',x,-2.86,z,b.w+.16,5.7,b.d+.16,'brownstone');
+    }
     const residential=b.kind==='home'||b.style==='townhouse';
     const label=(b.style==='townhouse'?b.address:b.name).toUpperCase();
     const [u,v]=b.plan.pos(0,b.plan.depth/2+.62);
@@ -1932,6 +2040,7 @@ function createGotham(B, scene, origin) {
   }
 
   function apron(g,b){
+    if(b.level||b.kind==='station')return;
     const {door,d,side,span}=b.plan;
     let length=1.2;
     const home=b.kind==='home'||b.style==='townhouse';
@@ -2096,7 +2205,9 @@ function createGotham(B, scene, origin) {
           const [u,v]=streetPoint(seg,k,side*(seg.w/2+1.45));
           const clear=(x,z,r)=>inCell(x,z)&&land(x,z,1.0)&&streetEdge(x,z)>.60&&!rampAt(x,z)&&
             !buildings.some(b=>overlap(b,{u:x-r,v:z-r,w:r*2,d:r*2},.36));
-          if(!clear(u,v,.76)||garageArea(u,v,1.6))continue;
+          if(!clear(u,v,.76)||garageArea(u,v,1.6)||
+             (u>700&&u<770&&v>512.8&&v<517.3)||
+             (u>748&&u<760&&v>443&&v<477))continue;
           const n=Math.round(k/9.4);
           if(n%2===1){
             const [x,z]=streetPoint(seg,k);
@@ -3406,6 +3517,9 @@ function createGotham(B, scene, origin) {
   }
   function inPlantRect(x,z,p,pad=0){return x>=p.u-pad&&x<=p.u+p.w+pad&&z>=p.v-pad&&z<=p.v+p.d+pad;}
   function vegetationGround(x,z){
+    if(harborDeckAt(x,z)||ridgeAt(x,z)?.dist<7.15||onRidgeTerrace(x,z)||
+      (x>748&&x<760.5&&z>444.7&&z<475.3)||
+      cutThroughs.some(path=>distance(x,z,path.a,path.b)<path.w*.5+.32))return false;
     if(inside(x,z,manor))return false;
     if(!land(x,z,.32)||onBridge(x,z)||streetEdge(x,z)<3.15||garageArea(x,z,.65))return false;
     if(buildings.some(b=>inPlantRect(x,z,b,.55)))return false;
@@ -3513,7 +3627,7 @@ function createGotham(B, scene, origin) {
   const dogShadow=contactShade(actorShadows,'Bruce contact shadow',-86,657.4,0,.76,.98);
   function positionActorShadow(shadow,x,y,z,enabled){
     const [u,v]=toCity(x,z);
-    const floor=estateIsHere(u,v)?estateFloor(u,v):garageHeight(u,v,y);
+    const floor=cityFloor(u,v,y);
     const lift=Math.max(0,y-floor);
     shadow.setEnabled(enabled&&land(u,v)&&lift<4&&y>=floor-.25);
     shadow.position.set(x,floor+.012,z);
@@ -3806,11 +3920,362 @@ function createGotham(B, scene, origin) {
   }
   finish(estateGroup);
   console.info('Wayne Manor: new road length',el.toFixed(1),'rise',estateY,'grade',((estateY-bridgeTop)/(el-39)*100).toFixed(1)+'% average climbing grade');
+  function districtBarrier(g,name,u,v,w,d,bottom,height,key){
+    districtObstacles.push({u:u-w/2,v:v-d/2,w,d,bottom,top:bottom+height});
+    return box(g,name,u,bottom+height/2,v,w,height,d,key);
+  }
+  function terminalFacade(b,shell,upper){
+    const {mid:[u,v]}=b.plan,x=b.u+b.w;
+    // Repeated voussoirs, projecting masonry, and a clock built from concentric metal faces.
+    for(const offset of [-12,0,12]){
+      const center=v+offset;
+      for(const k of [-1,1]){
+        box(upper,'central station dressed arch pier',x+.65,4.75,center+k*4.25,1.42,9.5,1.1,'limestone');
+        box(upper,'central station pier capital',x+.81,9.20,center+k*4.25,2.13,.47,1.49,'ivory');
+      }
+      const glassBottom=offset?2.1:5.1,glassX=x+.23;
+      const profile=[[-3.94,glassBottom],[3.94,glassBottom]];
+      for(let i=0;i<=18;i++){
+        const a=Math.PI*i/18;
+        profile.push([Math.cos(a)*3.94,9.47+Math.sin(a)*3.96]);
+      }
+      const p=[],indices=[],uvs=[];
+      for(const [z,y] of profile){
+        const [gx,gz]=toWorld(glassX,center+z);
+        p.push(gx,y,gz);uvs.push((z+3.94)/7.88,(y-glassBottom)/(13.43-glassBottom));
+      }
+      for(let i=1;i<profile.length-1;i++)indices.push(0,i+1,i);
+      const glass=organicMesh('Recessed arched station curtain wall',p,indices,'paneOffice',upper.root);
+      glass.setVerticesData(B.VertexBuffer.UVKind,uvs);
+      for(const k of [-1,0,1]){
+        const z=k*2.20,top=9.47+Math.sqrt(3.94**2-z*z);
+        box(upper,'station bronze window upright',x+.34,(glassBottom+top)/2,center+z,.15,top-glassBottom,.11,'brass');
+      }
+      for(const y of [5.8,8.6,11.4]){
+        const width=y<9.47?7.89:Math.sqrt(3.94**2-(y-9.47)**2)*2;
+        box(upper,'station arched window transom',x+.36,y,center,.16,.115,width,'brass');
+      }
+      for(let i=0;i<14;i++){
+        const a=Math.PI*i/14,c=Math.PI*(i+1)/14;
+        beam(upper,'carved station arch block',[x+.68,9.47+4.26*Math.sin(a),center+4.26*Math.cos(a)],
+          [x+.68,9.47+4.26*Math.sin(c),center+4.26*Math.cos(c)],.78,.83,i===6||i===7?'ivory':'limestone');
+      }
+    }
+    for(const y of [4.2,14.7,20.8])box(upper,'heavy station masonry cornice',x+.42,y,v,1.76,.53,b.d+.82,'limestone');
+    box(upper,'station clock tower',x-2,25.7,v,7.6,11.8,11.1,'limestone');
+    box(upper,'station clock tower setback',x-2,32.08,v,6.2,1.42,8.8,'oxidized');
+    cylinder(upper,'central station cupola',x-2,35.06,v,5.7,5.05,'copperRoof',.38);
+    const clockFace=(label,xx,r,th,key)=>{
+      const clock=add(upper,B.MeshBuilder.CreateCylinder(label,{diameter:r*2,height:th,tessellation:48},scene),xx,26.7,v,key);
+      clock.rotation.z=Math.PI/2;
+    };
+    clockFace('station clock cast bronze bezel',x+1.91,3.83,.42,'brass');
+    clockFace('station clock opal dial',x+2.17,3.42,.15,'ivory');
+    for(let i=0;i<12;i++){
+      const a=i*Math.PI/6,lo=i%3===0?2.64:2.87;
+      beam(upper,'station clock dial marker',[x+2.27,26.7+lo*Math.cos(a),v+lo*Math.sin(a)],
+        [x+2.27,26.7+3.12*Math.cos(a),v+3.12*Math.sin(a)],.11,.13,'metal');
+    }
+    beam(upper,'station minute hand',[x+2.34,26.7,v],[x+2.34,29.25,v-.23],.115,.16,'metal');
+    beam(upper,'station hour hand',[x+2.39,26.7,v],[x+2.39,25.6,v+1.40],.16,.18,'metal');
+    box(shell,'covered central taxi entrance',x+2.42,3.29,v,4.8,.30,7.4,'oxidized');
+    for(const k of [-1,1]){
+      box(shell,'canopy cast iron end upright',x+4.46,1.61,v+k*3.52,.15,3.22,.15,'metal');
+      box(shell,'central station canopy light',x+2.58,3.13,v+k*2.46,3.09,.040,.13,'windowWarm');
+    }
+  }
+
+  function buildRidge(g){
+    function offset(i,d,y){
+      const a=ridgeSegments[Math.max(0,i-1)],b=ridgeSegments[Math.min(i,ridgeSegments.length-1)];
+      const nx=-a.uz-b.uz,nz=a.ux+b.ux,div=1+a.ux*b.ux+a.uz*b.uz,[u,v,h]=ridgePath[i];
+      return [u+nx*d/div,h+y,v+nz*d/div];
+    }
+    function strip(name,lo,hi,height,key){
+      const p=[],ix=[],uv=[];
+      for(let i=0;i<ridgePath.length;i++)for(const d of [lo,hi]){
+        const [u,y,v]=offset(i,d,height),[x,z]=toWorld(u,v);
+        p.push(x,y,z);uv.push(u/4,v/4);
+      }
+      for(let i=0;i<ridgePath.length-1;i++){
+        const a=i*2;ix.push(a,a+2,a+1,a+1,a+2,a+3);
+      }
+      const mesh=organicMesh(name,p,ix,key,g.root);
+      mesh.setVerticesData(B.VertexBuffer.UVKind,uv);
+      if(mesh.getVerticesData(B.VertexBuffer.NormalKind)[1]<0)mesh.flipFaces(true);
+      if(!g.by.has(key))g.by.set(key,[]);
+      g.by.get(key).push(mesh);
+    }
+    strip('Burnside Ridge graded two-lane asphalt',-ridgeDeckHalf,ridgeDeckHalf,.023,'asphalt');
+    for(const side of [-1,1]){
+      const [lo,hi]=[ridgeDeckHalf*side,ridgeWalkHalf*side].sort((a,b)=>a-b);
+      strip('Burnside raised pedestrian sidewalk',lo,hi,.115,'walk');
+      strip('Burnside continuous granite curb',side*5.2-.09,side*5.2+.09,.132,'stone');
+      for(let i=0;i<ridgePath.length-1;i++){
+        beam(g,'ridge retaining-wall cope',offset(i,side*7,.24),offset(i+1,side*7,.24),.27,.22,'limestone');
+        const seg=ridgeSegments[i];
+        for(let t=2;t<seg.length;t+=2.5){
+          const u=seg.a[0]+seg.ux*t-seg.uz*side*6.93,v=seg.a[1]+seg.uz*t+seg.ux*side*6.93;
+          const y=seg.a[2]+(seg.b[2]-seg.a[2])*t/seg.length;
+          if(y<.6)continue;
+          cylinder(g,'iron ridge railing picket',u,y+.69,v,.08,.94,'metal',.062);
+        }
+        if(i>0&&i<ridgePath.length-2)
+          beam(g,'iron ridge handrail',offset(i,side*6.94,1.11),offset(i+1,side*6.94,1.11),.08,.078,'metal');
+      }
+    }
+    for(const seg of ridgeSegments){
+      const {a,b,length,ux,uz}=seg;
+      for(let t=4;t<length-2;t+=7){
+        const u=a[0]+ux*t,v=a[1]+uz*t,y=a[2]+(b[2]-a[2])*t/length;
+        beam(g,'intermittent ridge lane paint',[u-ux*1.1,y-(b[2]-a[2])*1.1/length+.032,v-uz*1.1],
+          [u+ux*1.1,y+(b[2]-a[2])*1.1/length+.032,v+uz*1.1],.091,.018,'yellowPaint');
+      }
+      for(let t=1;t<length;t+=1.65){
+        const u=a[0]+ux*t,v=a[1]+uz*t,y=a[2]+(b[2]-a[2])*t/length;
+        if(y<.32||underpassAt(u,v))continue;
+        const fill=box(g,'stepped dressed masonry ridge embankment',u,y*.49,v,13.95,y,1.68,'stone');
+        fill.rotation.y=Math.atan2(-ux,uz);
+      }
+    }
+    beam(g,'underpass south stone bridge lintel',[366,5.71,309.1],[384,5.71,309.1],.65,.78,'limestone');
+    beam(g,'underpass north stone bridge lintel',[366,5.71,294.95],[384,5.71,294.95],.65,.78,'limestone');
+    box(g,'recessed bridge soffit',375,5.43,302.1,18, .51,13.7,'stone');
+    for(const u of [367,383])for(const v of [295.1,309.15])
+      districtBarrier(g,'dressed stone underpass abutment',u,v,1.18,1.25,0,5.5,'stone');
+    for(const u of [369.5,379.8]){
+      box(g,'amber underpass strip lamp',u,5.12,302.0,3.0,.06,.24,'windowWarm');
+    }
+    for(const [a,b,c,d] of ridgeTerraces){
+      box(g,'Burnside stepped raised terrace retaining block',(a+c)/2,3.035,(b+d)/2,c-a,6.07,d-b,'stone');
+      box(g,'Burnside terrace cobbles',(a+c)/2,6.159,(b+d)/2,c-a,.088,d-b,'cobbles');
+      for(let u=a+1;u<c;u+=2.9){
+        const edge=u-a<3||c-u<3;
+        if(edge){
+          box(g,'raised terrace planted wall pier',u,6.56,b+.33,.53,.73,.53,'limestone');
+          shrub(g,u,b+.89,.69,6.2);
+        }
+      }
+    }
+    for(const u of [326,359,394,423]){
+      cylinder(g,'ridge gas lamp column',u,7.65,308.31,.13,2.9,'metal',.08);
+      cylinder(g,'ridge gas lamp glass',u,9.2,308.31,.30,.29,'windowWarm',.22);
+    }
+    sign(g,'BURNSIDE RIDGE',348,8.05,309.46,4.05,.50,'south','#f6deb4','post');
+    sign(g,'RIDGE UNDERPASS',375,4.92,309.51,4.65,.37,'south','#ffe3b2');
+  }
+
+  function buildElevated(g){
+    for(let u=railStart;u<railEnd;u+=3.1)
+      box(g,'elevated track timber cross tie',u,7.33,railZ,.29,.17,6.5,'timber');
+    for(const s of [-1,1]){
+      const line=railZ+s*1.78;
+      box(g,'elevated viaduct continuous plate girder',(railStart+railEnd)/2,6.87,railZ+s*3.12,
+        railEnd-railStart,.86,.31,'blueSteel');
+      for(const n of [-1,1])box(g,'elevated steel running rail',(railStart+railEnd)/2,7.49,line+n*.75,
+        railEnd-railStart,.12,.115,'tin');
+      for(let u=railStart+1;u<railEnd;u+=4.4){
+        beam(g,'viaduct balanced diagonal lattice brace',[u,6.58,railZ+s*3.19],
+          [u+3.90,7.25,railZ+s*3.19],.093,.13,'oxidized');
+      }
+    }
+    for(let u=548;u<861;u+=17.6){
+      if([568,610,635,681,765,840].some(x=>Math.abs(x-u)<7.2))continue;
+      districtBarrier(g,'elevated rail median column and granite bollard',u,railZ,1.12,1.29,0,6.29,'blueSteel');
+      box(g,'railway spread footing',u,.345,railZ,1.43,.69,1.93,'stone');
+      box(g,'viaduct deep steel crosshead',u,6.40,railZ,.54,.69,6.62,'blueSteel');
+      for(const side of [-1,1])beam(g,'steel knee brace below viaduct',[u,5.37,railZ+side*.37],
+        [u,6.66,railZ+side*2.97],.22,.24,'oxidized');
+    }
+    const length=platformEnd-platformStart,mid=(platformStart+platformEnd)/2;
+    box(g,'Central elevated walkable platform',mid,platformY-.195,512.52,length,.39,6.8,'concrete');
+    box(g,'platform tactile safety edge',mid,platformY+.011,509.49,length,.022,.43,'yellowPaint');
+    for(let i=0;i<48;i++){
+      const x=stairStart+(i+.5)*(stairEnd-stairStart)/48;
+      const h=platformY*(i+1)/48;
+      box(g,'Central elevated open-steel stair tread',x,h-.069,stairZ,(stairEnd-stairStart)/48+.012,.138,1.92,'grit');
+      box(g,'stair nosing',x-.29,h+.006,stairZ,.083,.026,1.91,'yellowPaint');
+    }
+    for(const side of [-1,1]){
+      beam(g,'elevated stair welded stringer',[stairStart,-.013,stairZ+side*.90],
+        [stairEnd,platformY-.10,stairZ+side*.90],.17,.19,'blueSteel');
+      beam(g,'sloping railway stair handrail',[stairStart,.92,stairZ+side*.93],
+        [stairEnd,platformY+.92,stairZ+side*.93],.10,.10,'oxidized');
+      for(let i=0;i<10;i++){
+        const u=stairStart+i*3.2,y=platformY*(u-stairStart)/(stairEnd-stairStart);
+        cylinder(g,'stair handrail support',u,y+.47,stairZ+side*.93,.068,.94,'metal');
+      }
+    }
+    for(let u=platformStart+2;u<platformEnd;u+=6){
+      box(g,'station platform canopy upright',u,platformY+1.37,515.68,.18,2.74,.18,'metal');
+      box(g,'canopy opal light fixture',u,platformY+2.61,513.52,1.24,.10,.24,'cold');
+      if(u%3===2)box(g,'slatted station platform bench',u,platformY+.49,515.05,2.07,.27,.68,'timber');
+    }
+    box(g,'ribbed elevated platform canopy',mid,platformY+2.85,513.65,length+.9,.23,4.94,'oxidized');
+    sign(g,'CENTRAL · ELEVATED LINE',mid,platformY+2.59,511.27,7.26,.52,'north','#d4e8dd');
+    for(const u of [741,753]){
+      box(g,'retired riveted elevated carriage shell',u,8.97,506.28,11.5,2.54,2.68,'oxidized');
+      box(g,'carriage rounded roof fascia',u,10.23,506.28,11.60,.36,2.51,'blueSteel');
+      for(let j=-4;j<=4;j++){
+        box(g,'inset train window',u+j*1.12,9.28,507.626,.84,.84,.025,'paneOffice');
+        box(g,'inset train window',u+j*1.12,9.28,504.932,.84,.84,.025,'paneDark');
+      }
+      for(const side of [-1,1])box(g,'closed carriage end door',u+side*5.76,8.84,506.28,.045,1.82,.83,'metal');
+    }
+    const [u,v]=[754.1,460];
+    box(g,'Gotham Central inlaid civic plaza',u,.035,v,12.05,.073,30,'parkBrick');
+    box(g,'central station transverse taxi apron',u,.072,v,12.1,.025,7.45,'cobbles');
+    for(const z of [450.5,469.5]){
+      planter(g,755.2,z,true,1.14);
+      bench(g,753.0,z,752,460,.08);
+      lamp(g,758.1,z);
+    }
+    sign(g,'GOTHAM CENTRAL',756,3.04,473.62,5.6,.57,'south','#f4deb7','post');
+    sign(g,'CENTRAL · PLATFORM STAIRS',705.8,2.57,515.77,4.35,.41,'south','#d2eee3','post');
+  }
+
+  function dockHull(g,u,v){
+    const sections=[[0,.09],[2,2.35],[6,3.30],[19,3.05],[25,1.05],[26,.07]];
+    const p=[],ix=[];
+    for(const [t,w] of sections)for(const [s,height] of [[-1,.82],[-.75,-1.10],[.75,-1.1],[1,.82]]){
+      const [x,z]=toWorld(u+s*w,v+t);
+      p.push(x,height,z);
+    }
+    for(let i=1;i<sections.length;i++)for(let j=0;j<4;j++){
+      const a=(i-1)*4+j,b=(i-1)*4+(j+1)%4,c=a+4,d=b+4;
+      ix.push(a,c,b,b,c,d);
+    }
+    ix.push(0,1,2,0,2,3,20,22,21,20,23,22);
+    const hull=organicMesh('Shaped workboat hull in service basin',p,ix,'dockHull',g.root);
+    hull.isPickable=false;
+    box(g,'dry dock workboat wheelhouse',u,2.16,v+14,4.48,2.49,6.42,'cream');
+    box(g,'wheelhouse overhang',u,3.45,v+14,4.98,.22,6.76,'zinc');
+    for(let k=-1;k<=1;k++)box(g,'wheelhouse front glazing',u+k*1.27,2.55,v+10.77,1.08,.85,.060,'paneOffice');
+    for(const side of [-1,1]){
+      box(g,'wheelhouse side glazing',u+side*2.26,2.54,v+14,.055,.88,4.14,'paneDark');
+      for(const offset of [7,17,21])cylinder(g,'boat guardrail stanchion',u+side*2.70,1.28,v+offset,.07,1,'silver');
+      beam(g,'boat guardrail top', [u+side*2.63,1.76,v+6.7],[u+side*2.58,1.76,v+21.3],.061,.06,'silver');
+    }
+    cylinder(g,'orange workboat exhaust stack',u,3.87,v+17.2,.72,1.49,'terracotta',.61);
+    cylinder(g,'wheelhouse radio mast',u,4.77,v+13.1,.12,2.50,'metal',.062);
+  }
+  function buildPort(g){
+    for(const [index,dock] of harborDecks.entries()){
+      const {u,v,w,d}=dock,x=u+w/2,z=v+d/2;
+      box(g,'Gotham Port load-bearing concrete quay',x,-.24,z,w,.65,d,'concrete');
+      box(g,'quay edge safety paint',x,.095,v+.18,w-.19,.023,.15,'yellowPaint');
+      box(g,'quay edge dressed coping',x,.081,v+d-.13,w,.14,.29,'stone');
+      for(let i=1;i<w-1;i+=6.8)for(const side of [1,d-1]){
+        box(g,'marine pile support',u+i,-1.45,v+side,.65,2.81,.68,'blueSteel');
+        box(g,'quay rubber fender',u+i,-.62,v+(side===1?.05:d-.05),.59,.91,.41,'rubber');
+      }
+      if(dock.drive)for(let i=5;i<w-4;i+=7.2)
+        box(g,'pier center loading guide',u+i,.102,z,2.65,.018,.081,'yellowPaint');
+      for(let i=3;i<w-2;i+=8){
+        cylinder(g,'cast marine mooring bollard',u+i,.32,v+d-.64,.36,.51,'metal',.29);
+        box(g,'painted dock safety cap',u+i,.58,v+d-.64,.45,.072,.39,'yellowPaint');
+      }
+      if(index===0||index===4){
+        for(const side of [-1,1]){
+          const edge=z+side*(d/2-.19);
+          beam(g,'ferry walk iron safety railing',[u+.1,1.18,edge],[u+w-.1,1.18,edge],.088,.085,'oxidized');
+          for(let i=1;i<w;i+=2.2)cylinder(g,'ferry pier vertical rail',u+i,.642,edge,.074,1.07,'metal');
+        }
+      }
+    }
+    materials.dockHull=new B.StandardMaterial('Red oxide workboat hull',scene);
+    materials.dockHull.diffuseColor=B.Color3.FromHexString('#773e37');
+    materials.dockHull.specularColor.set(.18,.16,.15);
+    materials.dockHull.backFaceCulling=false;
+    dockHull(g,888,834);
+
+    // Dry dock crane leaves the traffic aisle and ship berth unobstructed.
+    for(const u of [879.5,902.0]){
+      districtBarrier(g,'steel cargo gantry leg',u,820.3,.92,1.11,.10,12.2,'oxidized');
+      box(g,'gantry foundation',u,.32,820.3,1.58,.43,1.69,'stone');
+      beam(g,'gantry diagonal stabilizer',[u,5.1,820.3],[u+(u<891?4.2:-4.2),11.9,820.3],.39,.41,'oxidized');
+      for(const v of [818.9,821.7])box(g,'gantry wide foot',u,.30,v,1.31,.43,1.31,'metal');
+    }
+    box(g,'dockside crane upper gantry truss',891,12.4,820.3,27,1.35,1.80,'oxidized');
+    for(let k=0;k<12;k++){
+      const x=879+k*2;
+      for(const v of [819.31,821.29])
+        beam(g,'riveted gantry truss lattice',[x,11.83+(k%2)*1.16,v],[x+2,12.99-(k%2)*1.16,v],.095,.145,'brass');
+    }
+    for(const x of [890.1,891.9])beam(g,'harbor crane access rail',[x,13.0,822],[x,13.0,852],.09,.09,'yellowPaint');
+    box(g,'over-basin workboat hoist boom',891,12.36,836.2,1.25,.70,35,'oxidized');
+    beam(g,'hoist boom tension stay',[891,14.8,820.2],[891,12.32,851.2],.13,.13,'metal');
+    beam(g,'workboat hoist cable',[891,12.1,846.1],[891,6.1,846.1],.054,.059,'metal');
+    box(g,'workboat hoist hook block',891,6.08,846.1,.65,.54,.36,'yellowPaint');
+
+    const terminalU=898,terminalV=791;
+    for(const off of [-4.15,4.15]){
+      districtBarrier(g,'ferry shelter cast iron end pillar',terminalU+off,terminalV,.23,.27,.10,3.8,'oxidized');
+      box(g,'ferry terminal wind screen',terminalU+off,1.82,terminalV+1.6,.082,2.43,2.61,'conservatoryGlass');
+    }
+    box(g,'ferry terminal standing seam canopy',terminalU,4.01,terminalV,9.75,.26,6.7,'oxidized');
+    box(g,'ferry terminal ticket window backing',terminalU,1.45,terminalV-2.33,6.50,2.77,.28,'brick');
+    box(g,'ferry ticket illuminated glazing',terminalU,1.85,terminalV-2.15,4.32,1.02,.07,'paneShop');
+    box(g,'ferry ticket granite ledge',terminalU,1.24,terminalV-1.99,4.62,.12,.48,'stone');
+    for(const k of [-1,1])bench(g,terminalU+k*2.45,terminalV+1.37,terminalU+k*2.45,terminalV,.10);
+    sign(g,'GOTHAM FERRY · EAST QUAY',terminalU,4.36,terminalV+3.30,7.31,.59,'south','#d3e9df');
+    sign(g,'PORT OF GOTHAM',883,3.20,816.93,5.72,.61,'north','#e7dec4','post');
+    for(const [u,v] of [[876,862.2],[886,862.2],[897,862.2]]){
+      districtBarrier(g,'port freight steel container',u,v,6.14,2.43,.10,2.59,u===886?'terracotta':'blueSteel');
+      for(let j=-6;j<=6;j++)box(g,'corrugated cargo container rib',u+j*.42,1.40,v+1.23,.081,2.42,.052,'tin');
+    }
+  }
+
+  const cutThroughs=[
+    {name:'Kane Passage',a:[324,685],b:[388,685],w:3.25,walk:true},
+    {name:'Wayne Service Lane',a:[529,537],b:[605,537],w:6.2,walk:false},
+    {name:'Foundry Service Cut',a:[681,754],b:[681,813],w:6.1,walk:false}
+  ];
+  function buildCutThroughs(g){
+    for(const {name,a,b,w,walk} of cutThroughs){
+      const length=Math.hypot(b[0]-a[0],b[1]-a[1]),dx=(b[0]-a[0])/length,dz=(b[1]-a[1])/length;
+      const side=(t,k)=>[a[0]+dx*t-dz*k,a[1]+dz*t+dx*k];
+      const [u,v]=side(length/2,0);
+      box(g,'continuous '+name+' paving',u,.019,v,dx?length:w,.041,dx?w:length,walk?'cobbles':'grit');
+      for(const s of [-1,1]){
+        const p=side(2,s*(w/2-.09)),q=side(length-2,s*(w/2-.09));
+        beam(g,'cut-through beveled curb',[p[0],.078,p[1]],[q[0],.078,q[1]],.17,.154,'stone');
+      }
+      for(let t=8;t<length-5;t+=16){
+        const [x,z]=side(t,w/2+.52);
+        if(buildings.some(l=>overlap(l,{u:x-.85,v:z-.85,w:1.7,d:1.7},.2)))continue;
+        box(g,'alley brick loading wall',x,1.15,z,dx?3.8:.43,2.3,dx?.43:3.8,'brickRed');
+        box(g,'alley rolling service shutter',x+dz*.27,1.09,z-dx*.27,dx?2.6:.089,2.06,dx?.089:2.6,'metal');
+        box(g,'alley loading door hood',x+dz*.32,2.20,z-dx*.32,dx?3.0:.34,.16,dx?.34:3.0,'limestone');
+        box(g,'alley lamp cage',x+dz*.37,2.41,z-dx*.37,.21,.31,.21,'windowWarm');
+      }
+      const [x,z]=side(3,-w/2-.67);
+      sign(g,name.toUpperCase(),x,2.55,z,Math.min(3.70,w+.17),.38,dx?'west':'north','#d9c9a5','post');
+      if(walk){
+        for(const offset of [-.90,0,.90]){
+          const [x,z]=side(3,offset);
+          districtBarrier(g,'Kane Passage stone pedestrian bollard',x,z,.22,.22,.029,.85,'stone');
+        }
+      }
+    }
+  }
+  const developments=[
+    {g:group('Burnside Ridge road and terraces'),build:buildRidge,u:375,v:302,range:395},
+    {g:group('Gotham elevated tracks and central plaza'),build:buildElevated,u:705,v:500,range:438},
+    {g:group('Gotham Port quays and ferry terminal'),build:buildPort,u:885,v:825,range:355},
+    {g:group('Gotham service and pedestrian cut-throughs'),build:buildCutThroughs,u:526,v:670,range:393}
+  ];
+  for(const {g,build} of developments){build(g);finish(g);}
+
   const underground=false; // former cave removed; new mountain reserved for cave carving.
   function interiorPoint(u,v,b) {
     return u>b.u+.25&&u<b.u+b.w-.25&&v>b.v+.25&&v<b.v+b.d-.25;
   }
-  function layout(u,v) {
+  function layout(u,v,y=0) {
+    if((railLevel(u,v,y)??0)>3)return 'Gotham Elevated · Central';
+    if(u>701&&u<762&&v>442&&v<478)return 'Gotham Central Station';
+    if(harborDeckAt(u,v))return 'Gotham Port';
+    if(ridgeLevel(u,v,y)>2.5)return 'Burnside Ridge';
     if(u < 89)return u< -18?'The Gates':'Storage Causeway';
     if(inside(u,v,manor))return 'Wayne Manor';
     if(Math.abs(u-508)<28&&v>=272&&v<309)return 'Wayne Manor Approach';
@@ -3839,10 +4304,27 @@ function createGotham(B, scene, origin) {
     const out=(u-p.door[0])*p.d[0]+(v-p.door[1])*p.d[1];
     return Math.abs(transverse)<doorWidth(b)/2-radius&&Math.abs(out)<.63;
   }
+  function cityFloor(u,v,y=0){
+    if(estateIsHere(u,v))return estateFloor(u,v);
+    return railLevel(u,v,y)??ridgeLevel(u,v,y)??(harborDeckAt(u,v)?.10:garageHeight(u,v,y));
+  }
+  function raisedEdge(u,v,y){
+    if(y<1.1)return false;
+    if(u>stairStart-1&&u<platformEnd+1&&v>507.5&&v<517.5&&y<platformY+2){
+      const rail=railLevel(u,v,y);
+      if(rail===null&&y>1.8)return true;
+    }
+    if(u>265&&u<488&&v>274&&v<347){
+      const ridge=ridgeLevel(u,v,y);
+      if((ridge===null&&y>1.8)||(ridge!==null&&Math.abs(ridge-y)>1.65))return true;
+    }
+    return false;
+  }
   function playerCanWalk(x,z,radius=.29,y=0){
     const [u,v]=toCity(x,z);
     if(estateIsHere(u,v))return estateFree(u,v,radius,false);
-    if(!land(u,v,radius)||parkWalkBlocked(u,v,radius))return false;
+    if(!land(u,v,radius)||parkWalkBlocked(u,v,radius)||raisedEdge(u,v,y))return false;
+    if(districtObstacles.some(b=>y>=b.bottom-.15&&y<b.top&&overlap(b,{u,v,w:0,d:0},radius)))return false;
     for(const court of [...alleyCourts,...residentialCourts]){
       if(u<court.rect.u-radius||u>court.rect.u+court.w+radius||v<court.rect.v-radius||v>court.rect.v+court.d+radius)continue;
       if(court.blockers.some(b=>overlap({u,v,w:0,d:0},b,radius)))return false;
@@ -3866,7 +4348,11 @@ function createGotham(B, scene, origin) {
     const garage=garageArea(u,v,3.2), estate=estateIsHere(u,v);
     for(const side of [-1,0,1])for(const end of [-1,0,1]){
       const a=u-side*cc*hw-end*sc*hd,b=v-side*sc*hw+end*cc*hd;
-      if(!land(a,b)||parkContains(a,b))return false;
+      if(!land(a,b)||parkContains(a,b)||raisedEdge(a,b,y)||harborDeckAt(a,b)?.drive===false)return false;
+      const rail=railLevel(a,b,y);
+      if(rail!==null&&rail>y+.35)return false;
+      const rise=ridgeLevel(a,b,y);
+      if(rise!==null&&Math.abs(rise-y)>1.4)return false;
       if(estateIsHere(a,b)&&!estateFree(a,b,0,true))return false;
       if(estate&&estateIsHere(a,b)&&Math.abs(estateFloor(a,b)-estateFloor(u,v))>1.2)return false;
       if(garage){
@@ -3881,6 +4367,7 @@ function createGotham(B, scene, origin) {
         Math.abs(dx*cc+dz*sc)<hw+w*c+d*s&&Math.abs(-dx*sc+dz*cc)<hd+w*s+d*c;
     };
     if(garage&&garageObstacles.some(b=>y+.42<b.top&&y+.24>=b.bottom&&hits(b)))return false;
+    if(districtObstacles.some(b=>y+1.05>=b.bottom&&y<b.top&&hits(b)))return false;
     return !buildings.some(hits)&&!parked.some(p=>hits(parkingBounds(p)))&&
       !alleyCourts.some(c=>hits(c.rect)&&c.blockers.some(hits))&&!residentialCourts.some(c=>hits(c.rect));
   }
@@ -3947,7 +4434,9 @@ function createGotham(B, scene, origin) {
     harborMotion.root.position.z=Math.sin(elapsed*.14)*3.7;
     const inGarage=garageArea(u,v);
     activeRegion=underground?'Batcave':inGarage?
-      'Finger Avenue Garage · Level '+(1+Math.max(0,Math.round(y/deck))):parkContains(u,v)?'Robinson Park':layout(u,v);
+      'Finger Avenue Garage · Level '+(1+Math.max(0,Math.round(y/deck))):parkContains(u,v)?'Robinson Park':layout(u,v,y);
+    for(const {g,u:cu,v:cv,range} of developments)
+      g.root.setEnabled(!underground&&Math.hypot(u-cu,v-cv)<range);
     parkingGarage.root.setEnabled(!underground&&Math.hypot(u-(gl+gr)/2,v-(gn+gs)/2)<325);
     animatePark(u,v);
     if(!underground)for(const tile of streetTiles.values())for(const fish of tile.fish||[])
@@ -4025,7 +4514,7 @@ function createGotham(B, scene, origin) {
     return activeRegion;
   }
   return {
-    setActive, playerCanWalk, carCanDrive, floorHeight:(x,z,y=0)=>{const [u,v]=toCity(x,z);return estateIsHere(u,v)?estateFloor(u,v):garageHeight(u,v,y);},
+    setActive, playerCanWalk, carCanDrive, floorHeight:(x,z,y=0)=>cityFloor(...toCity(x,z),y),
     inGarage:(x,z)=>garageArea(...toCity(x,z)),
     nearby, step, camera, isBridge:(x,z)=>onBridge(...toCity(x,z)),
     inWorld:(x,z)=>land(...toCity(x,z)),
