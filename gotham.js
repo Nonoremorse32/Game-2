@@ -3811,8 +3811,26 @@ function createGotham(B, scene, origin) {
   function estateNatural(u,v){const dx=Math.max(451-u,0,u-577),dz=Math.max(42-v,0,v-141),d=Math.hypot(dx/27,dz/22);if(d>=1)return 0;const coast=Math.hypot((u-514)/147,(v-107)/118);return Math.max(0,estateY*(1-esmooth(d))+Math.sin(u*.29+v*.15)*Math.cos(v*.31-u*.14)*2.0*Math.sin(Math.PI*d))*(1-esmooth((coast-.73)/.12));}
   // Front-facing right side of manor (world +X, decreasing city U).
   const caveV=108,caveMouth=437,caveEnd=474,caveHalf=6.45,caveFloor=.045;
-  const caveLow=(u,v,y=0)=>y<9&&u>=caveMouth-5&&u<=caveEnd+1&&Math.abs(v-caveV)<8.2;
-  const cavePass=(u,v,r=0)=>u>=400&&u<=caveEnd-r-.48&&Math.abs(v-caveV)<caveHalf-r;
+  const hqEnd=551,hqHalf=25,hqDeck=4.15,hqFixtures=[];
+  const hqWidth=u=>u<=474?caveHalf:u<486?caveHalf+(hqHalf-caveHalf)*(u-474)/12:hqHalf;
+  const caveLow=(u,v,y=0)=>y<15&&u>=caveMouth-5&&u<=hqEnd+2&&Math.abs(v-caveV)<hqWidth(u)+1.75;
+  const cavePass=(u,v,r=0)=>u>=400&&u<=hqEnd-r-.55&&Math.abs(v-caveV)<hqWidth(u)-r;
+  const hqStair=(u,v,r=0)=>u>=488-r&&u<=500+r&&Math.abs(Math.abs(v-caveV)-20)<1.8+r;
+  const hqUpper=(u,v,r=0)=>u>=500-r&&u<=545+r&&Math.abs(v-caveV)>=15-r&&Math.abs(v-caveV)<=23.6+r;
+  function hqFloor(u,v,y=0){
+    if(hqStair(u,v))return caveFloor+hqDeck*Math.max(0,Math.min(1,(u-488)/12));
+    if(y>2.6&&hqUpper(u,v))return caveFloor+hqDeck;
+    return caveFloor;
+  }
+  function hqFree(u,v,r,car,y){
+    if(!cavePass(u,v,r))return false;
+    const high=y>2.6;
+    if(high&&!hqStair(u,v)&&!hqUpper(u,v))return false;
+    if(car&&(hqStair(u,v,r+.1)||Math.abs(v-caveV)>14.4&&u>486))return false;
+    const floor=hqFloor(u,v,y);
+    if(!car&&Math.abs(floor-y)>1.55&&u>474)return false;
+    return !hqFixtures.some(b=>floor>=b.bottom-.20&&floor<b.top&&u>b.u-r&&u<b.u+b.w+r&&v>b.v-r&&v<b.v+b.d+r);
+  }
   const cavePool=(u,v,r=0)=>[95.1,120.9].some(z=>Math.hypot((u-429)/(7.0+r),(v-z)/(5.7+r))<1);
   function estateGround(u,v){const road=estateRoadAt(u,v),nat=estateNatural(u,v);
     // Flatten the beach approach, sculpt the stream's collection basins into the foot.
@@ -3823,7 +3841,7 @@ function createGotham(B, scene, origin) {
     if(road.d<=roadHalf+3.5)return cut;
     const t=esmooth((road.d-roadHalf-3.5)/4.5);
     return Math.max(0,cut*(1-t)+nat*t);}
-  function estateFloor(u,v,y=0){if(y<9&&cavePass(u,v))return caveFloor;if(v>=213&&onBridge(u,v))return bridgeTop;const road=estateRoadAt(u,v);if(road.d<=roadHalf+.12)return road.y;if(estatePlaza(u,v))return estateY;return 0;}
+  function estateFloor(u,v,y=0){if(y<15&&cavePass(u,v))return hqFloor(u,v,y);if(v>=213&&onBridge(u,v))return bridgeTop;const road=estateRoadAt(u,v);if(road.d<=roadHalf+.12)return road.y;if(estatePlaza(u,v))return estateY;return 0;}
   const estateWalls=[],estateFixtures=[],estateDoorway={u:514,v:102.57,w:5.5},estateRooms=[
     {u:485,v:50.5,w:58,d:49},{u:462.5,v:54.5,w:25,d:43},{u:540.5,v:54.5,w:25,d:43},{u:506,v:98.9,w:16,d:3.75}
   ];
@@ -3832,8 +3850,8 @@ function createGotham(B, scene, origin) {
   const estateHits=(u,v,r,b)=>u>b.u-r&&u<b.u+b.w+r&&v>b.v-r&&v<b.v+b.d+r;
   function estateFree(u,v,r=0,car=false,y=0){
     if(!land(u,v,r))return false;
-    if(y<9&&cavePass(u,v,r))return true;
-    if(y<9&&(caveLow(u,v,y)||cavePool(u,v,r)))return false;
+    if(y<15&&cavePass(u,v,r))return hqFree(u,v,r,car,y);
+    if(y<15&&(caveLow(u,v,y)||cavePool(u,v,r)||(u>=474&&u<=553&&v>=80&&v<=136)))return false;
     const road=estateRoadAt(u,v);
     if(road.d<=roadHalf-r+.05)return true;
     if(estatePlaza(u,v)&&u>=452+r&&u<=576-r&&v>=43+r&&v<=140-r){
@@ -4337,8 +4355,7 @@ function createGotham(B, scene, origin) {
   estateMesh('solid rock lintel carved above tunnel',headP,headI,'estateRock2',true);
   const stations=[437,440,444,449,454,459,464,469,474];
   caveShell('continuous faceted inner cavern walls and roof',stations,stations.map((u,j)=>section.map(([z,y],k)=>[z+(k===0||k===8?0:.14*Math.sin(j*2.3+k)),y===0?0:y+.14*Math.sin(j*1.7+k*2)])),'caveRock');
-  // Solid back wall for this first pass; future interior modules connect here.
-  cb('temporary solid cavern end wall',474.25,3.85,caveV,.55,7.7,13.2,'caveInner');
+  // The original temporary wall is removed; the tunnel now opens directly into HQ.
   // Portal ribs use an open polygon ring, never a filled arch face.
   function portalRib(u,thickness,outer,key){
     const p=[],ix=[],n=section.length;
@@ -4458,6 +4475,210 @@ function createGotham(B, scene, origin) {
       m.position.set(x,.10+Math.sin(f*Math.PI)*.46,z);m.scaling.set(.32+f*.38,.13+f*.20,.44+f*.25);
     }
   }
+  // Batcave HQ: two distinct, hand-built side modules based on the two supplied
+  // Hunyuan sculpts, with a shared open central motor court and a walkable mezzanine.
+  const hq=group('Batcave headquarters underground',estateGroup.root);
+  const hm={hqRock:'#383945',hqRockLight:'#53515e',hqSteel:'#424752',hqPanel:'#292e38',hqFloor:'#454b55',hqTrim:'#777f88',hqGold:'#c69639',hqBlue:'#4bc4f2',hqAmber:'#ffc16e',hqBlack:'#20232a',hqRubber:'#181a20',hqGlass:'#386575',hqRed:'#8b343e'};
+  for(const [key,hex] of Object.entries(hm)){
+    const m=new B.StandardMaterial(key,scene);m.diffuseColor=B.Color3.FromHexString(hex);m.specularColor.set(.12,.13,.16);m.backFaceCulling=false;
+    if(key==='hqBlue')m.emissiveColor.set(.12,.54,.82);
+    if(key==='hqAmber')m.emissiveColor.set(.70,.38,.13);
+    if(key==='hqGold')m.specularColor.set(.34,.25,.12);
+    materials[key]=m;
+  }
+  const hb=(name,u,y,v,w,h,d,key)=>box(hq,name,u,y,v,w,h,d,key);
+  const hc=(name,u,y,v,d,h,key,top=d)=>cylinder(hq,name,u,y,v,d,h,key,top);
+  const hbeam=(name,a,b,w,h,key)=>beam(hq,name,a,b,w,h,key);
+  function fixture(name,u,y,v,w,h,d,key){
+    hqFixtures.push({u:u-w/2,v:v-d/2,w,d,bottom:y-h/2,top:y+h/2});
+    return hb(name,u,y,v,w,h,d,key);
+  }
+  // Enclosed shell, widening continuously from the entry tunnel. Avoid ceiling
+  // facets below the main floor or through the 24m-high manor courtyard.
+  const hstations=[474,478,482,486,491,497,503,509,515,521,527,533,539,545,551];
+  const shellP=[],shellI=[],shellAlt=[],segments=16;
+  for(let j=0;j<hstations.length;j++){
+    const u=hstations[j],w=hqWidth(u)+.23,height=7.55+5.7*Math.max(0,Math.min(1,(u-474)/12));
+    for(let k=0;k<=segments;k++){
+      const a=k*Math.PI/segments,z=Math.cos(a)*w;
+      // Vertical lower walls, faceted vaulted crown, roughened only above reach.
+      const y=k===0||k===segments?-.03:3.4+(height-3.4)*Math.sin(a);
+      shellP.push([u,y+(k===0||k===segments?0:.28*Math.sin(j*2+k*1.4)),caveV+z]);
+    }
+  }
+  for(let j=0;j<hstations.length-1;j++)for(let k=0;k<segments;k++){
+    const a=j*(segments+1)+k,b=a+1,c=a+segments+1,d=c+1;
+    ((j+k)%5===0?shellAlt:shellI).push(a,b,c,b,d,c);
+  }
+  estateMesh('carved continuous vaulted headquarters rock shell',shellP,shellI,'hqRock',true);
+  estateMesh('natural alternate cavern rock facets',shellP,shellAlt,'hqRockLight',true);
+  hb('solid rock rear chamber boundary',551.1,6.7,caveV,.65,13.4,50.5,'hqRock');
+  // The tunnel road ends flush with the new main floor. A flared junction leads
+  // onto a large motor court, with polished mechanical floor and marked lanes.
+  const floorP=[[474,caveFloor,caveV-caveHalf],[474,caveFloor,caveV+caveHalf],[486,caveFloor,caveV+hqHalf],[486,caveFloor,caveV-hqHalf]];
+  estateMesh('seamless flared tunnel floor extension',floorP,[0,1,2,0,2,3],'hqFloor');
+  hb('main solid workshop floor',518.5,caveFloor-.16,caveV,65,.32,50,'hqFloor');
+  for(const side of [-1,1]){
+    hb('inlaid gold main drive lane edge',513,caveFloor+.013,caveV+side*10.5,68,.018,.13,'hqGold');
+    hb('steel equipment bay threshold',518,caveFloor+.022,caveV+side*14.55,64,.025,.35,'hqTrim');
+    for(let j=0;j<9;j++)hb('recessed cyan floor guide lamp',488+j*6.75,caveFloor+.027,caveV+side*13.95,.95,.035,.15,'hqBlue');
+  }
+  for(let u=488;u<548;u+=6)hb('central lane painted dash',u,caveFloor+.012,caveV,2.2,.018,.11,'hqGold');
+  // Clear parking and turning area, flush inset service pad rather than a blocking pedestal.
+  hc('flush circular Batmobile turntable pad',531,caveFloor+.013,caveV,14.3,.026,'hqPanel');
+  for(let j=0;j<56;j++){
+    const a=j*Math.PI/28,b=(j+1)*Math.PI/28;
+    hbeam('turntable golden circular marking',[531+7.0*Math.cos(a),caveFloor+.032,caveV+7*Math.sin(a)],[531+7*Math.cos(b),caveFloor+.032,caveV+7*Math.sin(b)],.10,.025,'hqGold');
+  }
+  // Reinforced arches run across the cavern, leaving 12m central clearance.
+  for(const u of [486,500,514,528,542]){
+    for(const side of [-1,1]){
+      const v=caveV+side*22.8;
+      fixture('massive steel cavern rib footing',u,.64,v,1.65,1.28,1.7,'hqPanel');
+      hbeam('tall sculpted steel arch column',[u,1.2,v],[u,8.1,v],.86,1.12,'hqSteel');
+      hbeam('angled cavern arch shoulder',[u,8.1,v],[u,11.0,caveV+side*16.5],.85,1.12,'hqSteel');
+      hbeam('upper industrial roof span',[u,11.0,caveV+side*16.5],[u,12.15,caveV],.85,1.10,'hqSteel');
+      hb('blue embedded structural light',u,8.03,caveV+side*21.98,.30,1.55,.11,'hqBlue');
+      hb('warm overhead work light',u,10.48,caveV+side*15.0,1.55,.13,2.5,'hqAmber');
+    }
+    hb('central ceiling luminous strip',u,11.64,caveV,1.7,.14,5.2,'hqBlue');
+  }
+  // Separate side catwalks and matching stair geometry, modeled with solid steps.
+  for(const side of [-1,1]){
+    const z=caveV+side*19.3,stairZ=caveV+side*20;
+    hb('upper walkable mezzanine deck',522.5,caveFloor+hqDeck-.18,z,45,.36,8.6,'hqSteel');
+    hb('catwalk amber underside light strip',522.5,caveFloor+hqDeck-.43,caveV+side*15.28,44.4,.09,.15,'hqAmber');
+    const count=24,stepW=12/count;
+    for(let j=0;j<count;j++){
+      const u=488+(j+.5)*stepW,height=hqDeck*(j+1)/count;
+      hb('solid illuminated stair tread',u,caveFloor+height/2,stairZ,stepW+.012,height,3.56,'hqSteel');
+      hb('stair golden riser light',u-stepW/2-.006,caveFloor+height-.11,stairZ,.024,.07,2.62,'hqAmber');
+    }
+    for(const rail of [-1,1]){
+      const v=stairZ+rail*1.78;
+      for(let j=0;j<=6;j++){
+        const u=488+j*2,y=caveFloor+hqDeck*j/6;
+        hb('stair gold railing upright',u,y+.54,v,.10,1.08,.10,'hqGold');
+      }
+      hbeam('sloping stair handrail',[488,caveFloor+1.08,v],[500,caveFloor+hqDeck+1.08,v],.13,.13,'hqGold');
+      hbeam('sloping stair lower rail',[488,caveFloor+.51,v],[500,caveFloor+hqDeck+.51,v],.09,.09,'hqGold');
+    }
+    const edge=caveV+side*15;
+    for(let u=500;u<=545;u+=2.5)hb('mezzanine safety rail upright',u,caveFloor+hqDeck+.55,edge,.12,1.10,.12,'hqGold');
+    for(const y of [.52,1.10])hbeam('continuous gold mezzanine guardrail',[500,caveFloor+hqDeck+y,edge],[545,caveFloor+hqDeck+y,edge],.12,.12,'hqGold');
+    hbeam('mezzanine rear end safety rail',[545,caveFloor+hqDeck+1.10,caveV+side*15],[545,caveFloor+hqDeck+1.10,caveV+side*23.6],.12,.12,'hqGold');
+    // Lower deck work lighting and industrial support columns.
+    for(const u of [504,516,528,540]){
+      fixture('catwalk recessed support',u,1.93,caveV+side*23.5,.55,3.86,.58,'hqSteel');
+      hb('warm underside equipment light',u,3.80,caveV+side*19.5,2.45,.12,1.5,'hqAmber');
+    }
+    for(const u of [508,519,535,541]){
+      fixture('upper storage equipment crate',u,caveFloor+hqDeck+.62,caveV+side*22.4,2.0,1.24,1.65,'hqPanel');
+      hb('crate embossed edge',u,caveFloor+hqDeck+1.26,caveV+side*22.4,2.12,.12,1.73,'hqTrim');
+      hb('crate yellow latch',u,caveFloor+hqDeck+.69,caveV+side*21.54,.34,.18,.07,'hqGold');
+    }
+  }
+  // Detailed screen panels are opaque textured faces with distinct depth.
+  function screen(name,u,y,v,w,h,side,style){
+    const key='hqScreen'+style;
+    if(!materials[key]){
+      const tex=new B.DynamicTexture(key,{width:512,height:256},scene,true),c=tex.getContext();
+      c.fillStyle='#102636';c.fillRect(0,0,512,256);c.strokeStyle='#235b74';c.lineWidth=1;
+      for(let i=0;i<512;i+=32){c.beginPath();c.moveTo(i,0);c.lineTo(i,256);c.stroke();}
+      for(let i=0;i<256;i+=32){c.beginPath();c.moveTo(0,i);c.lineTo(512,i);c.stroke();}
+      c.fillStyle='#6ee2ff';c.font='bold 20px sans-serif';c.fillText(style==='command'?'GOTHAM · OPERATIONS':style==='vehicle'?'VEHICLE DIAGNOSTICS':'SYSTEM STATUS',20,29);
+      c.strokeStyle='#63ddff';c.lineWidth=3;
+      if(style==='vehicle'){c.beginPath();[[55,153],[90,119],[160,110],[220,78],[325,83],[379,124],[444,139],[450,165],[55,165],[55,153]].forEach(([x,y],j)=>j?c.lineTo(x,y):c.moveTo(x,y));c.stroke();for(const x of [133,370]){c.beginPath();c.arc(x,166,29,0,Math.PI*2);c.stroke();}}
+      else if(style==='command'){for(let j=0;j<10;j++){c.beginPath();c.moveTo(46+j*43,55);c.lineTo(46+j*43,211);c.stroke();}for(let j=0;j<5;j++){c.beginPath();c.moveTo(36,62+j*33);c.lineTo(476,62+j*33);c.stroke();}for(const [x,y] of [[94,128],[224,95],[355,194],[401,128]]){c.beginPath();c.arc(x,y,11,0,Math.PI*2);c.stroke();}}
+      else for(let j=0;j<12;j++){c.fillStyle=j%3?'#49b7dd':'#e2b45f';c.fillRect(29+j*38,205-(45+(j*37)%132),22,45+(j*37)%132);}
+      tex.update();const m=new B.StandardMaterial(key,scene);m.diffuseTexture=tex;m.emissiveTexture=tex;m.emissiveColor.set(.60,.80,1);m.specularColor.set(0,0,0);m.backFaceCulling=false;materials[key]=m;
+    }
+    hb(name+' thick metal bezel',u,y,v,w+.22,h+.22,.17,'hqBlack');
+    const mesh=B.MeshBuilder.CreatePlane(name+' single display',{width:w,height:h,sideOrientation:B.Mesh.DOUBLESIDE},scene);
+    add(hq,mesh,u,y,v-side*.096,key);if(side<0)mesh.rotation.y=Math.PI;
+  }
+  function workbench(u,v,side,style){
+    fixture('heavy workshop bench cabinet',u,.60,v,5.8,1.20,1.62,'hqPanel');
+    hb('machined workbench countertop',u,1.25,v,6.10,.17,1.90,'hqTrim');
+    for(const dx of [-2.0,2.0])for(let j=0;j<3;j++){
+      hb('recessed tool drawer front',u+dx,.32+j*.31,v-side*.83,1.45,.23,.09,'hqSteel');
+      hb('cyan drawer inset handle',u+dx,.32+j*.31,v-side*.89,.69,.045,.05,'hqBlue');
+    }
+    screen('workstation main monitor',u,2.30,v+side*.56,2.75,1.45,side,style);
+    screen('secondary diagnostics monitor',u-2.10,2.08,v+side*.56,1.18,.90,side,'status');
+    screen('secondary system monitor',u+2.10,2.08,v+side*.56,1.18,.90,side,'status');
+    hb('keyboard console',u,1.38,v-side*.39,1.26,.08,.49,'hqBlack');
+    fixture('workshop stool base',u,.24,v-side*2.15,.75,.48,.75,'hqPanel');
+    hc('round workshop stool cushion',u,.68,v-side*2.15,.76,.22,'hqRed');
+    hb('upper steel storage cabinet',u,3.48,v+side*.48,5.95,.55,.75,'hqPanel');
+    for(const dx of [-1.9,0,1.9])hb('gold upper cabinet pull',u+dx,3.46,v-side*.005,.68,.07,.07,'hqGold');
+  }
+  function locker(u,v,side,name){
+    fixture(name,u,1.66,v,2.55,3.32,1.15,'hqPanel');
+    hb('locker raised perimeter top',u,3.27,v,2.68,.17,1.25,'hqTrim');
+    for(const dx of [-.61,.61]){
+      hb('separate locker door',u+dx,1.62,v-side*.60,1.14,2.85,.085,'hqSteel');
+      hb('locker brass handle',u+dx*.22,1.70,v-side*.67,.09,.58,.07,'hqGold');
+      for(let j=0;j<3;j++)hb('locker vent indentation',u+dx,2.68+j*.12,v-side*.65,.63,.049,.025,'hqBlack');
+    }
+  }
+  // Left module: armory display and equipment fabrication, matching sculpt 23.
+  workbench(507,caveV-21.1,-1,'status');workbench(521,caveV-21.1,-1,'command');
+  locker(532,caveV-23.1,-1,'armored gear storage locker');
+  locker(536,caveV-23.1,-1,'equipment storage locker');
+  // Standalone display alcoves with readable armor silhouettes (decorative only).
+  for(const u of [541,545]){
+    fixture('armor display cabinet',u,1.90,caveV-23.0,3.0,3.80,1.65,'hqPanel');
+    hb('gold lit display back',u,1.90,caveV-22.14,2.60,3.30,.06,'hqAmber');
+    hb('black armor torso display',u,2.22,caveV-21.99,.90,1.20,.23,'hqBlack');
+    hb('armor shoulder silhouette',u,2.65,caveV-21.99,1.42,.39,.26,'hqBlack');
+    hc('display cowl helmet',u,3.02,caveV-21.94,.53,.48,'hqBlack');
+    for(const dx of [-.32,.32])hb('armor leg display',u+dx,1.25,caveV-21.98,.40,.90,.23,'hqBlack');
+    for(const dx of [-1.42,1.42])hb('display bronze edge',u+dx,1.90,caveV-22.04,.09,3.54,.10,'hqGold');
+  }
+  // Right module: motor repair bay, diagnostics stations, equipment cabinets.
+  workbench(509,caveV+21.1,1,'vehicle');workbench(522,caveV+21.1,1,'status');
+  locker(545,caveV+23.1,1,'vehicle spare parts locker');
+  const liftU=535,liftV=caveV+19.7;
+  fixture('vehicle maintenance lift base',liftU,.20,liftV,7.4,.40,4.8,'hqPanel');
+  hb('service lift steel upper platform',liftU,.45,liftV,7.0,.13,4.4,'hqSteel');
+  for(const side of [-1,1]){
+    fixture('vehicle lift hydraulic column',liftU,.92,liftV+side*2.05,.47,1.84,.48,'hqGold');
+    hb('lift cyan guide strip',liftU,.56,liftV+side*2.04,5.8,.055,.12,'hqBlue');
+  }
+  // Rear mission wall is an actual large illuminated operations display.
+  // Rotate its display plane to face the tunnel; keep the floor accessible.
+  const rear=group('Batcave rear command display',hq.root);
+  const commandTex=new B.DynamicTexture('Batcave command map',{width:1024,height:512},scene,true),cx=commandTex.getContext();
+  cx.fillStyle='#102c40';cx.fillRect(0,0,1024,512);cx.strokeStyle='#28647f';cx.lineWidth=2;
+  for(let x=0;x<1024;x+=48){cx.beginPath();cx.moveTo(x,0);cx.lineTo(x,512);cx.stroke();}
+  for(let y=0;y<512;y+=48){cx.beginPath();cx.moveTo(0,y);cx.lineTo(1024,y);cx.stroke();}
+  cx.fillStyle='#63ddff';cx.font='bold 36px sans-serif';cx.fillText('GOTHAM CITY · BATCOMPUTER',36,52);
+  cx.strokeStyle='#61d5f1';cx.lineWidth=4;
+  for(let j=0;j<8;j++){cx.beginPath();cx.moveTo(160+j*90,100);cx.lineTo(150+j*90,435);cx.stroke();}
+  for(let j=0;j<5;j++){cx.beginPath();cx.moveTo(112,120+j*76);cx.lineTo(910,120+j*76);cx.stroke();}
+  for(const [x,y] of [[250,190],[495,345],[723,190],[823,350]]){cx.beginPath();cx.arc(x,y,18,0,Math.PI*2);cx.stroke();}
+  commandTex.update();const cm=new B.StandardMaterial('Batcomputer luminous map',scene);cm.diffuseTexture=commandTex;cm.emissiveTexture=commandTex;cm.emissiveColor.set(.65,.85,1);cm.backFaceCulling=false;materials.hqCommand=cm;
+  hb('rear monumental command screen surround',550.25,6.2,caveV,.55,6.5,21.4,'hqPanel');
+  const command=B.MeshBuilder.CreatePlane('large Batcomputer operations screen',{width:20,height:5.75,sideOrientation:B.Mesh.DOUBLESIDE},scene);
+  add(hq,command,549.94,6.2,caveV,'hqCommand');command.rotation.y=Math.PI/2;
+  for(const side of [-1,1]){
+    fixture('rear operations server cabinet',548.3,1.78,caveV+side*12.5,2.0,3.56,2.6,'hqPanel');
+    for(let j=0;j<9;j++)hb('server luminous status strip',547.27,.50+j*.30,caveV+side*12.5,.08,.075,1.7,'hqBlue');
+  }
+  // Crest on the rear wall and matching physical bronze wall emblems.
+  const batShape=[[-1,.11],[-.82,.45],[-.48,.52],[-.36,.28],[-.16,.22],[-.14,.65],[-.06,.50],[.06,.50],[.14,.65],[.16,.22],[.36,.28],[.48,.52],[.82,.45],[1,.11],[.62,.13],[.44,-.12],[.29,.04],[.12,-.12],[0,-.45],[-.12,-.12],[-.29,.04],[-.44,-.12],[-.62,.13]];
+  function hqCrest(u,v,y,w,axis){
+    const p=[[u,y,v],...batShape.map(([a,b])=>axis==='rear'?[u,y+b*w/2,v+a*w/2]:[u+a*w/2,y+b*w/2,v])],ix=[];
+    for(let j=1;j<p.length;j++)ix.push(0,j,j===p.length-1?1:j+1);
+    estateMesh('sculpted golden bat headquarters emblem',p,ix,'hqGold');
+  }
+  hqCrest(549.83,caveV,10.45,7.2,'rear');
+  for(const side of [-1,1])hqCrest(515,caveV+side*24.4,7.9,5.8,'side');
+  finish(hq);
+  // Keep detailed interior groups out of the render list when outside the cave.
+  hq.root.setEnabled(false);
+  console.info('Batcave HQ: two distinct side modules, clear drive court, walkable mezzanines',hqFixtures.length,'fixture bounds');
   finish(caveGroup);animateCaveFalls(437,108,0);
   finish(estateGroup);
   console.info('Wayne Manor: new road length',el.toFixed(1),'rise',estateY,'grade',((estateY-bridgeTop)/(el-39)*100).toFixed(1)+'% average climbing grade');
@@ -4809,7 +5030,7 @@ function createGotham(B, scene, origin) {
     if(harborDeckAt(u,v))return 'Gotham Port';
     if(ridgeLevel(u,v,y)>2.5)return 'Burnside Ridge';
     if(u < 89)return u< -18?'The Gates':'Storage Causeway';
-    if(inside(u,v,manor))return caveLow(u,v,y)&&u>=437?'Batcave · Entrance Tunnel':estateInside(u,v)?'Wayne Manor · Grand Hall':'Wayne Manor';
+    if(inside(u,v,manor))return caveLow(u,v,y)&&u>=437?(u>=474?'Batcave · Headquarters':'Batcave · Entrance Tunnel'):estateInside(u,v)?'Wayne Manor · Grand Hall':'Wayne Manor';
     if(Math.abs(u-508)<28&&v>=272&&v<309)return 'Wayne Manor Approach';
     if(inside(u,v,arkham))return 'Arkham Island';
     if(onBridge(u,v))return v<272?'Manor Bridge':'Arkham Bridge';
@@ -4916,7 +5137,7 @@ function createGotham(B, scene, origin) {
   function camera(x,z,dx,dz,radius,y=0){
     if(underground)return Math.min(5,radius);
     const [u,v]=toCity(x,z);
-    if(caveLow(u,v,y)&&u>=437)return Math.max(.82,Math.min(radius,4.6));
+    if(caveLow(u,v,y)&&u>=437)return Math.max(.82,Math.min(radius,u<480?4.6:Math.max(2,Math.min(8.4,hqWidth(u)-Math.abs(v-caveV)-.4))));
     if(estateIsHere(u,v)&&estateInside(u,v))return Math.min(radius,6.2);
     if(garageArea(u,v)){
       const limits=[dx>0?(u-gl)/dx:dx<0?(gr-u)/-dx:Infinity,
@@ -4973,6 +5194,7 @@ function createGotham(B, scene, origin) {
     animatePark(u,v);
     animateEstateFountain(u,v,elapsed);
     animateCaveFalls(u,v,elapsed);
+    hq.root.setEnabled(y<15&&u>=449&&u<553&&Math.abs(v-caveV)<29);
     if(!underground)for(const tile of streetTiles.values())for(const fish of tile.fish||[])
       if(Math.hypot(u-fish.cu,v-fish.cv)<65)poseFish(fish,elapsed);
     actorShadows.root.setEnabled(!underground&&u>20);
