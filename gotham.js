@@ -283,7 +283,7 @@ function createGotham(B, scene, origin) {
   // Shared physical ground for the Burnside escarpment and its two road embankments.
   function ridgeGround(u,v,deck=ridgeAt(u,v,24)){
     if(u<260||u>492||v<266||v>350)return 0;
-    if(v>315&&streetEdge(u,v)<.38)return 0;
+    if(v>315&&streetEdge(u,v)<2.65)return 0;
     const ease=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
     const cut=(v>282&&v<341)?ease((Math.abs(u-375)-7.9)/5.6):1;
     if(!cut)return 0;
@@ -6455,8 +6455,8 @@ function createGotham(B, scene, origin) {
       const u=260+232*i/columns,v=266+84*j/rows,[x,z]=toWorld(u,v);
       const height=ridgeGround(u,v);
       const deck=ridgeAt(u,v);
-      const beneathDeck=deck&&deck.dist<ridgeDeckHalf+.32&&!underpassAt(u,v);
-      points.push({height,land:inside(u,v,main)&&!beneathDeck&&!(v>315&&streetEdge(u,v)<.38)});
+      const beneathDeck=deck&&deck.dist<(v>319?ridgeWalkHalf+.22:ridgeDeckHalf+.32)&&!underpassAt(u,v);
+      points.push({height,land:inside(u,v,main)&&!beneathDeck&&!(v>315&&streetEdge(u,v)<2.65)});
       positions.push(x,height-.023,z);
       // Include height in the UVs to retain texture detail on the steep ledges.
       uvs.push(u/4.6+height*.17,(v+height*.78)/4.2);grassUV.push(u/8,v/8);
