@@ -122,6 +122,8 @@ await Promise.all([
   readFile('assets/tv-test-wpt-1.mp4').then(bytes=>writeFile('dist/assets/tv-test-wpt-1.mp4',bytes)),
   readFile('assets/tv-test-license.txt').then(bytes=>writeFile('dist/tv-test-license.txt',bytes)),
   readFile('belly-590.js').then(bytes=>writeFile('dist/belly-590.js',bytes)),
+  readFile('cliff-library.js').then(bytes=>writeFile('dist/cliff-library.js',bytes)),
+  readFile('assets/cliff-library.cliffpack').then(bytes=>writeFile('dist/assets/cliff-library.cliffpack',bytes)).catch(e=>{if(e.code!=='ENOENT')throw e;}),
   readFile('asset-studio.html').then(bytes => writeFile('dist/asset-studio.html', bytes)),
   readFile('chloe-lab.html').then(bytes => writeFile('dist/chloe-lab.html', bytes)),
   readFile('chloe-lab-model.js').then(bytes => writeFile('dist/chloe-lab-model.js', bytes)),
