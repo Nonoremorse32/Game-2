@@ -4665,8 +4665,8 @@ function createGotham(B, scene, origin) {
   // than cloning a dynamic-texture material (which can be unready on mobile).
   const arkhamStone=scene.getMaterialByName('Arkham exposed slate beds');
   const estateCliffMaterial=new B.StandardMaterial('Wayne Manor solid weathered cliff stone',scene);
-  estateCliffMaterial.diffuseColor.set(.57,.59,.64);
-  estateCliffMaterial.emissiveColor.set(.054,.058,.065);
+  estateCliffMaterial.diffuseColor.set(.55,.57,.61);
+  estateCliffMaterial.emissiveColor.set(.047,.05,.057);
   estateCliffMaterial.specularColor.set(.018,.021,.029);
   estateCliffMaterial.alpha=1;estateCliffMaterial.backFaceCulling=false;
   estateCliffMaterial.twoSidedLighting=true;
@@ -4677,66 +4677,95 @@ function createGotham(B, scene, origin) {
     materials[key].diffuseTexture=arkhamStone.diffuseTexture;materials[key].bumpTexture=arkhamStone.bumpTexture;
     materials[key].specularColor.set(.018,.021,.029);
   }
-  // Render the same surveyed cliff surface that the collision system evaluates.
-  // A connected indexed shell with 0.95m sampling preserves the original sculpt
-  // relief and covers the entire road, summit and shoulders; it cannot leave
-  // open rings or empty bands between independently batched rock meshes.
+  // Use Arkham's bed-aligned geometry, not a Cartesian grid that rounds off
+  // cliff ledges. Each sector is a continuous mesh with hard geological
+  // changes in normal at bed boundaries. Keep the proven opaque material.
   const estateTerrainRoot=node('Wayne Manor exterior solid terrain',estateGroup.root);
-  const estateStep=.80,estateMinU=365,estateMinV=-13,estateNX=373,estateNZ=300;
-  const estateHeights=new Float32Array((estateNX+1)*(estateNZ+1));
-  const stride=estateNX+1;
-  for(let z=0;z<=estateNZ;z++)for(let x=0;x<=estateNX;x++){
-    const u=estateMinU+x*estateStep,v=estateMinV+z*estateStep;
-    estateHeights[z*stride+x]=estateIsHere(u,v)?estateGround(u,v):0;
+  const manorRenderSlices=512,manorCapRows=44,manorBedSteps=3,manorApronRows=24;
+  const manorTerrainRings=Array.from({length:manorRenderSlices+1},(_,i)=>{
+    const phase=i/manorRenderSlices*estateSlices,j=Math.floor(phase)%estateSlices,t=phase-Math.floor(phase);
+    const a=estateRings[j],b=estateRings[(j+1)%estateSlices],angle=(i%manorRenderSlices)*Math.PI*2/manorRenderSlices;
+    const mix=(a,b)=>a+(b-a)*t;
+    return {angle,dx:Math.cos(angle),dz:Math.sin(angle),inner:mix(a.inner,b.inner),outer:mix(a.outer,b.outer),shore:mix(a.shore,b.shore),
+      beds:a.beds.map((p,k)=>[mix(p[0],b.beds[k][0]),mix(p[1],b.beds[k][1])])};
+  });
+  function manorTerrainPoint(r,kind,row,first=0){
+    let radius,bed,rawY;
+    if(kind==='cap'){radius=r.inner*row/manorCapRows;bed=0;rawY=24;}
+    else if(kind==='apron'){radius=r.outer+(r.shore-1.4-r.outer)*row/manorApronRows;bed=estateBeds.length-1;rawY=0;}
+    else{bed=first+row/manorBedSteps;const j=Math.floor(bed),t=bed-j,a=r.beds[j],b=r.beds[Math.min(j+1,r.beds.length-1)];radius=a[0]+(b[0]-a[0])*t;rawY=a[1]+(b[1]-a[1])*t;}
+    const u=514+r.dx*radius,v=107+r.dz*radius,y=estateGround(u,v)-.038,[x,z]=toWorld(u,v);
+    return {u,v,x,z,y,bed,rawY,radius};
   }
-  function estateSurfaceSample(x,z){return estateHeights[Math.max(0,Math.min(estateNZ,z))*stride+Math.max(0,Math.min(estateNX,x))];}
-  function estateTerrainPatch(x0,z0,x1,z1){
-    const positions=[],normals=[],uvs=[],colors=[],indices=[],grid=new Map();
-    function vertex(x,z){
-      const k=z*stride+x;
-      if(grid.has(k))return grid.get(k);
-      const u=estateMinU+x*estateStep,v=estateMinV+z*estateStep;
-      const y=estateSurfaceSample(x,z),[wx,wz]=toWorld(u,v);
-      const dx=(estateSurfaceSample(x+1,z)-estateSurfaceSample(x-1,z))/(2*estateStep);
-      const dz=(estateSurfaceSample(x,z+1)-estateSurfaceSample(x,z-1))/(2*estateStep);
-      const len=Math.hypot(dx,1,dz);
-      const angle=Math.atan2(v-107,u-514);
-      const mineral=y*1.16+.48*Math.sin(angle*5)+.23*Math.sin(u*.25+v*.12);
-      const strata=.95+.075*Math.sin(mineral)-.13*Math.pow(Math.max(0,Math.cos(mineral)),10)
-        +.09*estateSculptProfile(angle,Math.max(0,Math.min(14,Math.floor((24-y)/1.7))),Math.max(0,Math.min(1,y/24)));
-      const wet=.75+.25*esmooth(y/3.2);
-      const tone=Math.max(.58,Math.min(1.08,strata*wet));
-      const i=positions.length/3;grid.set(k,i);
-      positions.push(wx,y-.038,wz);normals.push(dx/len,1/len,-dz/len);
-      // Blend horizontal and vertical mapping on steep rock faces to avoid
-      // texture stretch on ledges and cliff walls.
-      const radius=Math.hypot(u-514,v-107);
-      // Continuous world-anchored mapping: no UV changes across terrain chunks.
-      uvs.push((u*.83+v*.58)/4.6,(y*1.5+radius*.35)/4.2);
-      colors.push(tone*.99,tone*.985,tone,1);return i;
-    }
-    for(let z=z0;z<z1;z++)for(let x=x0;x<x1;x++){
-      const u=estateMinU+x*estateStep,v=estateMinV+z*estateStep;
-      const y=[estateSurfaceSample(x,z),estateSurfaceSample(x+1,z),estateSurfaceSample(x,z+1),estateSurfaceSample(x+1,z+1)];
-      if(Math.max(...y)<.045)continue;
-      // Only remove the actual doorway crossing. The existing lintel seals
-      // the opening above the tunnel and the vault supports the roof.
-      if(u<437&&u+estateStep>=437&&v<115.5&&v+estateStep>100.5)continue;
-      const a=vertex(x,z),b=vertex(x+1,z),c=vertex(x,z+1),d=vertex(x+1,z+1);
-      if((x+z)%2)indices.push(a,c,d,a,d,b);else indices.push(a,c,b,b,c,d);
+  function manorTerrainBand(kind,first,last,sector,begin,end){
+    const rows=kind==='cap'?manorCapRows+1:kind==='apron'?manorApronRows+1:(last-first)*manorBedSteps+1;
+    const positions=[],indices=[],uvs=[],colors=[],normals=[],points=[];
+    const toneBands=[.90,.77,.99,.82,.95,.74,.91,.82];
+    for(let i=begin;i<=end;i++){
+      const r=manorTerrainRings[i];
+      for(let n=0;n<rows;n++){
+        const p=manorTerrainPoint(r,kind,n,first);points.push(p);positions.push(p.x,p.y,p.z);
+        uvs.push(kind==='cap'?p.u/5.5:i*.19,kind==='cap'?p.v/5.5:(p.y+p.bed*1.8+.3*Math.sin(r.angle*4))/4.6);
+        const wet=.78+.22*esmooth(p.y/3.8),source=estateSculptProfile(r.angle+.19,Math.floor(p.bed)+3,ecl(p.rawY/24,0,1));
+        const layer=kind==='bed'?toneBands[Math.floor(first/2)%toneBands.length]:.91;
+        const tone=ecl(layer*(.95+.075*Math.cos(r.angle*17+p.bed*.28)+.11*source)*wet,.57,1.08);
+        colors.push(tone*.965,tone*.985,tone,1);
+        if(i>begin&&n){
+          const d=points.length-1,a=d-rows-1,b=d-1,c=d-rows;
+          const p4=[points[a],points[b],points[c],points[d]];
+          if(kind==='apron'&&p4.every(q=>q.y<.008))continue;
+          // The cave roof is sealed above the existing entrance arch, but
+          // the face itself must not cover the drivable opening.
+          if(Math.min(...p4.map(q=>q.u))<437&&Math.max(...p4.map(q=>q.u))>=437&&Math.min(...p4.map(q=>q.v))<115.5&&Math.max(...p4.map(q=>q.v))>100.5)continue;
+          if((i+n)%2)indices.push(a,b,c,b,d,c);else indices.push(a,b,d,a,d,c);
+        }
+      }
     }
     if(!indices.length)return;
-    const m=new B.Mesh('Wayne Manor solid cliff terrain '+x0+':'+z0,scene),data=new B.VertexData();
-    Object.assign(data,{positions,indices,normals,uvs,colors});data.applyToMesh(m);
-    m.parent=estateTerrainRoot;m.material=estateCliffMaterial;m.isPickable=false;
-    m.isVisible=true;m.visibility=1;m.hasVertexAlpha=false;m.setEnabled(true);
-    m.refreshBoundingInfo();
+    B.VertexData.ComputeNormals(positions,indices,normals);
+    let up=0;for(let i=1;i<normals.length;i+=3)up+=normals[i];
+    if(up<0){for(let j=0;j<indices.length;j+=3)[indices[j+1],indices[j+2]]=[indices[j+2],indices[j+1]];normals.length=0;B.VertexData.ComputeNormals(positions,indices,normals);}
+    // Smooth across sector boundaries using adjacent geometric samples.
+    // Preserve the intentional hard crease between rock strata themselves.
+    for(const i of [begin,end])for(let n=0;n<rows;n++){
+      const r0=manorTerrainRings[(i+manorRenderSlices-1)%manorRenderSlices],r1=manorTerrainRings[(i+1)%manorRenderSlices];
+      const a=manorTerrainPoint(r0,kind,n,first),b=manorTerrainPoint(r1,kind,n,first);
+      const c=manorTerrainPoint(manorTerrainRings[i],kind,Math.max(0,n-1),first),d=manorTerrainPoint(manorTerrainRings[i],kind,Math.min(rows-1,n+1),first);
+      const tx=b.x-a.x,ty=b.y-a.y,tz=b.z-a.z,rx=d.x-c.x,ry=d.y-c.y,rz=d.z-c.z;
+      let x=ty*rz-tz*ry,y=tz*rx-tx*rz,z=tx*ry-ty*rx;
+      if(y<0){x=-x;y=-y;z=-z;}const l=Math.hypot(x,y,z)||1,k=((i-begin)*rows+n)*3;
+      normals[k]=x/l;normals[k+1]=y/l;normals[k+2]=z/l;
+    }
+    const m=new B.Mesh('Wayne Manor solid cliff terrain '+kind+' '+first+':'+sector,scene),data=new B.VertexData();
+    // On the steep beds, blend triangle normals with the shared normals:
+    // geological faces remain distinct without a low-poly grid appearance.
+    if(kind==='bed'&&Math.floor(first/2)%2===1){
+      const pp=[],nn=[],uv=[],cc=[],ix=[];
+      for(let j=0;j<indices.length;j+=3){
+        const ids=indices.slice(j,j+3),a=ids[0]*3,b=ids[1]*3,c=ids[2]*3;
+        const ux=positions[b]-positions[a],uy=positions[b+1]-positions[a+1],uz=positions[b+2]-positions[a+2],
+          vx=positions[c]-positions[a],vy=positions[c+1]-positions[a+1],vz=positions[c+2]-positions[a+2];
+        let x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx;const l=Math.hypot(x,y,z)||1;x/=l;y/=l;z/=l;
+        if(x*normals[a]+y*normals[a+1]+z*normals[a+2]<0){x=-x;y=-y;z=-z;}
+        const mid=points[ids[1]],nearby=estateRoadBuckets.get(Math.floor(mid.u/estateRoadCell)+':'+Math.floor(mid.v/estateRoadCell))||[];
+        let distance=Infinity;for(const j of nearby){const a=estatePath[j-1],b=estatePath[j],dx=b[0]-a[0],dz=b[1]-a[1],t=ecl(((mid.u-a[0])*dx+(mid.v-a[1])*dz)/(dx*dx+dz*dz),0,1);distance=Math.min(distance,Math.hypot(mid.u-a[0]-t*dx,mid.v-a[1]-t*dz));}
+        const natural=esmooth((distance-roadHalf-1.5)/5);
+        const faceting=(.34+.39*esmooth((.75-Math.abs(y))/.60))*natural;
+        for(const k of ids){const p=k*3,nx=x*faceting+normals[p]*(1-faceting),ny=y*faceting+normals[p+1]*(1-faceting),nz=z*faceting+normals[p+2]*(1-faceting),len=Math.hypot(nx,ny,nz)||1;
+          ix.push(pp.length/3);pp.push(...positions.slice(p,p+3));nn.push(nx/len,ny/len,nz/len);uv.push(...uvs.slice(k*2,k*2+2));cc.push(...colors.slice(k*4,k*4+4));}
+      }
+      Object.assign(data,{positions:pp,indices:ix,normals:nn,uvs:uv,colors:cc});
+    }else Object.assign(data,{positions,indices,normals,uvs,colors});
+    data.applyToMesh(m);m.parent=estateTerrainRoot;m.material=estateCliffMaterial;m.isPickable=false;
+    m.isVisible=true;m.visibility=1;m.hasVertexAlpha=false;m.setEnabled(true);m.refreshBoundingInfo();
   }
-  // Small independently culled chunks keep the iPhone vertex/index buffers
-  // comfortably below 16-bit limits and avoid merging terrain with buildings.
-  const estateChunk=64;
-  for(let z=0;z<estateNZ;z+=estateChunk)for(let x=0;x<estateNX;x+=estateChunk)
-    estateTerrainPatch(x,z,Math.min(estateNX,x+estateChunk),Math.min(estateNZ,z+estateChunk));
+  const manorSectorSize=128;
+  for(let i=0;i<manorRenderSlices;i+=manorSectorSize){
+    const end=Math.min(manorRenderSlices,i+manorSectorSize),sector=i/manorSectorSize;
+    manorTerrainBand('cap',0,0,sector,i,end);
+    for(let j=0;j<estateBeds.length-1;j+=2)manorTerrainBand('bed',j,Math.min(j+2,estateBeds.length-1),sector,i,end);
+    manorTerrainBand('apron',0,0,sector,i,end);
+  }
   estateTerrainRoot.setEnabled(true);
   function estateBorder(j,off,dy=0){
     const p=estatePath[j];
