@@ -4587,23 +4587,28 @@ function createGotham(B, scene, origin) {
   function estateRing(name,inner,outer,key){const p=[],ix=[];for(let j=0;j<inner.length;j++)p.push(inner[j],outer[j]);for(let j=0;j<inner.length;j++){const k=(j+1)%inner.length;ix.push(j*2,k*2,j*2+1,j*2+1,k*2,k*2+1);}return estateMesh(name,p,ix,key);}
   surface(estateGroup,'full drivable dry sand shoreline',manor,-.015,'estateSand');
   estateRing('wet tidal beach slope',manor.map(([u,v])=>[u,-.015,v]),manor.map(([u,v])=>[514+(u-514)*1.035,-.55,107+(v-107)*1.035]),'estateWet');
-  const tp=[],nu=234,nv=190,rockIndices=[];
-  const estateMeshStep=1.25;
-  for(let j=0;j<nv;j++)for(let k=0;k<nu;k++){const u=368+k*estateMeshStep,v=-11+j*estateMeshStep;tp.push([u,estateGround(u,v),v]);}
-  for(let j=0;j<nv-1;j++)for(let k=0;k<nu-1;k++){
-    const a=j*nu+k,b=a+1,c=a+nu,d=c+1;
-    if(tp[a][0]<caveMouth&&tp[b][0]>=caveMouth&&tp[a][2]<115.5&&tp[c][2]>100.5)continue;
-    if([a,b,c,d].some(n=>!estateIsHere(tp[n][0],tp[n][2]))||Math.max(...[a,b,c,d].map(n=>tp[n][1]))<.075)continue;
-    rockIndices.push(a,c,b,b,c,d);
+  // Compact indexed mountain mesh; do not allocate unused beach vertices or
+  // merge it into the estate's very large decorative mesh batches.
+  const estateMeshStep=1.85,estateGrid=new Map(),estatePoints=[],estateFaces=[];
+  const estateVertex=(u,v,y)=>{
+    const key=u+':'+v;
+    if(!estateGrid.has(key)){estateGrid.set(key,estatePoints.length);estatePoints.push([u,y,v]);}
+    return estateGrid.get(key);
+  };
+  const estateSamples=new Map();
+  function estateSample(u,v){const key=u+':'+v;if(!estateSamples.has(key))estateSamples.set(key,estateGround(u,v));return estateSamples.get(key);}
+  for(let j=0;j<128;j++)for(let k=0;k<158;k++){
+    const u=368+k*estateMeshStep,v=-11+j*estateMeshStep,du=u+estateMeshStep,dv=v+estateMeshStep;
+    if(u<caveMouth&&du>=caveMouth&&v<115.5&&dv>100.5)continue;
+    const coords=[[u,v],[du,v],[u,dv],[du,dv]];
+    if(coords.some(([x,z])=>!estateIsHere(x,z)))continue;
+    const y=coords.map(([x,z])=>estateSample(x,z));if(Math.max(...y)<.075)continue;
+    const [a,b,c,d]=coords.map(([x,z],i)=>estateVertex(x,z,y[i]));
+    estateFaces.push(a,c,b,b,c,d);
   }
-  const mountain=estateMesh('Wayne Manor joined sculpted cliff mountain',tp,rockIndices,'estateRock',false);
-  const estateMountainTint=[],estateMountainPositions=mountain.getVerticesData(B.VertexBuffer.PositionKind);
-  for(let i=0;i<estateMountainPositions.length;i+=3){
-    const y=estateMountainPositions[i+1],x=estateMountainPositions[i],z=estateMountainPositions[i+2];
-    const band=.88+.10*Math.sin(y*1.8+x*.075+z*.046)+.06*Math.cos(x*.38-z*.25);
-    estateMountainTint.push(band*.99,band*.98,band,1);
-  }
-  mountain.setVerticesData(B.VertexBuffer.ColorKind,estateMountainTint);
+  const mountain=estateMesh('Wayne Manor joined sculpted cliff mountain',estatePoints,estateFaces,'estateRock',false);
+  const mountainBatch=estateGroup.by.get('estateRock');
+  if(mountainBatch){const i=mountainBatch.indexOf(mountain);if(i>=0)mountainBatch.splice(i,1);}
   materials.estateRock.diffuseColor.set(.57,.55,.59);
   materials.estateRock.specularColor.set(.025,.025,.03);
   function estateBorder(j,off,dy=0){

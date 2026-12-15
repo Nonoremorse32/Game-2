@@ -1170,7 +1170,10 @@ function changeIsland(side={axis:'z',sign:1},startInCity=false){
       cam.lowerRadiusLimit=.82;
       cam.beta=1.43;
     }
-    islandOne??=createIslandOne(B,s);
+    try{islandOne??=createIslandOne(B,s);}catch(error){
+      onIslandOne=false;testIslandRoot.setEnabled(true);islandLocation.textContent='World load error: '+error.message;
+      console.error('Game 2 world initialization failed',error);return;
+    }
     crossingSide=side;
     const spawn=startInCity?islandOne.cityArrival:islandOne.arrival;
     player.position.set(islandOne.origin+spawn.x,islandOne.floorHeight(spawn.x,spawn.z),spawn.z);
@@ -2024,10 +2027,11 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
  const selected=new URLSearchParams(location.search).get('island');
  if(selected===null||selected==='city'||selected==='1'||selected==='manor'||selected==='arkham'){
    changeIsland(undefined,true);
+   if(!onIslandOne||!islandOne)return;
    // Default spawn outside the new Arkham entry gate, facing the asylum.
    // Summit arrival faces the open wrought-iron estate gate.
    const arkhamSpawn=selected==='arkham',manorSpawn=selected===null||selected==='manor';
-   const spawn=arkhamSpawn?{x:-1099,z:-123.4,yaw:-Math.PI/2}:manorSpawn?{x:-596,z:-444.4,yaw:Math.PI}:islandOne.cityArrival;
+   const spawn=arkhamSpawn?{x:-1099,z:-123.4,yaw:-Math.PI/2}:manorSpawn?{x:-596,z:-448.4,yaw:Math.PI}:islandOne.cityArrival;
    const {x,z}=spawn;
    if(arkhamSpawn||manorSpawn){
      if(arkhamSpawn||manorSpawn){if(firstPerson)setCameraMode(false);cam.radius=islandZoom=islandAppliedZoom=12;cam.beta=1.30;}
