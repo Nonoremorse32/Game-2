@@ -82,12 +82,31 @@ function createGotham(B, scene, origin) {
     [88,644],[84,603],[111,547],[97,499],[83,454]];
   const manor=Array.from({length:96},(_,i)=>{const a=i*Math.PI/48,r=1+.012*Math.sin(a*5)+.01*Math.cos(a*9);return [514+147*Math.cos(a)*r,107+118*Math.sin(a)*r];});
   // Entire Arkham footprint replaced; rocky retaining walls, no beach.
-  const arkham = [[1001,467],[1031,450],[1100,446],[1145,458],[1162,481],[1168,531],[1163,585],[1141,613],[1088,622],[1026,610],[1000,587],[985,551],[985,509]];
+  const arkham = [[949,507],[971,475],[1031,450],[1100,446],[1145,458],[1162,481],[1168,531],[1163,585],[1141,613],[1088,622],[1026,610],[977,587],[949,554]];
+  const arkhamY=12, arkhamRampStart=955, arkhamRampEnd=1000, arkhamRoadV=534;
+  function arkhamRamp(u){
+    // Linear central grade with gentle six-metre vertical transitions.
+    const t=Math.max(0,Math.min(45,u-arkhamRampStart)), e=5, grade=arkhamY/(45-e);
+    return t<e?grade*t*t/(2*e):t>45-e?arkhamY-grade*(45-t)**2/(2*e):grade*(t-e/2);
+  }
+  function arkhamHeight(u,v){
+    const edge=Math.min(...arkham.map((p,i)=>distance(u,v,p,arkham[(i+1)%arkham.length])));
+    const outside=Math.hypot(Math.max(1000-u,0,u-1147),Math.max(486-v,0,v-582));
+    const blend=outside===0?1:edge/(edge+outside);
+    const base=arkhamY*blend*blend*(3-2*blend);
+    const lateral=Math.abs(v-arkhamRoadV);
+    const roadBlend=Math.max(0,Math.min(1,(20-lateral)/12));
+    const w=roadBlend*roadBlend*(3-2*roadBlend);
+    return u<1000?base*(1-w)+arkhamRamp(u)*w:base;
+  }
+  function arkhamGrade(u,v){
+    return Math.hypot(arkhamHeight(u+.5,v)-arkhamHeight(u-.5,v),arkhamHeight(u,v+.5)-arkhamHeight(u,v-.5));
+  }
   const islands = [main,manor,arkham];
   const bridges = [
     { name:'Storage Causeway', path:[[-16,647],[33,648],[91,654]], width:15, brass:true },
     { name:'Manor Bridge', path:[[508,272],[508,239],[510,222],[510,213]], width:15, brass:true },
-    { name:'Arkham Bridge', path:[[901,514],[938,520],[972,522],[1001,531]], width:15 },
+    { name:'Arkham Bridge', path:[[901,514],[926,525],[945,534],[955,534]], width:15 },
   ];
   const harborDecks=[
     {u:874,v:786,w:54,d:12,drive:false},
@@ -164,7 +183,6 @@ function createGotham(B, scene, origin) {
     [[[500,818],[544,818],[681,819],[704,821]],12],
     [[[540,733],[544,818],[544,875]],11],
     [[[844,390],[840,467],[870,505]],10],
-    [[[994,531],[1003,534],[1019,534]],10],
     [[[765,506],[765,460]],10],
     [[[374.8,337.9],[374.8,289.5]],8.0],
     [[[840.4,814],[854.5,825.5],[875,825.5]],8.3],
@@ -633,10 +651,76 @@ function createGotham(B, scene, origin) {
     b.h=Math.round((downtown?56:45)+(downtown?63:28)*random());
     highRises.push(b);
   }
+  // A separate tessellated rock island: the building never contributes terrain vertices.
+  function buildArkhamMountain(g){
+    const positions=[],indices=[],uvs=[],colors=[],map=new Map();
+    function clip(poly,axis,limit,sign){
+      const out=[];
+      for(let i=0;i<poly.length;i++){
+        const a=poly[i],b=poly[(i+1)%poly.length],da=(a[axis]-limit)*sign,db=(b[axis]-limit)*sign;
+        if(da>=-1e-8)out.push(a);
+        if((da< -1e-8)!==(db< -1e-8)){const t=da/(da-db);out.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]);}
+      }
+      return out;
+    }
+    function vertex(u,v){
+      const key=u.toFixed(5)+':'+v.toFixed(5);
+      if(map.has(key))return map.get(key);
+      const n=positions.length/3,[x,z]=toWorld(u,v),height=arkhamHeight(u,v);
+      positions.push(x,height-.035,z);uvs.push(u/7,v/7);
+      const shade=.83+.10*Math.sin(u*.31+Math.cos(v*.21))+.055*Math.cos(v*.7-u*.23);
+      colors.push(shade,shade*.98,shade,1);map.set(key,n);return n;
+    }
+    for(let u=949;u<1168;u+=2)for(let v=446;v<622;v+=2){
+      let p=clip(arkham,0,u,1);if(p.length<3)continue;
+      p=clip(p,0,u+2,-1);p=clip(p,1,v,1);p=clip(p,1,v+2,-1);
+      if(p.length<3)continue;
+      for(let i=1;i<p.length-1;i++){
+        const a=p[0],b=p[i],c=p[i+1],cross=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+        if(Math.abs(cross)<1e-8)continue;
+        indices.push(vertex(...a),...(cross>0?[vertex(...c),vertex(...b)]:[vertex(...b),vertex(...c)]));
+      }
+    }
+    const normals=[];B.VertexData.ComputeNormals(positions,indices,normals);
+    const mesh=new B.Mesh('Arkham standalone rock mountain',scene),data=new B.VertexData();
+    Object.assign(data,{positions,indices,normals,uvs,colors});data.applyToMesh(mesh);
+    mesh.parent=g.root;mesh.material=materials.shale;mesh.isPickable=false;
+    // Below-water rock skirt, continuous around the irregular coast.
+    for(let i=0;i<arkham.length;i++){
+      const a=arkham[i],b=arkham[(i+1)%arkham.length];
+      const q=box(g,'Arkham coastal rock foundation',(a[0]+b[0])/2,-1.55,(a[1]+b[1])/2,2.3,3.1,Math.hypot(a[0]-b[0],a[1]-b[1])+.45,'rock');
+      q.rotation.y=Math.atan2(a[0]-b[0],b[1]-a[1]);
+    }
+    // Independent, graded paved strip with walkable shoulders and guardrails.
+    function strip(name,left,right,key,lift){
+      const p=[],ix=[],uv=[],norm=[];
+      for(let u=955;u<=1020;u++){
+        for(const offset of [left,right]){const [x,z]=toWorld(u,534+offset);p.push(x,arkhamRamp(u)+lift,z);uv.push(u/5,(534+offset)/5);}
+        const n=p.length/3-2;if(n>=2)ix.push(n-2,n,n-1,n-1,n,n+1);
+      }
+      B.VertexData.ComputeNormals(p,ix,norm);
+      if(norm[1]<0){for(let i=0;i<ix.length;i+=3)[ix[i+1],ix[i+2]]=[ix[i+2],ix[i+1]];B.VertexData.ComputeNormals(p,ix,norm);}
+      const m=new B.Mesh(name,scene),vd=new B.VertexData();Object.assign(vd,{positions:p,indices:ix,normals:norm,uvs:uv});vd.applyToMesh(m);m.parent=g.root;m.material=materials[key];m.isPickable=false;
+    }
+    strip('Arkham uphill asphalt road',-5.8,5.8,'asphalt',.025);
+    for(const side of [-1,1]){
+      const a=side*5.8,b=side*7.45;
+      strip('Arkham raised road shoulder',Math.min(a,b),Math.max(a,b),'walk',.055);
+      for(let u=958;u<998;u+=4){
+        const z=534+side*7.35,next=Math.min(998,u+4),y=arkhamRamp(u);
+        box(g,'Uphill road guardrail post',u,y+.52,z,.16,1.04,.16,'metal');
+        for(const h of [.42,.94])beam(g,'Uphill road guardrail',[u,y+h,z],[next,arkhamRamp(next)+h,z],.14,.12,'metal');
+        districtObstacles.push({u:u-.09,v:z-.12,w:next-u+.18,d:.24,bottom:y-.12,top:arkhamRamp(next)+1.15});
+      }
+    }
+    for(let u=960;u<997;u+=8)beam(g,'Uphill road center marking',[u,arkhamRamp(u)+.035,534],[u+2,arkhamRamp(u+2)+.035,534],.08,.015,'yellowPaint');
+  }
   const landGroup=group('Gotham islands, boulevards and causeways');
+  const arkhamTerrainGroup=group('Arkham mountain and independent approach road');
+  buildArkhamMountain(arkhamTerrainGroup);finish(arkhamTerrainGroup);
   for(const [j,p] of islands.entries()){
-    if(p===manor)continue;
-    surface(landGroup,p===arkham?'Arkham rocky institutional grounds':'Gotham grass '+j,p,-.02,p===arkham?'shale':'sod');
+    if(p===manor||p===arkham)continue;
+    surface(landGroup,'Gotham grass '+j,p,-.02,'sod');
     for(let i=0;i<p.length;i++){
       const a=p[i],b=p[(i+1)%p.length];
       const q=box(landGroup,'harbor retaining blocks',(a[0]+b[0])/2,-1.21,(a[1]+b[1])/2,
@@ -1095,7 +1179,7 @@ function createGotham(B, scene, origin) {
   }
 
   function farBuilding(b){
-    if(b.kind==='asylum'){const g=group('Distant new Arkham Asylum');arkhamArchitecture(b,g,g,true);finish(g);return g;}
+    if(b.kind==='asylum'){const g=group('Distant new Arkham Asylum');arkhamArchitecture(b,g,g,true);finish(g);g.root.position.y=arkhamY;return g;}
     const g=group('Distant '+b.name);g.root.position.y=b.level||0;
     if(b.style){infillUpper(b,g,0);districtSilhouette(b,g);finish(g);return g;}
     const center=b.plan.mid;
@@ -1987,7 +2071,7 @@ function createGotham(B, scene, origin) {
     }
   }
   function detailed(b,full){
-    if(b.kind==='asylum'){const shell=group('New Arkham street level'),upper=group('New Arkham upper and roof',shell.root);const door=arkhamArchitecture(b,shell,upper);finish(shell);finish(upper);return {shell,upper,door,marquee:[],full};}
+    if(b.kind==='asylum'){const shell=group('New Arkham street level'),upper=group('New Arkham upper and roof',shell.root);const door=arkhamArchitecture(b,shell,upper);finish(shell);finish(upper);shell.root.position.y=arkhamY;return {shell,upper,door,marquee:[],full};}
     const shell=group(b.name+' street level');
     const upper=group(b.name+' upper facade',shell.root);
     const door=b.style?infillFront(b,shell,upper,full):facade(b,shell,upper);
@@ -5707,7 +5791,7 @@ function createGotham(B, scene, origin) {
     {g:group('New Arkham high security rear courtyard'),build:arkhamCourtyard,u:1107,v:534,range:300},
     {g:group('Arkham main arrival gate and forecourt'),build:arkhamArrival,u:1006,v:534,range:320}
   ];
-  for(const {g,build} of developments){build(g);finish(g);}
+  for(const {g,build} of developments){const before=districtObstacles.length;build(g);finish(g);if(build===arkhamCourtyard||build===arkhamArrival){g.root.position.y=arkhamY;for(const o of districtObstacles.slice(before)){o.bottom+=arkhamY;o.top+=arkhamY;}}}
   buildOuterRail();
 
   const underground=false; // former cave removed; new mountain reserved for cave carving.
@@ -5748,6 +5832,7 @@ function createGotham(B, scene, origin) {
   }
   function cityFloor(u,v,y=0){
     if(estateIsHere(u,v))return estateFloor(u,v,y);
+    if(inside(u,v,arkham))return arkhamHeight(u,v);
     return ridgeLevel(u,v,y)??(harborDeckAt(u,v)?.10:garageHeight(u,v,y));
   }
   function raisedEdge(u,v,y){
@@ -5762,6 +5847,7 @@ function createGotham(B, scene, origin) {
     const [u,v]=toCity(x,z);
     if(estateIsHere(u,v))return estateFree(u,v,radius,false,y,air);
     if(!land(u,v,radius)||parkWalkBlocked(u,v,radius,y,air)||(!air&&raisedEdge(u,v,y)))return false;
+    if(!air&&inside(u,v,arkham)&&(arkhamGrade(u,v)>.58||Math.abs(arkhamHeight(u,v)-y)>1.1))return false;
     if(districtObstacles.some(b=>y>=b.bottom-.15&&y<b.top&&overlap(b,{u,v,w:0,d:0},radius)))return false;
     for(const court of [...alleyCourts,...residentialCourts]){
       if(u<court.rect.u-radius||u>court.rect.u+court.w+radius||v<court.rect.v-radius||v>court.rect.v+court.d+radius)continue;
@@ -5787,6 +5873,7 @@ function createGotham(B, scene, origin) {
     for(const side of [-1,0,1])for(const end of [-1,0,1]){
       const a=u-side*cc*hw-end*sc*hd,b=v-side*sc*hw+end*cc*hd;
       if(!land(a,b)||parkContains(a,b)||raisedEdge(a,b,y)||harborDeckAt(a,b)?.drive===false)return false;
+       if(inside(a,b,arkham)&&(arkhamGrade(a,b)>.42||Math.abs(arkhamHeight(a,b)-y)>1.55))return false;
       const rise=ridgeLevel(a,b,y);
       if(rise!==null&&Math.abs(rise-y)>1.4)return false;
       if(estateIsHere(a,b)&&!estateFree(a,b,0,true,y))return false;
@@ -5902,7 +5989,7 @@ function createGotham(B, scene, origin) {
     else dogShadow.setEnabled(false);
     const current=driving?null:buildings.find(b=>interiorPoint(u,v,b));
     if(estateIsHere(u,v))return activeRegion; // estate is self-contained; never stream city street tiles at waterfall or beach
-    if(!current)updateVegetation(u,v,elapsed);
+    if(!current&&!inside(u,v,arkham))updateVegetation(u,v,elapsed);
     updateCityMotion(dt,u,v,!!current);
     signalGroup.root.setEnabled(!current&&Math.hypot(u-747,v-594)<305);
     projection.position.x=toWorld(747,594)[0]+Math.sin(elapsed*.31)*9;
