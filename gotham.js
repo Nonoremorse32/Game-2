@@ -829,7 +829,24 @@ function createGotham(B, scene, origin) {
             if(n)next[k]=sum/n;else missing++;
           }field.set(next);if(!missing)break;
         }
-        profiles.push(field);
+        // Separate each original into three independently sampled longitudinal
+        // sections. Choose the long horizontal axis of the original, so the
+        // strips follow its natural extent rather than assuming a fixed orientation.
+        const alongX=span[0]>=span[2];
+        const sections=[];
+        for(let section=0;section<3;section++){
+          const patch=new Float32Array(N*N);
+          let mean=0;
+          for(let z=0;z<N;z++)for(let x=0;x<N;x++){
+            const a=(section+x/(N-1))/3*(N-1),b=z;
+            const k=Math.floor(a),l=Math.min(N-1,k+1),t=a-k;
+            const v=alongX?field[b*N+k]*(1-t)+field[b*N+l]*t:field[k*N+b]*(1-t)+field[l*N+b]*t;
+            patch[z*N+x]=v;mean+=v;
+          }
+          mean/=N*N;
+          sections.push({patch,mean});
+        }
+        profiles.push(sections);
       }finally{container?.dispose();URL.revokeObjectURL(url);}
     }
     function sample(field,x,z){
@@ -841,15 +858,29 @@ function createGotham(B, scene, origin) {
     // rock beds use different stretch ratios and staggered source seams.
     arkhamSculptField=(u,v)=>{
       const dx=(u-1063)/119,dz=(v-533)/98,a=Math.atan2(dz,dx),rad=Math.hypot(dx,dz);
-      const phase=(a+Math.PI)/(2*Math.PI)*18;
+      const phase=(a+Math.PI)/(2*Math.PI)*24;
       let relief=0;
+      function sectionAt(k,bed){
+        k=((k%24)+24)%24;
+        const model=(k*5+bed*2+Math.floor(k/6))%6;
+        const section=(Math.floor(k/2)+bed+k%2)%3;
+        return profiles[model][section];
+      }
       for(let bed=0;bed<3;bed++){
-        const q=phase+bed*.43,k=Math.floor(q),t=q-k,w=arkhamEase(t);
-        const r=arkhamClamp((rad-(.53+bed*.12))/.23+.5);
-        const f=sample(profiles[((k+bed*2)%6+6)%6],t*.76+.12,r);
-        const h=sample(profiles[((k+1+bed*2)%6+6)%6],t*.76+.12,r);
-        const envelope=Math.exp(-(((rad-(.60+bed*.15))/.16)**2));
-        relief+=((f*(1-w)+h*w)-.46)*envelope*(3.3+bed*.55);
+        // Each band has a different angular offset, radial position and
+        // section order; no vertical stack of identical source seams.
+        const q=phase+bed*.71+.13*Math.sin(a*4+bed),k=Math.floor(q),t=q-k;
+        const center=.57+bed*.155+.035*Math.sin(a*5+bed*2)+.018*Math.cos(a*9-bed);
+        const r=arkhamClamp((rad-center)/(.24+bed*.018)+.5);
+        const p=sectionAt(k,bed),prev=sectionAt(k-1,bed),next=sectionAt(k+1,bed);
+        const x=k%2===0?t:1-t;
+        let value=sample(p.patch,x,r)-p.mean;
+        // Blend only the short join, preserving each section's actual
+        // rock ledges rather than crossfading away the entire shape.
+        if(t<.16){const blend=.5+.5*arkhamEase(t/.16),edge=(k-1)%2===0?1:0;value=value*blend+(sample(prev.patch,edge,r)-prev.mean)*(1-blend);}
+        else if(t>.84){const blend=.5*arkhamEase((t-.84)/.16),edge=(k+1)%2===0?0:1;value=value*(1-blend)+(sample(next.patch,edge,r)-next.mean)*blend;}
+        const envelope=Math.exp(-(((rad-center)/.13)**2));
+        relief+=value*envelope*(5.5+bed*.65);
       }
       return relief;
     };
