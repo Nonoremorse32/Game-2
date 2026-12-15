@@ -1341,7 +1341,8 @@ function stepIsland(dt,gp,x,y,movePlayer){
   const district=i.step(dt,xLocal,player.position.z,!firstPerson||drivingIslandCar,drivingIslandCar,player.position.y);
   islandLocation.textContent=district==='The Gates'?'Island 1 · The Gates':district;
   const wide=i.inGotham(xLocal,player.position.z);
-  const cave=district==='Batcave';
+  const cave=typeof district==='string'&&district.startsWith('Batcave');
+  cam.maxZ=cave?180:760;cam.minZ=firstPerson?(cave?.08:.05):(cave?.32:.30);
   const exterior=wide&&!cave;
   s.fogStart=exterior?106:44;
   s.fogEnd=exterior?570:192;
@@ -1369,7 +1370,7 @@ function walkPlayer(gp,dt,x,y){
   const right=B.Vector3.Cross(B.Vector3.Up(),forward);
   const sprinting=Boolean(running||keys.shift||gp?.buttons[0]?.pressed);
   walk(player,visuals[0],right.x*x-forward.x*y,right.z*x-forward.z*y,
-    sprinting?6.4:3.1,dt,sprinting);
+    sprinting?7.2:3.6,dt,sprinting);
 }
 engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;if(bathroomActive){stepBathroom(performance.now(),Math.min(.05,frameSeconds));return;}trackRenderTime(frameSeconds);let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);const pausePressed=!!gp?.buttons[8]?.pressed;if(pausePressed&&!pauseHeld)setPaused(!paused);pauseHeld=pausePressed;if(paused||directory.open)return;bathroomButton.disabled=!bathroomAvailable();let dt=Math.min(.05,frameSeconds);time+=dt;
 if(window.stepTestBatmobile?.(dt,gp)){s.render();return;}
@@ -1916,7 +1917,7 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    return true;
  }
  const chase=new B.ArcRotateCamera('Batmobile free orbit camera',0,1.18,7.3,B.Vector3.Zero(),s);
- chase.fov=.70;chase.maxZ=840;chase.lowerBetaLimit=.32;chase.upperBetaLimit=1.52;chase.lowerRadiusLimit=3.1;chase.upperRadiusLimit=13;
+ chase.fov=.70;chase.minZ=.30;chase.maxZ=840;chase.lowerBetaLimit=.32;chase.upperBetaLimit=1.52;chase.lowerRadiusLimit=3.1;chase.upperRadiusLimit=13;
  chase.panningSensibility=0;chase.angularSensibilityX=760;chase.angularSensibilityY=850;
  function camera(dt=0,gp=null){
    const dead=x=>Math.abs(x||0)>.15?x:0;
@@ -2023,7 +2024,7 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    spin+=traveled/(wheelRadius*size);
    for(const w of wheels){w.roll.rotation.z=spin;w.pivot.rotation.y=w.front?steering:0;}
    player.position.copyFrom(vehicle.position);camera(dt,gp);
-   if(carOnIsland){const district=islandOne.step(dt,vehicle.position.x-islandOne.origin,vehicle.position.z,true,true,vehicle.position.y);islandLocation.textContent=district||'Island 1 · The Gates';}
+   if(carOnIsland){const district=islandOne.step(dt,vehicle.position.x-islandOne.origin,vehicle.position.z,true,true,vehicle.position.y);const cave=district?.startsWith('Batcave');chase.maxZ=cave?180:840;islandLocation.textContent=district||'Island 1 · The Gates';}
    updateIslandAction('Exit Batmobile',exit,Math.abs(speed)>.55?'Drag screen or right stick to look around':'Joystick to drive · R to exit');
    const down=!!gp?.buttons[10]?.pressed;
    if(down&&!held)exit();held=down;

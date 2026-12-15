@@ -2455,7 +2455,7 @@ function createGotham(B, scene, origin) {
     marking.parent=f;marking.scaling.set(.17*scale,.036*scale,.23*scale);
     marking.position.set(0,.105*scale,.04*scale);marking.material=materials[key==='koiWhite'?'koiRed':'koiWhite'];marking.isPickable=false;
     const fish={f,tail,cu,cv,rx,rz,waterY,phase,scale,speed:.16+.055*(phase%3)};
-    (g.fish||(g.fish=[])).push(fish);poseFish(fish,0);
+    (g.fish||(g.fish=[])).push(fish);poseFish(fish,0);return fish;
   }
   function poseFish(o,t){
     const a=o.phase+t*o.speed,r=1+.065*Math.sin(t*.55+o.phase*2);
@@ -4461,13 +4461,13 @@ function createGotham(B, scene, origin) {
   cb('natural broad stone waterfall lip',436.9,lipY-.22,caveV,1.3,.65,14.1,'estateRock2');
   // One coherent falling curtain with curved cross section and uneven strands.
   const fp=[],fi=[],fuv=[];
-  const cols=40,rows=15;
+  const cols=24,rows=10;
   for(let j=0;j<=rows;j++)for(let k=0;k<=cols;k++){
     const t=j/rows,q=k/cols,z=caveV+(q-.5)*(13.6+1.1*t),u=436.25-.95*t-.20*Math.sin(Math.PI*t)+.13*Math.sin(k*1.7);
     fp.push([u,lipY*(1-t)+.065*t,z]);fuv.push(q*2.0,1-t*3.2);
   }
   for(let j=0;j<rows;j++)for(let k=0;k<cols;k++){const a=j*(cols+1)+k,b=a+1,c=a+cols+1,d=c+1;fi.push(a,b,c,b,d,c);}
-  const falls=waterSurface('full hidden entrance waterfall curtain',fp,fi,fuv,'caveFalls');falls.alphaIndex=4;
+  const falls=waterSurface('full hidden entrance waterfall curtain',fp,fi,fuv,'caveFalls');falls.alphaIndex=4;falls.checkCollisions=false;falls.isPickable=false;
   // Catch drain and side plunge pools keep the driveway traversable.
   cb('flush waterfall catch drain across entrance',435.23,.048,caveV,1.6,.08,13.2,'caveDrain');
   for(let j=0;j<22;j++)cb('flush drainage grate slot',435.23,.098,caveV-6.25+j*.59,1.35,.018,.15,'estateDark');
@@ -4486,17 +4486,17 @@ function createGotham(B, scene, origin) {
   }
   const foamMat=new B.StandardMaterial('waterfall white foam',scene);foamMat.diffuseColor.set(.80,.93,.98);foamMat.emissiveColor.set(.35,.49,.53);foamMat.alpha=.56;foamMat.backFaceCulling=false;materials.caveFoam=foamMat;
   const foam=[];
-  for(let j=0;j<22;j++){
+  for(let j=0;j<12;j++){
     const mesh=B.MeshBuilder.CreateSphere('animated falling water splash foam',{diameter:1,segments:4},scene);
-    add(flowGroup,mesh,435,.2,caveV-6.4+j*.61,'caveFoam',false);foam.push(mesh);
+    add(flowGroup,mesh,435,.2,caveV-6.4+j*(12.8/11),'caveFoam',false);foam.push(mesh);
   }
   function animateCaveFalls(u,v,t){
-    const show=Math.hypot(u-caveMouth,v-caveV)<210;flowGroup.root.setEnabled(show);
+    const show=Math.hypot(u-caveMouth,v-caveV)<210;if(flowGroup.root.isEnabled()!==show)flowGroup.root.setEnabled(show);
     if(!show)return;
     waterTex.vOffset=(t*.48)%1;poolMat.diffuseTexture.uOffset=(t*.036)%1;poolMat.diffuseTexture.vOffset=(t*.02)%1;
     if(Math.hypot(u-caveMouth,v-caveV)>90)return;
     for(let j=0;j<foam.length;j++){
-      const f=(t*.85+j*.137)%1,m=foam[j],[x,z]=toWorld(435.25-.8*f,caveV-6.4+j*.61+.19*Math.sin(t*3+j));
+      const f=(t*.85+j*.137)%1,m=foam[j],[x,z]=toWorld(435.25-.8*f,caveV-6.4+j*(12.8/11)+.19*Math.sin(t*3+j));
       m.position.set(x,.10+Math.sin(f*Math.PI)*.46,z);m.scaling.set(.32+f*.38,.13+f*.20,.44+f*.25);
     }
   }
@@ -4549,12 +4549,12 @@ function createGotham(B, scene, origin) {
     hb('steel equipment bay threshold',518,caveFloor+.022,caveV+side*14.55,64,.025,.35,'hqTrim');
     for(let j=0;j<9;j++)hb('recessed cyan floor guide lamp',488+j*6.75,caveFloor+.027,caveV+side*13.95,.95,.035,.15,'hqBlue');
   }
-  for(let u=488;u<548;u+=6)hb('central lane painted dash',u,caveFloor+.012,caveV,2.2,.018,.11,'hqGold');
+  for(let u=488;u<548;u+=6)if(Math.abs(u-531)>8.1)hb('central lane painted dash',u,caveFloor+.036,caveV,2.2,.018,.11,'hqGold');
   // Clear parking and turning area, flush inset service pad rather than a blocking pedestal.
-  hc('flush circular Batmobile turntable pad',531,caveFloor+.013,caveV,14.3,.026,'hqPanel');
+  hc('flush circular Batmobile turntable pad',531,caveFloor+.045,caveV,14.3,.048,'hqPanel');
   for(let j=0;j<56;j++){
     const a=j*Math.PI/28,b=(j+1)*Math.PI/28;
-    hbeam('turntable golden circular marking',[531+7.0*Math.cos(a),caveFloor+.032,caveV+7*Math.sin(a)],[531+7*Math.cos(b),caveFloor+.032,caveV+7*Math.sin(b)],.10,.025,'hqGold');
+    hbeam('turntable golden circular marking',[531+7.0*Math.cos(a),caveFloor+.090,caveV+7*Math.sin(a)],[531+7*Math.cos(b),caveFloor+.090,caveV+7*Math.sin(b)],.10,.025,'hqGold');
   }
   // Reinforced arches run across the cavern, leaving 12m central clearance.
   for(const u of [486,500,514,528,542]){
@@ -4617,11 +4617,11 @@ function createGotham(B, scene, origin) {
       if(style==='vehicle'){c.beginPath();[[55,153],[90,119],[160,110],[220,78],[325,83],[379,124],[444,139],[450,165],[55,165],[55,153]].forEach(([x,y],j)=>j?c.lineTo(x,y):c.moveTo(x,y));c.stroke();for(const x of [133,370]){c.beginPath();c.arc(x,166,29,0,Math.PI*2);c.stroke();}}
       else if(style==='command'){for(let j=0;j<10;j++){c.beginPath();c.moveTo(46+j*43,55);c.lineTo(46+j*43,211);c.stroke();}for(let j=0;j<5;j++){c.beginPath();c.moveTo(36,62+j*33);c.lineTo(476,62+j*33);c.stroke();}for(const [x,y] of [[94,128],[224,95],[355,194],[401,128]]){c.beginPath();c.arc(x,y,11,0,Math.PI*2);c.stroke();}}
       else for(let j=0;j<12;j++){c.fillStyle=j%3?'#49b7dd':'#e2b45f';c.fillRect(29+j*38,205-(45+(j*37)%132),22,45+(j*37)%132);}
-      tex.update();const m=new B.StandardMaterial(key,scene);m.diffuseTexture=tex;m.emissiveTexture=tex;m.emissiveColor.set(.60,.80,1);m.specularColor.set(0,0,0);m.backFaceCulling=false;materials[key]=m;
+      tex.update();const m=new B.StandardMaterial(key,scene);m.diffuseTexture=tex;m.emissiveTexture=tex;m.emissiveColor.set(.60,.80,1);m.specularColor.set(0,0,0);m.backFaceCulling=false;m.zOffset=-1;materials[key]=m;
     }
-    hb(name+' thick metal bezel',u,y,v,w+.22,h+.22,.17,'hqBlack');
-    const mesh=B.MeshBuilder.CreatePlane(name+' single display',{width:w,height:h,sideOrientation:B.Mesh.DOUBLESIDE},scene);
-    add(hq,mesh,u,y,v-side*.096,key);if(side<0)mesh.rotation.y=Math.PI;
+    hb(name+' thick metal bezel',u,y,v+side*.055,w+.26,h+.26,.22,'hqBlack');
+    const mesh=B.MeshBuilder.CreatePlane(name+' single display',{width:w,height:h,sideOrientation:B.Mesh.FRONTSIDE},scene);
+    add(hq,mesh,u,y,v-side*.115,key);if(side<0)mesh.rotation.y=Math.PI;
   }
   function workbench(u,v,side,style){
     fixture('heavy workshop bench cabinet',u,.60,v,5.8,1.20,1.62,'hqPanel');
@@ -4687,8 +4687,8 @@ function createGotham(B, scene, origin) {
   for(const [x,y] of [[250,190],[495,345],[723,190],[823,350]]){cx.beginPath();cx.arc(x,y,18,0,Math.PI*2);cx.stroke();}
   commandTex.update();const cm=new B.StandardMaterial('Batcomputer luminous map',scene);cm.diffuseTexture=commandTex;cm.emissiveTexture=commandTex;cm.emissiveColor.set(.65,.85,1);cm.backFaceCulling=false;materials.hqCommand=cm;
   hb('rear monumental command screen surround',550.25,6.2,caveV,.55,6.5,21.4,'hqPanel');
-  const command=B.MeshBuilder.CreatePlane('large Batcomputer operations screen',{width:20,height:5.75,sideOrientation:B.Mesh.DOUBLESIDE},scene);
-  add(hq,command,549.94,6.2,caveV,'hqCommand');command.rotation.y=Math.PI/2;
+  const command=B.MeshBuilder.CreatePlane('large Batcomputer operations screen',{width:20,height:5.75,sideOrientation:B.Mesh.FRONTSIDE},scene);
+  cm.zOffset=-1;add(hq,command,549.82,6.2,caveV,'hqCommand');command.rotation.y=Math.PI/2;
   for(const side of [-1,1]){
     fixture('rear operations server cabinet',548.3,1.78,caveV+side*12.5,2.0,3.56,2.6,'hqPanel');
     for(let j=0;j<9;j++)hb('server luminous status strip',547.27,.50+j*.30,caveV+side*12.5,.08,.075,1.7,'hqBlue');
@@ -4700,7 +4700,7 @@ function createGotham(B, scene, origin) {
     for(let j=1;j<p.length;j++)ix.push(0,j,j===p.length-1?1:j+1);
     estateMesh('sculpted golden bat headquarters emblem',p,ix,'hqGold');
   }
-  hqCrest(549.83,caveV,10.45,7.2,'rear');
+  hqCrest(549.66,caveV,10.64,6.6,'rear');
   for(const side of [-1,1])hqCrest(515,caveV+side*24.4,7.9,5.8,'side');
   // Second sculpt pass: integrated cavern geology, industrial architecture and equipment.
   // Natural rock spurs follow the shell and remain outside the occupied walking lanes.
@@ -4741,8 +4741,8 @@ function createGotham(B, scene, origin) {
   // Flush octagonal motor-court turntable, wider double ring and panel joints.
   for(let j=0;j<64;j++){
     const a=j*Math.PI/32,b=(j+1)*Math.PI/32;
-    hbeam('outer luminous turntable trim',[531+7.16*Math.cos(a),caveFloor+.040,caveV+7.16*Math.sin(a)],[531+7.16*Math.cos(b),caveFloor+.040,caveV+7.16*Math.sin(b)],.075,.018,j%8<2?'hqBlue':'hqTrim');
-    if(j%8===0)hbeam('turntable radial panel seam',[531+4.9*Math.cos(a),caveFloor+.039,caveV+4.9*Math.sin(a)],[531+6.8*Math.cos(a),caveFloor+.039,caveV+6.8*Math.sin(a)],.06,.014,'hqTrim');
+    hbeam('outer luminous turntable trim',[531+7.16*Math.cos(a),caveFloor+.115,caveV+7.16*Math.sin(a)],[531+7.16*Math.cos(b),caveFloor+.115,caveV+7.16*Math.sin(b)],.075,.018,j%8<2?'hqBlue':'hqTrim');
+    if(j%8===0)hbeam('turntable radial panel seam',[531+4.9*Math.cos(a),caveFloor+.098,caveV+4.9*Math.sin(a)],[531+6.8*Math.cos(a),caveFloor+.098,caveV+6.8*Math.sin(a)],.06,.014,'hqTrim');
   }
   // Command station desk: solid console at back, outside the central turnaround.
   fixture('curved command console central housing',546.2,.75,caveV,1.45,1.50,8.9,'hqPanel');
@@ -4760,8 +4760,8 @@ function createGotham(B, scene, origin) {
         hb('small workshop tool handle',x,1.41,v-side*.26,.09,.09,.40,j%2?'hqRed':'hqGold');
         hb('steel workshop tool head',x,1.41,v-side*.51,.25,.075,.13,'hqTrim');
       }
-      hb('workshop pegboard tool panel',u,2.60,v+side*.79,5.75,1.50,.075,'hqPanel');
-      for(const dx of [-2.58,2.58])for(let j=0;j<4;j++)hb('pegboard hanging tool',u+dx,1.98+j*.29,v+side*.72,.09,.21,.06,'hqGold');
+      hb('workshop pegboard tool panel',u,2.60,v+side*.94,5.75,1.50,.075,'hqPanel');
+      for(const dx of [-2.58,2.58])for(let j=0;j<4;j++)hb('pegboard hanging tool',u+dx,1.98+j*.29,v+side*.86,.09,.21,.06,'hqGold');
     }
     for(const u of [502,538]){
       fixture('industrial storage bin',u,.43,caveV+side*23.1,1.36,.86,1.05,'hqSteel');
@@ -4876,21 +4876,22 @@ function createGotham(B, scene, origin) {
   for(let j=0;j<nz;j++)for(let k=0;k<nx;k++){
     const a=j*(nx+1)+k,b=a+1,c=a+nx+1,d=c+1;
     const mid=[551+(k+.5)*.5,83+(j+.5)*.5];
-    if(lakeAt(...mid)&&!lakeBridge(...mid))continue;
+    if(lakeAt(...mid)||lakeBridge(...mid))continue;
     ai.push(a,c,b,b,c,d);
   }
   estateMesh('annex connected floor with carved lake opening',ap,ai,'hqFloor');
   const lakeOutline=Array.from({length:64},(_,j)=>{const a=j*Math.PI/32;return [565+10.7*Math.cos(a),91.5+6.9*Math.sin(a)];});
-  surface(annex,'underground lake dark basin',lakeOutline,-.007,'cavePoolBed');
+  surface(annex,'underground lake dark basin',lakeOutline,-.29,'cavePoolBed');
   const lakeMat=poolMat.clone('underground moving lake water');lakeMat.diffuseTexture=pondTexture.clone();lakeMat.diffuseColor.set(.16,.35,.48);lakeMat.emissiveColor.set(.05,.13,.22);materials.hqLake=lakeMat;
-  surface(annex,'subterranean blue reflective water',lakeOutline,.022,'hqLake');
+  surface(annex,'subterranean blue reflective water',lakeOutline,-.18,'hqLake');
   for(let j=0;j<64;j++){
     const a=j*Math.PI/32,b=(j+1)*Math.PI/32;
     if(Math.abs(Math.sin(a))<.26)continue;
     const u=565+10.8*Math.cos(a),v=91.5+7*Math.sin(a);
     if(j%3===0)rock(annex,'lake bank sculpted angular stone',u,.20,v,1.1,.65,1.1,'hqRockLight');
   }
-  box(annex,'walkable underground lake bridge',565,caveFloor-.05,91.5,23,.10,3.10,'hqSteel');
+  box(annex,'walkable underground lake bridge',565,caveFloor-.07,91.5,23,.14,3.10,'hqSteel');
+  for(let u=554;u<576;u+=1.4)box(annex,'bridge distinct non-slip tread',u,caveFloor+.023,91.5,.07,.025,2.82,'hqTrim');
   for(const side of [-1,1]){
     for(let u=554;u<=576;u+=2)box(annex,'lake bridge railing stanchion',u,.61,91.5+side*1.48,.10,1.12,.10,'hqGold');
     beam(annex,'lake bridge gold safety rail',[553.7,1.14,91.5+side*1.48],[576.3,1.14,91.5+side*1.48],.12,.12,'hqGold');
@@ -4904,7 +4905,7 @@ function createGotham(B, scene, origin) {
   const rotor=group('rotating turntable directional markers',hq.root),[tx,tz]=toWorld(531,108);rotor.root.position.set(tx,0,tz);
   for(let j=0;j<4;j++){
     const a=j*Math.PI/2,m=B.MeshBuilder.CreateBox('rotating platform radial illuminated marker',{width:.16,height:.035,depth:1.2},scene);
-    m.parent=rotor.root;m.position.set(Math.cos(a)*6.4,caveFloor+.065,Math.sin(a)*6.4);m.rotation.y=-a+Math.PI/2;m.material=materials.hqBlue;
+    m.parent=rotor.root;m.position.set(Math.cos(a)*6.4,caveFloor+.118,Math.sin(a)*6.4);m.rotation.y=-a+Math.PI/2;m.material=materials.hqBlue;
   }
   let turnRemaining=0,liftTarget=0;
   function startTurntable(){
@@ -4959,50 +4960,130 @@ function createGotham(B, scene, origin) {
     }
     for(let j=1;j<trail.length;j++)if(trail[j]&&trail[j-1])beam(exteriorDetail,'mountain walking trail stone tread',trail[j-1],trail[j],1.25,.11,'estatePathStone');
   }
-  // 10. Dedicated unlockable equipment slots (display infrastructure, not yet an unlock economy).
-  for(let j=0;j<4;j++){
-    const v=102.0+j*4.2,u=574.9;
-    fixture('dedicated suit display recess',u,2.0,v,1.15,3.8,3.4,'hqPanel');
-    hb('suit slot cyan outline vertical',u-.62,2.0,v-1.56,.10,3.7,.095,'hqBlue');
-    hb('suit slot cyan outline vertical',u-.62,2.0,v+1.56,.10,3.7,.095,'hqBlue');
-    hb('empty suit display pedestal',u-.77,.36,v,1.4,.66,2.15,'hqTrim');
-    hb('reserved suit slot gold label',u-.63,3.91,v,.10,.23,2.50,'hqGold');
+  // Rear chamber reconstruction: a consistent steel-and-bronze extension of main HQ.
+  const rearSigns=new Map();
+  function rearSign(label,u,y,v,w,h,axis='z'){
+    let key=rearSigns.get(label);
+    if(!key){
+      key='annexSign'+rearSigns.size;rearSigns.set(label,key);
+      const tex=new B.DynamicTexture(key,{width:512,height:128},scene,true),c=tex.getContext();
+      c.fillStyle='#18222c';c.fillRect(0,0,512,128);c.strokeStyle='#b79a59';c.lineWidth=5;c.strokeRect(5,5,502,118);
+      c.font='bold 39px sans-serif';c.fillStyle='#cceaf3';c.textAlign='center';c.textBaseline='middle';c.fillText(label,256,64,477);tex.update();
+      const mat=new B.StandardMaterial(key,scene);mat.diffuseTexture=tex;mat.emissiveTexture=tex;mat.emissiveColor.set(.48,.65,.73);mat.specularColor.set(0,0,0);mat.backFaceCulling=false;mat.zOffset=-1;materials[key]=mat;
+    }
+    if(axis==='x')box(annex,'sign metal mounting case',u+.10,y,v,.16,h+.12,w+.12,'hqBlack');
+    else box(annex,'sign metal mounting case',u,y,v+.10,w+.12,h+.12,.16,'hqBlack');
+    const p=B.MeshBuilder.CreatePlane('readable '+label,{width:w,height:h,sideOrientation:B.Mesh.FRONTSIDE},scene);
+    add(annex,p,u,y,v,key);if(axis==='x')p.rotation.y=Math.PI/2;
   }
+  // Structural ribs echo the main motor court; strong arch silhouette, integrated lighting.
+  for(const u of [554,564,574]){
+    for(const side of [-1,1]){
+      const v=108+side*23.9;
+      beam(annex,'rear cavern steel rib column',[u,.2,v],[u,7.9,v],.88,1.1,'hqSteel');
+      beam(annex,'rear cavern rib shoulder',[u,7.9,v],[u,10.75,108+side*16.5],.88,1.10,'hqSteel');
+      beam(annex,'rear cavern rib roof span',[u,10.75,108+side*16.5],[u,12.05,108],.86,1.12,'hqSteel');
+      box(annex,'rear rib embedded cyan light',u-.48,7.65,v-side*.45,.075,1.45,.16,'hqBlue');
+      box(annex,'rear rib gold connector',u,6.9,v-side*.30,1.04,.27,.95,'hqGold');
+    }
+    box(annex,'rear chamber overhead strip luminaire',u,10.90,108,1.55,.19,5.2,'hqAmber');
+  }
+  for(const z of [90,125]){
+    beam(annex,'rear vaulted utility conduit',[552,8.8,z],[576,8.8,z],.24,.24,'hqTrim');
+    for(let u=554;u<=574;u+=5)box(annex,'rear conduit hanger',u,8.8,z,.28,.40,.40,'hqGold');
+  }
+  // Passage frames and signs. The 5m passages in the command bulkhead remain clear.
+  for(const [z,label] of [[100.5,'UNDERGROUND LAKE'],[115.5,'ARMORY & HOLDING']]){
+    for(const side of [-1,1]){
+      box(annex,'rear passage heavy jamb',551.4,2.5,z+side*2.43,.70,5,.28,'hqSteel');
+      box(annex,'rear passage recessed cyan accent',551.0,2.4,z+side*2.43,.075,3.2,.11,'hqBlue');
+    }
+    box(annex,'rear passage lintel',551.4,5.0,z,.73,.45,5.15,'hqSteel');
+    rearSign(label,550.97,5.48,z,4.6,.74,'x');
+  }
+  // Promenade and lake rail: clear walkway around the carved water, with matching gold trim.
+  for(const z of [99.0,117.4]){
+    box(annex,'flush rear corridor inlay',564,caveFloor+.032,z,23.1,.025,.15,'hqGold');
+    for(let u=553;u<576;u+=3.0)box(annex,'recessed corridor light',u,caveFloor+.047,z+.28,.72,.045,.12,'hqBlue');
+  }
+  // Four suit bays. Open fronts, separate rear/side panels, physical stands, distinct number plates.
+  rearSign('SUIT COLLECTION',573.72,4.95,108.3,16.8,.9,'x');
+  for(let j=0;j<4;j++){
+    const v=102+j*4.2,u=574.9;
+    fixture('suit bay solid rear panel',u+.36,2.0,v,.40,3.8,3.48,'hqPanel');
+    for(const side of [-1,1]){
+      fixture('suit bay sculpted vertical side',u-.12,1.93,v+side*1.67,1.35,3.86,.25,'hqSteel');
+      hb('suit bay inset cyan edge',u-.87,1.95,v+side*1.50,.10,3.28,.085,'hqBlue');
+    }
+    fixture('suit display raised pedestal',u-.37,.19,v,1.56,.38,2.62,'hqTrim');
+    hb('suit stand upright',u-.18,1.67,v,.13,2.55,.13,'hqBlack');
+    hb('suit stand shoulders',u-.18,2.74,v,.14,.15,1.24,'hqBlack');
+    hb('suit bay canopy',u-.18,3.85,v,1.46,.23,3.55,'hqSteel');
+    hb('suit bay warm ceiling light',u-.27,3.70,v,1.05,.08,2.6,'hqAmber');
+    rearSign('SUIT 0'+(j+1)+' · LOCKED',u-.94,4.10,v,3.25,.61,'x');
+  }
+  // Six recessed gadget/weapon cases on a dedicated armory wall, not cluttering either passage.
+  rearSign('EQUIPMENT ARMORY',563.0,3.10,120.05,15.6,.83);
   for(let j=0;j<6;j++){
-    const u=554.2+j*2.8,v=100.1;
-    fixture('dedicated locked gadget display cabinet',u,.86,v,2.1,1.72,1.15,'hqPanel');
-    hb('empty equipment display tray',u,1.76,v,1.88,.12,.92,'hqTrim');
-    hb('weapon slot status indicator',u,1.32,v+.60,1.5,.10,.05,'hqBlue');
+    const u=555.5+j*3.02,v=120.5;
+    fixture('armory lower steel cabinet',u,.64,v,2.72,1.28,1.62,'hqPanel');
+    hb('armory display back',u,1.88,v+.58,2.65,1.12,.18,'hqSteel');
+    hb('armory display upper canopy',u,2.48,v,2.72,.17,1.52,'hqSteel');
+    for(const side of [-1,1])hb('armory display thick side',u+side*1.31,1.86,v,.14,1.17,1.43,'hqTrim');
+    hb('armory empty equipment cradle',u,1.34,v-.05,2.35,.13,1.12,'hqBlack');
+    hb('armory display light strip',u,2.35,v-.50,2.15,.075,.13,'hqBlue');
+    hb('armory cabinet drawer handle',u,.65,v-.86,.74,.12,.11,'hqGold');
+    rearSign('GEAR 0'+(j+1),u,2.68,v-.80,2.5,.50);
   }
-  // Four matching, empty containment cells; no spawned prisoners.
+  // Four unmistakable jail cells: masonry/steel walls, a full fixed barred frontage,
+  // and a distinct framed barred door with actual hinge cylinders, handle and lock.
+  // Doors are currently locked; invisible blocking volumes exactly follow the visible bars.
   for(let j=0;j<4;j++){
-    const u=554.8+j*5.7,v=129.3,w=5.5;
-    fixture('containment cell rear solid wall',u,2.05,v+3.0,w,4.1,.48,'hqSteel');
-    fixture('containment cell side solid wall',u-w/2,2.05,v,.35,4.1,6.25,'hqPanel');
-    fixture('containment cell front barrier',u,2.05,v-3.0,w,4.1,.14,'hqCellGlass');
-    // The front barrier is represented by spaced physical bars instead of opaque glass.
-    // Hide its solid collision mesh; bars and security frame remain visible.
-    const list=hq.by.get('hqCellGlass');if(list?.length){const mesh=list.pop();mesh.dispose();}
-    for(let k=0;k<11;k++)hb('containment vertical steel bar',u-w/2+.28+k*.49,2.06,v-3.0,.11,3.75,.12,'hqTrim');
-    for(const y of [.27,3.88])hb('containment reinforced security crossbar',u,y,v-3.0,w,.22,.30,'hqPanel');
-    hb('locked cell door center frame',u,2.0,v-3.13,1.8,3.58,.08,'hqGold');
-    hb('cell status indicator',u+1.4,3.65,v-3.21,.30,.24,.07,'hqBlue');
-    hb('cell simple wall bunk',u+1.52,.72,v+.8,1.1,.19,2.5,'hqTrim');
-    hb('cell bunk mattress',u+1.52,.88,v+.8,1.0,.15,2.3,'hqPanel');
-    hb('cell overhead light',u,3.91,v+.7,1.25,.12,1.65,'hqAmber');
-    const key='hqCellLabel'+j,tex=new B.DynamicTexture(key,{width:128,height:64},scene,true),c=tex.getContext();
-    c.fillStyle='#272c37';c.fillRect(0,0,128,64);c.fillStyle='#8de5ff';c.font='bold 28px sans-serif';c.textAlign='center';c.fillText('CELL 0'+(j+1),64,40);tex.update();
-    const mat=new B.StandardMaterial(key,scene);mat.diffuseTexture=tex;mat.emissiveTexture=tex;mat.emissiveColor.set(.55,.75,.9);mat.backFaceCulling=false;materials[key]=mat;
-    add(annex,B.MeshBuilder.CreatePlane('numbered cell identification',{width:1.65,height:.70,sideOrientation:B.Mesh.DOUBLESIDE},scene),u,4.36,v-3.18,key);
+    const u=554.8+j*5.7,v=129.3,w=5.5,front=v-3.0,doorHalf=.86;
+    fixture('containment cell rear solid wall',u,2.15,v+3.0,w,4.3,.48,'hqSteel');
+    fixture('containment cell side solid wall',u-w/2,2.15,v,.32,4.3,6.25,'hqPanel');
+    hqFixtures.push({u:u-w/2,v:front-.12,w,d:.24,bottom:0,top:4.30});
+    // Two fixed barred panels, leaving a clear central door opening.
+    for(const side of [-1,1]){
+      const center=u+side*(doorHalf+(w/2-doorHalf)/2),panelW=w/2-doorHalf;
+      hb('cell fixed panel top frame',center,3.97,front,panelW,.20,.26,'hqSteel');
+      hb('cell fixed panel base frame',center,.19,front,panelW,.23,.26,'hqSteel');
+      for(let k=0;k<5;k++){const x=u+side*(doorHalf+.16+k*(panelW-.30)/4);hb('cell fixed round-look vertical steel bar',x,2.06,front,.105,3.78,.12,'hqTrim');}
+      hb('cell fixed middle horizontal reinforcement',center,2.0,front,panelW,.11,.18,'hqSteel');
+    }
+    // Solid stone threshold, door jambs and lintel surround.
+    hb('cell entrance steel threshold',u,.085,front-.055,1.92,.13,.46,'hqSteel');
+    for(const side of [-1,1])hb('cell thick door jamb',u+side*.96,2.0,front-.035,.18,3.90,.35,'hqBlack');
+    hb('cell heavy door lintel',u,3.94,front-.035,2.10,.24,.35,'hqBlack');
+    const doorZ=front-.18;
+    for(const side of [-1,1])hb('cell door vertical stile',u+side*.76,1.98,doorZ,.15,3.60,.15,'hqSteel');
+    for(const y of [.23,1.78,3.72])hb('cell door horizontal steel frame',u,y,doorZ,1.65,.14,.15,'hqSteel');
+    for(let k=0;k<5;k++)hb('actual barred cell door upright',u-.54+k*.27,1.98,doorZ,.11,3.37,.12,'hqTrim');
+    for(const y of [.60,3.30])cylinder(annex,'cell door heavy hinge pin',u-.88,y,doorZ-.09,.19,.35,'hqGold');
+    hb('cell lock solid housing',u+.59,1.69,doorZ-.16,.32,.44,.16,'hqBlack');
+    hb('cell lock bronze cylinder plate',u+.59,1.69,doorZ-.26,.13,.15,.07,'hqGold');
+    hb('cell door pull handle',u+.42,2.09,doorZ-.22,.11,.40,.17,'hqTrim');
+    hb('cell red locked status indicator',u+1.52,3.72,front-.22,.29,.19,.09,'hqRed');
+    hb('cell wall bunk steel frame',u+1.52,.64,v+.8,1.10,.22,2.5,'hqTrim');
+    hb('cell mattress',u+1.52,.82,v+.8,1.0,.14,2.25,'hqPanel');
+    for(const d of [-.85,.85])hb('bunk steel leg',u+1.52,.28,v+.8+d,.13,.56,.13,'hqSteel');
+    hb('cell overhead light',u,4.02,v+.7,1.25,.12,1.65,'hqAmber');
+    rearSign('CELL 0'+(j+1)+' · LOCKED',u,4.48,front-.25,3.55,.65);
   }
-  fixture('containment final side wall',574.7,2.05,129.3,.38,4.1,6.25,'hqPanel');
+  fixture('containment final side wall',574.7,2.15,129.3,.38,4.3,6.25,'hqPanel');
+  rearSign('SECURE HOLDING',564.2,5.28,126.0,13.6,.95);
+  // Replace the plain exterior-looking elevator surround with a visually integrated sign and steel framing.
+  rearSign('LIFT · MANOR',565,3.90,105.5,4.30,.62);
+  // Restrict dynamic illumination to nearby relevant lights; keep lights from constantly
+  // re-enabling and recompiling every material at the waterfall threshold.
   finish(servicePlatform);finish(exteriorDetail);finish(annex);
   function animateEstateExpansion(u,v,y,t,dt){
     const outside=y>=15||u<437||!caveLow(u,v,y),near=Math.hypot(u-514,v-107)<210;
-    exteriorDetail.root.setEnabled(near);exteriorMotion.root.setEnabled(near&&outside);
+    if(exteriorDetail.root.isEnabled()!==near)exteriorDetail.root.setEnabled(near);
+    if(exteriorMotion.root.isEnabled()!==(near&&outside))exteriorMotion.root.setEnabled(near&&outside);
     if(near&&outside){
       for(const {wave,a,phase} of shoreWaves){const f=(t*.42+phase)%1,[x,z]=toWorld(...coastAt(a,1.018-f*.048));wave.position.set(x,-.13+.14*Math.sin(Math.PI*f),z);wave.scaling.z=.5+.7*f;}
-      for(const fish of tidePools)poseFish(fish,t);
+      for(const fish of tidePools)if(fish?.f&&!fish.f.isDisposed())poseFish(fish,t);
       for(const {crab,u:cu,v:cv,a} of shoreCrabs){const [x,z]=toWorld(cu+2.6*Math.cos(a)+.3*Math.sin(t*.7+a),cv+1.9*Math.sin(a)+.25*Math.cos(t*.8+a));crab.root.position.set(x,.11,z);}
     }
     for(const {l,u:lu,v:lv} of gardenLights)l.setEnabled(outside&&Math.hypot(u-lu,v-lv)<32);
@@ -5540,7 +5621,8 @@ function createGotham(B, scene, origin) {
     animateEstateFountain(u,v,elapsed);
     animateCaveFalls(u,v,elapsed);
     const hqVisible=y<15&&u>=449&&u<579&&Math.abs(v-caveV)<29;
-    hq.root.setEnabled(hqVisible);for(const light of hqLights)light.setEnabled(hqVisible);
+    if(hq.root.isEnabled()!==hqVisible)hq.root.setEnabled(hqVisible);
+    for(const light of hqLights){const [lx,lz]=toCity(light.position.x,light.position.z);const on=hqVisible&&Math.hypot(u-lx,v-lz)<37;if(light.isEnabled(false)!==on)light.setEnabled(on);}
     animateEstateExpansion(u,v,y,elapsed,dt);
     if(!underground)for(const tile of streetTiles.values())for(const fish of tile.fish||[])
       if(Math.hypot(u-fish.cu,v-fish.cv)<65)poseFish(fish,elapsed);
@@ -5552,7 +5634,7 @@ function createGotham(B, scene, origin) {
       !driving&&dog.ready&&dog.root.isEnabled());
     else dogShadow.setEnabled(false);
     const current=driving?null:buildings.find(b=>interiorPoint(u,v,b));
-    if(!current)updateVegetation(u,v,elapsed);
+    if(!current&&!(estateIsHere(u,v)&&y<15))updateVegetation(u,v,elapsed);
     updateCityMotion(dt,u,v,!!current);
     signalGroup.root.setEnabled(!current&&Math.hypot(u-747,v-594)<305);
     projection.position.x=toWorld(747,594)[0]+Math.sin(elapsed*.31)*9;
