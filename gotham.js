@@ -92,9 +92,10 @@ function createGotham(B, scene, origin) {
   const harborDecks=[
     {u:874,v:786,w:54,d:12,drive:false},
     {u:854,v:817,w:73,d:17,drive:true},
-    {u:842,v:835,w:21,d:39,drive:true},
+    {u:842,v:834,w:21,d:40,drive:true},
     {u:848,v:865,w:59,d:11,drive:true},
-    {u:904,v:833,w:8,d:38,drive:false}
+    {u:904,v:834,w:8,d:31,drive:false},
+    {u:825,v:844,w:17,d:12,drive:true}
   ];
   const harborDeckAt=(u,v,r=0)=>harborDecks.find(d=>
     u>=d.u+r&&u<=d.u+d.w-r&&v>=d.v+r&&v<=d.v+d.d-r);
@@ -515,7 +516,9 @@ function createGotham(B, scene, origin) {
     return bridges.some(b=>b.path.slice(1).some((p,i)=>distance(u,v,b.path[i],p)<b.width/2-w));
   }
   function land(u,v,w=0){
-    if(onBridge(u,v,w)||harborDeckAt(u,v,w))return true;
+    if(onBridge(u,v,w))return true;
+    if(harborDeckAt(u,v))return w===0||[[-w,-w],[-w,w],[w,-w],[w,w]].every(([x,z])=>
+      harborDeckAt(u+x,v+z)||inside(u+x,v+z,main));
     return islands.some(p=>inside(u,v,p)&&(!w||p.every((q,i)=>distance(u,v,q,p[(i+1)%p.length])>=w)));
   }
   const districtProfiles={
