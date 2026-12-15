@@ -123,6 +123,18 @@ function addCharacterMotions(clips, instance, prefix) {
     'UpperArm.R': [[0,0,0,0],[12,-.45,0,-.23],[30,0,0,0]],
     'UpperArm.L': [[0,0,0,0],[12,-.45,0,.23],[30,0,0,0]]
   });
+  addGesture(clips, instance, prefix, 'vault', {
+    Pelvis:[[0,0,0,0],[6,.18,0,0],[13,.48,0,.05],[21,.13,0,-.04],[30,0,0,0]],
+    Spine:[[0,0,0,0],[7,.46,0,0],[14,.66,0,.08],[22,.25,0,0],[30,0,0,0]],
+    'Thigh.L':[[0,0,0,0],[7,-.65,0,0],[14,-1.02,0,.12],[22,-.36,0,0],[30,0,0,0]],
+    'Thigh.R':[[0,0,0,0],[7,-.31,0,0],[14,-.79,0,-.10],[22,-.48,0,0],[30,0,0,0]],
+    'Shin.L':[[0,0,0,0],[8,.85,0,0],[15,1.19,0,0],[23,.49,0,0],[30,0,0,0]],
+    'Shin.R':[[0,0,0,0],[8,.65,0,0],[15,1.04,0,0],[23,.58,0,0],[30,0,0,0]],
+    'UpperArm.L':[[0,0,0,0],[7,-1.12,0,.22],[14,-.68,0,.29],[22,-.27,0,.11],[30,0,0,0]],
+    'UpperArm.R':[[0,0,0,0],[7,-1.05,0,-.22],[14,-.72,0,-.29],[22,-.25,0,-.11],[30,0,0,0]],
+    'Forearm.L':[[0,0,0,0],[9,-.40,0,0],[17,-.18,0,0],[30,0,0,0]],
+    'Forearm.R':[[0,0,0,0],[9,-.40,0,0],[17,-.18,0,0],[30,0,0,0]]
+  });
   addGesture(clips, instance, prefix, 'drag', {
     Spine: [[0,.19,0,-.07],[12,.17,.09,.08],[24,.19,0,-.07]],
     'Thigh.L': [[0,.28,0,0],[12,.34,0,0],[24,.28,0,0]],
@@ -176,6 +188,7 @@ const stones = s.meshes.filter(mesh => mesh.name === 'path').map(mesh => mesh.po
 const greetButton = document.getElementById('greet');
 let greeting = 0;
 let jumpTime = 0, dancing = false, dragging = false;
+let airMove=null, vaultMove=null;
 const dragButton = document.getElementById('drag');
 const hugButton = document.getElementById('hug');
 let hugSession = null;
@@ -582,7 +595,7 @@ function toggleDrag() {
 dragButton.onclick = toggleDrag;
 function jump() {
   if(typeof waterBusy==='function'&&waterBusy())return;
-  if (!tapSession && !hugSession && !jumpTime) { jumpTime = .001; }
+  if (!tapSession && !hugSession && !jumpTime&&!paused&&!drivingIslandCar) { jumpTime = .001;airMove=null;vaultMove=null; }
   dancing = false;
 }
 function toggleDance() {
@@ -630,7 +643,9 @@ function moveOnGround(root, dx, dz) {
         if (legal(nextX + stepX, nextZ)) nextX += stepX;
         if (legal(nextX, nextZ + stepZ)) nextZ += stepZ;
       }
-      groundY=islandOne.floorHeight(nextX,nextZ,groundY);
+      const newY=islandOne.floorHeight(nextX,nextZ,groundY);
+      if(groundY-newY>.85){airMove={vy:0};jumpTime=.002;break;}
+      groundY=newY;
     }
     root.position.x = islandOne.origin + nextX;
     root.position.z = nextZ;
@@ -681,6 +696,48 @@ function walk(root, visual, dx, dz, speed, dt, sprinting = speed > 2) {
     moveOnGround(root, pullX * pull, pullZ * pull);
     face(root, player.position.x - root.position.x, player.position.z - root.position.z, dt);
     state = 'drag';
+  } else if (root === player && jumpTime && onIslandOne) {
+    const ix=root.position.x-islandOne.origin,iz=root.position.z,base=islandOne.floorHeight(ix,iz,root.position.y);
+    const direction=distance>.10?[dx/distance,dz/distance]:[Math.sin(root.rotation.y),Math.cos(root.rotation.y)];
+    const [ux,uz]=direction;
+    if(!airMove&&!vaultMove){
+      const legal=(d,y,air=false)=>islandOne.canWalk(ix+ux*d,iz+uz*d,.29,true,y,air);
+      // Find an actual nearby low obstacle and a legal landing on its other side.
+      // Sample the whole elevated path, so solid tall walls cannot be tunneled through.
+      let blocked=false;
+      for(let d=.24;d<=1.05;d+=.13)if(!legal(d,base)){blocked=true;break;}
+      if(blocked){
+        for(let end=1.25;end<=3.1;end+=.20){
+          const lx=ix+ux*end,lz=iz+uz*end,ly=islandOne.floorHeight(lx,lz,base);
+          if(ly>base+.65||!legal(end,ly))continue;
+          let clear=true;
+          for(let d=.08;d<end;d+=.08){const t=d/end,h=base+(ly-base)*t+1.85*Math.sin(Math.PI*t)**.64;if(!legal(d,h,true)){clear=false;break;}}
+          if(clear){vaultMove={x:ix,z:iz,y:base,lx,lz,ly,elapsed:0,duration:.72};break;}
+        }
+      }
+      if(!vaultMove)airMove={vy:5.65};
+    }
+    if(vaultMove){
+      const q=vaultMove;q.elapsed+=dt;const t=Math.min(1,q.elapsed/q.duration);
+      const x=q.x+(q.lx-q.x)*t,z=q.z+(q.lz-q.z)*t,y=q.y+(q.ly-q.y)*t+1.85*Math.sin(Math.PI*t)**.64;
+      root.position.set(islandOne.origin+x,y,z);face(root,q.lx-q.x,q.lz-q.z,dt);
+      state='vault';cadence=1/q.duration;
+      if(t>=1){jumpTime=0;vaultMove=null;airMove=null;}
+    }else{
+      airMove.vy-=12.5*dt;
+      const y=root.position.y+airMove.vy*dt,step=distance>.10?speed*dt*.86:0;
+      let x=ix,z=iz;
+      const n=Math.max(1,Math.ceil(step/.13));
+      for(let j=0;j<n;j++){
+        const a=x+ux*step/n,b=z+uz*step/n;
+        if(islandOne.canWalk(a,b,.29,true,Math.max(y,root.position.y),true)){x=a;z=b;}
+      }
+      const floor=islandOne.floorHeight(x,z,Math.max(root.position.y,y));
+      root.position.set(islandOne.origin+x,Math.max(floor,y),z);
+      if(distance>.10)face(root,dx,dz,dt);
+      state='jump';jumpTime+=dt;
+      if(airMove.vy<=0&&y<=floor+.015){jumpTime=0;airMove=null;vaultMove=null;}
+    }
   } else if (root === player && jumpTime) {
     const duration = .78;
     jumpTime += dt;
@@ -716,6 +773,7 @@ function walk(root, visual, dx, dz, speed, dt, sprinting = speed > 2) {
       }
     }
   }
+  if(root===player&&!jumpTime){airMove=null;vaultMove=null;}
   if (root === player && distance > .10) dancing = false;
   if(root===player){
     dancePoseActive=state==='dance';

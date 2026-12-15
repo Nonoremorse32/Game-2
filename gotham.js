@@ -2888,9 +2888,9 @@ function createGotham(B, scene, origin) {
     if(Math.abs(u-gu)<gx&&Math.abs(v-gv)<gz)return .078;
     return null;
   }
-  function parkWalkBlocked(u,v,radius){
+  function parkWalkBlocked(u,v,radius,y=0,air=false){
     if(!parkContains(u,v)&&!(u>326&&u<385&&v>515&&v<616))return false;
-    if(parkFences.some(([a,b])=>distance(u,v,a,b)<radius+.095))return true;
+    if((!air||y<1.53)&&parkFences.some(([a,b])=>distance(u,v,a,b)<radius+.095))return true;
     if(parkFurniture.some(([a,b,r])=>Math.hypot(u-a,v-b)<radius+r))return true;
     if(Math.hypot(u-fu,v-fv)<6.71+radius)return true;
     const onBridge=u>pondBridge.west&&u<pondBridge.east&&Math.abs(v-pond.v)<pondBridge.halfWidth-radius;
@@ -3822,14 +3822,14 @@ function createGotham(B, scene, origin) {
     if(y>2.6&&hqUpper(u,v))return caveFloor+hqDeck;
     return caveFloor;
   }
-  function hqFree(u,v,r,car,y){
+  function hqFree(u,v,r,car,y,air=false){
     if(!cavePass(u,v,r))return false;
     const high=y>2.6;
-    if(high&&!hqStair(u,v)&&!hqUpper(u,v))return false;
+    if(high&&!air&&!hqStair(u,v)&&!hqUpper(u,v))return false;
     if(car&&(hqStair(u,v,r+.1)||Math.abs(v-caveV)>14.4&&u>486))return false;
     const floor=hqFloor(u,v,y);
-    if(!car&&Math.abs(floor-y)>1.55&&u>474)return false;
-    return !hqFixtures.some(b=>floor>=b.bottom-.20&&floor<b.top&&u>b.u-r&&u<b.u+b.w+r&&v>b.v-r&&v<b.v+b.d+r);
+    if(!car&&!air&&Math.abs(floor-y)>1.55&&u>474)return false;
+    return !hqFixtures.some(b=>(air?y:floor)>=b.bottom-.20&&(air?y:floor)<b.top&&u>b.u-r&&u<b.u+b.w+r&&v>b.v-r&&v<b.v+b.d+r);
   }
   const cavePool=(u,v,r=0)=>[95.1,120.9].some(z=>Math.hypot((u-429)/(7.0+r),(v-z)/(5.7+r))<1);
   function estateGround(u,v){const road=estateRoadAt(u,v),nat=estateNatural(u,v);
@@ -3841,26 +3841,45 @@ function createGotham(B, scene, origin) {
     if(road.d<=roadHalf+3.5)return cut;
     const t=esmooth((road.d-roadHalf-3.5)/4.5);
     return Math.max(0,cut*(1-t)+nat*t);}
-  function estateFloor(u,v,y=0){if(y<15&&cavePass(u,v))return hqFloor(u,v,y);if(v>=213&&onBridge(u,v))return bridgeTop;const road=estateRoadAt(u,v);if(road.d<=roadHalf+.12)return road.y;if(estatePlaza(u,v))return estateY;return 0;}
+  function caveLayer(u,v,y){
+    if(!cavePass(u,v))return false;
+    if(u<437)return y<5;
+    const surface=estateGround(u,v);
+    return y<15&&y<surface-2.1;
+  }
+  function estateFloor(u,v,y=0){
+    if(caveLayer(u,v,y))return hqFloor(u,v,y);
+    if(v>=213&&onBridge(u,v))return bridgeTop;
+    const road=estateRoadAt(u,v);if(road.d<=roadHalf+.12)return road.y;
+    if(estatePlaza(u,v))return estateY;
+    return Math.max(0,estateGround(u,v));
+  }
   const estateWalls=[],estateFixtures=[],estateDoorway={u:514,v:102.57,w:5.5},estateRooms=[
     {u:485,v:50.5,w:58,d:49},{u:462.5,v:54.5,w:25,d:43},{u:540.5,v:54.5,w:25,d:43},{u:506,v:98.9,w:16,d:3.75}
   ];
   let estateDoorOpen=false;
   const estateInside=(u,v)=>estateRooms.some(b=>u>b.u+.20&&u<b.u+b.w-.20&&v>b.v+.20&&v<b.v+b.d+.20);
   const estateHits=(u,v,r,b)=>u>b.u-r&&u<b.u+b.w+r&&v>b.v-r&&v<b.v+b.d+r;
-  function estateFree(u,v,r=0,car=false,y=0){
+  function estateFree(u,v,r=0,car=false,y=0,air=false){
     if(!land(u,v,r))return false;
-    if(y<15&&cavePass(u,v,r))return hqFree(u,v,r,car,y);
-    if(y<15&&(caveLow(u,v,y)||cavePool(u,v,r)||(u>=474&&u<=553&&v>=80&&v<=136)))return false;
+    if(caveLayer(u,v,y)&&cavePass(u,v,r))return hqFree(u,v,r,car,y,air);
+    if(y<15&&cavePool(u,v,r))return false;
+    const terrain=estateGround(u,v);
+    if(y<terrain-2.1&&(caveLow(u,v,y)||(u>=474&&u<=553&&v>=80&&v<=136)))return false;
     const road=estateRoadAt(u,v);
     if(road.d<=roadHalf-r+.05)return true;
     if(estatePlaza(u,v)&&u>=452+r&&u<=576-r&&v>=43+r&&v<=140-r){
-      if(estateWalls.some(b=>estateHits(u,v,r,b))||estateFixtures.some(b=>estateHits(u,v,r,b)))return false;
+      if(estateWalls.some(b=>estateHits(u,v,r,b))||((!air||y<estateY+1.55)&&estateFixtures.some(b=>estateHits(u,v,r,b))))return false;
       if(!estateDoorOpen&&Math.abs(u-514)<2.8+r&&Math.abs(v-102.57)<.22+r)return false;
       if(car&&(estateInside(u,v)||Math.abs(u-514)<3.5+r&&v>98.8-r&&v<103.1+r))return false;
       if(Math.hypot(u-514,v-122)<5.7+r)return false;
       return true;
-    }return estateGround(u,v)<.11;
+    }
+    if(car)return terrain<.11;
+    // Actual terrain slope rather than a blanket mountain collision wall.
+    if(estatePlaza(u,v)&&estateWalls.some(b=>estateHits(u,v,r,b)))return false;
+    if(terrain>y+(air?.48:.75))return false;
+    return air||Math.abs(terrain-y)<1.25;
   }
   function estateMesh(name,points,indices,key,flat=false){
     const p=[],ix=[],uv=[],n=[],scale=key==='asphalt'?5:3;
@@ -4390,10 +4409,10 @@ function createGotham(B, scene, origin) {
   for(let j=1;j<crestP.length;j++)crestI.push(0,j,j===crestP.length-1?1:j+1);
   estateMesh('raised bat crest concealed behind falls',crestP,crestI,'estateGold');
   // Beach approach is a level road with enough clearance to turn around.
-  cb('continuous asphalt cave driveway',427.5,caveFloor-.045,caveV,93,.09,12.9,'asphalt');
+  cb('concealed internal tunnel floor',455.1,caveFloor-.045,caveV,37.8,.09,12.9,'asphalt');
+  cb('natural compacted beach below waterfall',430.1,.006,caveV,10.2,.025,13.1,'estateSand');
   for(const side of [-1,1]){
-    cb('driveway painted gold edge',427.5,caveFloor+.009,caveV+side*5.9,93,.018,.11,'yellowPaint');
-    for(const u of [412,421,430])cb('small recessed approach marker',u,.065,caveV+side*6.22,.6,.13,.18,'caveWarm');
+    cb('internal tunnel painted edge',455.8,caveFloor+.009,caveV+side*5.9,35.9,.018,.11,'yellowPaint');
   }
   // The spring emerges from a rocky pocket just outside the manor terrace.
   // Follow actual mountain elevations down to the broad waterfall lip.
@@ -4675,6 +4694,79 @@ function createGotham(B, scene, origin) {
   }
   hqCrest(549.83,caveV,10.45,7.2,'rear');
   for(const side of [-1,1])hqCrest(515,caveV+side*24.4,7.9,5.8,'side');
+  // Second sculpt pass: integrated cavern geology, industrial architecture and equipment.
+  // Natural rock spurs follow the shell and remain outside the occupied walking lanes.
+  for(const side of [-1,1]){
+    for(let j=0;j<12;j++){
+      const u=488+j*5.2,v=caveV+side*24.05;
+      const p=[[u-2.8,7.4,v],[u+2.5,7.2,v],[u+1.6,10.7,v-side*2.2],[u-.3,11.65,v-side*4.6],[u-2.1,9.0,v-side*2.7],[u+.15,8.9,v-side*3.25]];
+      estateMesh('angular sculpted cave rock overhang',p,[0,1,5,1,2,5,2,3,5,3,4,5,4,0,5,0,4,3,0,3,2,0,2,1],j%3?'hqRock':'hqRockLight',true);
+      // Broad ceiling stalactites, modeled as irregular tapered faceted columns.
+      const center= [u+Math.sin(j*2)*.9,10.3+Math.sin(j)*.65,caveV+side*(11.0+Math.cos(j*1.9)*2.4)];
+      const pts=[],ix=[],n=7;
+      for(let k=0;k<n;k++){const a=k*Math.PI*2/n,r=1.1+.27*Math.sin(k*3+j);pts.push([center[0]+r*Math.cos(a),center[1]+1.1,center[2]+r*Math.sin(a)]);}
+      pts.push([center[0]+.25,center[1]-1.5-(j%3)*.36,center[2]-.2]);
+      for(let k=0;k<n;k++)ix.push(k,(k+1)%n,n);
+      estateMesh('sculpted suspended mineral formation',pts,ix,'hqRockLight',true);
+    }
+    // Conduits and ventilation run along the industrial catwalk structure.
+    for(const z of [caveV+side*16.0,caveV+side*17.15]){
+      hbeam('long overhead industrial conduit',[488,9.55,z],[548,9.55,z],.23,.23,'hqTrim');
+      for(let u=490;u<549;u+=5.8)hb('conduit hanger collar',u,9.55,z,.20,.37,.37,'hqGold');
+    }
+    for(const u of [506,520,534,545]){
+      hb('ventilation housing',u,8.15,caveV+side*21.1,3.4,1.10,.74,'hqPanel');
+      for(let j=0;j<8;j++)hb('recessed vent grille slat',u-1.45+j*.41,8.15,caveV+side*20.70,.13,.80,.09,'hqTrim');
+      hb('equipment identification strip',u,8.77,caveV+side*20.68,2.3,.12,.065,'hqAmber');
+    }
+    // Structural braces, rivets and luminous inlaid trim give the ribs depth.
+    for(const u of [486,500,514,528,542]){
+      const z=caveV+side*22.8;
+      hbeam('steel structural knee brace',[u,5.4,z],[u,7.45,z-side*2.1],.36,.47,'hqSteel');
+      for(const dz of [-.52,.52])for(const y of [1.0,2.4,5.1,7.3])hb('heavy arch bolt head',u-.49,y,z+dz,.13,.16,.16,'hqGold');
+      hb('vertical recessed cyan rib strip',u-.46,6.45,z-side*.46,.055,1.85,.14,'hqBlue');
+    }
+    // Mezzanine industrial floor seam pattern and safety edge, not raised obstacles.
+    for(let u=501;u<545;u+=2.0)hb('catwalk non-slip transverse seam',u,caveFloor+hqDeck+.006,caveV+side*19.2,.05,.013,8.1,'hqBlack');
+    hb('continuous gold catwalk safety edge',522.5,caveFloor+hqDeck+.014,caveV+side*15.15,44.5,.02,.14,'hqGold');
+  }
+  // Flush octagonal motor-court turntable, wider double ring and panel joints.
+  for(let j=0;j<64;j++){
+    const a=j*Math.PI/32,b=(j+1)*Math.PI/32;
+    hbeam('outer luminous turntable trim',[531+7.16*Math.cos(a),caveFloor+.040,caveV+7.16*Math.sin(a)],[531+7.16*Math.cos(b),caveFloor+.040,caveV+7.16*Math.sin(b)],.075,.018,j%8<2?'hqBlue':'hqTrim');
+    if(j%8===0)hbeam('turntable radial panel seam',[531+4.9*Math.cos(a),caveFloor+.039,caveV+4.9*Math.sin(a)],[531+6.8*Math.cos(a),caveFloor+.039,caveV+6.8*Math.sin(a)],.06,.014,'hqTrim');
+  }
+  // Command station desk: solid console at back, outside the central turnaround.
+  fixture('curved command console central housing',546.2,.75,caveV,1.45,1.50,8.9,'hqPanel');
+  hb('command console angled metal top',546.0,1.57,caveV,1.9,.19,9.3,'hqTrim');
+  for(const z of [caveV-3.0,caveV,caveV+3.0]){
+    hb('command console status display',545.20,1.69,z,.10,.27,1.65,'hqBlue');
+    for(let j=0;j<4;j++)hb('command console physical button',545.76,1.68,z-.58+j*.38,.16,.07,.16,j%3?'hqGold':'hqAmber');
+  }
+  // Distinct workshop decoration: racks, loose tools, cable reels and storage bins.
+  for(const side of [-1,1]){
+    const v=caveV+side*21.1;
+    for(const u of side<0?[507,521]:[509,522]){
+      for(let j=0;j<5;j++){
+        const x=u-2.5+j*1.18;
+        hb('small workshop tool handle',x,1.41,v-side*.26,.09,.09,.40,j%2?'hqRed':'hqGold');
+        hb('steel workshop tool head',x,1.41,v-side*.51,.25,.075,.13,'hqTrim');
+      }
+      hb('workshop pegboard tool panel',u,2.60,v+side*.79,5.75,1.50,.075,'hqPanel');
+      for(const dx of [-2.58,2.58])for(let j=0;j<4;j++)hb('pegboard hanging tool',u+dx,1.98+j*.29,v+side*.72,.09,.21,.06,'hqGold');
+    }
+    for(const u of [502,538]){
+      fixture('industrial storage bin',u,.43,caveV+side*23.1,1.36,.86,1.05,'hqSteel');
+      hb('storage bin lid',u,.90,caveV+side*23.1,1.47,.13,1.13,'hqTrim');
+    }
+  }
+  // Pools of genuine illumination, enabled only while the interior is occupied.
+  const hqLights=[];
+  for(const [u,v,y,key] of [[488,108,8.2,'blue'],[514,90,6.8,'amber'],[514,126,6.8,'amber'],[538,108,9.4,'blue']]){
+    const [x,z]=toWorld(u,v),light=new B.PointLight('Batcave local '+key+' illumination',new B.Vector3(x,y,z),scene);
+    light.parent=hq.root;light.diffuse=key==='blue'?new B.Color3(.34,.72,1):new B.Color3(1,.67,.35);
+    light.intensity=key==='blue'?.58:.46;light.range=22;light.setEnabled(false);hqLights.push(light);
+  }
   finish(hq);
   // Keep detailed interior groups out of the render list when outside the cave.
   hq.root.setEnabled(false);
@@ -5069,10 +5161,10 @@ function createGotham(B, scene, origin) {
     }
     return false;
   }
-  function playerCanWalk(x,z,radius=.29,y=0){
+  function playerCanWalk(x,z,radius=.29,y=0,air=false){
     const [u,v]=toCity(x,z);
-    if(estateIsHere(u,v))return estateFree(u,v,radius,false,y);
-    if(!land(u,v,radius)||parkWalkBlocked(u,v,radius)||raisedEdge(u,v,y))return false;
+    if(estateIsHere(u,v))return estateFree(u,v,radius,false,y,air);
+    if(!land(u,v,radius)||parkWalkBlocked(u,v,radius,y,air)||(!air&&raisedEdge(u,v,y)))return false;
     if(districtObstacles.some(b=>y>=b.bottom-.15&&y<b.top&&overlap(b,{u,v,w:0,d:0},radius)))return false;
     for(const court of [...alleyCourts,...residentialCourts]){
       if(u<court.rect.u-radius||u>court.rect.u+court.w+radius||v<court.rect.v-radius||v>court.rect.v+court.d+radius)continue;
@@ -5194,7 +5286,8 @@ function createGotham(B, scene, origin) {
     animatePark(u,v);
     animateEstateFountain(u,v,elapsed);
     animateCaveFalls(u,v,elapsed);
-    hq.root.setEnabled(y<15&&u>=449&&u<553&&Math.abs(v-caveV)<29);
+    const hqVisible=y<15&&u>=449&&u<553&&Math.abs(v-caveV)<29;
+    hq.root.setEnabled(hqVisible);for(const light of hqLights)light.setEnabled(hqVisible);
     if(!underground)for(const tile of streetTiles.values())for(const fish of tile.fish||[])
       if(Math.hypot(u-fish.cu,v-fish.cv)<65)poseFish(fish,elapsed);
     actorShadows.root.setEnabled(!underground&&u>20);

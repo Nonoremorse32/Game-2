@@ -2036,9 +2036,9 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
      islandLocation.textContent='Wayne Manor';
    }
    carOnIsland=true;
-   const carX=manorSpawn? -586:x+2.85,carZ=manorSpawn?-529.4:z+.20;
-   vehicle.position.set(islandOne.origin+carX,islandOne.floorHeight(carX,carZ),carZ);
-   vehicle.rotation.y=Math.PI/2;
+   const carX=-617,carZ=-549.4;
+   vehicle.position.set(islandOne.origin+carX,islandOne.floorHeight(carX,carZ,0),carZ);
+   vehicle.rotation.y=Math.PI;
  }
  else{
    player.position.set(4.2,0,.35);player.rotation.y=Math.PI;

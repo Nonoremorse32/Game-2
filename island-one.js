@@ -224,7 +224,7 @@ function createIslandOne(B, scene) {
     return item;
   }
   function solid(name, x, z, width, depth, height, material, door = null) {
-    walls.push({ x, z, w: width / 2, d: depth / 2, door });
+    walls.push({ x, z, w: width / 2, d: depth / 2, door, height });
     return box(name, x, height / 2, z, width, height, depth, material, !!door);
   }
   function cylinder(name, x, y, z, diameter, height, material, top = diameter, dynamic = false) {
@@ -674,7 +674,7 @@ function createIslandOne(B, scene) {
 
   function fence(x, z, length, alongX) {
     solid('wall plinth', x, z, alongX ? length : .58, alongX ? .58 : length, .72, 'stone');
-    walls.push({ x, z, w: (alongX ? length : .38)/2, d: (alongX ? .38 : length)/2, door: null });
+    walls.push({ x, z, w: (alongX ? length : .38)/2, d: (alongX ? .38 : length)/2, door: null,height:2.75 });
     for (const y of [1.12, 2.33]) {
       box('fence rail', x, y, z, alongX ? length : .12, .09, alongX ? .12 : length, 'dark');
     }
@@ -1227,9 +1227,9 @@ function createIslandOne(B, scene) {
   syncCar();
 
   function solidWall(w) { return !w.door || w.door.lift < .82; }
-  function canWalk(x, z, radius = .29, includeCar = true, y = 0) {
-    if(inGotham(x,z) && !gotham.playerCanWalk(x,z,radius,y))return false;
-    if(!inGotham(x,z) && walls.some(w=>!w.driveOnly && solidWall(w) &&
+  function canWalk(x, z, radius = .29, includeCar = true, y = 0, air=false) {
+    if(inGotham(x,z) && !gotham.playerCanWalk(x,z,radius,y,air))return false;
+    if(!inGotham(x,z) && walls.some(w=>!w.driveOnly && solidWall(w) && (!air||!Number.isFinite(w.height)||y<w.height+.06) &&
       Math.hypot(Math.max(0, Math.abs(x-w.x)-w.w), Math.max(0, Math.abs(z-w.z)-w.d)) < radius)) return false;
     if(includeCar&&!gotham.underground&&window.testBatmobileBlocked?.(origin+x,z,radius))return false;
     if (!includeCar || gotham.underground || Math.abs(y-car.y)>1.4) return true;
