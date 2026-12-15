@@ -952,7 +952,7 @@ function createGotham(B, scene, origin) {
     const quay=(u,v)=>u>829&&v>778&&v<884;
     const crossing=(u,v)=>bridges.some(b=>b.path.slice(1).some((q,i)=>
       distance(u,v,b.path[i],q)<b.width/2+6.5));
-    const offsets=[[0,-.029],[.48,-.36],[1.27,-.64],[2.13,-1.62],[3.21,-1.73],
+    const offsets=[[-1.45,-.045],[0,-.029],[.48,-.36],[1.27,-.64],[2.13,-1.62],[3.21,-1.73],
       [4.18,-2.57],[6.25,-2.75],[8.5,-4.2]];
     const coast=[];
     let meters=0;
@@ -982,14 +982,17 @@ function createGotham(B, scene, origin) {
         wall.rotation.y=Math.atan2(q.u-u,v-q.v);
       }
       const step=(1+i%coast.length)%coast.length,phase=(step/coast.length)*Math.PI*2;
-      const scale=1+.22*Math.sin(phase*13)+.15*Math.cos(phase*37);
+      const scale=1+.23*Math.sin(phase*13)+.21*Math.cos(phase*37)+.17*Math.sin(phase*79);
+      const bank=ridgeGround(u-1.3*nx,v-1.3*nz);
       for(let j=0;j<rows;j++){
         const [width,y]=offsets[j],band=j/(rows-1);
         const slot=Math.floor(d/15),relief=sampleCliffFace(slot%6,slot%3,d/15-slot,1-band);
-        const detail=j===0?0:(.15*Math.cos(phase*69+j*.83)+.30*relief)*Math.sin(band*Math.PI);
+        const seam=Math.sin(phase*139+j*.54);
+        const detail=j<=1?0:(.27*Math.cos(phase*69+j*.83)+.23*seam+.49*relief)*Math.sin(band*Math.PI);
         const reach=width*scale+detail,widthSafe=crossing(u,v)?Math.min(.7,width*.19):reach;
         const [x,z]=toWorld(u+nx*widthSafe,v+nz*widthSafe);
-        p.push(x,y+detail,z);uv.push((i===coast.length?meters:d)/4,(width-y)/4.7);
+        const bluff=bank*Math.max(0,1-j/6)**1.3;
+        p.push(x,y+detail+bluff,z);uv.push((i===coast.length?meters:d)/4,(width-y+bluff)/4.7);
         const tone=.86-.23*band+.10*relief-.047*(j%2);
         colors.push(tone*.98,tone,tone*1.03,1);
         if(i&&j&&!(port&&previousPort)){
@@ -1003,7 +1006,6 @@ function createGotham(B, scene, origin) {
     Object.assign(data,{positions:p,indices:ix,uvs:uv,colors,normals});data.applyToMesh(mesh);
     mesh.parent=landGroup.root;mesh.material=stone;mesh.isPickable=false;
   }
-  buildGothamShore();
   // Connect the gaps behind the Old Gotham plots and Wayne Tower with service streets.
   const garageSite={u:218.65,v:657.0,width:42.8,depth:34.9,step:3.25,entry:226.15};
   const rearLanes=[
@@ -1271,6 +1273,7 @@ function createGotham(B, scene, origin) {
     console.info('Joined Gotham road and sidewalk polygons',nRoad,nWalk);
   }
   buildJoinedStreets();
+  buildGothamShore();
   for(const bridge of bridges)buildBridge(bridge);
   for(const p of approaches){
     const {seg,at}=p;
@@ -2642,6 +2645,7 @@ function createGotham(B, scene, origin) {
     }
   }
   function planter(g,u,v,tree,scale=.9){
+    if(ridgeAt(u,v)?.dist<ridgeDeckHalf+1.0&&!underpassAt(u,v))return;
     const y=pavementHeight(u,v),w=tree?1.67:1.24;
     box(g,'inset planting bed',u,y+.034,v,w,.07,w,'mulch');
     for(const k of [-1,1]){
@@ -3001,6 +3005,7 @@ function createGotham(B, scene, origin) {
         for(const side of [-1,1]){
           const [u,v]=streetPoint(seg,k,side*(seg.w/2+1.45));
           const clear=(x,z,r)=>inCell(x,z)&&land(x,z,1.0)&&streetEdge(x,z)>.60&&!rampAt(x,z)&&
+            !ridgeStreetMerge(x,z)&&
             !buildings.some(b=>overlap(b,{u:x-r,v:z-r,w:r*2,d:r*2},.36));
           if(!clear(u,v,.76)||garageArea(u,v,1.6)||
              (u>700&&u<770&&v>512.8&&v<517.3)||
