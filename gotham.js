@@ -3884,11 +3884,102 @@ function createGotham(B, scene, origin) {
   const outer=Array.from({length:48},(_,j)=>{const a=j*Math.PI/24;return [514+5.4*Math.cos(a),EY+.75,122+5.4*Math.sin(a)];});
   estateRing('gold fountain rim',outer.map(([u,y,v])=>[514+(u-514)*.88,y,122+(v-122)*.88]),outer,'estateGold');
   estateRing('fountain stone basin wall',outer.map(([u,y,v])=>[u,EY+.23,v]),outer,'estateStone');
-  ec('fountain pool',514,EY+.55,122,9.55,.07,'estateWater');
+  // The fountain basin is circular, with animated water independent of the stone model.
+  materials.estateWater.diffuseTexture=pondTexture.clone();materials.estateWater.emissiveColor.set(.055,.12,.15);
+  materials.estateWater.specularPower=64;
+  const estateFlowGroup=group('Wayne Manor live fountain',estateGroup.root);
+  const waterDisc=(name,y,d)=>add(estateFlowGroup,B.MeshBuilder.CreateCylinder(name,{height:.032,diameter:d,tessellation:48},scene),514,EY+y,122,'estateWater');
+  waterDisc('round reflective lower pool',.58,9.52);
+  waterDisc('lower fountain bowl water',2.408,3.72);
+  waterDisc('upper fountain bowl water',3.643,2.15);
+  finish(estateFlowGroup);
   ec('fountain carved column',514,EY+1.4,122,1.6,1.65,'estateTrim',.84);ec('lower fountain bowl',514,EY+2.17,122,2.8,.46,'estateGold',4.05);ec('upper fountain column',514,EY+2.95,122,.73,1.25,'estateTrim',.38);ec('upper bowl',514,EY+3.48,122,1.65,.30,'estateGold',2.45);ec('finial',514,EY+3.94,122,.30,.65,'estateGold',.08);
+  // Continuous flowing jets, falling droplets and expanding ripples. One dynamic
+  // spray mesh instead of dozens of separate draw calls; updates only near the manor.
+  const sprayMat=new B.StandardMaterial('Wayne Manor sparkling water',scene);
+  sprayMat.diffuseColor.set(.43,.76,.85);sprayMat.emissiveColor.set(.17,.34,.40);sprayMat.specularColor.set(.6,.75,.8);sprayMat.alpha=.78;sprayMat.backFaceCulling=false;
+  materials.estateSpray=sprayMat;
+  const spraySpecs=[];
+  for(let i=0;i<12;i++)for(let j=0;j<7;j++)spraySpecs.push({angle:i*Math.PI/6,phase:j/7,kind:0});
+  for(let i=0;i<12;i++)for(let j=0;j<5;j++)spraySpecs.push({angle:i*Math.PI/6+.13,phase:j/5,kind:1});
+  for(let i=0;i<8;i++)for(let j=0;j<4;j++)spraySpecs.push({angle:i*Math.PI/4,phase:j/4,kind:2});
+  const sprayPos=new Float32Array(spraySpecs.length*18),sprayIx=[],sprayNormals=new Float32Array(sprayPos.length);
+  const dropShape=[[0,1,0],[.7,0,0],[0,0,.7],[-.7,0,0],[0,0,-.7],[0,-1,0]];
+  for(let i=0;i<spraySpecs.length;i++){
+    const k=i*6;for(const [a,b,c] of [[0,1,2],[0,2,3],[0,3,4],[0,4,1],[5,2,1],[5,3,2],[5,4,3],[5,1,4]])sprayIx.push(k+a,k+b,k+c);
+    for(let j=0;j<6;j++)sprayNormals.set(dropShape[j],i*18+j*3);
+  }
+  const spray=new B.Mesh('animated cascading fountain spray',scene),sprayData=new B.VertexData();
+  Object.assign(sprayData,{positions:sprayPos,indices:sprayIx,normals:sprayNormals});sprayData.applyToMesh(spray,true);spray.parent=estateFlowGroup.root;spray.material=sprayMat;spray.isPickable=false;spray.alwaysSelectAsActiveMesh=true;
+  const estateRipples=[];
+  for(let i=0;i<4;i++){
+    const m=new B.StandardMaterial('fountain ripple '+i,scene);m.diffuseColor.set(.50,.80,.86);m.emissiveColor.set(.13,.28,.34);m.alpha=.35;m.disableLighting=true;
+    const ring=B.MeshBuilder.CreateTorus('expanding fountain water ripple',{diameter:2,thickness:.025,tessellation:48},scene),[x,z]=toWorld(514,122);
+    ring.parent=estateFlowGroup.root;ring.position.set(x,EY+.609+i*.001,z);ring.material=m;ring.isPickable=false;estateRipples.push({ring,m});
+  }
+  function animateEstateFountain(u,v,t){
+    const distance=Math.hypot(u-514,v-122),show=distance<170;
+    estateFlowGroup.root.setEnabled(show);
+    if(!show)return;
+    const tex=materials.estateWater.diffuseTexture;tex.uOffset=(t*.018)%1;tex.vOffset=(t*.012)%1;
+    if(distance>100)return;
+    for(let i=0;i<spraySpecs.length;i++){
+      const o=spraySpecs[i],f=(t*(o.kind===0?.86:o.kind===1?.72:1.12)+o.phase)%1;
+      let r,y;
+      if(o.kind===0){r=1.80+2.45*f;y=2.43+(1-f)*.18+Math.sin(Math.PI*f)*1.0-1.83*f*f;}
+      else if(o.kind===1){r=1.06+.82*f;y=3.66-1.23*f*f;}
+      else {r=.10+.93*f;y=3.83+Math.sin(Math.PI*f)*.85-.18*f;}
+      const [x,z]=toWorld(514+Math.cos(o.angle)*r,122+Math.sin(o.angle)*r),size=o.kind===0?.08:.052;
+      for(let j=0;j<6;j++){const p=dropShape[j];sprayPos.set([x+p[0]*size,EY+y+p[1]*size*1.9,z+p[2]*size],i*18+j*3);}
+    }
+    spray.updateVerticesData(B.VertexBuffer.PositionKind,sprayPos,false,false);
+    for(let i=0;i<estateRipples.length;i++){const {ring,m}=estateRipples[i],f=(t*.39+i/estateRipples.length)%1,r=1.1+3.55*f;ring.scaling.set(r,1,r);m.alpha=.40*(1-f);}
+  }
+  animateEstateFountain(514,122,0);
   // Rebuilt solid architectural geometry, with windows and ornament on all elevations.
   function estateArch(name,u,v,y,w,h,face,key,depth=.02){const r=w/2,shoulder=h*.52,poly=[[-r,0],[r,0],[r,shoulder]];for(let j=1;j<=12;j++){const t=j/12,x=r*(1-2*t),yy=shoulder+(h-shoulder)*(1-Math.pow(Math.abs(1-2*t),1.5));poly.push([x,yy]);}const n=poly.length,p=[],ix=[],point=(a,b,d)=>face==='south'?[u+a,y+b,v+d]:face==='north'?[u-a,y+b,v-d]:face==='east'?[u+d,y+b,v-a]:[u-d,y+b,v+a];for(const d of [0,depth])for(const [a,b] of poly)p.push(point(a,b,d));for(let j=1;j<n-1;j++)ix.push(0,j+1,j,n,n+j,n+j+1);for(let j=0;j<n;j++){const k=(j+1)%n;ix.push(j,k,n+j,k,n+k,n+j);}estateMesh(name,p,ix,key);}
-  function estateWindow(u,v,y,w,h,face){const d=face==='south'?[0,1]:face==='north'?[0,-1]:face==='east'?[1,0]:[-1,0];estateArch('sculpted stone arch surround',u,v,y-.24,w+.74,h+.56,face,'estateTrim',.26);const a=u+d[0]*.285,b=v+d[1]*.285;estateArch('inset black window frame',a,b,y,w+.18,h+.12,face,'estateDark',.09);estateArch('golden arched glass',a+d[0]*.095,b+d[1]*.095,y+.08,w-.24,h-.19,face,'estateGlass',.02);const p=[a+d[0]*.13,y+h*.48,b+d[1]*.13],sd=d[1]?[1,0]:[0,1];eb('window mullion',p[0],y+h*.48,p[2],.105,h*.89,.105,'estateDark');eBeam('window cross mullion',[p[0]-sd[0]*w*.43,y+h*.44,p[2]-sd[1]*w*.43],[p[0]+sd[0]*w*.43,y+h*.44,p[2]+sd[1]*w*.43],.11,.12,'estateDark');eb('projecting window sill',u+d[0]*.30,y-.20,v+d[1]*.30,d[1]?w+.66:.64,.22,d[1]?.64:w+.66,'estateTrim');}
+  // Survey the UNION of the mansion volumes, not the individual wing boundaries.
+  const facadeVolumes=[
+    {u:514,v:75,w:58,d:49,h:19.2},{u:475,v:76,w:25,d:43,h:18.6},{u:553,v:76,w:25,d:43,h:18.6},
+    {u:514,v:100.3,w:16,d:3.4,h:23}
+  ];
+  const facadeTurrets=[481,547].flatMap(u=>[56,98].map(v=>({u,v,r:5.5,h:20.8})));
+  const facadeInside=(u,v,y,owner)=>facadeVolumes.some(b=>b!==owner&&y<b.h+.05&&Math.abs(u-b.u)<b.w/2+.29&&Math.abs(v-b.v)<b.d/2+.29)||
+    facadeTurrets.some(b=>b!==owner&&y<b.h+.05&&Math.hypot(u-b.u,v-b.v)<b.r+.13);
+  const windowAudit={accepted:0,rejected:0};
+  function exteriorWindow(u,v,y,w,h,face,owner){
+    const d=face==='south'?[0,1]:face==='north'?[0,-1]:face==='east'?[1,0]:[-1,0],t=[d[1],-d[0]];
+    // Reject an entire frame if it is in, or partly hidden by, another wing or turret.
+    for(const offset of [-w/2-.43,-w/4,0,w/4,w/2+.43])for(const height of [y-EY+.1,y-EY+h*.52,y-EY+h-.08]){
+      if(facadeInside(u+d[0]*.66+t[0]*offset,v+d[1]*.66+t[1]*offset,height,owner))return false;
+    }return true;
+  }
+  function estateWindow(u,v,y,w,h,face,owner=null){
+    const d=face==='south'?[0,1]:face==='north'?[0,-1]:face==='east'?[1,0]:[-1,0],t=[d[1],-d[0]];
+    if(owner&&!exteriorWindow(u,v,y,w,h,face,owner)){windowAudit.rejected++;return;}
+    windowAudit.accepted++;
+    // All visible layers have separated, non-coplanar front surfaces.
+    // A deep sill/backplate physically joins the frame to the exterior masonry.
+    const at=depth=>[u+d[0]*depth,v+d[1]*depth];
+    const arch=(name,depth,base,width,height,key,thick)=>{
+      const [a,b]=at(depth);estateArch(name,a,b,base,width,height,face,key,thick);
+    };
+    arch('solid window stone mounting relief',.32,y-.24,w+.74,h+.56,'estateTrim',.24);
+    arch('inset dark gothic window frame',.585,y-.015,w+.16,h+.15,'estateDark',.095);
+    arch('warm gold window glazing',.705,y+.08,w-.24,h-.19,'estateGlass',.025);
+    const [a,b]=at(.78);
+    eb('window raised central mullion',a,y+h*.48,b,d[1]?.10:.09,h*.85,d[1]?.09:.10,'estateDark');
+    for(const fy of [.31,.57]){
+      eBeam('window transverse bronze mullion',[a-t[0]*w*.40,y+h*fy,b-t[1]*w*.40],[a+t[0]*w*.40,y+h*fy,b+t[1]*w*.40],.085,.095,'estateDark');
+    }
+    const [su,sv]=at(.36);
+    eb('projecting window carved sill',su,y-.20,sv,d[1]?w+.78:.82,.24,d[1]?.82:w+.78,'estateTrim');
+    // Slender stone edge returns cover the join between lower wall and projecting relief.
+    for(const side of [-1,1]){
+      const x=u+t[0]*side*(w/2+.24)+d[0]*.25,z=v+t[1]*side*(w/2+.24)+d[1]*.25;
+      eb('window stone jamb return',x,y+h*.25,z,d[1]?.18:.60,h*.54,d[1]?.60:.18,'estateTrim');
+    }
+  }
   function hipRoof(name,u,v,y,w,d,h){const p=[],ix=[],rings=[[y,w/2,d/2],[y+h*.16,w*.47,d*.47],[y+h*.86,w*.29,.55],[y+h,w*.27,.24]];for(const [a,b,c] of rings)p.push([u-b,a,v-c],[u+b,a,v-c],[u+b,a,v+c],[u-b,a,v+c]);for(let k=0;k<3;k++)for(let j=0;j<4;j++){const a=k*4+j,b=k*4+(j+1)%4;ix.push(a,b,a+4,b,b+4,a+4);}ix.push(12,13,14,12,14,15);estateMesh(name,p,ix,'estateRoof',true);eb('gold roof cornice',u,y+.04,v,w+.24,.24,d+.24,'estateGold');eBeam('gold roof ridge',[u-w*.27,y+h+.16,v],[u+w*.27,y+h+.16,v],.21,.21,'estateGold');for(const side of [-1,1])ec('gilded roof finial',u+side*w*.27,y+h+.76,v,.46,1.5,'estateGold',.05);}
   function estateWall(name,u,v,w,d,height=8.1,bottom=0,key='estateStone',block=true){
     eb(name,u,EY+bottom+height/2,v,w,height,d,key);
@@ -3920,13 +4011,14 @@ function createGotham(B, scene, origin) {
       }
     }
     hipRoof('steep slate roof',u,v,EY+h,w+.9,d+.9,rh);
+    const owner=facadeVolumes.find(b=>b.u===u&&b.v===v);
     const nx=Math.max(2,Math.floor(w/6.5)),nz=Math.max(2,Math.floor(d/7.2));
-    for(const face of ['north','south'])for(let j=0;j<nx;j++)for(let floor=0;floor<3;floor++){const x=u-w/2+(j+.5)*w/nx;if(face==='south'&&Math.abs(x-514)<8&&v+d/2>98)continue;estateWindow(x,v+(face==='south'?1:-1)*(d/2+.015),EY+1.1+floor*6,2.55,4.15,face);}
-    for(const face of ['east','west'])for(let j=0;j<nz;j++)for(let floor=0;floor<3;floor++)estateWindow(u+(face==='east'?1:-1)*(w/2+.015),v-d/2+(j+.5)*d/nz,EY+1.1+floor*6,2.55,4.15,face);
+    for(const face of ['north','south'])for(let j=0;j<nx;j++)for(let floor=0;floor<3;floor++){const x=u-w/2+(j+.5)*w/nx;if(face==='south'&&Math.abs(x-514)<8&&v+d/2>98)continue;estateWindow(x,v+(face==='south'?1:-1)*(d/2+.015),EY+1.1+floor*6,2.55,4.15,face,owner);}
+    for(const face of ['east','west'])for(let j=0;j<nz;j++)for(let floor=0;floor<3;floor++)estateWindow(u+(face==='east'?1:-1)*(w/2+.015),v-d/2+(j+.5)*d/nz,EY+1.1+floor*6,2.55,4.15,face,owner);
     for(const side of [-1,1]){eb('stone chimney',u+side*w*.31,EY+h+rh*.6,v-3,2,7,2.3,'estateStone');eb('chimney lip',u+side*w*.31,EY+h+rh*.6+3.5,v-3,2.4,.4,2.7,'estateTrim');}
   }
   estateBlock(514,75,58,49,19.2,13.6);estateBlock(475,76,25,43,18.6,10);estateBlock(553,76,25,43,18.6,10);
-  for(const u of [481,547])for(const v of [56,98]){ec('octagonal turret masonry',u,EY+10.4,v,11,20.8,'estateStone');estateWalls.push({u:u-5.0,v:v-5.0,w:10,d:10});for(let floor=0;floor<3;floor++){ec('turret story band',u,EY+floor*6.1+.65,v,11.6,.42,'estateTrim');for(const [face,du,dv] of [['north',0,-1],['south',0,1],['east',1,0],['west',-1,0]])estateWindow(u+du*5.45,v+dv*5.45,EY+1.1+floor*6.1,2.45,4.2,face);}ec('turret gold eave',u,EY+20.65,v,12.1,.56,'estateGold');ec('turret slate pavilion',u,EY+25.4,v,12.3,9.6,'estateRoof',.34);ec('turret gold finial',u,EY+30.7,v,.64,1.9,'estateGold',.04);}
+  for(const u of [481,547])for(const v of [56,98]){ec('octagonal turret masonry',u,EY+10.4,v,11,20.8,'estateStone');estateWalls.push({u:u-5.0,v:v-5.0,w:10,d:10});for(let floor=0;floor<3;floor++){ec('turret story band',u,EY+floor*6.1+.65,v,11.6,.42,'estateTrim');for(const [face,du,dv] of [['north',0,-1],['south',0,1],['east',1,0],['west',-1,0]])estateWindow(u+du*5.20,v+dv*5.20,EY+1.1+floor*6.1,2.45,4.2,face,facadeTurrets.find(t=>t.u===u&&t.v===v));}ec('turret gold eave',u,EY+20.65,v,12.1,.56,'estateGold');ec('turret slate pavilion',u,EY+25.4,v,12.3,9.6,'estateRoof',.34);ec('turret gold finial',u,EY+30.7,v,.64,1.9,'estateGold',.04);}
   eb('central projecting upper tower bay',514,EY+8.1+(23-8.1)/2,100.3,16,23-8.1,3.4,'estateStone');
   estateWallLine('projecting vestibule side wall',98.85,102.0,506,'v');
   estateWallLine('projecting vestibule side wall',98.85,102.0,522,'v');
@@ -3936,10 +4028,10 @@ function createGotham(B, scene, origin) {
   estateMesh('central Gothic gable solid sculpture',gp,[0,1,2,3,5,4,0,3,4,0,4,1,0,2,5,0,5,3,1,4,5,1,5,2],'estateRoof',true);
   for(const side of [-1,1])eBeam('gilded central gable rake',[514+side*10,EY+22.8,102.27],[514,EY+34,102.27],.35,.35,'estateGold');
   ec('central gilded spire',514,EY+35.05,102.0,.76,2.1,'estateGold',.045);
-  estateArch('central grand stone tracery',514,102.08,EY+8,12.2,14.5,'south','estateTrim',.43);estateArch('central grand golden glass',514,102.55,EY+8.45,10.6,13.4,'south','estateGlass',.08);
-  for(const x of [-3.4,0,3.4])eb('central tall mullion',514+x,EY+14,102.70,.20,10.7,.16,'estateDark');eb('central transom',514,EY+13,102.7,10.3,.2,.16,'estateDark');
+  estateArch('central grand stone tracery',514,102.12,EY+8,12.2,14.5,'south','estateTrim',.44);estateArch('central grand golden glass',514,102.61,EY+8.45,10.6,13.4,'south','estateGlass',.08);
+  for(const x of [-3.4,0,3.4])eb('central tall mullion',514+x,EY+14,102.81,.20,10.7,.16,'estateDark');eb('central transom',514,EY+13,102.81,10.3,.2,.16,'estateDark');
   function estateBat(u,v,y,w,key){const shape=[[-1,.11],[-.82,.45],[-.48,.52],[-.36,.28],[-.16,.22],[-.14,.65],[-.06,.50],[.06,.50],[.14,.65],[.16,.22],[.36,.28],[.48,.52],[.82,.45],[1,.11],[.62,.13],[.44,-.12],[.29,.04],[.12,-.12],[0,-.45],[-.12,-.12],[-.29,.04],[-.44,-.12],[-.62,.13]],p=[[u,y,v],...shape.map(([a,b])=>[u+a*w*.5,y+b*w*.5,v])],ix=[];for(let j=1;j<p.length;j++)ix.push(0,j,j===p.length-1?1:j+1);estateMesh('sculpted bat crest',p,ix,key);}
-  estateBat(514,102.84,EY+18.2,7.6,'estateDark');
+  estateBat(514,102.97,EY+18.2,7.6,'estateDark');
   // Real open arch, rather than a filled decorative polygon in front of the door.
   for(const side of [-1,1]){
     eb('carved door jamb',514+side*3.12,EY+2.53,102.34,.53,5.06,.75,'estateTrim');
@@ -4013,6 +4105,72 @@ function createGotham(B, scene, origin) {
     const a=n*Math.PI/4,dx=Math.cos(a),dz=Math.sin(a);
     eb('turret vertical stone rib',u+dx*5.1,EY+10.15,v+dz*5.1,.30,19.2,.30,'estateTrim');
   }
+  // 1. Central cathedral-like front: layered pointed stone moldings, gold tracery,
+  // and carved narrow pinnacles. The center glass and crest stay unobstructed.
+  for(const side of [-1,1]){
+    for(const off of [0,.30]){
+      const r=6.20+off,base=EY+8.05-off,h=14.8+off*2;
+      for(let j=0;j<12;j++){
+        const t=j/12,q=(j+1)/12,at=f=>[514+side*r*(1-f),base+h*.52+h*.48*(1-Math.pow(1-f,1.5)),102.96+off*.23];
+        eBeam('layered Gothic central window arch molding',at(t),at(q),.20+off*.15,.20,off?'estateGold':'estateTrim');
+      }
+      eb('central carved vertical arch jamb',514+side*r,base+h*.26,102.92+off*.23,.23,h*.52,.27,off?'estateGold':'estateTrim');
+    }
+    const u=514+side*8.4;
+    eb('tall carved entrance tower buttress',u,EY+15.9,102.3,.95,15.4,1.1,'estateTrim');
+    ec('Gothic buttress pointed finial',u,EY+24.1,102.3,1.05,2.5,'estateGold',.04);
+  }
+  // 2. Sculpted roof slate courses follow the actual hipped roof geometry.
+  for(const [u,w,d,v,h,rh] of [[514,58,49,75,19.2,13.6],[475,25,43,76,18.6,10],[553,25,43,76,18.6,10]]){
+    const rw=w+.9,rd=d+.9,rs=[[0,rw/2,rd/2],[.16,rw*.47,rd*.47],[.86,rw*.29,.55],[1,rw*.27,.24]];
+    for(let k=1;k<Math.ceil(rh/.80);k++){
+      const t=k*.80/rh,idx=rs.findIndex(a=>a[0]>=t);if(idx<1)continue;
+      const a=rs[idx-1],b=rs[idx],f=(t-a[0])/(b[0]-a[0]),x=a[1]+(b[1]-a[1])*f,z=a[2]+(b[2]-a[2])*f,y=EY+h+t*rh+.04;
+      for(const side of [-1,1]){
+        eBeam('raised overlapping slate roof course',[u-x,y,v+side*(z+.05)],[u+x,y,v+side*(z+.05)],.075,.10,'estateRoof');
+        eBeam('raised hipped roof side slate course',[u+side*(x+.05),y,v-z],[u+side*(x+.05),y,v+z],.075,.10,'estateRoof');
+      }
+    }
+  }
+  // 3. Rounded bay towers receive continuous carved rings and a tiered roof rib system.
+  for(const u of [481,547])for(const v of [56,98]){
+    for(const y of [EY+.35,EY+5.75,EY+11.85,EY+18.0,EY+20.05]){
+      ec('projecting turret carved stone belt',u,y,v,11.45,.23,'estateTrim');
+      ec('turret shadow-line molding',u,y-.17,v,11.18,.09,'estateDark');
+    }
+    for(let j=0;j<8;j++){
+      const a=j*Math.PI/4,dx=Math.cos(a),dz=Math.sin(a);
+      eBeam('gold-edged turret roof standing seam',[u+dx*6.06,EY+20.65,v+dz*6.06],[u+dx*.20,EY+30.18,v+dz*.20],.14,.14,'estateGold');
+    }
+  }
+  // 4. Portico becomes a proper carved triangular pediment with stepped cornices.
+  const front=108.37,base=EY+9.70;
+  const ped=[[505.3,base,front],[522.7,base,front],[514,base+3.55,front],[505.3,base,front-.55],[522.7,base,front-.55],[514,base+3.55,front-.55]];
+  estateMesh('solid front classical entrance pediment',ped,[0,1,2,3,5,4,0,3,4,0,4,1,0,2,5,0,5,3,1,4,5,1,5,2],'estateTrim',true);
+  for(const side of [-1,1]){
+    eBeam('pediment gilded sloping cornice',[514+side*8.9,base-.05,front+.16],[514,base+3.7,front+.16],.24,.31,'estateGold');
+    ec('carved portico column plinth',514+side*6.8,EY+.26,106,2.0,.52,'estateTrim',1.74);
+    for(let j=0;j<8;j++){
+      const a=j*Math.PI/4,dx=Math.cos(a),dz=Math.sin(a);
+      eBeam('portico fluted column relief',[514+side*6.8+dx*.69,EY+.56,106+dz*.69],[514+side*6.8+dx*.56,EY+8.35,106+dz*.56],.085,.085,'estateStone');
+    }
+  }
+  estateBat(514,front+.22,base+1.35,3.15,'estateGold');
+  // 5. Courtyard grand circular stone paving, framed planters and carved terrace piers.
+  for(let j=0;j<72;j++){
+    const a=j*Math.PI/36,b=(j+1)*Math.PI/36;
+    eBeam('courtyard outer brass circular inlay',[514+Math.cos(a)*16.45,EY+.070,122+Math.sin(a)*16.45],[514+Math.cos(b)*16.45,EY+.070,122+Math.sin(b)*16.45],.14,.025,'estateGold');
+    if(j%3===0){
+      const r1=11.6,r2=14.35;
+      eBeam('courtyard radial stone joint',[514+Math.cos(a)*r1,EY+.066,122+Math.sin(a)*r1],[514+Math.cos(a)*r2,EY+.066,122+Math.sin(a)*r2],.075,.018,'estateDark');
+    }
+  }
+  for(const u of [455,573])for(const v of [46,137]){
+    eb('monumental carved terrace corner pier',u,EY+.78,v,1.65,1.56,1.65,'estateStone');
+    eb('projecting corner pier cap',u,EY+1.61,v,2.0,.21,2.0,'estateTrim');
+    estateLantern(u,EY+1.72,v,.85);estateFixtures.push({u:u-.94,v:v-.94,w:1.88,d:1.88});
+  }
+  console.info('Wayne Manor exterior window audit',windowAudit);
   // Front landing and short, walkable decorative threshold; no tall stair blocker.
   eb('wide manor porch landing',514,EY+.035,105.5,15.5,.07,6.5,'estateTrim');
   // Actual playable ground-floor rooms. Separate wall collision matches the physical layout.
@@ -4574,6 +4732,7 @@ function createGotham(B, scene, origin) {
       g.root.setEnabled(!underground&&Math.hypot(u-cu,v-cv)<range);
     parkingGarage.root.setEnabled(!underground&&Math.hypot(u-(gl+gr)/2,v-(gn+gs)/2)<325);
     animatePark(u,v);
+    animateEstateFountain(u,v,elapsed);
     if(!underground)for(const tile of streetTiles.values())for(const fish of tile.fish||[])
       if(Math.hypot(u-fish.cu,v-fish.cv)<65)poseFish(fish,elapsed);
     actorShadows.root.setEnabled(!underground&&u>20);
