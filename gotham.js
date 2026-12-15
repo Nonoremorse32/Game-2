@@ -134,7 +134,7 @@ function createGotham(B, scene, origin) {
     const deck=ridgeAt(u,v);
     if(!deck||deck.dist>ridgeWalkHalf)return null;
     if(underpassAt(u,v)&&y<2.5)return null;
-    return deck.y+(deck.dist>ridgeDeckHalf?.11:0);
+    return deck.y+(deck.dist>ridgeDeckHalf?.115:.042);
   };
   const railStart=541,railEnd=867,railZ=504.45,platformStart=735,platformEnd=768,platformY=8.05;
   const stairStart=703,stairEnd=platformStart,stairZ=515.0;
@@ -768,9 +768,9 @@ function createGotham(B, scene, origin) {
       streetTriangle('asphalt',[p,[u+Math.cos(a)*r,0,v+Math.sin(a)*r],[u+Math.cos(b)*r,0,v+Math.sin(b)*r]]);
     }
   }
-  function roadMarkings(seg){
+  function roadMarkings(seg,length=seg.l){
     if(seg.w<11)return;
-    for(let k=3.2;k<seg.l-3;k+=10.8){
+    for(let k=3.2;k<length-3;k+=10.8){
       const [u,v]=streetPoint(seg,k);
       if(streetsNear(u,v).some(other=>other!==seg&&Math.abs(cross(seg.dir,other.dir))>.28&&
         distance(u,v,other.a,other.b)<other.w/2+5.1))continue;
@@ -870,37 +870,56 @@ function createGotham(B, scene, origin) {
       beam(landGroup,'recessed end expansion strip',a,b,.118,.013,'metal');
     }
   }
-  for(const seg of streetNetwork){
-    if(seg.bridge)continue;
-    const manorApproach=seg.b[0]===508&&seg.b[1]===272;
-    if(manorApproach){
-      const section=Math.max(0,seg.l-12);
-      streetPatch('asphalt',seg,0,section,-seg.w/2,seg.w/2,0);
-      const edge=(t,off,h)=>{if(t===seg.l)return [508+off,h,272];const [u,v]=streetPoint(seg,t,off);return [u,h,v];};
-      streetQuad('asphalt',edge(section,-seg.w/2,0),edge(seg.l,-5.88,bridgeTop),
-        edge(seg.l,5.88,bridgeTop),edge(section,seg.w/2,0));
-      for(const k of [-1,1])streetQuad('walk',edge(section,k*seg.w/2,0),edge(seg.l,k*5.88,bridgeTop),
-        edge(seg.l,k*7.5,bridgeTop),edge(section,k*(seg.w/2+2.45),.145));
-    }else streetPatch('asphalt',seg,0,seg.l,-seg.w/2,seg.w/2,0);
-    if(!seg.bridge&&seg.l>10){
-      // Repaired service cuts and worn patches sit within lane shoulders.
-      for(let k=7;k<seg.l-3;k+=17.3){
-        const side=seg.w*.30*(Math.floor(k/8)%2===0?1:-1);
-        const [u,v]=streetPoint(seg,k,side);
-        if(streetsNear(u,v).some(other=>other!==seg&&distance(u,v,other.a,other.b)<other.w/2))continue;
-        streetPatch('grit',seg,k-.67,k+1.21,side-.39,side+.47,.003);
-        streetPatch('roof',seg,k+.70,k+.74,side-.43,side+.49,.005);
+  // Non-overlapping connected road and sidewalk geometry.
+  function buildJoinedStreets(){
+    const ar=p=>p.reduce((a,b,i)=>{const c=p[(i+1)%p.length];return a+b[0]*c[1]-b[1]*c[0];},0),cc=p=>ar(p)<0?p.slice().reverse():p,ok=p=>p.length>=3&&Math.abs(ar(p))>1e-6;
+    const bb=p=>[Math.min(...p.map(q=>q[0])),Math.min(...p.map(q=>q[1])),Math.max(...p.map(q=>q[0])),Math.max(...p.map(q=>q[1]))],hit=(a,b)=>a[0]<=b[2]&&a[2]>=b[0]&&a[1]<=b[3]&&a[3]>=b[1];
+    const ev=(p,a,b)=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);
+    function clip(p,a,b,inside){const out=[];for(let j=0;j<p.length;j++){const x=p[j],y=p[(j+1)%p.length],f=ev(x,a,b),g=ev(y,a,b),i=inside?f>=-1e-9:f<=1e-9,k=inside?g>=-1e-9:g<=1e-9;if(i)out.push(x);if(i!==k&&Math.abs(f-g)>1e-12){const t=f/(f-g);out.push([x[0]+(y[0]-x[0])*t,x[1]+(y[1]-x[1])*t]);}}return out;}
+    function sub(p,c){const out=[];for(let i=0;i<c.length&&ok(p);i++){const a=c[i],b=c[(i+1)%c.length],q=clip(p,a,b,false);if(ok(q))out.push(q);p=clip(p,a,b,true);}return out;}
+    function keys(b){const a=[];for(let x=Math.floor(b[0]/24);x<=Math.floor(b[2]/24);x++)for(let z=Math.floor(b[1]/24);z<=Math.floor(b[3]/24);z++)a.push(x+':'+z);return a;}
+    function put(map,p){p=cc(p);const a={p,b:bb(p)};for(const k of keys(a.b)){if(!map.has(k))map.set(k,[]);map.get(k).push(a);}}
+    function remove(p,map){const b=bb(p),items=new Set();for(const k of keys(b))for(const a of map.get(k)||[])if(hit(b,a.b))items.add(a);let pieces=[cc(p)];for(const a of items){pieces=pieces.flatMap(q=>hit(bb(q),a.b)?sub(q,a.p):[q]);if(!pieces.length)break;}return pieces;}
+    const shape=(s,a,b,l,r)=>cc([streetPoint(s,a,l),streetPoint(s,b,l),streetPoint(s,b,r),streetPoint(s,a,r)]);
+    const disk=(u,v,r)=>Array.from({length:32},(_,i)=>[u+r*Math.cos(i*Math.PI/16),v+r*Math.sin(i*Math.PI/16)]);
+    const roadsMap=new Map(),walkMap=new Map(),buildingMap=new Map(),raw=[],walks=[];
+    const approach=streetNetwork.find(k=>!k.bridge&&k.b[0]===508&&k.b[1]===272),cut=approach?Math.max(0,approach.l-12):0;
+    const level=(u,v)=>approach?Math.max(0,Math.min(1,((u-approach.a[0])*approach.dir[0]+(v-approach.a[1])*approach.dir[1]-cut)/12))*bridgeTop:0;
+    const face=(p,key,y)=>{for(let i=1;i<p.length-1;i++)streetTriangle(key,[p[0],p[i],p[i+1]].map(([u,v])=>[u,y(u,v),v]));};
+    for(const seg of streetNetwork){
+      if(seg.bridge)continue;const end=seg===approach?cut:seg.l,r=seg.w/2;
+      raw.push({p:shape(seg,0,end,-r,r),y:()=>0});
+      for(const t of [0,end]){if(seg===approach&&t===end)continue;const [u,v]=streetPoint(seg,t);raw.push({p:disk(u,v,r),y:()=>0});walks.push({p:disk(u,v,r+2.75)});}
+      if(seg===approach){
+        raw.push({p:cc([streetPoint(seg,cut,-r),[502.12,272],[513.88,272],streetPoint(seg,cut,r)]),y:level});
+        for(const side of [-1,1])walks.push({p:cc([streetPoint(seg,cut,side*r),[508+side*5.88,272],[508+side*7.5,272],streetPoint(seg,cut,side*(r+2.45))]),taper:true});
       }
+      for(let t=0;t<end;t+=2.4)for(const side of [-1,1])walks.push({p:shape(seg,t,Math.min(end,t+2.4),Math.min(side*r,side*(r+2.75)),Math.max(side*r,side*(r+2.75)))});
     }
-    roadEnd(seg,0);
-    if(seg.b[0]!==508||seg.b[1]!==272)roadEnd(seg,seg.l);
-    pavement(seg,manorApproach?seg.l-12:seg.l);
-    roadMarkings(manorApproach?{...seg,l:seg.l-12}:seg);
+    let nRoad=0,nWalk=0;
+    for(const {p,y} of raw){for(const q of remove(p,roadsMap)){face(q,'asphalt',y);nRoad++;}put(roadsMap,p);}
+    for(const seg of streetNetwork.filter(k=>k.bridge))put(roadsMap,shape(seg,0,seg.l,-seg.w/2,seg.w/2));
+    for(const b of buildings)put(buildingMap,[[b.u-.06,b.v-.06],[b.u+b.w+.06,b.v-.06],[b.u+b.w+.06,b.v+b.d+.06],[b.u-.06,b.v+b.d+.06]]);
+    for(const {p,taper} of walks){
+      const center=p.reduce((a,b)=>[a[0]+b[0]/p.length,a[1]+b[1]/p.length],[0,0]);
+      if(!land(...center)&&!p.some(q=>land(...q)))continue;
+      for(const a of remove(p,roadsMap))for(const b of remove(a,buildingMap))for(const q of remove(b,walkMap)){
+        if(!q.some(k=>land(...k)))continue;
+        const y=(u,v)=>taper?Math.max(bridgeTop,.145-.12*level(u,v)/bridgeTop):rampAt(u,v)?.034:.154;
+        face(q,'walk',y);nWalk++;
+        for(let j=0;j<q.length;j++){const a=q[j],b=q[(j+1)%q.length],m=[(a[0]+b[0])/2,(a[1]+b[1])/2];if(Math.abs(streetEdge(...m))>.13||Math.hypot(a[0]-b[0],a[1]-b[1])<.035)continue;
+          const normal=[b[1]-a[1],0,b[0]-a[0]],l=Math.hypot(normal[0],normal[2])||1;normal[0]/=l;normal[2]/=l;
+          streetTriangle('stone',[[a[0],0,a[1]],[b[0],0,b[1]],[b[0],y(...b),b[1]]],normal);streetTriangle('stone',[[a[0],0,a[1]],[b[0],y(...b),b[1]],[a[0],y(...a),a[1]]],normal);}
+      }put(walkMap,p);
+    }
+    for(const seg of streetNetwork){if(seg.bridge)continue;const end=seg===approach?cut:seg.l;for(let k=7;k<end-3;k+=17.3){const side=seg.w*.30*(Math.floor(k/8)%2===0?1:-1),[u,v]=streetPoint(seg,k,side);if(streetsNear(u,v).some(o=>o!==seg&&distance(u,v,o.a,o.b)<o.w/2))continue;streetPatch('grit',seg,k-.67,k+1.21,side-.39,side+.47,.003);streetPatch('roof',seg,k+.70,k+.74,side-.43,side+.49,.005);}roadMarkings(seg,end);}
+    console.info('Joined Gotham road and sidewalk polygons',nRoad,nWalk);
   }
+  buildJoinedStreets();
   for(const bridge of bridges)buildBridge(bridge);
   for(const p of approaches){
     const {seg,at}=p;
-    if(seg.w<9)continue;
+    if(seg.w<9||ridgeAt(...streetPoint(seg,at))?.dist<ridgeWalkHalf+1)continue;
     const width=seg.w*.5-.30,sign=p.heading[0]*seg.dir[0]+p.heading[1]*seg.dir[1]>0?1:-1;
     for(let x=-width+.30;x<width-.17;x+=.79){
       streetPatch('paint',seg,at-.94,at+.94,x-.21,x+.21,.015);
@@ -4009,7 +4028,7 @@ function createGotham(B, scene, origin) {
       if(!g.by.has(key))g.by.set(key,[]);
       g.by.get(key).push(mesh);
     }
-    strip('Burnside Ridge graded two-lane asphalt',-ridgeDeckHalf,ridgeDeckHalf,.023,'asphalt');
+    strip('Burnside Ridge graded two-lane asphalt',-ridgeDeckHalf,ridgeDeckHalf,.042,'asphalt');
     for(const side of [-1,1]){
       const [lo,hi]=[ridgeDeckHalf*side,ridgeWalkHalf*side].sort((a,b)=>a-b);
       strip('Burnside raised pedestrian sidewalk',lo,hi,.115,'walk');
@@ -4031,14 +4050,35 @@ function createGotham(B, scene, origin) {
       const {a,b,length,ux,uz}=seg;
       for(let t=4;t<length-2;t+=7){
         const u=a[0]+ux*t,v=a[1]+uz*t,y=a[2]+(b[2]-a[2])*t/length;
-        beam(g,'intermittent ridge lane paint',[u-ux*1.1,y-(b[2]-a[2])*1.1/length+.032,v-uz*1.1],
-          [u+ux*1.1,y+(b[2]-a[2])*1.1/length+.032,v+uz*1.1],.091,.018,'yellowPaint');
+        beam(g,'intermittent ridge lane paint',[u-ux*1.1,y-(b[2]-a[2])*1.1/length+.058,v-uz*1.1],
+          [u+ux*1.1,y+(b[2]-a[2])*1.1/length+.058,v+uz*1.1],.091,.018,'yellowPaint');
       }
-      for(let t=1;t<length;t+=1.65){
-        const u=a[0]+ux*t,v=a[1]+uz*t,y=a[2]+(b[2]-a[2])*t/length;
-        if(y<.32||underpassAt(u,v))continue;
-        const fill=box(g,'stepped dressed masonry ridge embankment',u,y*.49,v,13.95,y,1.68,'stone');
-        fill.rotation.y=Math.atan2(-ux,uz);
+
+    }
+    // Continuous side shell follows the exact deck profile, leaving the underpass open.
+    for(const side of [-1,1]){
+      const p=[],ix=[],uv=[];
+      for(let i=0;i<ridgePath.length-1;i++){
+        const a=offset(i,side*6.99,.09),b=offset(i+1,side*6.99,.09),cuts=[0,1];
+        for(const x of [367.2,382.8])if(Math.abs(b[0]-a[0])>.0001){const t=(x-a[0])/(b[0]-a[0]);if(t>0&&t<1)cuts.push(t);}
+        cuts.sort((a,b)=>a-b);
+        for(let j=1;j<cuts.length;j++){
+          const at=t=>a.map((x,k)=>x+(b[k]-x)*t),q=at(cuts[j-1]),r=at(cuts[j]),m=at((cuts[j]+cuts[j-1])/2);
+          if(underpassAt(m[0],m[2]))continue;
+          const n=p.length/3;for(const [u,y,v] of [q,r,[r[0],-.04,r[2]],[q[0],-.04,q[2]]]){const [x,z]=toWorld(u,v);p.push(x,y,z);uv.push((u+v)/4,y/3);}
+          ix.push(...(side>0?[n,n+1,n+2,n,n+2,n+3]:[n,n+2,n+1,n,n+3,n+2]));
+        }
+      }
+      const wall=organicMesh('continuous ridge retaining face',p,ix,'stone',g.root);wall.setVerticesData(B.VertexBuffer.UVKind,uv);if(!g.by.has('stone'))g.by.set('stone',[]);g.by.get('stone').push(wall);
+    }
+    // At either end the asphalt flares out to the adjacent ground road.
+    for(const i of [0,ridgePath.length-1]){
+      const seg=ridgeSegments[i===0?0:ridgeSegments.length-1],sign=i===0?1:-1,[u,v]=ridgePath[i],d=7,y=(i===0?seg.b[2]:seg.a[2])*d/seg.length;
+      for(const side of [-1,1]){
+        const pt=(t,w,h)=>{const [x,z]=toWorld(u+seg.ux*t*sign-seg.uz*side*w,v+seg.uz*t*sign+seg.ux*side*w);return [x,h,z];};
+        const p=[pt(0,5.2,.043),pt(0,6.5,.043),pt(d,5.2,y+.043)];
+        const m=organicMesh('smooth ridge road merger',p.flat(),[0,1,2,0,2,1],'asphalt',g.root);m.setVerticesData(B.VertexBuffer.UVKind,p.flatMap(q=>[q[0]/5,q[2]/5]));
+        if(!g.by.has('asphalt'))g.by.set('asphalt',[]);g.by.get('asphalt').push(m);
       }
     }
     beam(g,'underpass south stone bridge lintel',[366,5.71,309.1],[384,5.71,309.1],.65,.78,'limestone');
@@ -4068,6 +4108,35 @@ function createGotham(B, scene, origin) {
     sign(g,'RIDGE UNDERPASS',375,4.92,309.51,4.65,.37,'south','#ffe3b2');
   }
 
+  const railLoopControl=[[125,503],[145,397],[200,350],[304,334],[396,339],[500,339],[578,321],[635,341],[680,385],[747,371],[843,390],[840,467],[870,505],[871,597],[870,727],[851,802],[814,844],[701,879],[490,876],[397,878],[244,883],[150,816],[134,728],[132,621]],railLoopCurve=[];
+  for(let i=0;i<railLoopControl.length;i++){const a=railLoopControl[(i+railLoopControl.length-1)%railLoopControl.length],b=railLoopControl[i],c=railLoopControl[(i+1)%railLoopControl.length],la=Math.hypot(a[0]-b[0],a[1]-b[1]),lb=Math.hypot(c[0]-b[0],c[1]-b[1]),r=Math.min(10,la*.22,lb*.22),p=b.map((x,k)=>x+(a[k]-x)*r/la),q=b.map((x,k)=>x+(c[k]-x)*r/lb);
+    for(let k=0;k<=12;k++){const t=k/12;railLoopCurve.push(p.map((x,j)=>(1-t)**2*x+2*t*(1-t)*b[j]+t*t*q[j]));}}
+  const railLoopPoints=[];
+  for(let i=0;i<railLoopCurve.length;i++){const a=railLoopCurve[i],b=railLoopCurve[(i+1)%railLoopCurve.length],n=Math.max(1,Math.ceil(Math.hypot(a[0]-b[0],a[1]-b[1])/3));for(let j=0;j<n;j++)railLoopPoints.push(a.map((x,k)=>x+(b[k]-x)*j/n));}
+  railLoopPoints.push(railLoopPoints[0]);const railLoopDistances=[0];for(let i=1;i<railLoopPoints.length;i++)railLoopDistances.push(railLoopDistances[i-1]+Math.hypot(railLoopPoints[i][0]-railLoopPoints[i-1][0],railLoopPoints[i][1]-railLoopPoints[i-1][1]));
+  const railLoopLength=railLoopDistances[railLoopDistances.length-1],railDevelopments=[];
+  function railPose(distance,lane=1){const d=((distance%railLoopLength)+railLoopLength)%railLoopLength;let lo=0,hi=railLoopDistances.length-1;while(lo+1<hi){const m=(lo+hi)>>1;if(railLoopDistances[m]<=d)lo=m;else hi=m;}const a=railLoopPoints[lo],b=railLoopPoints[hi],len=railLoopDistances[hi]-railLoopDistances[lo],t=(d-railLoopDistances[lo])/len,dx=(b[0]-a[0])/len,dz=(b[1]-a[1])/len;return {u:a[0]+(b[0]-a[0])*t-dz*lane*1.78,v:a[1]+(b[1]-a[1])*t+dx*lane*1.78,y:7.55,yaw:Math.atan2(-dx,dz)};}
+  function buildRailRibbon(g,path,prev=null,next=null){
+    const count=path.length,frame=i=>{const a=i===0?(prev||path[0]):path[i-1],b=i===count-1?(next||path[i]):path[i+1],dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz)||1;return {p:path[i],dx:dx/l,dz:dz/l};};
+    function profile(name,off,y,w,h,key){const p=[],ix=[],uv=[];for(let i=0;i<count;i++){const {p:a,dx,dz}=frame(i);for(const [o,dy] of [[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2]]){const [x,z]=toWorld(a[0]-dz*(off+o),a[1]+dx*(off+o));p.push(x,y+dy,z);uv.push(i*.35,dy+.5);}}
+      for(let i=0;i<count-1;i++)for(let j=0;j<4;j++){const a=i*4+j,b=i*4+(j+1)%4;ix.push(a,b,a+4,b,b+4,a+4);}const m=organicMesh(name,p,ix,key,g.root);m.setVerticesData(B.VertexBuffer.UVKind,uv);if(!g.by.has(key))g.by.set(key,[]);g.by.get(key).push(m);}
+    for(const side of [-1,1]){profile('continuous elevated plate girder',side*3.12,6.87,.31,.86,'blueSteel');for(const rail of [-1,1])profile('curved continuous steel running rail',side*1.78+rail*.75,7.49,.115,.12,'tin');}
+    let distance=0,tieAt=1,supportAt=8,braceAt=2;
+    for(let i=1;i<count;i++){const a=path[i-1],b=path[i],len=Math.hypot(b[0]-a[0],b[1]-a[1]);if(len<.001)continue;const dx=(b[0]-a[0])/len,dz=(b[1]-a[1])/len,at=(d,o=0)=>[a[0]+dx*(d-distance)-dz*o,a[1]+dz*(d-distance)+dx*o];
+      while(tieAt<distance+len){const [u,v]=at(tieAt);const m=box(g,'rail timber sleeper',u,7.33,v,.29,.17,6.5,'timber');m.rotation.y=Math.atan2(dz,dx);tieAt+=3.1;}
+      while(braceAt<distance+len){for(const side of [-1,1]){const [u,v]=at(braceAt,side*3.19),[x,z]=at(Math.min(distance+len,braceAt+2.6),side*3.19);if(Math.hypot(x-u,z-v)>.3)beam(g,'elevated steel lattice brace',[u,6.58,v],[x,7.25,z],.093,.13,'oxidized');}braceAt+=5.8;}
+      while(supportAt<distance+len){const [u,v]=at(supportAt),blocked=buildings.some(b=>overlap(b,{u:u-.85,v:v-.85,w:1.7,d:1.7},.5))||parkContains(u,v)||ridgeAt(u,v)?.dist<ridgeWalkHalf+1||approaches.some(p=>Math.hypot(u-p.center[0],v-p.center[1])<9)||parked.some(p=>overlap(parkingBounds(p),{u:u-.8,v:v-.8,w:1.6,d:1.6},.3));
+        if(!blocked&&land(u,v,1.2)){districtBarrier(g,'elevated steel support column',u,v,1.05,1.05,0,6.29,'blueSteel');box(g,'granite rail footing',u,.24,v,1.45,.48,1.45,'stone');const m=box(g,'transverse rail crosshead',u,6.4,v,.54,.69,6.62,'blueSteel');m.rotation.y=Math.atan2(dz,dx);for(const side of [-1,1])beam(g,'rail steel knee brace',[u-dz*side*.37,5.37,v+dx*side*.37],[u-dz*side*2.97,6.66,v+dx*side*2.97],.22,.24,'oxidized');}supportAt+=18;}
+      distance+=len;
+    }
+  }
+  function buildOuterRail(){
+    const chunk=100;
+    for(let i=0;i<railLoopPoints.length-1;i+=chunk){const end=Math.min(railLoopPoints.length-1,i+chunk),path=railLoopPoints.slice(i,end+1),mid=path[Math.floor(path.length/2)],g=group('Gotham elevated perimeter rail section '+i);buildRailRibbon(g,path,railLoopPoints[i===0?railLoopPoints.length-2:i-1],railLoopPoints[end===railLoopPoints.length-1?1:end+1]);finish(g);railDevelopments.push({g,u:mid[0],v:mid[1],range:390});}
+    const chord=group('Central cross-city elevated extension');buildRailRibbon(chord,[[125,503],[261,504],[393,505],[500,504],[railStart,railZ]]);finish(chord);railDevelopments.push({g:chord,u:333,v:504,range:490});
+    const east=group('Central east elevated junction');buildRailRibbon(east,[[railEnd,railZ],[870.1,505.1]]);finish(east);railDevelopments.push({g:east,u:869,v:505,range:360});
+    console.info('Gotham elevated perimeter closed route length',railLoopLength.toFixed(1));
+  }
   function buildElevated(g){
     for(let u=railStart;u<railEnd;u+=3.1)
       box(g,'elevated track timber cross tie',u,7.33,railZ,.29,.17,6.5,'timber');
@@ -4269,6 +4338,7 @@ function createGotham(B, scene, origin) {
     {g:group('Gotham service and pedestrian cut-throughs'),build:buildCutThroughs,u:526,v:670,range:393}
   ];
   for(const {g,build} of developments){build(g);finish(g);}
+  buildOuterRail();
 
   const underground=false; // former cave removed; new mountain reserved for cave carving.
   function interiorPoint(u,v,b) {
@@ -4438,7 +4508,7 @@ function createGotham(B, scene, origin) {
     const inGarage=garageArea(u,v);
     activeRegion=underground?'Batcave':inGarage?
       'Finger Avenue Garage · Level '+(1+Math.max(0,Math.round(y/deck))):parkContains(u,v)?'Robinson Park':layout(u,v,y);
-    for(const {g,u:cu,v:cv,range} of developments)
+    for(const {g,u:cu,v:cv,range} of [...developments,...railDevelopments])
       g.root.setEnabled(!underground&&Math.hypot(u-cu,v-cv)<range);
     parkingGarage.root.setEnabled(!underground&&Math.hypot(u-(gl+gr)/2,v-(gn+gs)/2)<325);
     animatePark(u,v);
@@ -4521,6 +4591,7 @@ function createGotham(B, scene, origin) {
     inGarage:(x,z)=>garageArea(...toCity(x,z)),
     nearby, step, camera, isBridge:(x,z)=>onBridge(...toCity(x,z)),
     inWorld:(x,z)=>land(...toCity(x,z)),
+    railLoopLength, railPose,
     get underground(){return underground;},
   };
 }
