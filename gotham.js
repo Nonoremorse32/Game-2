@@ -3315,6 +3315,7 @@ function createGotham(B, scene, origin) {
     if(!land(x,z,.32)||onBridge(x,z)||streetEdge(x,z)<3.15||garageArea(x,z,.65))return false;
     if(buildings.some(b=>inPlantRect(x,z,b,.55)))return false;
     if(alleyCourts.some(c=>inPlantRect(x,z,c.rect,.42)))return false;
+    if(cityViewpoints.some(p=>Math.abs(x-p.u)<p.width/2+.25&&Math.abs(z-p.v)<p.depth/2+.25))return false;
     if(residentialCourts.some(c=>inPlantRect(x,z,c.rect,.30)||c.links.some(([a,b])=>distance(x,z,a,b)<1.1)))return false;
     if(parkContains(x,z)){
       if(parkPavedDestinations.some(p=>inside(x,z,p.poly)||p.poly.some((a,i)=>distance(x,z,a,p.poly[(i+1)%p.poly.length])<.32)))return false;
