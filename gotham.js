@@ -4480,7 +4480,7 @@ function createGotham(B, scene, origin) {
     const a=i*Math.PI*2/384,dx=Math.cos(a),dz=Math.sin(a);
     const inner=Math.min(63/Math.max(Math.abs(dx),1e-6),(dz<0?65:34)/Math.max(Math.abs(dz),1e-6));
     const shore=1/Math.hypot(dx/147,dz/118);
-    const outer=Math.max(inner+13,Math.min(shore-19,inner+35+8*Math.sin(a*3+.9)+5*Math.cos(a*5)));
+    const outer=Math.max(inner+13,Math.min(shore-19,inner+39+8*Math.sin(a*3+.9)+5*Math.cos(a*5)));
     const width=outer-inner;
     const beds=estateBeds.map(([q,y],j)=>{
       const crest=Math.sin(Math.PI*q),rock=cliffProfile(a+.19,j+3,y/24);
@@ -4587,30 +4587,83 @@ function createGotham(B, scene, origin) {
   function estateRing(name,inner,outer,key){const p=[],ix=[];for(let j=0;j<inner.length;j++)p.push(inner[j],outer[j]);for(let j=0;j<inner.length;j++){const k=(j+1)%inner.length;ix.push(j*2,k*2,j*2+1,j*2+1,k*2,k*2+1);}return estateMesh(name,p,ix,key);}
   surface(estateGroup,'full drivable dry sand shoreline',manor,-.015,'estateSand');
   estateRing('wet tidal beach slope',manor.map(([u,v])=>[u,-.015,v]),manor.map(([u,v])=>[514+(u-514)*1.035,-.55,107+(v-107)*1.035]),'estateWet');
-  // Compact indexed mountain mesh; do not allocate unused beach vertices or
-  // merge it into the estate's very large decorative mesh batches.
-  const estateMeshStep=1.85,estateGrid=new Map(),estatePoints=[],estateFaces=[];
-  const estateVertex=(u,v,y)=>{
-    const key=u+':'+v;
-    if(!estateGrid.has(key)){estateGrid.set(key,estatePoints.length);estatePoints.push([u,y,v]);}
-    return estateGrid.get(key);
-  };
-  const estateSamples=new Map();
-  function estateSample(u,v){const key=u+':'+v;if(!estateSamples.has(key))estateSamples.set(key,estateGround(u,v));return estateSamples.get(key);}
-  for(let j=0;j<128;j++)for(let k=0;k<158;k++){
-    const u=368+k*estateMeshStep,v=-11+j*estateMeshStep,du=u+estateMeshStep,dv=v+estateMeshStep;
-    if(u<caveMouth&&du>=caveMouth&&v<115.5&&dv>100.5)continue;
-    const coords=[[u,v],[du,v],[u,dv],[du,dv]];
-    if(coords.some(([x,z])=>!estateIsHere(x,z)))continue;
-    const y=coords.map(([x,z])=>estateSample(x,z));if(Math.max(...y)<.075)continue;
-    const [a,b,c,d]=coords.map(([x,z],i)=>estateVertex(x,z,y[i]));
-    estateFaces.push(a,c,b,b,c,d);
+  const estateCliffMaterial=scene.getMaterialByName('Arkham exposed slate beds').clone('Wayne Manor jointed cliff stone');
+  estateCliffMaterial.diffuseColor.set(.60,.585,.64);
+  estateCliffMaterial.specularColor.set(.018,.021,.029);
+  // Build the cliff surface along its real sculpt-derived bed boundaries,
+  // rather than projecting it through a coarse rectangular heightfield.
+  const estateRoadBuckets=new Map(),estateRoadCell=12;
+  for(let j=1;j<estatePath.length;j++){
+    const [a,b]=[estatePath[j-1],estatePath[j]];
+    for(let x=Math.floor((Math.min(a[0],b[0])-14)/estateRoadCell);x<=Math.floor((Math.max(a[0],b[0])+14)/estateRoadCell);x++)
+    for(let z=Math.floor((Math.min(a[1],b[1])-14)/estateRoadCell);z<=Math.floor((Math.max(a[1],b[1])+14)/estateRoadCell);z++){
+      const key=x+':'+z;if(!estateRoadBuckets.has(key))estateRoadBuckets.set(key,[]);estateRoadBuckets.get(key).push(j);
+    }
   }
-  const mountain=estateMesh('Wayne Manor joined sculpted cliff mountain',estatePoints,estateFaces,'estateRock',false);
-  const mountainBatch=estateGroup.by.get('estateRock');
-  if(mountainBatch){const i=mountainBatch.indexOf(mountain);if(i>=0)mountainBatch.splice(i,1);}
-  materials.estateRock.diffuseColor.set(.57,.55,.59);
-  materials.estateRock.specularColor.set(.025,.025,.03);
+  function estateCliffHeight(u,v,nat){
+    if(u<437&&u>400&&Math.abs(v-caveV)<7.5)return 0;
+    if(u>=420&&u<437&&cavePool(u,v))return 0;
+    if(u>=caveMouth&&u<=450&&Math.abs(v-caveV)<=7.5)return Math.max(10.4,nat);
+    const segments=estateRoadBuckets.get(Math.floor(u/estateRoadCell)+':'+Math.floor(v/estateRoadCell))||[];
+    let d=Infinity,y=0;
+    for(const j of segments){
+      const a=estatePath[j-1],b=estatePath[j],dx=b[0]-a[0],dz=b[1]-a[1],t=ecl(((u-a[0])*dx+(v-a[1])*dz)/(dx*dx+dz*dz),0,1);
+      const gap=Math.hypot(u-a[0]-t*dx,v-a[1]-t*dz);
+      if(gap<d){d=gap;y=eh[j-1]+(eh[j]-eh[j-1])*t;}
+    }
+    if(estatePlaza(u,v)&&d>roadHalf+3.5)return estateY-.30;
+    if(d>=roadHalf+8)return nat;
+    const cut=Math.max(-.014,y-.62),t=esmooth((d-roadHalf-3.5)/4.5);
+    return Math.max(-.014,cut*(1-t)+nat*t);
+  }
+  const estateBands=[[0,2],[2,4],[4,6],[6,8],[8,10],[10,12],[12,14]],estateTones=[.98,.80,1.04,.83,.96,.75,.89];
+  function estateCliffMesh(name,first,last,band,cap=false){
+    const positions=[],indices=[],normals=[],uvs=[],colors=[],survey=[];
+    const subdivisions=3,rows=cap?41:(last-first)*subdivisions+1,slices=estateRings.length;
+    for(let i=0;i<=slices;i++){
+      const ring=estateRings[i%slices],angle=i*Math.PI*2/slices,dx=Math.cos(angle),dz=Math.sin(angle);
+      for(let n=0;n<rows;n++){
+        let radius,rawY,bed;
+        if(cap){radius=ring.inner*(.001+.999*n/(rows-1));rawY=estateY;bed=0;}
+        else{bed=first+n/subdivisions;const j=Math.floor(bed),t=bed-j,a=ring.beds[j],b=ring.beds[Math.min(j+1,estateBeds.length-1)];radius=a[0]+(b[0]-a[0])*t;rawY=a[1]+(b[1]-a[1])*t;}
+        const u=514+dx*radius,v=107+dz*radius,y=estateCliffHeight(u,v,Math.max(0,rawY))-.035,[x,z]=toWorld(u,v);
+        positions.push(x,y,z);survey.push([u,v,y]);
+        uvs.push(cap?u/6:i*.32,cap?v/6:(rawY+bed*1.9+.34*Math.sin(angle*4))/5.0);
+        const tint=cap?.94:estateTones[band]*(.94+.07*Math.cos(angle*17+bed*.28)+.09*cliffProfile(angle+.19,Math.floor(bed)+3,Math.max(0,rawY)/24));
+        colors.push(tint*.98,tint*.975,tint,1);
+        if(i&&n){
+          const c=positions.length/3-1,a=c-rows-1,b=c-1,d=c-rows;
+          const portal=[a,b,c,d].map(k=>survey[k]);
+          // Preserve the existing carved tunnel entrance, leaving its arch and
+          // lintel to bridge the opening rather than spanning it with rock.
+          if(Math.min(...portal.map(p=>p[0]))<437&&Math.max(...portal.map(p=>p[0]))>=437&&Math.min(...portal.map(p=>p[1]))<115.5&&Math.max(...portal.map(p=>p[1]))>100.5)continue;
+          if((i+n)%2)indices.push(a,b,d,b,c,d);else indices.push(a,b,c,a,c,d);
+        }
+      }
+    }
+    B.VertexData.ComputeNormals(positions,indices,normals);
+    // Face winding in the cap is opposite to the outward-descending bands.
+    let ny=0;for(let i=1;i<normals.length;i+=3)ny+=normals[i];
+    if(ny<0){for(let j=0;j<indices.length;j+=3)[indices[j+1],indices[j+2]]=[indices[j+2],indices[j+1]];B.VertexData.ComputeNormals(positions,indices,normals);}
+    for(let j=0;j<rows;j++){
+      const a=j*3,b=(slices*rows+j)*3,x=normals[a]+normals[b],y=normals[a+1]+normals[b+1],z=normals[a+2]+normals[b+2],l=Math.hypot(x,y,z)||1;
+      for(const k of [a,b]){normals[k]=x/l;normals[k+1]=y/l;normals[k+2]=z/l;}
+    }
+    const m=new B.Mesh(name,scene),data=new B.VertexData();
+    Object.assign(data,{positions,indices,normals,uvs,colors});data.applyToMesh(m);
+    if(!cap&&band%2===1){
+      m.convertToFlatShadedMesh();
+      const flat=m.getVerticesData(B.VertexBuffer.NormalKind);
+      for(let j=0;j<indices.length;j++){
+        const k=indices[j]*3,n=j*3,mix=.28+.35*esmooth((.66-Math.abs(flat[n+1]))/.55);
+        const x=flat[n]*mix+normals[k]*(1-mix),y=flat[n+1]*mix+normals[k+1]*(1-mix),z=flat[n+2]*mix+normals[k+2]*(1-mix),l=Math.hypot(x,y,z)||1;
+        flat[n]=x/l;flat[n+1]=y/l;flat[n+2]=z/l;
+      }m.setVerticesData(B.VertexBuffer.NormalKind,flat);
+    }
+    m.material=estateCliffMaterial;m.parent=estateGroup.root;m.isPickable=false;
+  }
+  estateBands.forEach(([a,b],i)=>estateCliffMesh('Wayne Manor connected cliff bed '+(i+1),a,b,i));
+  estateCliffMesh('Wayne Manor continuous summit and graded road cuts',0,0,0,true);
   function estateBorder(j,off,dy=0){
     const p=estatePath[j];
     if(j===0||j===estatePath.length-1)return [p[0]+off,eh[j]+dy,p[1]];
@@ -5497,14 +5550,7 @@ function createGotham(B, scene, origin) {
     if(key==='hqMist'){mat.emissiveColor.set(.07,.12,.16);mat.alpha=.12;mat.disableDepthWrite=true;}
     materials[key]=mat;
   }
-  // 1. Visible mountain geology, stratified outcrops and moss patches placed against actual slopes.
-  for(let j=0;j<80;j++){
-    const a=j*Math.PI*2/80,u=514+91*Math.cos(a),v=91+64*Math.sin(a),y=estateGround(u,v);
-    if(y<2||y>22||estatePlaza(u,v)||estateRoadAt(u,v).d<11||Math.hypot(u-437,v-108)<24)continue;
-    const n=2.5+1.2*Math.sin(j*2.39);
-    rock(exteriorDetail,'embedded layered mountain outcrop',u,y-.45,v,3.8+n,2.3+n,3.0+n,j%3?'estateRock':'estateRock2');
-    rock(exteriorDetail,'moss-covered cliff shelf',u+.37,y+.75,v-.32,1.7+n*.35,.64,1.3+n*.45,'estateMoss');
-  }
+  // Mountain geology is integrated into the connected cliff beds above; no isolated polyhedron rocks.
   // 2. Low shoreline vegetation, shells, driftwood, animated breakers and tide pools.
   const coastAt=(a,r)=>[514+147*r*Math.cos(a),107+118*r*Math.sin(a)];
   for(let j=0;j<96;j++){
