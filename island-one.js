@@ -320,17 +320,38 @@ function createIslandOne(B, scene) {
     void main(){
       vec2 p=localPosition.xz;
       vec3 V=normalize(viewer-localPosition);
-      float a=sin(dot(p,vec2(.79,.28))+elapsed*1.19);
-      float b=cos(dot(p,vec2(-.31,1.35))-elapsed*.91);
-      float c=sin(dot(p,vec2(2.21,-1.27))+elapsed*.71);
-      vec3 N=normalize(vec3(a*.12+c*.028,1.,b*.11+c*.043));
+      float drift=sin(dot(p,vec2(.064,.071))+elapsed*.20);
+      float a=sin(dot(p,vec2(.79,.28))+elapsed*1.19+drift*1.3);
+      float b=cos(dot(p,vec2(-.31,1.35))-elapsed*.91+a*.37+drift*.65);
+      float c=sin(dot(p,vec2(2.21,-1.27))+elapsed*.71+b*.84);
+      vec3 N=normalize(vec3(a*.095+c*.022,1.,b*.077+c*.035));
       float fresnel=pow(1.-max(0.,dot(V,N)),3.2);
-      vec3 color=mix(vec3(.054,.125,.163),vec3(.28,.34,.47),fresnel);
+      vec3 color=mix(vec3(.027,.083,.109),vec3(.24,.30,.41),fresnel);
+      float range=length(viewer-localPosition);
+      float detail=1.-smoothstep(55.,210.,range);
+      vec3 reflected=reflect(-V,N);
+      float warm=pow(max(0.,dot(normalize(reflected.xz+.0001),normalize(vec2(1.,.26)))),8.);
+      color+=vec3(.18,.084,.045)*warm*fresnel;
       float glint=max(0.,dot(N,normalize(V+vec3(.85,.13,.34))));
-      color+=vec3(.52,.34,.22)*pow(glint,34.);
-      color+=vec3(.018,.029,.036)*(a+b+c);
-      float haze=smoothstep(30.,168.,length(viewer-localPosition));
-      gl_FragColor=vec4(mix(color,vec3(.36,.40,.49),haze),1.);
+      color+=vec3(.52,.34,.22)*pow(glint,41.)*(.38+detail*.62);
+      color+=vec3(.015,.034,.047)*(a+b*.64+c*.26)*detail;
+
+      // Waterfront lamp locations from the bridge, overlooks and harbor inlet.
+      // Broken streaks use the same animated wave field as the surrounding water.
+      vec2 city=vec2(-86.-p.x,657.4+p.y);
+      float streak=smoothstep(-.36,.68,b+.55*c);
+      vec2 east=city-vec2(897.,786.);
+      vec2 north=city-vec2(928.,668.);
+      vec2 dock=city-vec2(855.,859.);
+      float quay=(exp(-abs(east.y+a*.70)*.74-abs(east.x)*.10)
+        +exp(-abs(north.y+b*.66)*.76-abs(north.x)*.09)
+        +exp(-abs(dock.x+c*.85)*.72-abs(dock.y)*.085))*detail;
+      float bridge=exp(-abs(abs(city.x-508.)-9.)*.48)
+        *smoothstep(216.,233.,city.y)*(1.-smoothstep(264.,279.,city.y));
+      bridge*=smoothstep(.35,.90,cos((city.y-230.)*.48+a*.24))*detail;
+      color+=vec3(.19,.37,.45)*streak*quay+vec3(.48,.29,.12)*streak*bridge;
+      float haze=smoothstep(90.,610.,range);
+      gl_FragColor=vec4(mix(color,vec3(.35,.40,.50),haze*.89),1.);
     }
   `;
   const skyMaterial=new B.ShaderMaterial('Gates twilight atmosphere',scene,

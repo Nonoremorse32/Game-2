@@ -1191,6 +1191,8 @@ function changeIsland(side={axis:'z',sign:1},startInCity=false){
   s.fogEnd=192;
   s.fogColor.set(.36,.40,.49);
   light.intensity=onIslandOne?.85:.9;
+  light.diffuse.set(1,1,1);
+  light.groundColor.set(0,0,0);
   sun.diffuse.set(1,1,1);
   sun.direction.set(-.6,-1,.5);
   sun.intensity=onIslandOne?1.0:1.1;
@@ -1335,14 +1337,17 @@ function stepIsland(dt,gp,x,y,movePlayer){
   islandLocation.textContent=district==='The Gates'?'Island 1 · The Gates':district;
   const wide=i.inGotham(xLocal,player.position.z);
   const cave=district==='Batcave';
-  s.fogStart=wide&&!cave?134:44;
-  s.fogEnd=wide&&!cave?610:192;
-  s.fogColor.set(wide&&!cave?.48:.36,wide&&!cave?.39:.40,wide&&!cave?.42:.49);
+  const exterior=wide&&!cave;
+  s.fogStart=exterior?106:44;
+  s.fogEnd=exterior?570:192;
+  s.fogColor.set(exterior?.40:.36,exterior?.43:.40,exterior?.53:.49);
   s.clearColor.set(wide&&!cave?.33:.20,wide&&!cave?.36:.27,wide&&!cave?.48:.40,1);
-  light.intensity=wide&&!cave?.81:.85;
-  sun.intensity=wide&&!cave?1.27:1.0;
-  sun.diffuse.set(1,wide&&!cave?.83:1,wide&&!cave?.74:1);
-  sun.direction.set(wide&&!cave?-.61:-.6,wide&&!cave?-.54:-1,.50);
+  light.intensity=exterior?.62:.85;
+  light.diffuse.set(exterior?.80:1,exterior?.88:1,1);
+  light.groundColor.set(exterior?.24:0,exterior?.23:0,exterior?.32:0);
+  sun.intensity=exterior?1.17:1.0;
+  sun.diffuse.set(1,exterior?.79:1,exterior?.65:1);
+  sun.direction.set(exterior?-.73:-.6,exterior?-.42:-1,.50);
 }
 
 function playerInput(gp){

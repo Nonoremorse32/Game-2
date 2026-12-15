@@ -175,8 +175,14 @@ function createGotham(B, scene, origin) {
       m.emissiveColor=m.diffuseColor.scale(.72);
       m.specularColor.set(0,0,0);
     }
-    if(['asphalt','glass','pool','tile','tin'].includes(name)){
-      m.specularColor.set(.28,.30,.38);m.specularPower=48;
+    if(['glass','dusk','blueGlass','pool','tile','tin','brass','silver'].includes(name)){
+      const metal=['brass','tin','silver'].includes(name);
+      m.specularColor.set(metal?.34:.19,metal?.27:.25,metal?.19:.34);
+      m.specularPower=metal?34:72;
+    }
+    if(name==='asphalt'){
+      m.specularColor.set(.055,.068,.084);
+      m.specularPower=19;
     }
     materials[name]=m;
   }
@@ -210,9 +216,13 @@ function createGotham(B, scene, origin) {
       const tileTone=masonry?(hash(tile,row)-.5)*32:0;
       const crack=slabs&&Math.abs((x+Math.sin(y*.15)*6+Math.sin(y*.04)*9)%133)<.65?17:0;
       const pebbles=isRoad&&weather>.963?21:0;
+      const cloud=Math.cos(x*Math.PI/128+1.7*Math.sin(y*Math.PI/128))*
+        Math.sin(y*Math.PI/64-.6*Math.sin(x*Math.PI/128));
+      const oil=isRoad?22*Math.max(0,cloud-.21)+9*Math.pow(Math.abs(broad),3):0;
+      const dirt=masonry?9*Math.max(0,cloud+.35)+5*(1-relief)*weather:0;
       const floor=masonry?Math.round((1-relief)*(bricks?50:42)):0;
       const grassVariation=key==='sod'?18*Math.sin(x*.047+Math.cos(y*.062))*Math.cos(y*.052)+8*Math.sin(x*.19+y*.11):0;
-      const shade=(isRoad?172:203)+grain+tileTone+broad*12+pebbles-floor-crack+grassVariation;
+      const shade=(isRoad?172:203)+grain+tileTone+broad*12+pebbles-floor-crack+grassVariation-oil-dirt;
       img.data[i*4]=shade;img.data[i*4+1]=shade+(key==='sod'?-2:0);img.data[i*4+2]=shade-4;img.data[i*4+3]=255;
       heights[i]=relief*(bricks?.86:.57)+weather*(isRoad?.13:.065)-(crack?.25:0);
     }
@@ -241,7 +251,61 @@ function createGotham(B, scene, origin) {
       ['sod','mulch'].includes(k)?'earth':'grain';
     texture(k,pattern);
   }
-  materials.windowWarm.emissiveColor=materials.windowWarm.diffuseColor.scale(.57);
+  materials.windowWarm.emissiveColor=materials.windowWarm.diffuseColor.scale(.30);
+
+  // All nearby panes share three small painted surface maps. Lower floors get blinds,
+  // display silhouettes and reflected sky even while the actual room is streamed out.
+  const glazingKeys=['paneDark','paneAmber','paneShop','paneOffice'];
+  const glazingPalette=[
+    ['#4d6680','#273c54','#121e2b',false,false],
+    ['#856749','#d5a36b','#663c29',true,false],
+    ['#6d564f','#d39b65','#53352b',true,true],
+    ['#718e90','#4f7276','#223745',true,false]
+  ];
+  for(let i=0;i<glazingKeys.length;i++){
+    const [upper,center,lower,lit,retail]=glazingPalette[i];
+    const tex=new B.DynamicTexture('Gotham '+glazingKeys[i],{width:64,height:64},scene,true);
+    const c=tex.getContext(), background=c.createLinearGradient(0,0,0,64);
+    background.addColorStop(0,upper);background.addColorStop(.37,center);background.addColorStop(1,lower);
+    c.fillStyle=background;c.fillRect(0,0,64,64);
+    if(retail){
+      c.fillStyle='#302832';
+      c.fillRect(0,52,64,12);c.fillRect(6,42,13,10);c.fillRect(24,37,12,15);c.fillRect(45,45,14,7);
+      c.fillStyle='rgba(255,219,152,.76)';c.fillRect(8,8,8,2);c.fillRect(48,8,8,2);
+    }else if(lit){
+      c.fillStyle='rgba(26,28,40,.28)';
+      for(let j=3;j<44;j+=4)c.fillRect(0,j,64,1);
+      c.fillStyle='rgba(38,28,30,.34)';c.fillRect(1,0,11,64);c.fillRect(54,0,10,64);
+    }else{
+      c.fillStyle='rgba(15,27,42,.46)';
+      for(let j=0;j<8;j++)c.fillRect(j*8,34+(j*13)%15,8,30);
+    }
+    const sheen=c.createLinearGradient(0,18,64,38);
+    sheen.addColorStop(0,'rgba(160,189,212,0)');sheen.addColorStop(.42,'rgba(160,189,212,0)');
+    sheen.addColorStop(.52,'rgba(181,207,220,.19)');sheen.addColorStop(.67,'rgba(175,200,219,0)');
+    c.fillStyle=sheen;c.fillRect(0,0,64,64);
+    tex.wrapU=tex.wrapV=B.Texture.CLAMP_ADDRESSMODE;tex.update();
+    const m=new B.StandardMaterial('Gotham '+glazingKeys[i],scene);
+    m.diffuseTexture=tex;m.emissiveTexture=tex;
+    m.emissiveColor.set(lit?.53:.19,lit?.49:.23,lit?.46:.29);
+    m.specularColor.set(.20,.25,.31);m.specularPower=63;
+    materials[glazingKeys[i]]=m;
+  }
+
+  const shadowTexture=new B.DynamicTexture('Shared contact shadow',{width:64,height:64},scene,true);
+  const shadowPaint=shadowTexture.getContext(), shadowFade=shadowPaint.createRadialGradient(32,32,0,32,32,31);
+  shadowFade.addColorStop(0,'rgba(8,13,23,.76)');
+  shadowFade.addColorStop(.36,'rgba(8,13,23,.57)');
+  shadowFade.addColorStop(.68,'rgba(10,17,26,.24)');
+  shadowFade.addColorStop(1,'rgba(10,17,26,0)');
+  shadowPaint.fillStyle=shadowFade;shadowPaint.fillRect(0,0,64,64);
+  shadowTexture.wrapU=shadowTexture.wrapV=B.Texture.CLAMP_ADDRESSMODE;
+  shadowTexture.hasAlpha=true;shadowTexture.update();
+  const shadowMaterial=new B.StandardMaterial('Paved surface contact shadows',scene);
+  shadowMaterial.diffuseTexture=shadowTexture;
+  shadowMaterial.useAlphaFromDiffuseTexture=true;
+  shadowMaterial.disableLighting=true;shadowMaterial.disableDepthWrite=true;
+  materials.contactShade=shadowMaterial;
   materials.conservatoryGlass.alpha=.29;
   materials.conservatoryGlass.backFaceCulling=false;
   materials.conservatoryGlass.disableDepthWrite=true;
@@ -287,7 +351,8 @@ function createGotham(B, scene, origin) {
   }
   function box(g,name,u,y,v,w,h,d,key,batched=true){
     const m=B.MeshBuilder.CreateBox(name,{width:w,height:h,depth:d},scene);
-    if(materials[key].diffuseTexture&&!['lightPatch','entryWarm','entryCool'].includes(key)){
+    if(materials[key].diffuseTexture&&!glazingKeys.includes(key)&&
+      !['lightPatch','entryWarm','entryCool','entryRose'].includes(key)){
       const p=m.getVerticesData(B.VertexBuffer.PositionKind);
       const n=m.getVerticesData(B.VertexBuffer.NormalKind),uv=[];
       const scale=key==='sod'?earthScale:key==='asphalt'?5:key==='walk'?3.6:key==='cobbles'?2.7:2.6;
@@ -300,6 +365,11 @@ function createGotham(B, scene, origin) {
       m.setVerticesData(B.VertexBuffer.UVKind,uv);
     }
     return add(g,m,u,y,v,key,batched);
+  }
+  function contactShade(g,name,u,v,y,w,d,yaw=0){
+    const shadow=add(g,B.MeshBuilder.CreateGround(name,{width:w,height:d},scene),u,y+.006,v,'contactShade');
+    shadow.rotation.y=yaw;
+    return shadow;
   }
   function cylinder(g,name,u,y,v,width,height,key,top=width){
     return add(g,B.MeshBuilder.CreateCylinder(name,{height,diameterTop:top,diameterBottom:width,tessellation:8},scene),u,y,v,key);
@@ -883,7 +953,7 @@ function createGotham(B, scene, origin) {
         oriented('projecting Old Gotham oriel bay',s,y,out+.16,width,2.17,.58,'brownstone');
         oriented('deep bay window sill',s,y-1.03,out+.32,width+.26,.23,.76,'limestone');
         oriented('oriel bay pane',s,y+.10,out+.47,width*.68,1.46,.052,
-          (floor+Math.round(b.u))%3===0?'windowWarm':'glass');
+          (floor+Math.round(b.u))%3===0?'paneAmber':'paneDark');
         oriented('bay window mullion',s,y+.10,out+.50,.079,1.62,.071,'metal');
         oriented('overhanging bay cornice',s,y+1.12,out+.35,width+.29,.21,.83,'roof');
       }
@@ -910,8 +980,8 @@ function createGotham(B, scene, origin) {
     const warm=district!=='harbor'||b.kind==='club';
     oriented('entry wall light fixture',doorWidth(b)/2+.43,2.88,out+.31,.16,.27,.15,warm?'windowWarm':'cold');
     if(full){
-      const mat=warm?'entryWarm':'entryCool';
-      const wash=box(g,'light spilling across entrance paving',u,.179,v,Math.min(4.0,span*.47),.006,2.42,mat);
+      const mat=b.kind==='theatre'||b.kind==='club'?'entryRose':warm?'entryWarm':'entryCool';
+      const wash=box(g,'light spilling across entrance paving',u,.183,v,Math.min(5.5,span*.53),.006,2.19,mat);
       wash.rotation.y=({south:Math.PI,north:0,east:Math.PI/2,west:-Math.PI/2})[b.face];
       const pane=add(g,B.MeshBuilder.CreatePlane('soft entry light on facade',{
         width:Math.min(5,span*.64),height:3.55,sideOrientation:B.Mesh.DOUBLESIDE
@@ -992,7 +1062,7 @@ function createGotham(B, scene, origin) {
     t.anisotropicFilteringLevel=4;t.update();
     const m=new B.StandardMaterial('Gotham patterned frontage '+key,scene);
     m.diffuseTexture=t;m.emissiveTexture=t;
-    m.emissiveColor.set(.27,.26,.29);
+    m.emissiveColor.set(.15,.17,.22);
     m.specularColor.set(glass?.19:.03,glass?.23:.03,glass?.29:.04);
     m.specularPower=glass?64:16;
     const materialKey='facade '+key;
@@ -1088,7 +1158,7 @@ function createGotham(B, scene, origin) {
           const x=-span/2+(i+.5)*bay, lit=(i*7+floor*13+b.u+nx*3+nz*11)%11;
           const cy=y+rowBase+winH/2;
           put(x,cy,-.245,opening+.10,winH+.09,.10,'reveal');
-          put(x,cy,-.185,opening-.12,winH-.16,.045,lit<2?'windowWarm':lit<3?'dusk':'glass');
+          put(x,cy,-.185,opening-.12,winH-.16,.045,lit<2?'paneAmber':lit<3?'paneOffice':'paneDark');
           put(x,cy,-.104,.065,winH-.10,.09,glass?'tin':'metal');
           if(!glass)put(x,cy+winH*.15,-.10,opening-.12,.056,.076,'metal');
           if(!glass){
@@ -1219,7 +1289,16 @@ function createGotham(B, scene, origin) {
         const x=side*(door/2+(n+.5)*solid/bays);
         const w=Math.min(solid/bays-.28,shop?2.34:1.38);
         put('recessed street window frame',x,1.96,t+.17,w+.18,2.23,.075,'dark');
-        put('street window with interior lighting',x,2.0,t+.22,w,1.95,.064,n%3===0?'amber':'blueGlass');
+        const occupancy=(n*7+Math.round(b.v)+Math.round(b.u)+side+10)%11;
+        const pane=occupancy<4?(b.style==='tower'?'paneOffice':shop?'paneShop':'paneAmber'):'paneDark';
+        put('street window with interior lighting',x,2.0,t+.22,w,1.95,.064,pane);
+        if(full){
+          const trim=b.style==='loft'?'oxidized':b.style==='tower'?'brass':'limestone';
+          put('deep window head',x,3.025,t+.26,w+.18,.19,.23,trim);
+          for(const edge of [-1,1]){
+            put('window reveal jamb',x+edge*(w*.5+.04),2.0,t+.24,.085,1.94,.20,trim);
+          }
+        }
         put('window bottom rail',x,1.0,t+.28,w+.27,.14,.19,'stone');
         put('window mullion',x,2.0,t+.26,.052,1.95,.057,'metal');
         put('showroom shadow',x,1.23,t+.256,w*.76,.34,.012,'blueSteel');
@@ -1234,7 +1313,7 @@ function createGotham(B, scene, origin) {
       }
     }
     put('stone threshold',0,.060,t+.26,door+.49,.12,.76,'stone');
-    const doorPanel=put('street entrance',0,1.5,t+.092,door,3,.12,'blueSteel');
+    const doorPanel=put('street entrance',0,1.5,t+.018,door,3,.12,'blueSteel');
     g.by.get('blueSteel').pop();
     doorPanel.setEnabled(!b.open);
     if(shop){
@@ -1285,6 +1364,8 @@ function createGotham(B, scene, origin) {
   for(let i=0;i<30;i++){
     const u=166+i*25.7,v=1115+random()*112,h=14+random()*42,w=11+random()*14;
     box(skyline,'distant Gotham silhouette',u,h/2-3,v,w,h,12+random()*8,i%3?'tower':'dark');
+    const rear=h*.52+12*Math.sin(i*3.71)+18;
+    box(skyline,'faded industrial skyline behind the piers',u+10,rear/2-3,v+65,w*.83,rear,12,'slate');
     box(skyline,'stepped skyline crown',u,h-2.3,v,w*.56,6.8,10,'slate');
     if(i%4===0)cylinder(skyline,'city antenna',u,h+3,v,.42,12,'tin',.07);
     for(let n=0;n<4;n++)box(skyline,'skyline glowing window',u+(n%2?1:-1)*w*.24,h*.27+(n>>1)*h*.31,v-8.8,.65,1.6,.10,n%3?'amber':'cold');
@@ -1328,7 +1409,8 @@ function createGotham(B, scene, origin) {
         const x=center[0]+fx*(near+.241)+(fx?0:u);
         const z=center[1]+fz*(near+.241)+(fx?u:0);
         box(outer,'recessed opening surround',x,2.16,z,fx?.16:1.51,1.84,fx?1.51:.16,'dark');
-        const light=(Math.floor(u*2)+Math.round(b.u))%4===0?'windowWarm':b.kind==='club'?'cold':'glass';
+        const lit=Math.abs(Math.floor(u*2)+Math.round(b.u)+fx*3+fz*7)%9;
+        const light=lit<3?(b.kind==='home'?'paneAmber':'paneShop'):lit===3?'paneOffice':'paneDark';
         box(outer,'ground glazing',x+fx*.095,2.18,z+fz*.095,fx?.045:1.24,1.53,fx?1.24:.045,light);
         box(outer,'bronze glazing mullion',x+fx*.13,2.18,z+fz*.13,fx?.06:.105,1.55,fx?.105:.06,paint);
         box(outer,'projecting sill',x+fx*.135,1.34,z+fz*.135,fx?.34:1.66,.11,fx?1.66:.34,'stone');
@@ -1630,6 +1712,7 @@ function createGotham(B, scene, origin) {
   function streetTree(g,u,v,scale,base=.04){
     const lean=Math.sin(u*8.4+v)*.22;
     const crown=3.52*scale;
+    contactShade(g,'shadow under hardwood',u-.24*scale,v+.20*scale,base,3.7*scale,3.15*scale,.35);
     const trunk=cylinder(g,'tapered mature tree trunk',u,base+scale*1.29,v,.34*scale,2.58*scale,'bark',.125*scale);
     trunk.rotation.z=lean*.3;
     for(let i=0;i<6;i++){
@@ -1670,7 +1753,8 @@ function createGotham(B, scene, origin) {
     cylinder(g,'streetlight lens',u,y+3.67,v,.32,.28,cold?'cold':'amber',.22);
     cylinder(g,'streetlight crown',u,y+3.87,v,.44,.16,'metal',.19);
     cylinder(g,'lamp plinth',u,y+.17,v,.29,.34,'stone');
-    const wash=box(g,'light reflected on wet footpath',u,y+.014,v,1.46,.006,2.51,'lightPatch');
+    contactShade(g,'lamp plinth contact',u,v,y,.68,.72);
+    const wash=box(g,'streetlight spilling across paving',u,y+.017,v,3.7,.006,3.9,cold?'entryCool':'lightPatch');
     wash.rotation.y=.18;
   }
   const glow=new B.DynamicTexture('Amber pools on paving',{width:64,height:64},scene,true);
@@ -1680,18 +1764,20 @@ function createGotham(B, scene, origin) {
   gc.fillStyle=gradient;gc.fillRect(0,0,64,64);glow.hasAlpha=true;glow.update();
   const glowMaterial=new B.StandardMaterial('Street pools',scene);
   glowMaterial.diffuseTexture=glow;glowMaterial.useAlphaFromDiffuseTexture=true;
+  glowMaterial.emissiveColor.set(.98,.83,.66);
   glowMaterial.disableLighting=true;glowMaterial.disableDepthWrite=true;
   materials.lightPatch=glowMaterial;
 
-  for(const [key,rgb] of [['entryWarm','246,174,97'],['entryCool','119,190,236']]){
+  for(const [key,rgb] of [['entryWarm','246,174,97'],['entryCool','119,190,236'],['entryRose','242,108,161']]){
     const texture=new B.DynamicTexture('City reflected '+key,{width:64,height:64},scene,true);
     const ctx=texture.getContext(),fade=ctx.createRadialGradient(32,32,3,32,32,31);
-    fade.addColorStop(0,'rgba('+rgb+',.37)');fade.addColorStop(.53,'rgba('+rgb+',.13)');
+    fade.addColorStop(0,'rgba('+rgb+',.48)');fade.addColorStop(.48,'rgba('+rgb+',.19)');
     fade.addColorStop(1,'rgba('+rgb+',0)');
     ctx.fillStyle=fade;ctx.fillRect(0,0,64,64);texture.hasAlpha=true;texture.update();
     const m=new B.StandardMaterial('City '+key,scene);
     m.diffuseTexture=texture;m.useAlphaFromDiffuseTexture=true;
     m.disableLighting=true;m.disableDepthWrite=true;
+    m.emissiveColor.set(.79,.78,.76);
     materials[key]=m;
   }
 
@@ -1773,6 +1859,7 @@ function createGotham(B, scene, origin) {
   }
   function streetVehicle(g,u,v,model,color){
     const long=model==='van',w=long?1.95:1.78, length=long?4.64:4.25;
+    contactShade(g,'vehicle tire and chassis shadow',u,v,.008,w*1.48,length*1.21);
     box(g,'vehicle main body',u,.66,v,w,.59,length,color);
     box(g,'vehicle sill',u,.38,v,w*.976,.28,length*.89,'rubber');
     const hood=box(g,'sculpted bonnet',u,.91,v+length*.29,w*.93,.20,length*.32,color);
@@ -1877,6 +1964,9 @@ function createGotham(B, scene, origin) {
     }
     const [u,v]=b.plan.pos(0,b.plan.depth/2+length*.5);
     box(g,'setted front approach',u,.018,v,d[0]?length:hallway,.037,d[0]?hallway:length,'cobbles');
+    const apronShade=b.plan.pos(0,b.plan.depth/2+Math.min(length*.39,.76));
+    contactShade(g,'stoop shading on the setts',...apronShade,.04,
+      d[0]?1.42:hallway+.35,d[0]?hallway+.35:1.42);
     for(const sign of [-1,1]){
       const offset=Math.min(span*.34,hallway*.78+.57)*sign;
       const x=door[0]+side[0]*offset+d[0]*Math.min(length*.54,1.48);
@@ -1885,6 +1975,10 @@ function createGotham(B, scene, origin) {
       if(home){
         shrub(g,x,z,.83,.037,sign>0);
         box(g,'brownstone garden soil',x,.016,z,1.22,.035,1.38,'mulch');
+      }else if(b.style==='loft'&&sign>0&&length>3.0){
+        box(g,'loading frontage oak pallet',x,.10,z,.85,.16,1.08,'timber');
+        box(g,'sealed freight crate',x,.44,z,.66,.53,.82,'brownstone');
+        for(const rail of [-1,1])box(g,'steel shipping strap',x+rail*.22,.717,z,.034,.027,.84,'metal');
       }else if(b.style==='midrise'){
         const y=.07;
         box(g,'cast aluminum litter bin',x,y+.46,z,.42,.92,.42,'metal');
@@ -2475,6 +2569,7 @@ function createGotham(B, scene, origin) {
       const m=box(g,'park bench '+key,u+s*dz-t*dx,y+h,v+s*dx+t*dz,w,height,d,key);
       m.rotation.y=angle;
     };
+    contactShade(g,'shade beneath the park bench',u,v,y,2.27,1.10,angle);
     for(const arm of [-1,1]){
       part(arm*.804,.21,-.037,.084,.42,.562,'fence');
       part(arm*.865,.67,-.047,.104,.07,.516,'metal');
@@ -3413,6 +3508,18 @@ function createGotham(B, scene, origin) {
     }
   }
 
+  const actorShadows=group('Gotham moving contact shadows');
+  const playerShadow=contactShade(actorShadows,'Chloe contact shadow',-86,657.4,0,.94,.81);
+  const dogShadow=contactShade(actorShadows,'Bruce contact shadow',-86,657.4,0,.76,.98);
+  function positionActorShadow(shadow,x,y,z,enabled){
+    const [u,v]=toCity(x,z);
+    const floor=estateIsHere(u,v)?estateFloor(u,v):garageHeight(u,v,y);
+    const lift=Math.max(0,y-floor);
+    shadow.setEnabled(enabled&&land(u,v)&&lift<4&&y>=floor-.25);
+    shadow.position.set(x,floor+.012,z);
+    shadow.visibility=.84*Math.max(0,1-lift*.24);
+    shadow.scaling.set(1+lift*.22,1,1+lift*.22);
+  }
   const harborMotion=group('Harbor signal boat');
   const boatBase=[884,870];
   const hull=rock(harborMotion,'low harbor tug hull',boatBase[0],-1.88,boatBase[1],9.9,1.1,4.1,'slate');
@@ -3845,7 +3952,13 @@ function createGotham(B, scene, origin) {
     animatePark(u,v);
     if(!underground)for(const tile of streetTiles.values())for(const fish of tile.fish||[])
       if(Math.hypot(u-fish.cu,v-fish.cv)<65)poseFish(fish,elapsed);
+    actorShadows.root.setEnabled(!underground&&u>20);
     if(underground)return activeRegion;
+    positionActorShadow(playerShadow,x,y,z,!driving);
+    const dog=typeof window!=='undefined'?window.game2Bruce:null;
+    if(dog?.root)positionActorShadow(dogShadow,dog.root.position.x-origin,dog.root.position.y,dog.root.position.z,
+      !driving&&dog.ready&&dog.root.isEnabled());
+    else dogShadow.setEnabled(false);
     const current=driving?null:buildings.find(b=>interiorPoint(u,v,b));
     if(!current)updateVegetation(u,v,elapsed);
     updateCityMotion(dt,u,v,!!current);
