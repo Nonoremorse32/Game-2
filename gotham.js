@@ -4467,7 +4467,7 @@ function createGotham(B, scene, origin) {
     fp.push([u,lipY*(1-t)+.065*t,z]);fuv.push(q*2.0,1-t*3.2);
   }
   for(let j=0;j<rows;j++)for(let k=0;k<cols;k++){const a=j*(cols+1)+k,b=a+1,c=a+cols+1,d=c+1;fi.push(a,b,c,b,d,c);}
-  const falls=waterSurface('full hidden entrance waterfall curtain',fp,fi,fuv,'caveFalls');falls.alphaIndex=4;falls.checkCollisions=false;falls.isPickable=false;
+  const falls=waterSurface('full hidden entrance waterfall curtain',fp,fi,fuv,'caveFalls');falls.alphaIndex=4;falls.checkCollisions=false;falls.isPickable=false;falls.alwaysSelectAsActiveMesh=true;
   // Catch drain and side plunge pools keep the driveway traversable.
   cb('flush waterfall catch drain across entrance',435.23,.048,caveV,1.6,.08,13.2,'caveDrain');
   for(let j=0;j<22;j++)cb('flush drainage grate slot',435.23,.098,caveV-6.25+j*.59,1.35,.018,.15,'estateDark');
@@ -4494,7 +4494,7 @@ function createGotham(B, scene, origin) {
     const show=Math.hypot(u-caveMouth,v-caveV)<210;if(flowGroup.root.isEnabled()!==show)flowGroup.root.setEnabled(show);
     if(!show)return;
     waterTex.vOffset=(t*.48)%1;poolMat.diffuseTexture.uOffset=(t*.036)%1;poolMat.diffuseTexture.vOffset=(t*.02)%1;
-    if(Math.hypot(u-caveMouth,v-caveV)>90)return;
+    if(Math.hypot(u-caveMouth,v-caveV)>90||Math.abs(u-caveMouth)<5)return;
     for(let j=0;j<foam.length;j++){
       const f=(t*.85+j*.137)%1,m=foam[j],[x,z]=toWorld(435.25-.8*f,caveV-6.4+j*(12.8/11)+.19*Math.sin(t*3+j));
       m.position.set(x,.10+Math.sin(f*Math.PI)*.46,z);m.scaling.set(.32+f*.38,.13+f*.20,.44+f*.25);
@@ -4617,11 +4617,11 @@ function createGotham(B, scene, origin) {
       if(style==='vehicle'){c.beginPath();[[55,153],[90,119],[160,110],[220,78],[325,83],[379,124],[444,139],[450,165],[55,165],[55,153]].forEach(([x,y],j)=>j?c.lineTo(x,y):c.moveTo(x,y));c.stroke();for(const x of [133,370]){c.beginPath();c.arc(x,166,29,0,Math.PI*2);c.stroke();}}
       else if(style==='command'){for(let j=0;j<10;j++){c.beginPath();c.moveTo(46+j*43,55);c.lineTo(46+j*43,211);c.stroke();}for(let j=0;j<5;j++){c.beginPath();c.moveTo(36,62+j*33);c.lineTo(476,62+j*33);c.stroke();}for(const [x,y] of [[94,128],[224,95],[355,194],[401,128]]){c.beginPath();c.arc(x,y,11,0,Math.PI*2);c.stroke();}}
       else for(let j=0;j<12;j++){c.fillStyle=j%3?'#49b7dd':'#e2b45f';c.fillRect(29+j*38,205-(45+(j*37)%132),22,45+(j*37)%132);}
-      tex.update();const m=new B.StandardMaterial(key,scene);m.diffuseTexture=tex;m.emissiveTexture=tex;m.emissiveColor.set(.60,.80,1);m.specularColor.set(0,0,0);m.backFaceCulling=false;m.zOffset=-1;materials[key]=m;
+      tex.update();const m=new B.StandardMaterial(key,scene);m.diffuseTexture=tex;m.emissiveTexture=tex;m.emissiveColor.set(.60,.80,1);m.specularColor.set(0,0,0);m.backFaceCulling=true;materials[key]=m;
     }
-    hb(name+' thick metal bezel',u,y,v+side*.055,w+.26,h+.26,.22,'hqBlack');
+    hb(name+' thick metal bezel',u,y,v+side*.12,w+.30,h+.30,.23,'hqBlack');
     const mesh=B.MeshBuilder.CreatePlane(name+' single display',{width:w,height:h,sideOrientation:B.Mesh.FRONTSIDE},scene);
-    add(hq,mesh,u,y,v-side*.115,key);if(side<0)mesh.rotation.y=Math.PI;
+    add(hq,mesh,u,y,v-side*.21,key,false);if(side<0)mesh.rotation.y=Math.PI;
   }
   function workbench(u,v,side,style){
     fixture('heavy workshop bench cabinet',u,.60,v,5.8,1.20,1.62,'hqPanel');
@@ -4760,8 +4760,8 @@ function createGotham(B, scene, origin) {
         hb('small workshop tool handle',x,1.41,v-side*.26,.09,.09,.40,j%2?'hqRed':'hqGold');
         hb('steel workshop tool head',x,1.41,v-side*.51,.25,.075,.13,'hqTrim');
       }
-      hb('workshop pegboard tool panel',u,2.60,v+side*.94,5.75,1.50,.075,'hqPanel');
-      for(const dx of [-2.58,2.58])for(let j=0;j<4;j++)hb('pegboard hanging tool',u+dx,1.98+j*.29,v+side*.86,.09,.21,.06,'hqGold');
+      hb('workshop pegboard tool panel',u,2.60,v+side*1.15,5.75,1.50,.075,'hqPanel');
+      for(const dx of [-2.58,2.58])for(let j=0;j<4;j++)hb('pegboard hanging tool',u+dx,1.98+j*.29,v+side*1.06,.09,.21,.06,'hqGold');
     }
     for(const u of [502,538]){
       fixture('industrial storage bin',u,.43,caveV+side*23.1,1.36,.86,1.05,'hqSteel');
@@ -4969,12 +4969,12 @@ function createGotham(B, scene, origin) {
       const tex=new B.DynamicTexture(key,{width:512,height:128},scene,true),c=tex.getContext();
       c.fillStyle='#18222c';c.fillRect(0,0,512,128);c.strokeStyle='#b79a59';c.lineWidth=5;c.strokeRect(5,5,502,118);
       c.font='bold 39px sans-serif';c.fillStyle='#cceaf3';c.textAlign='center';c.textBaseline='middle';c.fillText(label,256,64,477);tex.update();
-      const mat=new B.StandardMaterial(key,scene);mat.diffuseTexture=tex;mat.emissiveTexture=tex;mat.emissiveColor.set(.48,.65,.73);mat.specularColor.set(0,0,0);mat.backFaceCulling=false;mat.zOffset=-1;materials[key]=mat;
+      const mat=new B.StandardMaterial(key,scene);mat.diffuseTexture=tex;mat.emissiveTexture=tex;mat.emissiveColor.set(.48,.65,.73);mat.specularColor.set(0,0,0);mat.backFaceCulling=true;materials[key]=mat;
     }
     if(axis==='x')box(annex,'sign metal mounting case',u+.10,y,v,.16,h+.12,w+.12,'hqBlack');
     else box(annex,'sign metal mounting case',u,y,v+.10,w+.12,h+.12,.16,'hqBlack');
     const p=B.MeshBuilder.CreatePlane('readable '+label,{width:w,height:h,sideOrientation:B.Mesh.FRONTSIDE},scene);
-    add(annex,p,u,y,v,key);if(axis==='x')p.rotation.y=Math.PI/2;
+    add(annex,p,axis==='x'?u-.085:u,y,axis==='z'?v-.085:v,key,false);if(axis==='x')p.rotation.y=Math.PI/2;
   }
   // Structural ribs echo the main motor court; strong arch silhouette, integrated lighting.
   for(const u of [554,564,574]){
@@ -5043,27 +5043,25 @@ function createGotham(B, scene, origin) {
     fixture('containment cell rear solid wall',u,2.15,v+3.0,w,4.3,.48,'hqSteel');
     fixture('containment cell side solid wall',u-w/2,2.15,v,.32,4.3,6.25,'hqPanel');
     hqFixtures.push({u:u-w/2,v:front-.12,w,d:.24,bottom:0,top:4.30});
-    // Two fixed barred panels, leaving a clear central door opening.
+    // Two dark steel fixed grilles with separate inset heavy sliding jail gate.
     for(const side of [-1,1]){
       const center=u+side*(doorHalf+(w/2-doorHalf)/2),panelW=w/2-doorHalf;
-      hb('cell fixed panel top frame',center,3.97,front,panelW,.20,.26,'hqSteel');
-      hb('cell fixed panel base frame',center,.19,front,panelW,.23,.26,'hqSteel');
-      for(let k=0;k<5;k++){const x=u+side*(doorHalf+.16+k*(panelW-.30)/4);hb('cell fixed round-look vertical steel bar',x,2.06,front,.105,3.78,.12,'hqTrim');}
-      hb('cell fixed middle horizontal reinforcement',center,2.0,front,panelW,.11,.18,'hqSteel');
+      for(const y of [.23,3.88])hb('fixed grille heavy horizontal frame',center,y,front,panelW,.22,.30,'hqBlack');
+      for(let k=0;k<5;k++){const x=u+side*(doorHalf+.18+k*(panelW-.36)/4);cylinder(annex,'fixed round prison bar',x,2.05,front,.13,3.55,'hqSteel');}
+      hb('fixed grille middle brace',center,2.06,front,panelW,.14,.23,'hqSteel');
     }
-    // Solid stone threshold, door jambs and lintel surround.
-    hb('cell entrance steel threshold',u,.085,front-.055,1.92,.13,.46,'hqSteel');
-    for(const side of [-1,1])hb('cell thick door jamb',u+side*.96,2.0,front-.035,.18,3.90,.35,'hqBlack');
-    hb('cell heavy door lintel',u,3.94,front-.035,2.10,.24,.35,'hqBlack');
-    const doorZ=front-.18;
-    for(const side of [-1,1])hb('cell door vertical stile',u+side*.76,1.98,doorZ,.15,3.60,.15,'hqSteel');
-    for(const y of [.23,1.78,3.72])hb('cell door horizontal steel frame',u,y,doorZ,1.65,.14,.15,'hqSteel');
-    for(let k=0;k<5;k++)hb('actual barred cell door upright',u-.54+k*.27,1.98,doorZ,.11,3.37,.12,'hqTrim');
-    for(const y of [.60,3.30])cylinder(annex,'cell door heavy hinge pin',u-.88,y,doorZ-.09,.19,.35,'hqGold');
-    hb('cell lock solid housing',u+.59,1.69,doorZ-.16,.32,.44,.16,'hqBlack');
-    hb('cell lock bronze cylinder plate',u+.59,1.69,doorZ-.26,.13,.15,.07,'hqGold');
-    hb('cell door pull handle',u+.42,2.09,doorZ-.22,.11,.40,.17,'hqTrim');
-    hb('cell red locked status indicator',u+1.52,3.72,front-.22,.29,.19,.09,'hqRed');
+    hb('recessed cell threshold',u,.08,front-.13,2.18,.15,.55,'hqTrim');
+    for(const side of [-1,1])hb('heavy prison door jamb',u+side*.97,2.06,front-.12,.24,4.12,.42,'hqBlack');
+    hb('sliding jail gate overhead track',u,4.05,front-.16,2.35,.27,.45,'hqBlack');
+    const doorZ=front-.34;
+    for(const side of [-1,1])hb('separate jail gate vertical frame',u+side*.77,2.05,doorZ,.18,3.72,.24,'hqSteel');
+    for(const y of [.28,1.83,3.83])hb('separate jail gate cross member',u,y,doorZ,1.72,.19,.25,'hqSteel');
+    for(let k=0;k<5;k++)cylinder(annex,'round steel jail door bars',u-.54+k*.27,2.05,doorZ,.14,3.37,'hqTrim');
+    hb('rectangular locking plate',u+.64,1.79,doorZ-.18,.38,.52,.18,'hqBlack');
+    hb('large visible mechanical bolt',u+.83,1.79,doorZ-.30,.50,.13,.12,'hqGold');
+    for(const y of [1.59,2.15])hb('handle mount',u+.39,y,doorZ-.18,.15,.11,.21,'hqTrim');
+    hb('vertical grab handle',u+.39,1.87,doorZ-.36,.12,.56,.12,'hqTrim');
+    hb('red locked cell indicator',u+1.51,3.70,front-.20,.30,.21,.10,'hqRed');
     hb('cell wall bunk steel frame',u+1.52,.64,v+.8,1.10,.22,2.5,'hqTrim');
     hb('cell mattress',u+1.52,.82,v+.8,1.0,.14,2.25,'hqPanel');
     for(const d of [-.85,.85])hb('bunk steel leg',u+1.52,.28,v+.8+d,.13,.56,.13,'hqSteel');
@@ -5076,17 +5074,45 @@ function createGotham(B, scene, origin) {
   rearSign('LIFT · MANOR',565,3.90,105.5,4.30,.62);
   // Restrict dynamic illumination to nearby relevant lights; keep lights from constantly
   // re-enabling and recompiling every material at the waterfall threshold.
+  // Rear annex visual overhaul: match the motor court's heavy graphite industrial geometry.
+  for(const u of [555,563,571]){
+    for(const z of [84.3,131.6]){
+      box(annex,'deep rear chamber wall buttress',u,6.5,z,1.10,4.2,1.10,'hqPanel');
+      box(annex,'recessed amber industrial wall lamp',u,6.9,z+(z<108?.64:-.64),.46,1.05,.16,'hqAmber');
+    }
+    beam(annex,'annex structural ceiling crossbeam',[u,9.95,87],[u,9.95,129],.46,.54,'hqSteel');
+  }
+  for(const z of [104.1,111.8]){
+    box(annex,'rear promenade graphite walking lane',563.5,caveFloor+.017,z,23.8,.026,1.8,'hqPanel');
+    for(const side of [-1,1])box(annex,'rear promenade narrow brass border',563.5,caveFloor+.049,z+side*.94,23.7,.025,.095,'hqGold');
+  }
+  // Distinct equipment cabinets: actual empty recessed bays with individual back panels, shelves and hardware.
+  for(let j=0;j<6;j++){
+    const u=555.5+j*3.02,v=120.5;
+    for(const x of [-.92,.92])box(annex,'armory cabinet panel seam',u+x,.64,v-.86,.055,.96,.045,'hqTrim');
+    box(annex,'equipment display padded backboard',u,1.87,v+.45,2.35,.89,.09,'hqBlack');
+    for(const x of [-.65,.65])box(annex,'empty adjustable equipment hook',u+x,1.79,v+.30,.11,.18,.25,'hqTrim');
+  }
+  // Suit bays have clearly identifiable empty mannequin stands, not random floating trim.
+  for(let j=0;j<4;j++){
+    const v=102+j*4.2,u=574.9;
+    box(annex,'suit bay dark interior backboard',u+.10,2.0,v,.12,3.2,2.85,'hqBlack');
+    box(annex,'suit mannequin hanger shoulder silhouette',u-.30,2.72,v,.28,.20,1.48,'hqTrim');
+    cylinder(annex,'suit display mannequin head support',u-.30,3.01,v,.24,.48,'hqTrim');
+  }
+  rearSign('DETENTION BLOCK',565,5.25,125.86,12,.9);
+  rearSign('LAKE ACCESS',555.0,3.3,97.9,3.8,.7);
   finish(servicePlatform);finish(exteriorDetail);finish(annex);
   function animateEstateExpansion(u,v,y,t,dt){
     const outside=y>=15||u<437||!caveLow(u,v,y),near=Math.hypot(u-514,v-107)<210;
     if(exteriorDetail.root.isEnabled()!==near)exteriorDetail.root.setEnabled(near);
-    if(exteriorMotion.root.isEnabled()!==(near&&outside))exteriorMotion.root.setEnabled(near&&outside);
-    if(near&&outside){
+    if(exteriorMotion.root.isEnabled()!==near)exteriorMotion.root.setEnabled(near);
+    if(near&&outside&&Math.abs(u-caveMouth)>12&&Math.floor(t*12)!==Math.floor((t-dt)*12)){
       for(const {wave,a,phase} of shoreWaves){const f=(t*.42+phase)%1,[x,z]=toWorld(...coastAt(a,1.018-f*.048));wave.position.set(x,-.13+.14*Math.sin(Math.PI*f),z);wave.scaling.z=.5+.7*f;}
       for(const fish of tidePools)if(fish?.f&&!fish.f.isDisposed())poseFish(fish,t);
       for(const {crab,u:cu,v:cv,a} of shoreCrabs){const [x,z]=toWorld(cu+2.6*Math.cos(a)+.3*Math.sin(t*.7+a),cv+1.9*Math.sin(a)+.25*Math.cos(t*.8+a));crab.root.position.set(x,.11,z);}
     }
-    for(const {l,u:lu,v:lv} of gardenLights)l.setEnabled(outside&&Math.hypot(u-lu,v-lv)<32);
+    for(const {l,u:lu,v:lv} of gardenLights){const on=outside&&Math.hypot(u-lu,v-lv)<32;if(l.isEnabled(false)!==on)l.setEnabled(on);}
     const inHQ=!outside&&u>=449;
     if(inHQ){
       lakeMat.diffuseTexture.uOffset=(t*.027)%1;lakeMat.diffuseTexture.vOffset=(t*.014)%1;
@@ -5096,7 +5122,7 @@ function createGotham(B, scene, origin) {
       if(Math.abs(liftTarget-serviceLiftHeight)>.001){const d=Math.sign(liftTarget-serviceLiftHeight)*Math.min(Math.abs(liftTarget-serviceLiftHeight),dt*.55);if(window.game2ParkedVehicle?.('lift',535,127.7,d)){serviceLiftHeight+=d;servicePlatform.root.position.y=serviceLiftHeight;}else liftTarget=serviceLiftHeight;}
     }
     for(const o of liftGates){const close=Math.hypot(u-liftLandingU,v-liftLandingV)>4.7,amount=close?0:1.02;o.gate.position.x+=(o.baseX-o.side*amount-o.gate.position.x)*Math.min(1,dt*4);}
-    lakeFalls.setEnabled(inHQ);
+    if(lakeFalls.isEnabled(false)!==inHQ)lakeFalls.setEnabled(inHQ);
   }
   finish(hq);
   // Keep detailed interior groups out of the render list when outside the cave.
@@ -5620,9 +5646,9 @@ function createGotham(B, scene, origin) {
     animatePark(u,v);
     animateEstateFountain(u,v,elapsed);
     animateCaveFalls(u,v,elapsed);
-    const hqVisible=y<15&&u>=449&&u<579&&Math.abs(v-caveV)<29;
+    const hqVisible=y<15&&u>=425&&u<579&&Math.abs(v-caveV)<32;
     if(hq.root.isEnabled()!==hqVisible)hq.root.setEnabled(hqVisible);
-    for(const light of hqLights){const [lx,lz]=toCity(light.position.x,light.position.z);const on=hqVisible&&Math.hypot(u-lx,v-lz)<37;if(light.isEnabled(false)!==on)light.setEnabled(on);}
+    for(const light of hqLights){const [lx,lz]=toCity(light.position.x,light.position.z);const d=Math.hypot(u-lx,v-lz);const on=hqVisible&&d<42;if(light.isEnabled(false)!==on)light.setEnabled(on);light.intensity=on?.48*Math.max(.18,1-d/48):0;}
     animateEstateExpansion(u,v,y,elapsed,dt);
     if(!underground)for(const tile of streetTiles.values())for(const fish of tile.fish||[])
       if(Math.hypot(u-fish.cu,v-fish.cv)<65)poseFish(fish,elapsed);
@@ -5634,7 +5660,8 @@ function createGotham(B, scene, origin) {
       !driving&&dog.ready&&dog.root.isEnabled());
     else dogShadow.setEnabled(false);
     const current=driving?null:buildings.find(b=>interiorPoint(u,v,b));
-    if(!current&&!(estateIsHere(u,v)&&y<15))updateVegetation(u,v,elapsed);
+    if(estateIsHere(u,v))return activeRegion; // estate is self-contained; never stream city street tiles at waterfall or beach
+    if(!current)updateVegetation(u,v,elapsed);
     updateCityMotion(dt,u,v,!!current);
     signalGroup.root.setEnabled(!current&&Math.hypot(u-747,v-594)<305);
     projection.position.x=toWorld(747,594)[0]+Math.sin(elapsed*.31)*9;
