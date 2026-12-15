@@ -96,29 +96,108 @@ function createGotham(B, scene, origin) {
     const t=arkhamClamp((u-arkhamRampStart)/(arkhamRampEnd-arkhamRampStart));
     return arkhamRoadV+8.5*Math.sin(Math.PI*t)**2;
   }
-  let arkhamSculptField=null;
-  function arkhamHeight(u,v){
-    const dx=(u-1063)/119,dz=(v-533)/98,a=Math.atan2(dz,dx);
-    const radial=Math.hypot(dx,dz),foot=1+.026*Math.sin(a*5+.6)+.042*Math.cos(a*3-1);
-    const jointAngle=a+.047*Math.sin(a*9+.75),seamPhase=jointAngle*15.4;
-    const escarpment=.045*Math.sign(Math.sin(seamPhase))*Math.abs(Math.sin(seamPhase))**.45;
-    const cut=(foot-radial)/.38+.078*Math.sin(a*8+.54)+escarpment;
-    // The first rock bed extends farther toward the tide; upper shelves recede irregularly.
-    const lower=arkhamEase((cut-.023)/.11),middle=arkhamEase((cut-.285-.038*Math.cos(a*7))/.105),
-      upper=arkhamEase((cut-.57+.047*Math.sin(a*8))/.12);
-    const joints=1-2*Math.abs(Math.sin(seamPhase+cut*2.1+.28*Math.sin(a*5)))**.56;
-    const fissures=1-2*Math.abs(Math.sin(.21*u-.33*v+2.7*cut));
-    const exposed=Math.sin(Math.PI*arkhamClamp((cut+.16)/.92));
-    const flank=3.38*lower+4.21*middle+4.41*upper+
-      (arkhamSculptField?arkhamSculptField(u,v):(.65*joints+.25*fissures))*exposed-.75*(1-lower);
-    const pad=Math.min(arkhamEase((u-998)/13),arkhamEase((1163-u)/12),
-      arkhamEase((v-481)/10),arkhamEase((590-v)/11));
-    let height=flank+(arkhamY-flank)*pad;
-    if(u<=1041){
-      const verge=arkhamEase((Math.abs(v-arkhamLane(u))-8.8)/14);
-      height=arkhamRamp(u)+(height-arkhamRamp(u))*verge;
+  // Depth samples from the near-facing triangles of the six original cliff GLBs,
+  // in archive order 27, 28, 29, 30, 31, 33. Each 96 × 40 strip is sampled along
+  // the exposed cliff face with three independently offset longitudinal sections.
+  const arkhamFaceDepth=Uint8Array.from(atob('XV1iZ2xta2lnZWRlZ2tubWtqbGtsbm9zd32DiImIiIiJiYmKi4aEhIF+gISHiYqLiISGh4eGhoaGiIqOkpaZnaCel5SRj4yKiY2RlJGPk5aWlJSWlI+JhIF/jo6Ojo6OXV1iZ2xta2lnZWRlZ2tubWtqbGtsbm9zd32DiImIiIiJiYmKi4aEhIF+gISHiYqLiISGh4eGhoaGiIqOkpaZnaCel5SRj4yKiY2RlJGPk5aWlJSWlI+JhIF/jo6Ojo6OX19iZWx1d3VzcXF0eHt1b2tpaWdmaWpscHV7goqMi4uLjIyNjoSBgoF/fX+Bg4aJjIiChYeHhoWFhYeJjZGUmJ2hm5SQjo6MjI6Rk5aUkZSVko+OkJGLhoGAkI+Pj4+PYGBiZWpye4B/fn+Dhn51b2toZmVjZGVnam90e4KNkI+Pjo+QkYV+fn18e3t9foGFiYuGfoaHhoWFhIWGiIyPk5edm5SPjYyLi42PkZSWlpOTj4uJi42OiYSBkJCQkJCQYWFiZGlvd4CJjY6PiH92b2pnZWNhXWFjZWluc3mAipSTkpGSkoV8eXl4eHd5e32Ag4eLhnyFhYWFhIODhIeKjZGWm5WQjYuKiYqMj5GUl5WQjYiFhoeJjIiEkZGRkZGRYmJkZWludHqCjZiYjYN5cWtmZGJgWl9hY2RobXJ3fYaTlpWWlIZ8eHZ2d3V2eHl8gIOGioWChISFhYOCgoSHio2RmJeSjoyLiYmLjZCSlJeSjIeDgoOFh4mJk5KTk5OTZGRmZ2ltcnd9hZCalIl9dGxnZGFfW1pfY2RkaG1yd3yDjZialYh9eHV0dHV0dXd6fH+Dh4qBg4OEhYWCgYKEh4mNk5mUkI6Ni4mLjY+Rk5eZkImDf3+BgoSHlJSUlZWVZmZoaWpscHV7goqTmY2Cd29pZGFeXFddYWRlZWhtcXZ7gYqVlol+eHVzcnR0dHV3enyAhIeHfoODhIWFgoGChIeKjpSXkpCOjYuLjI6Qk5ebmYyFf319f4GElpaWlpeXaGhpbG5vcXR5f4aOl46EfHJrZmJfXFhaX2JkZWZoa3B0eX+Hj4uAeXVzcnJzc3R2d3p8gIOHgoKDg4OEhIKBg4WIi5CWlpOQj46NjY6PkJKVmY+GgX17fH6AmJiYmJmZamprbW9xdHZ5fYSLk4+Ff3ZuaGNhXVpWXWFjZGVnaGpuc3h8g4mCenZ0c3N0dHR1d3h6fYCDhn6EhISEhYWDgoOGiIqMkJSTkY+OjYyLjI2Qk5OKg397e3t9m5ubm5uba2tsbW9xdHd5fIGHj5CGfnlwamRhX1tWWV9hYmRlZ2lrbnJ2en+Ce3d0dHR0dXV2d3h5e36Ag4V7hIWFhYWFg4OEg4KBhYmNj42Mi4mIiImKjZCMhYF9fHt8nJycnZ2dbGxsbnBxdHd6fH+Ei4+HfHdya2VgX1xYVlxgYmNkZmdpa25xdXd8f3x3dXV1dnd3d3h5e31/gYOCeIWFhYSEg4KAf318fYGHi4uKiYeGhYWFh4mMh4OAfnx8nZ2enp6ebGxtbm9xcnR3e36BhYmHe3Fua2ZhXlxYgH12cGloaGhpam1ub3BwbGppamxwdHZ7iJKVl5mbnZ2VjHqDgYGAgH99enh3eXp7goeIiImIhoSCgoSGhoWDgX9+np6enp+fY2NiYWVnaGhpa25wc3Z5cmdeXFtmcn+Jj4yNjY6MiYaDf3l1bmNdWVpfZ250eX+HiImLjY+Rk5WVjIOBhYWEgoB+e3d2dniBj5eYm52fmJCKhoSDg4ODhIR/kpOTk5OTYmJhX19fYGFhY2RmaGptbmNjbXiDjpiXjoiGh4eJi42QkIuFfnl0dHV3eXyBh42Hg4KEhYeJi42Pj4h9hoaFg4GAfn5+gomQmJWSk5WYnJiSjYuJiImJi4V/kZGRkZGRW1tdWVdaXV1bWFhZW11ha3V+iJOcoZ6VjIN/fn6AgoSGiIeLjI2QkpCPjpCTlo6Ff3x8fX6AgoSHi4uDfIeLjIuNjpCSlZmenJOMi4yPk5menpuZmZmXjYN9i4uLi4uLWlpdW1dYXGBjZWdqbXF4gIePlZqeoqOakYmCgICBg4WIiomIiouPk5idoKKjnJKIhIF+fH1/g4aJjI+LgYKKk5yhoqOlpqamoJiRi4uNkZWboaWmpqWckIeCi4uLi4uLWFhbXllWV1tgZmpvcnd9hY2SlpqeoaOelo2Fg4KBhYmMjoqGhYuOkpecnqCfnJWMhoSCfn6ChYiLjY+OiH2Fjpego6SlpqanopyWj4yNjZCVmp+jpqafk4mEiYmJiYmJZmZna21nZGJiYWFiY2NiYWBiZGdqbXBzdnl7foGBfnx5d3NyeHx+f359fX6Bg4eMj5CPjYyKgX18foCChIeJlJSVlpWUkpGRjo2SmZ2dnJqYlZWVlpeXmpeSl5eXl5eXcnJxdHp4cm9tbGtra2xsamhlYVxaXV1eX2Fma3B2fYaIhH55dnZ2dnV0c3NzcnF1eXt6eHh5en1/gYOGio2RiYqOjImGg4B8eXVycHBxc3V3eXx+gIOGiYyNpKSkpKSkcnJxcnV6d3JubGtpaGhpamhmZGFbWFxdXl9iZ2xyeICLh4F7d3d2dXRzcnJycW9vdXp9e3l5eXt8foCChomMjoePjYuIhIF9enZzb21ucHFzdXh7foGEiI2LpaWlpaWlc3NxcXJ2e3Zyb21qZ2VlZmZlYmFeWVZbXV5gZGlvdXuFiYN9enl4dnRzcXBwcG9sb3R5fX17enp7e31/goaIi4uFjYyKh4N/fHh0cm9sbm9xcnV4e36BhYiJpqampqamc3NycHByeXp2cm5rZ2RjYmJiYV9dWlZUV1tgY2ZrcXd/iYV/fXx6eHZ0cnBvb25sam1ydnt9fHp6e3t9f4KEhoiDiYmJiIWCfnl2c3Bua21vcXR2eXx/hIaIpaWlpaamdHRzcXBwdHt5dHBsaGViYmFhYF9eW1lWVFRbY2ZqbnN7hYmEgoB+fHp4dXNxcW9taWhtcXV5fHx7fHx9foCChIWEgYiHhoaGgn15dnNwbmxvcnR3en2Ag4eIpqampqamdHRzcXBvcHd4dXFtaGViYWFgYF9eXFpXVVNTXGNobHB2gYqIhoSCf317eHVzcnBua2dpbXF1d3p7fHx9foCBgoKCfYaHhYSEg4B8eXZzcGxscXR3en2Ag4eIpaWlpqamc3NycW9ub3R3dHFtamZiYWFhYWFgXltYVlVSVWNoa2lmbHp+gYSEgoB+e3h2dHJxcGpqb3Z8fn5+fn9/f3+BgoJ+enOHhoWEgoF/e3h0cW5rb3R4e36Ag4aGpKSlpaWla2tqaWhnZ2diYWpqaGZjY2ZpZ2NeWVVNTlBQUFBRUlJTU1RWV1hWVFZaXWRsdX2Dh4yOkJKSkY+OjIqIhoWEg4KAfG2BgoKDhYaHhoN/fXx+gYSIioaDgYGCnZ2dnZ6eaGhnZmVlZWRjXXRycXBvb3F1dG5qaF9VUVFRUVFQUFFRU1RWV1lZWFthaG93gY2Qk5SRjpGUmJ2gl42GhIOCgoGBgX90jI2Nj5CSlJeZmZeWl5mSiYOAfn5+nJycnJycaGhmZWRkY2NkX4OBf318fH15cmtoaGJaU1NTUlJRUVFSU1VXWFpbaGtuc3qEi4uNkJOSjo6RlZmem5CIhIF/fn5+fn99hZCPkZKTlJaZnaOnqJ6TiYKAfXx8m5ubm5ubZmZkY2JhYGBhYIWNjo2MjIV4b2lmZmRcV1lWVFNSUVFRU1RWWFpbanp+gIaKiomKjI+RjoqMj5SZm5GKhYB9e3p5enl6d4uSkZKTk5SWmZ2jpp2SiIF/e3l5mZmZmZmZZWVjYmFfX15fYHWFk5mZlIl8cGlmZWVgWVhdXFpYVlVUVVZYWlxcaHGIioqKioqKi4yPj4qIi5CUmZGKhYOCf3t4dnZ2dnaLl5aWlZWVlpmeo5uSiIB+end3l5eXl5iYZ2dmZGJgX15fYGt7iJehmY+Dd21oZ2dlX1lcZGNiYWBfXl1eX19eZm19i5CPj4+Pjo6QkY6JiY2Sl5GKhIGBgYF/eXZ1dXJ9j52cmZiYmJmcoZ2Ui4KAfXl5mJiYmJiYaWloaGZjYV9fYWN0gI6bnZOKfnNsamloZl5aYGltbGtqaGViYmJiY2x2houWlZWUlJOUlZOOioyQlZGKg4CAf3+AgIB6dnJzgZKgnZubm5qdoaOYjoWCgX58mZmZmZmZaWloZ2dmZGJgYF1td4ORnJeOhHlxbGppaWNcWmBpdHdzbmpmZGRkYmpygYiMm5qamJeXmJaSjoyOlJCJg4GAf359fn9/fndudYKSoZ6cnJucnqObkIaDgoF/mJiYmJiYamppZ2ZlZGNhYF5ocHuHlJmPh352cGxramlhW1hfZm93cm5pZ2ZmZGhueoSHjZ+gnp2cnJqVko+Oko+IhoSDg4F+fHt6enhxbHaDlKKhnpycnJ6ekoiDg4SCl5eXl5eXbGxraWhnZmRjYl9lbHWBjZeTioR9dnFwbmxoX1paX2RrdnRwbWxqaGdtdoGGipKipKSjoqCcmJaTkpCKiYiHhoSBfnx5eHdzbWx5h5Wjo5+dnZ2hloyFhoiHl5eXl5eXcXFxcG5tbGpoZmJkbHR+ipWck46JgXt5eHVxaWJdXmNocHh7eXd0Z1pqcXZzcXNyc4+ZoqmnpKKgnJaUkY+OjYyKh4J+fHt5dm1zgI6ap6ekoqKln5SMjI6OnJycnJubdnZ3dnNxcG5rZ1FQT1BVW5CbmpaSi4SBf3t4cWplYFlSTlNaX2RpXD8uJh8XEAgAAAAAAI+Tk4+EeoORmZaTlJOQi4SAf358enRsd4SQnKqpp6enppuSkZORnp6enp6eeHh4eHh4eHZ3d3h5eXp6e3t8fIqTlIxya292e3ZwamJZUUpLTElLTU9RUlRWWFpcXV9hY2VnaGpsbnB/jZ6Zd3Z3gIuKiIaEg35wdIGMmKWvsK+vr6VycGocWFqkWlpaeHh4eHh4eHZ3d3h5eXp6e3t8fIqTlIxya292e3ZwamJZUUpLTElLTU9RUlRWWFpcXV9hY2VnaGpsbnB/jZ6Zd3Z3gIuKiIaEg35wdIGMmKWvsK+vr6VycGocWFqkWlpaAgJGR0dIS15hY2Vna3F1dXV1dXV3eXt9f4CCg4OCgoB/f35+foCKjZCSkpGQkZGRkpOUlJWWk5KRkpSRkJKQjIeEf3x7fH1/goWHioyMioaCfXdybGZhW1VQSkQ+NzAwAgJGR0dIS15hY2Vna3F1dXV1dXV3eXt9f4CCg4OCgoB/f35+foCKjZCSkpGQkZGRkpOUlJWWk5KRkpSRkJKQjIeEf3x7fH1/goWHioyMioaCfXdybGZhW1VQSkQ+NzAwBwdITE1MTVxgY2VnanB0eHh3d3Z3eHp8foCChISDgoCAgIGDhYeKjI+RkZCQkJCQkZKTlJSVlpaVlJSSkpKPi4aDfnt6e3x/gYSGiImKiYWBfHdxbGZhW1VPSkM9NzAwBwdJTE5OTltfYmVoam9zd3p6eXl4eHl7fX+BhIWEgoCAgIGDhYeJjI6QkZCQj4+PkZKSk5SVlpeYl5SRkpKPi4aCfnt6enx+gYSGh4iIiYaBfHdxbGZhW1VPSkM9NzAwBwdKTE5OT1tfYmZoa25yd3p9fXx7e3p7fH6BhIWFg4GAgIGDhYeJi42PkZGQj4+PkJGSkpOUlZeYl5SRkZGOi4eCfnt6ent+gYSFhoeHiIeCfHdxbGZhW1VQSkQ9NzAwBwdITE5PUFpeYmVoa21xdnl9f4B/fn5+fX2Ag4WFg4GAgIGDhYeIioyOkJGQj4+PkJGSkpOUlZaXl5WSkJCOi4eCfnx6ent+gYOEhYaGhoeCfXdybGZhW1ZQSkQ9NzAwBwdES09QUVJdYWRoamxwdHh7foGCgYCAgH9+gYSEg4F/f4CChIaHiYuMjpCQjo6Oj5CRkZKSlJWVlpSRj46MioaBfnt5eXt9gIKDg4SEhYaCfXdxa2ZgW1VPSUM9NjAwBwdCS1BRUVNbYGRnamxvc3d6fX+ChIKBg4OBgICBgYB/f4CCg4WHiIqLjY+Qjo2Ojo+QkZGSk5SUlZSSj42LiYaBfnt4eXt9f4GBgoODhISDfXdxa2ZgW1VPSUM9NjAwBwc6S1FTVVVaYGRna21wc3Z5fH+BhIOChIWEgoB9fH6AgIGChIWHiImLjY6Qj46Oj4+QkZGSk5SUlJSTkI6LiYeCfnt5eXt9f4CBgoKDg4ODfnhybGZhW1ZQSkQ9NzAwBwc5SFBTWFdYXmNna21wcnV4e32Ag4OChIWFg4F+fH6ChIWEhIWGh4iKjI2Pj46Ojo+QkJGSkpOTk5OTkY6LiYeCfnt5eXt8fn+AgIGCgoKCfnhybGZhW1VQSkQ9NzAwCQk6R01TWVlYXGNnbG5wc3Z4e31/gYOChIWGhIKAfX6DhYeKi4yLioqKi42Oj4+Pj4+QkZGSkpKSk5OTkY+MiYeDf3x5eXt9fn9/gIGCgYGAf3lybWdhXFZQSkQ+NzAwCQk7R0xQU1taW2NnbG9xdHZ4e31/gISDhIaHhYOBfn6DhYeJjI2Pj4+Pjo2Ni4iHiY+QkZGSkpKSkpKSkpCNioeEgHx6ent9fn5/gIGBgIB/f3tzbWdiXFZRS0Q+ODExBwc5Rk5TVVtbW19na21xdHZ4eXt9f4KEhIaIh4WCgH6DhYeJi42PkJGSk5GOi4iHiImKi4uHiIeEgYOEhYaGhoSCgHx6ent9fn5/f4CAf357eXh0bWhiXVdRSkU+ODExERE8PlZYWl1eX2JlZ2lrbnJ0dnl8f4KFhoiJiYeEgoCEhoiKjI6PkZKTlJWUkpGPjY2Ojo6Hh4iGgoKEhYeHiIiFhIF+fH1+fn58eHZ2dXV1dHNzcGpjXlhSTEZAOTIyEhI8QVRYWl1fYmRmZ2lpbG9xdHd5fICChYaIiIaEgX+DhYeIiouNjpCRkpOUlJWUkpGQkI+JhoeGgoCChIWFh4iJiYiEgYB9eXd0c3Nzc3NycnFxb2liXVdRS0U/ODExEhI9QlJWWVxfYWRnaWlqbW9xdHZ5e36Bg4aHiIeFgoCDhYaIiouMjo+QkZKTlJWWlpeWlJONhoeHhIGCg4SFhoeIioqGg4J/eXdzc3NycnJxcXFwb2pjXVdRS0U/ODExEhI9Q0NVWFpeYGNmaGlrbW9xc3V4en1/goSHiIiFg4GDhYaIiYqMjY+QkZKSk5SVl5iZmZaPhoaHhIOBgoOEhYaHiYqHhYSAeXdzcnJxcXFxcHBvb2pjXVdRS0U/ODExEhI8Q0RTV1ldYGJlaGlrbnByc3V3enx+gYOFh4iGhIKChYaIiYqMjY+QkZGSk5SVlpeYmZiRiIWHhYSCgYKDhIWHiImIhoWBe3dzcXFxcXBwcG9vbmpjXVhSTEU/ODExEhI7QEZSVllcX2JlaGpsb3FydHZ4enx+gIKEhoeHhYOBhYeIiouMjo+QkZKSk5SVlpeYmZmTi4WHh4WDgIKDhIWGiImJiIaDfnh0cXFxcXBwcG9vbmtkXlhSTEZAOTIyEhI5QEdQVVhbXmJkZ2tscHFydHV3eXx9f4GDhIaHhoSBhYeIiYuMjo+QkJGSkpOUlZaXmJiVjYaGh4aEgIGDhIWGh4iJiYeEf3l0cXBwcHBwb29ubmtlXllTTEZAOTIyEBA3P0ZGUlZZXF9ydH1/gICAgICBgXl7fX6AgoOFhYOAgIaHiImLjI2Oj4+QkZGSk5SVlZaVjoaDhYWCf36BgoKDhIWGh4aEgHlzb25ubm5ubW1sbGpkXVdRS0U/ODExDw81PUZGTlNtdHd/gYKDhISFhYWGhYR5enx/gIGChIOAfoSGh4iKi4yNjY6Pj5CRkpOTlJSUj4eCg4SCf3x/gIGCg4OEhYaEgHpzbm1tbWxsbGtramljXVdQSkQ+NzAwEBA0PURpb3J3e36Ag4eJiouLjIuLioeEenx+gIGCg4SBf4SGiImKi4yNjo6Pj5CRkpOTlJSUkoqCg4SDgX18e3t9f4CBgYKCgHx2b21tbW1sbGtramplXldRS0U/ODExDw8zPUZydnl7fH6AgoiLjo+RkpGQjYqHgHx+f4GCg4SDgH+GiIqLi4yNjo6PkJCRkpOTk5SUk4yEgoSEgn58e3l2fH5/gIGCgX97dW9ubW1sbGtra2pmX1hSTEY/OTIyBAQvUVN0d3h6e3x+f4SJjI+RkpKSkI2KhoF9fn+AgYODgH2Fh4mKiouMjI2Ojo+PkJGRkpKSko2GgYKCgX58enh2fH1+f4GChIWGhoSCf3prampqaWllXlhRS0U+ODExKyssQ1N1dnh5enx9foKIi42QkZKSkZCOi4aCgICAgYKDgX6DhoiJiouLjIyNjY6Pj5CQkZGRkY+IgYGBgX58enh6e3x+f4CBgoSGh4eGg4F9amlpaWhmXldRS0U+NzExKyssLVJ0dXd4eXp8fX6FiYuOj5CRkZCPjoqGhIODg4ODgoGCg4OHi4yNjY2NjY2Ojo+Pj4+Pj4+Jg3+AgH57eXh5ent8fX6AgYOEhoeIhoJ9eWhnZ2dlXldQSUQ9Ni8vKSksLVJzdXZ3eHl7fH2CiIqMjpCQkJCPjo2LiYiHh4eGhoaGhYSEioyPkZKSkZGRkZCPjo2MjIuJhYB/f358eHd4eXp7fH5/gIGDhIaHh4J+eXRlY2NgXFZPSUQ9Ni8vBgYrLFFydHV2d3h6ent+homLjY+Qj4+Ojo2Mjo2MjIuKioiIh4WEh4qNkJOWlpWVlJOSkZGQj46MiYaDf318eHd3eHl6e31+f4CCg4WGhoJ9eXRvYV9dWlVPSUM8NS8vBwcrLFBxdHV2d3h5enp7g4iJi46Pj46OjYyMjpCQkI+NjIqJh4aEhIiLjpKWl5eYmZiXlpWUk5KRj42LiIJ8eHd3eHl6e3x9f4CBgoOFhYJ+eXRvamBeWlVPSUM8NS4uCwsrLUtmcnR2dnd4eXp7foeJi42Pj46OjYyMjo+RkZCPjYuKiIaFhIaJjJCVl5eZmpqampqZmJeWlJORi4R+eXd3eHh5e3x9f4CBgoOEhYN+enVvamVeWlVQSUM8Ni8vExMsLS9RbXBzdnd4eXl6fIWIioyOj46NjIyMjo+RkZGPjoyKiYeGhISHio+VlpeZmpqbm5uampmZmJaSjIR+eXd2d3h5enx9fn+AgYKDhIR/enVwa2VfWlVQSkM9Ni8vFBQtLjBSZ2xvc3d4eXl6fH+IiYuNjYyMjIuMjpCSkpKRj42MioiHhYSGiY6Tl5iZmpubnJubmpqamJeUjYZ/eXh3eHl6e3x+f4CBgoODhIWAfHdxbGdgW1ZRS0Q+NzAwFRUuLzFSVGdqbHR4eHl6e3yFhYWGhoeGhoaGh4qPkpKSkI6Ni4mIhoWFiIyRlpmam5ubnJybm5qamZeUjoeAenl4eHl6e3x+f4CBgoOCg4SCfXhybWhhXFdRS0U+NzAwGBgxMjNHUlNeYmd1eXh8fX6AgoKBgoKBgH99fn+Ag4+Tk5GQjo2LiYiHiY2RlZqcnZ2enp6dnZ2cm5qXkYqDfHt6eXt8fX+AgYOEhIWEhIWFgHt1cGtmX1pUTkdBOjMzGxszNTZESEhIR0dHSUt2dUhJf399fHt8foB+fXt6eXiMkJOTkZCOjYuKiY2RlZqen5+goKCgn56cmpmYlI2GgH59e3p/gIGChIWGh4eGhYWGg354c25pYlxXUUpEPTY2Hh4iIistLjIyMDAwMC8uMCwnHxojIyMmJSUoLHx7enl3gouNkJKRkI6Ni4yRlZmam5yen5+enp2bmZeWlZCJg4B/fnx6goOFhoeIiYmIh4eGhoF8dnFsZV9ZU01GPzg4AwMDAwMDAwMDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB4dnqDhoeJjJCQjo2RlZaVlpibnJubm5qZl5STk5KMhoKBgH58eYWHiImKi4uKiYiHhoR+eXRuaGJcVlBJQjs7hISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhIOCgYSHi4yMiomHhIKBgH9/eXZ1dHJwbWpndnl9fn9+fXh2bWpoZWRiXVZQSkQ8NS8vhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhIOCgYSHi4yMiomHhIKBgH9/eXZ1dHJwbWpndnl9fn9+fXh2bWpoZWRiXVZQSkQ8NS8v4uL//////////////////////////////+fi2MrDuLKuqaCZlZCPj46LiYeGhIOBf319fX18e3p5eXp6enp5eHd3d3Z1dXZ4eXl6e3p5eHh3dnV1dHR0c3R0c3Nzc3Jy4uL//////////////////////////////+fi2MrDuLKuqaCZlZCPj46LiYeGhIOBf319fX18e3p5eXp6enp5eHd3d3Z1dXZ4eXl6e3p5eHh3dnV1dHR0c3R0c3Nzc3Jy3d3//////////////////////////////+Xh2snDuLGsqKGYlI6NjY2MiYeFg4OCgH58fHx7enl4eHl6enl5eHd2dXV0dnZ3eHl5enl5eHd2dnV1dXRzc3JycnJycnFx19f//////////////////////////////ePf2cjBvbGrqKGWk4+MjIyLiYeFg4KCgX59e3t7enl4eHh5eXl4eHd2dnV0dXZ3d3h4eXl4eHd2dnZ2dXRzcnJycnJycXBw/////////////////////////////////Pfe187CvbGrp6OWk5CMi4uKiYiGg4KBgYB+fXx8e3l4d3h4eHl5eHh3d3Z1dXZ2d3d4eHl5eHd3d3d3dnRzcnJycnJycXFx////////////////////////////////+/bc1tDCvLOrp6OYk5CNi4qJiIeGhIKBgYB/fn59fHp4eHh3eHh5eXl4eHd2dnZ2dnd3eHl5eXh4eHl4dnV0c3Nzc3NycnFx////////////////////////////////+vTb1c/Cu7Ssp6Odk5GNi4mJiIeFg4KBgYCAf39+fHp5eHd3d3d4eHl5eHh3d3Z2dnZ3d3h5eXl5enl4d3Z0c3Nzc3NzcnFx///////////////////////////////9+PHa1c/Cu7Sup6OflJGOi4mIiIeFg4GAgIGAgH9+fXt6eXd2dnZ3eHh5eXl5eHh3dnZ2d3h4eXp6enl3d3Z1dHR0dHNzc3Fx///////////////////////////////89+/Z1M7Cu7SvqKOelJKPjImIh4eFhIKAgICAgH9+fXx7eXh2dnZ2d3d4eXp6eXl4d3Z2d3d5enp7eXh3dnZ2dXV0dHRzc3Jy///////////////////////////////69O3Z1M3Gu7OvqqOelpGPjYmIh4aFhIKAf3+AgH9+fXx7enh3dnV2dnd3eHp6enl5eHd2dnd5ent7eXh3dnZ2dXV1dHR0c3Jy///////////////////////////////48evY0szGurKuqaSemJGPjYqIh4aFhIOBf35/f39+fXx7enl3dnV1dXZ2d3l6enl5eHd2dnd4eXp7enh3dnV1dXV1dHR0c3Jy////////////////////////////////8OrX0cvGurOtqaSdmJGOjYuIh4aFhIOBf35+fn5+fXx7enl4dnV1dXV1dnd5eXl4eHd2dnZ3eHp6eXh3dnV0dHR0dHR0c3Jy//////////////////////////////Pq4NjPyMG3sKmim5eTkI2LiYeGhIOCgH9+fXx7enl4d3d3dnZ1dXR0dHRzc3N0dHR1dXZ2dnZ3dnV1dXR0dHR0dHR0dHR0dFZW///////////////////////////////48Ojf0s7HvrOtqaGalZGPjYuKiIaGhYOBgICAf399fHp6eXl4eHd3dnZ2dXV1dXV2dnd3eHl5eXl4d3d2dnZ1dXR0dHNzc3Jy////////////////////////////////8Obh0c3GvrOtqKCZlJGOjIuJiIaFhIOCgYCAfn59e3p5eHh4eHh4d3Z2dXV1dXV1dXZ2d3h4eHd3d3Z1dXV1dXRzc3NycnFx////////////////////////////////7+fh0MvFvbOtp5+Xk5CNjIqIh4SDg4KCgoGAfXx8e3l4eHd3eHh4d3d3dnV1dHR0dHV1dnd3d3Z2dnV1dHR0dHRzc3JycXBw////////////////////////////////8Ovi0srFvbSvqaGXk5GPjYyKh4SCgoKCgoKAfnx8fHt6eXh3eHh4eHh5eXh3dnV1dXV1dnZ3d3d3d3Z1dHR0dXV0c3NycXBw////////////////////////////////9e3m28rFvbSvqqWblJORkI2KiIWDgoGBgYGBf318fX18e3l4eHh5eXl6enp5eHd3dnZ3d3d4eXl5eHd1dHR0dXZ2dXRzcnFx////////////////////////////////+fDk2svFvLSuqaSflZOSkI6LiYaEg4GBgYGBgH99fn18e3p4eHh5enp6e3t7e3p5eHd3d3h5enp6eXh3dXV1dXZ2dnV0c3Jy////////////////////////////////+vTg2czEvbWuqKSflZORkI6MioiFg4KAgICAgIB/f318e3l4eHh5enp6e3t7e3t6eXh3eHl6e3t7enl4dnZ1dXZ2dnZ1dHNz///////////////////////////////9+PLe187Evbatp6KdlZKRj42LiYeFg4KAf35+fn5/f358e3l4eHh5enp6enp6enp5eHh4eHl6enp6enl4d3Z2dnV1dXV1dHNz///////////////////////////////69O7b1s/EvrespqGclZKQjoyLiIaFg4KAf359fHx9fn18e3p5eHd3eXl5eHh4eHh4d3h4eHl5eXl5eXh4d3Z2dXV1dXV0dHNz///////////////////////////////38OjZ08zDvrispqCblpKQjoyKiYeFhIKAf359fHt7fHx8e3p5eHZ1dnh4eHd2dnZ2d3d4eHh4d3d3d3d3dnZ2dXV1dHR0dHJy///////////////////////////////37ubZ0svDvbispqCalZKQjouKiIaFhIKBf359fHt6ent7e3p5d3Z1dnd4eHd3dnV1dnd3d3d3d3d3d3Z2dnZ2dXV0dHR0c3Jy//////////////////////////////Xn3dXOx8nBu6ehpZ2RjpCPjIWDh4aFhIKAf315eHd2dnV1dXRzc3JxcXFxcHBxcXFxcnNzc3R3dnNzcnNycnN1dXRzc3NzcnFxgoL////////////////////////////z7tjW1cC4sKminJiTkI6LiYiGhIOBhoR+fXx7enl5eHh3dnZ1dXR0c3Nzc3NzdHR1dnZ2dnZ2end2dnZ2dnh4eHh3d3d3dnV1////////////////////////////////6+Xc087Jvbawq6eWkpCNioiHh4aFg4KBgH9+fXx7e3t7e3p4d3V1dXZ4eXl4d3Z1dnd3d3d2dnd4eHh3dnZ1dXV1dHRzc3Jy////////////////////////////////6+bd1M7JvrexrKecko+NioiHhoWFg4KBgH9+fXx7e3t7e3p5d3Z1dXZ3eHh4eHd2dnZ3dnZ2dnZ3eHh3dnV1dXV1dHRzc3Fx////////////////////////////////6uXe1NDKwbizraihkpCNioiHhoaFg4KBgIB/fn18fHt7e3p5eHh3dnZ2d3h5eXh3d3Z2dnV1dXZ3eXl4d3Z1dXV0dHRzc3Jy/////////////////////////////////+Xf1M/Kxbi0r6qgk5COi4mIh4aFg4KAgICAf39+fXx7enp6eXl4d3V2d3h5enl5eHd2dnZ1dXZ3eHl4eHd1dXR0dHRzc3Jy/////////////////////////////////+Tg1M7Jxbm0r6ufmpGPjIuJiIeGhIKAf39/f39/fn17e3p6eXl4dnV2d3h5eXp6eXh3dnV1dXV2d3h5eHd2dXR0dHR0c3Jy/////////////////////////////////+Tg2M3IxLu0r6ydmJGPjYyKiYiGhIKAf39/f39/fn18e3t6eXh3dnV2d3h4eXl6eXh3dnV1dXR1dnd4eHh3dnV1dHR0dHJy/////////////////////////////////+Pf283Hw761r6ubl5KQjoyLiYiHhYKAf35+f39/fn18e3t7eXh2dXV2eHl4eHh5eXl4d3Z1dXR0dXV2d3d3dnV1dXR0dHNz8PD//////////////////////////////+Pf287Gwr23r6qalpOQj42LiYeGhIKAfn5+fn9+fn18e3t6eXh2dXV2eHl5eXh4eHh4eHd2dXV0dHV1dnZ2dnV1dXV1dHNz/////////////////////////////////PLe2dPGwby3rqmalZOQj42LiYeGhIKAfn19fX5+fXx7e3p5eHd2dXR1d3l6eXl4d3d3d3d2dXV0dHR0dXV1dXV0dXV1dHNz////////////////////////////////+PHd2NLIwLy2raedlJKQj42LiYeFg4KAfnx9fX5+fXx7enh3dnZ1dXR0dnh5eXl5eHd3d3d2dXR0dHNzdHR0dHR0dHV1dXR0////////////////////////////////9fDb1tHKwbqzrKafk5KRj42LiYeFg4GAfnx8fHx8fHx6eXd2dXV0dHNzdHZ4eXl5eHd3d3Z1dXR0c3Nzc3N0dHR0dHV1dXNz////////////////////////////////8u3X1M/Kwrawq6WfkZGQjo2LiYeFg4GAfnt6enp6enp5d3Z1dHRzc3JycHFzdnh5eXh4d3V1dHNzcnJycnNzc3R0dHR1dXR0////////////////////////////////9/Ld2tbRybu2saqkUVJTVVZYWVpcXV5gYmRnamtra2ttcHJ2eXl5eXl4dXJ2eXx9f4B/fn17eldYWVlYVlZJPT9jZ2dpa29v////////////////////////////////9/Ld2tbRybu2saqkUVJTVVZYWVpcXV5gYmRnamtra2ttcHJ2eXl5eXl4dXJ2eXx9f4B/fn17eldYWVlYVlZJPT9jZ2dpa29vVVVha3V/iJGboamloJyZmJaSjouPkZKTlJaZm5mWlJSWmZygoqKjpKWgnZ6enp6dnZyal5SSk5SVl5iXlpaUjouLiomIh4aFgXx6eXd2dnZ2dHFxcG9ubm5ubWpoaGdnVVVha3V/iJGboamloJyZmJaSjouPkZKTlJaZm5mWlJSWmZygoqKjpKWgnZ6enp6dnZyal5SSk5SVl5iXlpaUjouLiomIh4aFgXx6eXd2dnZ2dHFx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trbEz9jh6fL7/Pz8/Pv7/Pzz6eHe2c/LxLulqKalop+OjImAeHNNTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1Nmpqos7zFztfe3t7e397d3Nzc0snBvrSwqZyJi4qHg35ycG1jY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2Njk5Ogq7W+x9DV1dXV2NXU09LS0ce+t7Ooo5uFgoF9d3NraGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhojIyZpK63wMnMzMzN0M3My8rJyca+trCfm5WAd3h0bm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5uh4eUn6qzvMXGx8fJy8fGxsXDw8O8r6WVkIx9cnFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFx1NTh6/b/////////////////////++/ZNTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU13d3p9P///////////////////3QuLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4u2dnk8Pv//////////////zExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExWlplcHyGj5OUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUWlplcHyGj5OUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUlJSUcHCRmJ2hqLO4urq6ur3AwsTGxsbGw8DAxMvQ0tLS0M3LyszO0tTW2NnY2NfW1NTV2Nrc3d3d3NnV0c/Oz9DQz8vJysvKysnGwr+7uLa0tbWzrquqq6ysqqSfnZycnIeHcHCRmJ2hqLO4urq6ur3AwsTGxsbGw8DAxMvQ0tLS0M3LyszO0tTW2NnY2NfW1NTV2Nrc3d3d3NnV0c/Oz9DQz8vJysvKysnGwr+7uLa0tbWzrquqq6ysqqSfnZycnIeHb2+Rl5yhrbS4u7u7ury+wMPGxsbGw8DAxczQ0dLS0M7Ly83P0dLS1djX1tbV1NPV2Nvd3d3d29nV0c/Oz9DQz8vJy8zKysjFwb67t7W0tbWyrqqqq6yrqaWfnZ2bl3l5cHCRl5ujr7W4u7y7u7u9v8LGxsbGxMC/xs3P0NHS0M7My87Q0M/P09bW1NLT09PW2Nra2tvc29nV0c/Pz9DQ0MzJzMzKysjEwb26t7W0tLOxrquqq6yrqKSfnZ6VknR0dXWNlJenrq6yt72/v7/AwsbJy8rKx8XCv727urbG0NLR0dPU09LR1dnZ19LOycXBvb/DxsnN0trZ1dPT1NXU1NHO0dHPzszIxMC9u7i1sKmnmZWbnJyamIGBgHNyc3V1eXl4eH+JjpGVmqSsssLExsrNz8/OzMnGw8G/vbm1sKuvuMrG1tXU1tzc2tXRzcjEwLu3s7a8v8HGy8rLysjEyMrKycjGxszMyMTBvrq1rqWclIqEe3p3dnZ3eHh2dXZ2hISDg4KAgIKGjJGXm56ipqqp2trZ2NbSz83LysbBvbeyraiinJmZprq/wsTGyMjKycbBvbm0rqm2tba3uLq6uru3u8HGy9HV1dHOysO9tauhkIaHh4eFg4OEhYWDgICAlpaWlZSSkZCRk5SVlZygpKepqqekrbCytMXM0dXSzcjDvreyrayrqqamqKipqqqpp6enqKmpqampp6OfoKCgnpyampyzu7/A2OLf2tPMw7mqmpmZmZmYl5aWl5eVkZCQn5+enZybmZiZm5ydnJuamp+jpaajo6KioaGhoqGgoaKhoa2xtLS0sq6usLGxsbGurK6wsLGxsrKyr6unqKiopqSioJ6alpaZm52em5ufoqOjoaGhoaGgoJ+en5+cl5CQn5+enZybmpianJ2enZybmpqbnqGjo6OioaGhoqGhoqKioqaxtLS0sq6usLGysa+sq62vsbKysrKyr6qoqKiopqWioJ2ZlJCPkpaYmJmdoaOioaGhoaGgoKCfn5+blYCAnp6enp2cmpmbnJ6fnp2cm5qamZijpKSjoaGhoqGho6Ojo6WxtLS0sa2usbKyr62pqqytsLKzs7OzrqqoqKmop6Win52ZlJCOkZWYmJidoaKioaGhoaGhoKCfn52Zk35+m5uenp2cmpmcnZ+goJ6dnJuamZeWlZKhoaGioqGhpKSjpKWwtLS0sa2vsrOwraqoqausr7O0tLSzrqqoqamop6Win5yZlJCOkZaYmJidoaKioaGhoaGhoKCgn5yYk35+mJicnp2cm5qdnp+hoJ+enJuamZiXlZKOioeCnqChpKSkpaatrLCzsa2vsrKuq6enqaqrrbK0tLOzrqqpqqqpp6ahnpyZlYeGj5WYmJicoaKioaGhoaGhoaCgn5uXkH19kZGQjod+g4aIi42PkpWXmJucnJqZl5SRjYqFgX15gZCZoKioqKenp62nqa2vq6ipq6ytr62rqqmrr6yrq6uqqaiioJ+cmImKh4F8f5meo6SkpKSkpKSkpKOjoZ2Yh39/g4OCgoSEhISDhISEhYSDgoGBgH+IjpSZnqCjpqKcl4+Fenp+f39/fZebmpd/f318e3t6eXl5ent8fX19fX1+f39/fYqQlZqgpKSdf39+e3h6ent8fX5/gIGCgH+AgIGBhISEhIWGhoaFhYWFhISDgoKBgX97d3Z3eHl6enp6eXl4eHp9f4GAf4B/fnx+gH9+fXx8e3p6ent8fn5+fn9/f4CAf35+fn9/f39/f4B/fXl5ent8fX6AgYKEg4KCgoKChYWEhIWGhoaFhYSDgoGBgoKCgX15dXZ3eHl6ent6enp5eXl7fX+BgoGBf3x9f4B/fn19fHt6enp7fX5+fn5/f3+AgH99fX5+f39/f4B/fnp4eXt8fX5/gIGDhIODg4KChYWEhIWGh4aEg4KBgH9/f4CAf3x4dHV3eHl6e3t7e3t7enl5e32AgoOCgHx7fX+Af35+fXx7enp6fH19fn5/f3+AgIB9fX5+fn9/f39/fnt4eHp7fH1+f4GChISEg4KChYWFhYaGhoSDgYB/fn19fX19fXt2dXZ3eHl6e3x8fXx8e3t7ent9gIODgX16fH6AgIB/fn18e3p6e319fn5/f4CAgYF/fX5+fn9/f39/f315eHp7fH1+f4CChIWFhIODhISGhoaEg4KBf359fHt7enp6enl1dXZ3eHl6fH19fn59fX19e3p7fYCCgn96e31+fn6AgH9+fHt6enx9fn5/f4CBgoKAfn1+fn5/f39/f357d3h6fH19foCBg4SGhIODg4OFhIOCgYB/fnx7enl4eHh3d3d1dXd3eHp7fH1+fn9+fX19fXt6en1/gX97eXp5eXl7fn9/fn18e3t9fX5/gIGCg4OBf31+fn5+f39/f358eHd6e3x9fn+BgoOEhIODg4OEg4KBgH9+fXt6eXh3dnZ2dnZ0dnd4eHp7fH1+fn59fXt7fX18e3t8gIB9eHZ1dXV1d3t+fn59fHx8fX5/gIGBg4OCgH1+f39/f4B/f358end5e3x9foCBgoOEhIODg4ODgoGAf359fHt5eHd2dXR0dHR0dHV2d3h5e3x8fX5/gYKDhIN/fXt6enh2dHNycnNzdHZ4ent8fHx8fHx9fn5+f35+fX19fn9/fn59fXx7end4ent8fX5/gYKCg4ODf39/fn59fHt6eXh3dXR0dHNzcnNzdHV3eHp8foCBg4SGhoeHh4eGg4B7eHZ0cnFxcnJ0dnh6fH5/gICBgICAgIGBgYGBgoKBgYKCgYB+fHt5eHZ2eHp8fn+BgYKCgoKCf39/f39+fXx7eXl3dXV3d3Z2dnZ2dnd5fH+Cg4ODg4SFhYWFhYWFg4B/fHl3dXRzc3NydHZ4e32AgoSGhoSDhISFhoaGhYWGhoaGhoWDgX99e3l4eHl8fn+AgYKCgoGBf39/f35+fHt6eXl4dXR3eXp6enp5eXp8f4CCg4ODg4SFhYWFhYWFg4B/f358enh3dnRycnR2eXt+gIOFhoWEhYWGhoaGhYWFhYaGhoWEhYWDgX9+fXt8fX5/gIKCgoCAf39/fn59fHt6eXh4dnN1eHp7e3t7e3x+gYGBgoODg4SFhYWFhYWFg4B+fn9/fnx5d3VzcXJ1d3l8f4GEhoWFhYaGhoaGhYSEhYWFhYWEhYeHh4WDgoB9fH1+gIGBgYCAf39/fn59fHt6eXl4d3Rzdnl7fHx9fn+Bg4KBgoODhISFhYWFhYWFg4B+fX5/f317eXd0cXFzdXh7fYCChYaFhoaHh4aGhoWEhIWFhYWEhIaHh4eHh4SAfHx+f4CBgYCAf3+Af359fHt6eXl4d3VydHd7fH1/gIKEhYOAgoODhISFhYWFhYWFg4F/fXx9fn58enh1cnBydHZ5fH6Ag4aGhoeHh4aGhoWEhISFhYWFhISFhoaHh4aBe3t9fn+AgX9/fn5/f359fHt6eXl4d3ZzcnZ4enx/goSGhYOBgYODhISFhYWFhYWFg4F/fXx8fH19e3l2dHFwcnV3enx/gYaGhoeHh4eHhoWEg4SFhYWFhIOEhYaGhoaCfHt9fn+AgX9/fX1+f359fHt7enl5eHd0cnR3eXt+goSEhISCgIOEhIWFhoaGhoaGhIKAfnx7fHx9fXt4dXJwcnR2eXt+gYSHh4eIh4eHh4aFhISFhYWFhIOEhYWFhYaDfHx9foCBgn5+fX1+gH9+fXx7enp5eXh1cnJ1eHp9gIGBgoOCgYOEhYWGhoaGhoaGhYKAfn17e3x8fX16d3RxcXN2eHp9gIOHiIiIiIiIh4eGhYSFhYaGhYODhIWFhYWEfXx9f4CCgX19fX1+gIB/fn18e3t6enl3dHJ0d3p9gIB/gICBgYGFhoaHh4eHh4eHhoOBf358e3x8fX19endzcXN1eHp9gIKGiYmJiYmJiIiHhoWFhoaHhoWEhIWFhYWEf31+gIGDgX19fn5+gICAf359fHx7e3p4dnN0d3p9f359fn5/gICFhoeIiIiIiIiIhoSCgH99e3t8fH19fHl0cXJ1eHp9f4KFiYqKioqKiYmIh4aFhoeHh4aEhISEhISEgH1/gIKDf3x8f39/gIGAgH59fX18e3t5d3Rzdnl8fXx7fHx9fX5+h4iIiYmJiYmJh4WDgX9+fHt7fHx9fXt2cnJ1eHp9f4KEiYuLi4uKioqJiIeGh4eHh4eFhISEhIODgX1/gYOCf3x8f39/f4GBgH9+fX19fHt6eHZ0dnl7e3p5eXp6e3t8fYiJiYmJiYmJiIaEgoB+fXx7e3x8fHt4dHJ1eHp8f4GDhouLi4uLi4qKiYiHh4eIiIeGhISDg4OCgX2AgoOAfnt7f39/f4GBgH9+fn19fHx7eXd0dXh6eXh3dnd3eHl5eoWJiYmKiomJiIaEgoB/fnx7e3t8fHt5dXJ1eHp8foCChIqLi4uLi4uKiomIh4iIiIiGhYODg4KBgX1/goJ/fHl5fX1/f4CBgH9+fn19fHx7eXd1dHd4d3V0dHR0dXZ3eICHiYmKiomJiIaEgoF/fnx7enp7enp5dnJ1d3p7fX+BgYSEiIuLi4uKiomIh4eIiIeGhYOCgYGAgICAgICAgICAgYGEhYeIh4aFhYSEg4OCgX98e3x9fHp5eHh5enp7fIOLjpCRkZGQj42LiYiHhYSCgYGBgH9+bm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ugYGEhYeIh4aFhYSEg4OCgX98e3x9fHp5eHh5enp7fIOLjpCRkZGQj42LiYiHhYSCgYGBgH9+bm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ugICAgYKDg4OCgoGBgICAf4CAgIB+fXx8fHt3eHl6e3t8fHx7e3p6eXl4d3Z1dHR0dHR1dXV2d3d4eXl4d3V2eHp7fX+Bg///////////////////////////////////gICAgYKDg4OCgoGBgICAf4CAgIB+fXx8fHt3eHl6e3t8fHx7e3p6eXl4d3Z1dHR0dHR1dXV2d3d4eXl4d3V2eHp7fX+Bg///////////////////////////////////f39/gICBgoODgoKBgYCAgH9/f3+AgYGAf317eHd4ent9fXx8e3t7enp5eHd2dnZ2dnd3d3h4eHl6enp5d3Z2eHp8foCC////////////////////////////////////f3+Af3+AgYKDg4OCgoGBgX9+f3+AgoOEgoB9e3h4eXt8fX19fXx8fHt7enl4eHh5eXl5enp6e3t8fHx7eXZ4eXt9f4GD////////////////////////////////////gICAgH9/gIGBgoODgoKBgYB/fn9/gIKDg4F/fXp3eHl7fH19fH19fX18e3t6e3t7e3t8fHx8fX5+f359enh6e3x9gIKEpP//////////////////////////////////gYGBgIB/f3+AgYKCg4KCgoF/fn1+f4CBgYKAfnx5d3h5e3x8fHx9fX19fX19fX19fX5+fn5/f4CAgH9+e3l8fH1+gIOh3///////////////////////////////////gYGAgIB/f35/f4CBgoODg4KAf359fn5/f4CBgH58eXd4ent8fHx9fX19fX5/f39/f3+AgIGBgYKCgYB/fXt9foCBg4Ss4v//////////////////////////////////gICAgICAf39+fn+AgIGCg4KBgH9+fXx9fX5/gIB+e3h3eXp7e3x8fX19fX5/gICBgYGCgoODhISDgoGAfnx9gIKEharh////////////////////////////////////e3uBgYGBgIB/fn5+gIGCg4SDgoGAfnx7fHx9fn+AfXp3d3d5ent8fH1+fn9/gIGCg4ODgoB+fXx6d3Z1dXV2gIOFh7bl////////////////////////////////////eHiCgoKCgoKBgYB/gIGCg4SFhYWDgX9+fHx9fn9/gH98eXd1dHJwb25tbGtqamlpaWlpamtsbW1ub3BxcnJycnJzdHZ4////////////////////////////////////d3eBgoKCgoKCgoGAf4CBgoODhISEgoF/fXt7e3x9fn5+e3h2dHJxb25tbGtqaWlpaWlpaWprbG1ub3BxcnJycnJzdHV3////////////////////////////////////dnZ/gYGCgoKCgoKBgYCAgIGBgYGCgoF/fnx7enp6eXl5eXl3dHNxcG9tbGtqaWlpaWhoaWlqa21ub3BwcXJxcnJzdHV2////////////////////////////////////ZGR6fn19fn5/gH99fH19fXyAg4SFhIKCgYB+fn9+fXx7enl4bWxrampqampqampqbGtramprbG1tbm9xc3V4e3x9fv//////////////////////////////////////gYGAgICAgICAgYGCg4SEhYWEhISEhIOCgX9+fXx8fHx7enl4d3Z1dHNzcnJxb25tbG1vcHJ0dnd3dnZ2d3h3eHp+hv//////////////////////////////////////gYGBgYCAf39/gICBgoODhIWGh4eGhYOCgX9+fHt7e3t7e3t6eXl4d3Z1dXNwbm5tbGxucHJ0dnh5eXl5eHh4d3l8hf//////////////////////////////////////gICCgoGBgIB/f4CAgYKCg4SFhoeHhoSDgoB/fXt6enp6ent7e3x7enl3dXNxb21tbGttb3F0dXd5e3t6eXh4eHh7gv//////////////////////////////////////f3+DgoKBgYB/fn9/gIGBgoKDhIaHhoWEg4GAfn17eXl5eXl6enp7fHt5dnRycG1sbGtsbnFzdXZ4ent7enl5eHh6goj/////////////////////////////////////f3+Dg4OCgoGAf35+f4CAgYGCg4SFh4aFhIKBf358enl4eHh4eXp6ent6eHVzcW9sa2tsbnBydHZ4eXt8fHt6enl5gYP/////////////////////////////////////gICBg4SEg4KBgH9/fn5/gICBgYOEhYaFhIOCgH99e3p4d3d3eHh5eXp6eXd1c3Bua2tsbW9xc3V3eXp8fX18e3p6gIP/////////////////////////////////////fn6CgoSEhIOCgYGAf35+f39/gIGCg4SFhYSDgYB+fXt6eHd2d3d3eHh4eXl4dXNwbmtsbW9xcnR2eHp8fX5+fXx7fYOH////////////////////////////////////fHyDg4ODhISDgoKBgH9+fn5/f4CAgYGCg4SDgoB/fnx7eXh3dnZ2d3d3eHh5eHVzcG1sbW9xcnR2eHp8fX5/f35+fX6H////////////////////////////////////fHyEhIODg4SEg4OCgYB/f359fn5/f3+AgYKDgYB+fnx8e3p4d3Z1dnZ2d3d3eHd1cnBtbW9xc3V2eHp7fX5/gICAfn+B3v//////////////////////////////////e3uEhIODg4OEhIODgoGBgH9+fn19fX1+f4CAf359fXx8e3t5eHd2dXV1dnZ2d3d2dHFvbnByc3V2eHp7fH1+gIGAgIGD4v//////////////////////////////////e3uEhYSEhISEhISDg4KCgYB/fn59fXx9fX19fX19fXx8e3t6eXh3dnV2dnZ2dnZ2dXNycHFzdHZ3eXp7fH1+f4GBgYOE5f//////////////////////////////////cnJ2en+BgYKCgYB/fn59fHx8e3l4d3V1dHV2d3l6e3t6eXh3dXRzcnJxcG9ubm1ucHFxcHBwcHBwcnh2dHV1dnZ3d3h4fYKDg///////////////////////////////gYGCgoOEhISFhYSDgoGAf35+fn19fX19fn59fn59fX18e3t6enp5eXl5eXl5eHd1cnJ1d3h5eXp7e3x8fX19f4GChIWIi///////////////////////////////////fn6CgoKDg4ODg4OEhYSDgoGAf39/f39/fnx7fHx8fH19fXx8e3t7e3t7e3t6enl3dXFzdXh6e3x9fn5+fXx7fYGEhYeL7///////////////////////////////////e3uCgoKCgYGBgYGBgoODhIOCgYGAgH9+fHt6enl5eXp7fH1+fX18fHx8fHx8e3p5d3Nxc3Z4e31/gH99fXx7e36CiIqP////////////////////////////////////eXmDhISDgoKBgICAgYGCgoOEhIODgYB+fXt6enl5eXl5ent8fn9/f39/f35+fXx7enZxcnV3enx/gIB/fn59fHyAiY6S////////////////////////////////////eHiBhYWEg4KCgYB/f4CAgYGCgoOCgYB+fXt6eXh4d3d4eHl6e3x+f4GBgYB/fn18e3hzcXN2eHt9foCAf39+fXx9hI7/////////////////////////////////////fHyChoaFhISDgoGAf39/gICBgYGCgYB/fXx7enl4eHd3d3h4eXt8fX+AgoGAf359e3l2cnN1d3p8fX+AgIB/fn59gYr+////////////////////////////////////d3eDhoiHhoWEg4KBgH9/f39/f4CAgYF/fXx8e3p5eXh3d3Z3eHl6e31+gIGBgH59fHl3dHR1d3l6fH5/gIGAgH9/f4b7////////////////////////////////////enqCh4eIh4aFhIOCgoGAf35+fn5/f39/fX18fHt6enl4eHd2dnd4ent8fX+AgH9+e3p3dXZ3eHl6e3x+f4GCgYGAgIOJ////////////////////////////////////fHyCh4aHh4eGhYSDgoGBgH9+fX19fX5+fXx8fHx7enp5eHh3dnZ2d3l6e3x+f39+fHp3dnd4eXp7fH19f4CCgoKBgYGH/P//////////////////////////////////fn6FhoaFhoaHhoWEg4KBgYB/fn18fHx8fHx8e3t7e3p6eXh4d3Z2dXZ3eXp7e3t6enl3eHh5ent8fX5+f4CBgoOCgoGE////////////////////////////////////f3+FhYWEhIWFhoaFhIOCgYCAf359fHt6e3t7enp6ent6eXl4d3d2dXV1dXZ4eHd2dnVzeHp6e3x9fn9/f4CBgoODg4KC////////////////////////////////////gIB/gYOEhISEhYWFhYSDgoGAf39+fXx7e3t7enp6enp6enp5eHd3dnV1dHR1dHNycnFvbWpwfX5+f4CAgIGCg4SEhIP/////////////////////////////////////bm5vcG9ua2lnZWFdWYiHhoaFhYSDgoFpf39/f35+fn5+fn5+fX18e3p5eXh3dnV0c3Jxb2xoZWZoaWlpaWlnZXd8h4iHh///////////////////////////////////aWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpa4CAgYCAf39/f39+fn19fHx7e3p4d3V0c3Jxb2xoZGRhXWRrcnmAh46VnKOqsbi/xs3t7u7t7Orl3tvY19fY2NjY2dfTz8/PaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpa4CAgYCAf39/f39+fn19fHx7e3p4d3V0c3Jxb2xoZGRhXWRrcnmAh46VnKOqsbi/xs3t7u7t7Orl3tvY19fY2NjY2dfTz8/P'),c=>c.charCodeAt(0));
+  const arkhamCenterU=1080, arkhamCenterV=534, arkhamSlices=320;
+  const arkhamBeds=[
+    [0,12],[.112,11.88],[.158,11.52],[.205,10.42],[.242,8.86],
+    [.33,8.48],[.395,8.37],[.441,7.66],[.482,5.48],
+    [.565,4.96],[.642,4.63],[.704,3.67],[.740,1.71],
+    [.813,.94],[.881,.47],[.938,-.42],[1,-1.27]
+  ];
+  function shoreDistance(dx,dz){
+    let outer=Infinity;
+    for(let i=0;i<arkham.length;i++){
+      const a=arkham[i],b=arkham[(i+1)%arkham.length];
+      const ex=b[0]-a[0],ez=b[1]-a[1],ox=a[0]-arkhamCenterU,oz=a[1]-arkhamCenterV;
+      const det=dx*ez-dz*ex;
+      if(Math.abs(det)<1e-9)continue;
+      const ray=(ox*ez-oz*ex)/det,t=(ox*dz-oz*dx)/det;
+      if(ray>=0&&t>=-1e-8&&t<=1+1e-8)outer=Math.min(outer,ray);
     }
-    return height;
+    return outer;
+  }
+  function sampleCliffFace(model,section,along,height){
+    const x=(section+.17+along*.66)*95/3,y=(.09+.82*arkhamClamp(height))*39;
+    const a=Math.floor(x),b=Math.floor(y),f=x-a,g=y-b,k=model*3840+b*96+a;
+    const blend=(arkhamFaceDepth[k]*(1-f)+arkhamFaceDepth[k+1]*f)*(1-g)+
+      (arkhamFaceDepth[k+96]*(1-f)+arkhamFaceDepth[k+97]*f)*g;
+    return (blend-128)/127;
+  }
+  function cliffProfile(angle,bed,y){
+    const sector=((angle/(Math.PI*2)+1)%1)*16;
+    // Seams in the upper, middle and tidal beds are offset in plan.
+    const phase=sector+(bed%5)*.195+Math.floor(bed/5)*.43+.18*Math.sin(angle*3+bed*.43);
+    const j=Math.floor(phase),t=phase-j,w=arkhamEase(t);
+    const read=(i,s)=>{
+      const slot=((i%16)+16)%16;
+      const model=(slot*5+Math.floor(bed/4)*3+Math.floor(slot/3))%6;
+      const section=(Math.floor(slot/2)+bed+slot%2)%3;
+      return sampleCliffFace(model,section,slot%2===0?s:1-s,y);
+    };
+    return read(j,t)*(1-w)+read(j+1,t)*w;
+  }
+  const arkhamRings=Array.from({length:arkhamSlices},(_,i)=>{
+    const angle=i*Math.PI*2/arkhamSlices,dx=Math.cos(angle),dz=Math.sin(angle);
+    const outer=shoreDistance(dx,dz),inner=Math.min(outer-12,Math.min(
+      (dx<0?66.2:71.8)/Math.max(Math.abs(dx),1e-6),44.3/Math.max(Math.abs(dz),1e-6)));
+    const width=outer-inner;
+    const pointyCove=Math.cos(angle*3+.9);
+    const longFault=.090*Math.sin(5*angle-.5)+.039*Math.cos(13*angle+1.2);
+    const triangular=x=>4*Math.abs(x-Math.floor(x+.5))-1;
+    const jointPhase=angle/(Math.PI*2)*39+.34*Math.sin(angle*6+.9);
+    const seam=jointPhase-Math.floor(jointPhase);
+    const cleft=Math.pow(Math.max(0,1-Math.min(seam,1-seam)/.26),2);
+    const shoreRibs=triangular(jointPhase)*1.25+triangular(jointPhase*.512+.34)*1.31;
+    const stratified=arkhamBeds.map(([q,y],j)=>{
+      const crest=Math.sin(Math.PI*q);
+      const rockFace=cliffProfile(angle,j,(y+1.3)/13.3);
+      const split=triangular(jointPhase+j*.173+.15*Math.cos(angle*7-j*.19));
+      const terrace=longFault+.062*Math.cos(angle*8+j*.92)+.043*split;
+      const jetty=Math.exp(-((q-.77)**2)/.019)*shoreRibs;
+      const radius=inner+width*(q+crest*terrace)+
+        crest*(rockFace*4.20+split*1.20-(1.55+.68*Math.cos(j*.65))*cleft+jetty);
+      const slope=y+crest*(1.36*pointyCove+1.01*Math.sin(angle*4-j*.29)+
+        (.69*split-.79*cleft)+.73*rockFace);
+      return [radius,slope,rockFace];
+    });
+    // Maintain the succession of rock beds where the summit meets a headland.
+    for(let j=1;j<stratified.length-1;j++){
+      const [radius]=stratified[j],previous=stratified[j-1][0];
+      const outerMargin=(stratified.length-1-j)*.41;
+      stratified[j][0]=Math.max(previous+.41,Math.min(outer-outerMargin,radius));
+    }
+    return {dx,dz,inner,outer,beds:stratified};
+  });
+  function arkhamRoadCut(u,v,y){
+    if(u>=1013)return y;
+    const ramp=arkhamRamp(u),lateral=v-arkhamLane(u),dist=Math.abs(lateral);
+    // Leave two exposed shoulders along the bend as part of the same beds.
+    // Their staggered crests rise beyond the walk and its stone parapet.
+    const north=lateral<0,offset=dist-(north?17.1:20.5);
+    const along=(u-(north?981:993))/(north?15.5:13);
+    const ridge=Math.exp(-(along*along+offset*offset/52));
+    const fissure=.84+.16*Math.sin(u*.82+lateral*.17);
+    const shoulder=ridge*fissure*(north?4.7:3.6)*
+      arkhamEase((dist-8.8)/4.1)*(1-arkhamEase((u-1002)/11));
+    return ramp+(y-ramp)*arkhamEase((dist-8.8)/18.5)+shoulder;
+  }
+  function arkhamHeight(u,v){
+    const x=u-arkhamCenterU,z=v-arkhamCenterV,r=Math.hypot(x,z);
+    const phase=((Math.atan2(z,x)/(Math.PI*2)+1)%1)*arkhamSlices;
+    const i=Math.floor(phase),a=arkhamRings[i],b=arkhamRings[(i+1)%arkhamSlices],f=phase-i;
+    if(r<=a.inner+(b.inner-a.inner)*f)return arkhamRoadCut(u,v,arkhamY);
+    const sample=(k,j)=>a.beds[k][j]+(b.beds[k][j]-a.beds[k][j])*f;
+    for(let k=1;k<arkhamBeds.length;k++){
+      const outer=sample(k,0);
+      if(r<=outer){
+        const inner=sample(k-1,0),y=sample(k-1,1);
+        return arkhamRoadCut(u,v,y+(sample(k,1)-y)*arkhamClamp((r-inner)/(outer-inner)));
+      }
+    }
+    return arkhamRoadCut(u,v,-1.27);
   }
   function arkhamGrade(u,v){return Math.hypot(arkhamHeight(u+.5,v)-arkhamHeight(u-.5,v),arkhamHeight(u,v+.5)-arkhamHeight(u,v-.5));}
   const islands = [main,manor,arkham];
@@ -671,80 +750,109 @@ function createGotham(B, scene, origin) {
     highRises.push(b);
   }
   function buildArkhamMountain(g){
-    const p=[],ix=[],uv=[],co=[],n=[],map=new Map();
     const rockMaterial=materials.rock.clone('Arkham exposed slate beds');
-    rockMaterial.backFaceCulling=false;rockMaterial.diffuseColor.set(.52,.54,.57);
+    rockMaterial.backFaceCulling=false;rockMaterial.diffuseColor.set(.60,.63,.70);
     rockMaterial.specularColor.set(.018,.021,.029);
-    const stone=new B.DynamicTexture('Fractured slate and mineral grain',{width:128,height:128},scene,true);
-    const ctx=stone.getContext(),pixels=ctx.createImageData(128,128);
-    for(let y=0;y<128;y++)for(let x=0;x<128;x++){
-      const k=(y*128+x)*4,n=(Math.imul(x+73,92837111)^Math.imul(y+139,689287499))>>>0;
-      const grain=((n^(n>>>17))&31)-16;
-      const band=Math.sin(y*Math.PI/8+x*Math.PI/32+Math.sin(x*Math.PI/32)*.40);
-      const grainTone=195+grain+13*band-44*Math.pow(Math.max(0,band),14);
-      pixels.data[k]=grainTone*.95;pixels.data[k+1]=grainTone*.98;pixels.data[k+2]=grainTone;pixels.data[k+3]=255;
-    }
-    ctx.putImageData(pixels,0,0);stone.update(false);rockMaterial.diffuseTexture=stone;
-    function clip(poly,axis,limit,sign){
-      const out=[];
-      for(let i=0;i<poly.length;i++){
-        const a=poly[i],b=poly[(i+1)%poly.length],da=(a[axis]-limit)*sign,db=(b[axis]-limit)*sign;
-        if(da>=0)out.push(a);
-        if((da>=0)!==(db>=0)){const t=da/(da-db);out.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]);}
+    const size=192,cell=32;
+    const rockMaps=(label)=>new B.DynamicTexture(label,{width:size,height:size},scene,true);
+    const stone=rockMaps('Arkham jointed slate color'),normal=rockMaps('Arkham jointed slate relief');
+    const ctx=stone.getContext(),pixels=ctx.createImageData(size,size),height=new Float32Array(size*size);
+    const hash=(x,y)=>{
+      x=((x%6)+6)%6;y=((y%6)+6)%6;
+      const a=Math.imul(x+123,374761393)^Math.imul(y+431,668265263);
+      return ((Math.imul(a^(a>>>13),1274126177)>>>8)&65535)/65535;
+    };
+    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+      const u=x+y*.33,v=y*.78+x*.12,bx=Math.floor(u/cell),by=Math.floor(v/cell);
+      let a=Infinity,b=Infinity,tonal=.60;
+      for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){
+        const p=bx+i,q=by+j,n=hash(p,q),m=hash(q+2,p+5);
+        const r=Math.hypot(u-(p+.22+.56*n)*cell,(v-(q+.22+.56*m)*cell)*1.84);
+        if(r<a){b=a;a=r;tonal=n;}else if(r<b)b=r;
       }
-      return out;
+      const seed=(Math.imul(x+73,92837111)^Math.imul(y+139,689287499))>>>0;
+      const grain=(((seed^(seed>>>17))&31)-15.5),crack=Math.max(0,1-(b-a)/2.9);
+      const k=y*size+x,tone=186+21*tonal+14*Math.cos(y*.132+x*.048)+grain*.64-50*crack;
+      pixels.data.set([tone*.95,tone*.98,tone,255],k*4);
+      height[k]=tonal*.17+grain*.005-.49*crack;
     }
-    function vertex(u,v){
-      const key=u.toFixed(4)+':'+v.toFixed(4);
-      if(map.has(key))return map.get(key);
-      const i=p.length/3,[x,z]=toWorld(u,v),y=arkhamHeight(u,v);
-      p.push(x,y-.055,z);uv.push((u*.72+v*.29)/14,(y+.18*u-.24*v)/6);map.set(key,i);
-      const dx=arkhamHeight(u+.12,v)-arkhamHeight(u-.12,v),dz=arkhamHeight(u,v+.12)-arkhamHeight(u,v-.12),m=Math.hypot(dx,.24,dz);
-      n.push(dx/m,.24/m,-dz/m);
-      const stratum=y*.64+u*.041-v*.032+.10*Math.sin(u*.16+v*.07);
-      const seam=.32*Math.pow(Math.max(0,Math.cos(stratum*Math.PI*2)),10);
-      const strata=.93-seam+.078*Math.sin(u*.21+v*.19)+.055*Math.cos(v*1.42-u*.7);
-      const wet=.72+.28*arkhamEase((y+.2)/4);
-      co.push(strata*wet*.94,strata*wet*.963,strata*wet,1);
-      return i;
+    ctx.putImageData(pixels,0,0);stone.update(false);stone.anisotropicFilteringLevel=4;
+    const normalCtx=normal.getContext(),normalImg=normalCtx.createImageData(size,size);
+    const at=(x,y)=>height[((y+size)%size)*size+(x+size)%size];
+    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+      const dx=at(x-1,y)-at(x+1,y),dy=at(x,y+1)-at(x,y-1),t=Math.hypot(dx,dy,1);
+      normalImg.data.set([128+dx/t*125,128+dy/t*125,128+125/t,255],(y*size+x)*4);
     }
-    const spacing=.88;
-    for(let u=945;u<1180;u+=spacing)for(let v=434;v<630;v+=spacing){
-      let poly=clip(arkham,0,u,1);if(poly.length<3)continue;
-      poly=clip(poly,0,u+spacing,-1);poly=clip(poly,1,v,1);poly=clip(poly,1,v+spacing,-1);
-      for(let i=1;i<poly.length-1;i++){
-        const a=poly[0],b=poly[i],c=poly[i+1],signed=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
-        if(Math.abs(signed)<1e-8)continue;
-        ix.push(vertex(...a),...(signed>0?[vertex(...c),vertex(...b)]:[vertex(...b),vertex(...c)]));
+    normalCtx.putImageData(normalImg,0,0);normal.update(false);normal.level=.38;
+    rockMaterial.diffuseTexture=stone;rockMaterial.bumpTexture=normal;
+    // One connected, closed shoreline with separate normals at the visible
+    // ledges. Rendering and collision use the same surveyed cross-sections.
+    const layerGroups=[[0,2],[2,4],[4,6],[6,8],[8,10],[10,12],[12,14],[14,16],[16,17]];
+    const layerTones=[.88,.76,1.02,.82,.952,.72,.90,.83,.58];
+    function bedPoint(r,k){
+      if(k<arkhamBeds.length)return r.beds[k];
+      return [r.outer+1.8,-4.5,0];
+    }
+    function addLayer(first,last,index){
+      const positions=[],indices=[],uvs=[],colors=[],normals=[],substeps=3;
+      const rows=(last-first)*substeps+1;
+      for(let i=0;i<=arkhamSlices;i++){
+        const r=arkhamRings[i%arkhamSlices],a=i*Math.PI*2/arkhamSlices;
+        for(let n=0;n<rows;n++){
+          const bed=first+n/substeps,j=Math.floor(bed),t=bed-j,A=bedPoint(r,j),B=bedPoint(r,Math.min(j+1,17));
+          const radius=A[0]+(B[0]-A[0])*t,u=arkhamCenterU+r.dx*radius,v=arkhamCenterV+r.dz*radius;
+          const relief=A[2]+(B[2]-A[2])*t;
+          const rawY=A[1]+(B[1]-A[1])*t;
+          const roadDistance=Math.abs(v-arkhamLane(u));
+          const roadBed=u<1013?.38*(1-arkhamEase((roadDistance-9.0)/3.2)):0;
+          const y=arkhamRoadCut(u,v,rawY)-.044-roadBed,[x,z]=toWorld(u,v);
+          positions.push(x,y,z);uvs.push(i*.315,(rawY+bed*1.64+.34*Math.sin(a*4))/4.55);
+          const local=.925+.073*Math.cos(a*17+bed*.28)+.10*relief;
+          const wet=.625+.375*arkhamEase((rawY+1.7)/3.9);
+          const edge=1-.11*Math.sin(Math.PI*Math.min(1,n/Math.max(1,rows*.22)+.5))**2;
+          const angularJoint=1-.26*Math.max(0,1-Math.abs(Math.sin(i*.17+bed*.83))/.15)**2;
+          const tone=layerTones[index]*local*wet*edge*angularJoint;
+          colors.push(tone*.95,tone*.983,tone,1);
+          if(i&&n){
+            const c=positions.length/3-1,a0=c-rows-1,b=c-1,d=c-rows;
+            if((i+n)%2)indices.push(a0,b,d,b,c,d);
+            else indices.push(a0,b,c,a0,c,d);
+          }
+        }
       }
-    }
-    const terrain=new B.Mesh('Arkham ridgeline, cut slopes and solid summit',scene),data=new B.VertexData();
-    Object.assign(data,{positions:p,indices:ix,normals:n,uvs:uv,colors:co});data.applyToMesh(terrain);
-    terrain.parent=g.root;terrain.material=rockMaterial;terrain.isPickable=false;
-    // A joined, layered bedrock skirt carries the slopes into the water with no sand apron.
-    const coast=[];
-    for(let i=0;i<arkham.length;i++){
-      const a=arkham[i],b=arkham[(i+1)%arkham.length],count=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/1.8);
-      for(let j=0;j<count;j++)coast.push([a[0]+(b[0]-a[0])*j/count,a[1]+(b[1]-a[1])*j/count]);
-    }
-    const sp=[],si=[],su=[],sc=[],rings=6;
-    for(let i=0;i<coast.length;i++){
-      const [u,v]=coast[i],a=coast[(i+coast.length-1)%coast.length],b=coast[(i+1)%coast.length];
-      const w=Math.hypot(b[0]-a[0],b[1]-a[1])||1,nx=(b[1]-a[1])/w,nz=(a[0]-b[0])/w;
-      const top=arkhamHeight(u,v)-.055;
-      for(let j=0;j<rings;j++){
-        const t=j/(rings-1),out=t*(j%2?.64:1.65)+Math.sin(Math.PI*t)*(Math.sin(i*.28)*.47+Math.cos(i*.82)*.17);
-        const [x,z]=toWorld(u+nx*out,v+nz*out),y=top+(-3.84-top)*t;
-        sp.push(x,y,z);su.push(i/4,y/4);
-        const color=.68+.12*Math.cos(j*2.1+i*.075)-t*.24;
-        sc.push(color*.91,color*.96,color,1);
+      B.VertexData.ComputeNormals(positions,indices,normals);
+      if(normals[1]<0){
+        for(let i=0;i<indices.length;i+=3)[indices[i+1],indices[i+2]]=[indices[i+2],indices[i+1]];
+        B.VertexData.ComputeNormals(positions,indices,normals);
       }
+      // Smooth the connection across the wrapped UV seam.
+      for(let j=0;j<rows;j++){
+        const a=j*3,b=(arkhamSlices*rows+j)*3;
+        const x=normals[a]+normals[b],y=normals[a+1]+normals[b+1],z=normals[a+2]+normals[b+2];
+        const h=Math.hypot(x,y,z)||1;
+        for(const k of [a,b]){normals[k]=x/h;normals[k+1]=y/h;normals[k+2]=z/h;}
+      }
+      const m=new B.Mesh('Arkham connected bedrock layer '+(index+1),scene),data=new B.VertexData();
+      Object.assign(data,{positions,indices,uvs,colors,normals});data.applyToMesh(m);
+      if(index===1||index===3||index===5||index===7){
+        m.convertToFlatShadedMesh();
+        const flat=m.getVerticesData(B.VertexBuffer.NormalKind);
+        for(let j=0;j<indices.length;j++){
+          const src=indices[j]*3,n=j*3;
+          const mix=.36+.32*arkhamEase((.67-Math.abs(flat[n+1]))/.55);
+          const x=flat[n]*mix+normals[src]*(1-mix),y=flat[n+1]*mix+normals[src+1]*(1-mix),
+            z=flat[n+2]*mix+normals[src+2]*(1-mix),l=Math.hypot(x,y,z)||1;
+          flat[n]=x/l;flat[n+1]=y/l;flat[n+2]=z/l;
+        }
+        m.setVerticesData(B.VertexBuffer.NormalKind,flat);
+      }
+      m.parent=g.root;m.material=rockMaterial;m.isPickable=false;
     }
-    for(let i=0;i<coast.length;i++)for(let j=0;j<rings-1;j++){
-      const a=i*rings+j,b=((i+1)%coast.length)*rings+j;si.push(a,b,a+1,a+1,b,b+1);
-    }
-    const cliff=organicMesh('Arkham wet-banded shoreline rock',sp,si,'rock',g.root);
-    cliff.setVerticesData(B.VertexBuffer.UVKind,su);cliff.setVerticesData(B.VertexBuffer.ColorKind,sc);cliff.material=rockMaterial;
+    layerGroups.forEach(([first,last],i)=>addLayer(first,last,i));
+    // Fan across the level rock shelf under the existing institution and security wall.
+    const cap=arkhamRings.map(r=>[arkhamCenterU+r.dx*r.inner,arkhamCenterV+r.dz*r.inner]);
+    const summit=surface(g,'Arkham mountaintop natural plateau',cap,arkhamY-.044,'shale');
+    summit.material=rockMaterial;
     function strip(name,left,right,key,lift,end=1038){
       const p=[],ix=[],uv=[];
       for(let u=955;u<=end;u++){
@@ -778,120 +886,6 @@ function createGotham(B, scene, origin) {
   const landGroup=group('Gotham islands, boulevards and causeways');
   const arkhamTerrainGroup=group('Completely rebuilt Arkham island terrain and roadway');
   buildArkhamMountain(arkhamTerrainGroup);finish(arkhamTerrainGroup);
-  // Rebuild the exposed mountain with the six original sculpted cliff meshes.
-  // The continuous surveyed terrain remains the collision substrate; road and summit stay clear.
-  // Derive a continuous height field from the actual six sculpt surfaces, rather
-  // than placing meshes on top of an unrelated mountain.
-  async function sculptArkhamMountain(){
-    const response=await fetch('assets/cliff-library.cliffpack');
-    if(!response.ok)throw Error('Cliff archive HTTP '+response.status);
-    const pack=await response.arrayBuffer(),dv=new DataView(pack),ids=[27,28,29,30,31,33];
-    if(pack.byteLength!==4325484||new TextDecoder().decode(new Uint8Array(pack,0,8))!=='CLIFFS01'||dv.getUint32(8,true)!==6)throw Error('Invalid cliff archive');
-    const profiles=[];let offset=12;
-    const N=48;
-    for(let i=0;i<6;i++){
-      const id=dv.getUint32(offset,true),size=dv.getUint32(offset+4,true);offset+=8;
-      if(!ids.includes(id)||offset+size>pack.byteLength)throw Error('Invalid cliff entry');
-      const url=URL.createObjectURL(new Blob([pack.slice(offset,offset+size)],{type:'model/gltf-binary'}));offset+=size;
-      let container;
-      try{
-        container=await B.SceneLoader.LoadAssetContainerAsync('',url,scene,undefined,'.glb');
-        const triangles=[],lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
-        for(const mesh of container.meshes){
-          const verts=mesh.getVerticesData(B.VertexBuffer.PositionKind),ix=mesh.getIndices();
-          if(!verts||!ix||!mesh.getTotalVertices())continue;
-          const matrix=mesh.computeWorldMatrix(true),p=[];
-          for(let k=0;k<verts.length;k+=3){
-            const v=B.Vector3.TransformCoordinates(new B.Vector3(verts[k],verts[k+1],verts[k+2]),matrix);
-            p.push([v.x,v.y,v.z]);for(let j=0;j<3;j++){lo[j]=Math.min(lo[j],p[p.length-1][j]);hi[j]=Math.max(hi[j],p[p.length-1][j]);}
-          }
-          for(let k=0;k<ix.length;k+=3)triangles.push([p[ix[k]],p[ix[k+1]],p[ix[k+2]]]);
-        }
-        const span=hi.map((v,j)=>v-lo[j]);
-        if(!triangles.length||span.some(v=>!Number.isFinite(v)||v<1e-6))throw Error('Invalid sculpt '+id);
-        // Rasterize the true triangle surfaces from above, retaining actual ridges,
-        // ledges and fissures, not just bounding boxes or random vertices.
-        const field=new Float32Array(N*N);field.fill(-1);
-        for(const tri of triangles){
-          const [a,b,c]=tri.map(p=>[(p[0]-lo[0])/span[0]*(N-1),(p[1]-lo[1])/span[1],(p[2]-lo[2])/span[2]*(N-1)]);
-          const d=(b[2]-c[2])*(a[0]-c[0])+(c[0]-b[0])*(a[2]-c[2]);if(Math.abs(d)<1e-7)continue;
-          for(let z=Math.max(0,Math.ceil(Math.min(a[2],b[2],c[2])));z<=Math.min(N-1,Math.floor(Math.max(a[2],b[2],c[2])));z++)
-          for(let x=Math.max(0,Math.ceil(Math.min(a[0],b[0],c[0])));x<=Math.min(N-1,Math.floor(Math.max(a[0],b[0],c[0])));x++){
-            const w=((b[2]-c[2])*(x-c[0])+(c[0]-b[0])*(z-c[2]))/d,t=((c[2]-a[2])*(x-c[0])+(a[0]-c[0])*(z-c[2]))/d;
-            if(w>=-1e-5&&t>=-1e-5&&w+t<=1.00001)field[z*N+x]=Math.max(field[z*N+x],w*a[1]+t*b[1]+(1-w-t)*c[1]);
-          }
-        }
-        const valid=Array.from(field).filter(v=>v>=0);if(valid.length<N)throw Error('Insufficient sculpt surface '+id);
-        // Extend uncovered corners with nearest actual surface samples.
-        for(let pass=0;pass<N;pass++){const next=field.slice();let missing=0;
-          for(let z=0;z<N;z++)for(let x=0;x<N;x++){const k=z*N+x;if(field[k]>=0)continue;let sum=0,n=0;
-            for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){const a=x+dx,b=z+dz;if(a>=0&&a<N&&b>=0&&b<N&&field[b*N+a]>=0){sum+=field[b*N+a];n++;}}
-            if(n)next[k]=sum/n;else missing++;
-          }field.set(next);if(!missing)break;
-        }
-        // Separate each original into three independently sampled longitudinal
-        // sections. Choose the long horizontal axis of the original, so the
-        // strips follow its natural extent rather than assuming a fixed orientation.
-        const alongX=span[0]>=span[2];
-        const sections=[];
-        for(let section=0;section<3;section++){
-          const patch=new Float32Array(N*N);
-          let mean=0;
-          for(let z=0;z<N;z++)for(let x=0;x<N;x++){
-            const a=(section+x/(N-1))/3*(N-1),b=z;
-            const k=Math.floor(a),l=Math.min(N-1,k+1),t=a-k;
-            const v=alongX?field[b*N+k]*(1-t)+field[b*N+l]*t:field[k*N+b]*(1-t)+field[l*N+b]*t;
-            patch[z*N+x]=v;mean+=v;
-          }
-          mean/=N*N;
-          sections.push({patch,mean});
-        }
-        profiles.push(sections);
-      }finally{container?.dispose();URL.revokeObjectURL(url);}
-    }
-    function sample(field,x,z){
-      x=arkhamClamp(x)*(N-1);z=arkhamClamp(z)*(N-1);
-      const a=Math.floor(x),b=Math.floor(z),c=Math.min(N-1,a+1),d=Math.min(N-1,b+1),f=x-a,g=z-b;
-      return (field[b*N+a]*(1-f)+field[b*N+c]*f)*(1-g)+(field[d*N+a]*(1-f)+field[d*N+c]*f)*g;
-    }
-    // Blend adjacent source sculpts across the entire perimeter. Three continuous
-    // rock beds use different stretch ratios and staggered source seams.
-    arkhamSculptField=(u,v)=>{
-      const dx=(u-1063)/119,dz=(v-533)/98,a=Math.atan2(dz,dx),rad=Math.hypot(dx,dz);
-      const phase=(a+Math.PI)/(2*Math.PI)*24;
-      let relief=0;
-      function sectionAt(k,bed){
-        k=((k%24)+24)%24;
-        const model=(k*5+bed*2+Math.floor(k/6))%6;
-        const section=(Math.floor(k/2)+bed+k%2)%3;
-        return profiles[model][section];
-      }
-      for(let bed=0;bed<3;bed++){
-        // Each band has a different angular offset, radial position and
-        // section order; no vertical stack of identical source seams.
-        const q=phase+bed*.71+.13*Math.sin(a*4+bed),k=Math.floor(q),t=q-k;
-        const center=.57+bed*.155+.035*Math.sin(a*5+bed*2)+.018*Math.cos(a*9-bed);
-        const r=arkhamClamp((rad-center)/(.24+bed*.018)+.5);
-        const p=sectionAt(k,bed),prev=sectionAt(k-1,bed),next=sectionAt(k+1,bed);
-        const x=k%2===0?t:1-t;
-        let value=sample(p.patch,x,r)-p.mean;
-        // Blend only the short join, preserving each section's actual
-        // rock ledges rather than crossfading away the entire shape.
-        if(t<.16){const blend=.5+.5*arkhamEase(t/.16),edge=(k-1)%2===0?1:0;value=value*blend+(sample(prev.patch,edge,r)-prev.mean)*(1-blend);}
-        else if(t>.84){const blend=.5*arkhamEase((t-.84)/.16),edge=(k+1)%2===0?0:1;value=value*(1-blend)+(sample(next.patch,edge,r)-next.mean)*blend;}
-        const envelope=Math.exp(-(((rad-center)/.13)**2));
-        relief+=value*envelope*(5.5+bed*.65);
-      }
-      return relief;
-    };
-    // Replace the visible mesh and its continuous coastline together.
-    // Collision and terrain queries now use the exact same sculpt-derived heights.
-    const old=arkhamTerrainGroup.root.getChildren().slice();
-    buildArkhamMountain(arkhamTerrainGroup);finish(arkhamTerrainGroup);
-    for(const node of old)node.dispose(false,false);
-    console.info('Arkham: continuous mountain rebuilt from all six sculpt surfaces');
-  }
-  sculptArkhamMountain().catch(error=>{arkhamSculptField=null;console.warn('Arkham sculpt rebuild failed; original terrain retained',error);});
   for(const [j,p] of islands.entries()){
     if(p===manor||p===arkham)continue;
     surface(landGroup,'Gotham grass '+j,p,-.02,'sod');
