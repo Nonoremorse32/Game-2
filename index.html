@@ -187,7 +187,7 @@ const reticle=document.createElement('div');reticle.textContent='+';reticle.styl
 function firstLook(){return new B.Vector3(-Math.cos(cam.alpha)*Math.sin(cam.beta),-Math.cos(cam.beta),-Math.sin(cam.alpha)*Math.sin(cam.beta)).normalize()}
 function playerVisibility(){if(firstPerson){for(const m of player.getChildMeshes())if(!hiddenPlayerMeshes.has(m)){hiddenPlayerMeshes.set(m,m.visibility);m.visibility=0}}else{for(const [m,v] of hiddenPlayerMeshes)if(!m.isDisposed())m.visibility=v;hiddenPlayerMeshes.clear()}}
 function updateGameCamera(){playerVisibility();if(firstPerson){const head=visuals[0].character?.joint('Head');const eye=player.position.add(new B.Vector3(0,1.60,0));if(head){const hp=jointPoint(head);eye.y=B.Scalar.Clamp(hp.y+.10,player.position.y+.60,player.position.y+1.75)}const look=firstLook();cam.target.copyFrom(eye.add(look.scale(.09)));cam.radius=.09}else{const distanceToGate=onIslandOne?islandOne.origin-59.5-player.position.x:0;const forecourt=onIslandOne?B.Scalar.Clamp(distanceToGate/11,0,1):0;const garage=onIslandOne&&islandOne.inGarage(player.position.x-islandOne.origin,player.position.z);const lookHeight=garage?1.0:1+2.3*forecourt;if(onIslandOne)cam.fov=.65+.33*forecourt;cam.target.copyFrom(B.Vector3.Lerp(cam.target,player.position.add(new B.Vector3(0,lookHeight,0)),.12))}}
-function setCameraMode(on){if(on===firstPerson)return;firstPerson=on;if(on){thirdCamera={alpha:cam.alpha,beta:cam.beta,radius:cam.radius};cam.alpha=-Math.PI/2-player.rotation.y;cam.beta=Math.PI/2;cam.lowerRadiusLimit=.09;cam.upperRadiusLimit=.09;cam.radius=.09;cam.fov=.8;cam.minZ=.015;cam.lowerBetaLimit=.28;cam.upperBetaLimit=2.85}else{cam.fov=.60;cam.lowerRadiusLimit=onIslandOne?.82:4;cam.upperRadiusLimit=12;cam.radius=thirdCamera.radius;cam.alpha=thirdCamera.alpha;cam.beta=thirdCamera.beta;cam.lowerBetaLimit=.35;cam.upperBetaLimit=1.54;cam.minZ=.1}cam.inertialAlphaOffset=cam.inertialBetaOffset=cam.inertialRadiusOffset=0;reticle.style.display=on?'block':'none';document.getElementById('camera-toggle').textContent='Camera: '+(on?'First person':'Third person');try{localStorage.setItem('game2-camera',on?'first':'third')}catch{}updateGameCamera()}
+function setCameraMode(on){if(on===firstPerson)return;firstPerson=on;if(on){thirdCamera={alpha:cam.alpha,beta:cam.beta,radius:cam.radius};cam.alpha=-Math.PI/2-player.rotation.y;cam.beta=Math.PI/2;cam.lowerRadiusLimit=.09;cam.upperRadiusLimit=.09;cam.radius=.09;cam.fov=.8;cam.minZ=onIslandOne?.05:.015;cam.lowerBetaLimit=.28;cam.upperBetaLimit=2.85}else{cam.fov=.60;cam.lowerRadiusLimit=onIslandOne?.82:4;cam.upperRadiusLimit=12;cam.radius=thirdCamera.radius;cam.alpha=thirdCamera.alpha;cam.beta=thirdCamera.beta;cam.lowerBetaLimit=.35;cam.upperBetaLimit=1.54;cam.minZ=onIslandOne?.30:.10}cam.inertialAlphaOffset=cam.inertialBetaOffset=cam.inertialRadiusOffset=0;reticle.style.display=on?'block':'none';document.getElementById('camera-toggle').textContent='Camera: '+(on?'First person':'Third person');try{localStorage.setItem('game2-camera',on?'first':'third')}catch{}updateGameCamera()}
 function setPaused(on){paused=on;pauseOverlay.hidden=!on;pauseOverlay.style.display=on?'flex':'none';joy.x=joy.y=0;knob.style.transform='';running=false;keys={};if(on){cam.detachControl();window.batmobileCameraPause?.(true);waterSound?.suspend().catch(()=>{})}else{if(!drivingIslandCar)cam.attachControl(canvas,true);window.batmobileCameraPause?.(false);waterSound?.resume().catch(()=>{})}}
 menuButton.onclick=()=>setPaused(!paused);document.getElementById('resume-game').onclick=()=>setPaused(false);document.getElementById('camera-toggle').onclick=()=>{setCameraMode(!firstPerson);s.render(true,true)};document.getElementById('refresh-game').onclick=()=>{const url=new URL(location.href);url.searchParams.delete('build');url.searchParams.set('refresh',Date.now().toString());location.replace(url.href)};
 addEventListener('keydown',e=>{if(e.code==='Escape'&&!e.repeat){e.preventDefault();setPaused(!paused)}});
@@ -1197,6 +1197,7 @@ function changeIsland(side={axis:'z',sign:1},startInCity=false){
   sun.direction.set(-.6,-1,.5);
   sun.intensity=onIslandOne?1.0:1.1;
   cam.maxZ=onIslandOne?760:100;
+  cam.minZ=firstPerson?(onIslandOne?.05:.015):(onIslandOne?.30:.10);
   jumpTime=0;
   dancing=false;
   dragging=false;
@@ -2023,12 +2024,20 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    buildCar(bytes);
  }
  const selected=new URLSearchParams(location.search).get('island');
- if(selected===null||selected==='city'||selected==='1'){
+ if(selected===null||selected==='city'||selected==='1'||selected==='manor'){
    changeIsland(undefined,true);
-   const {x,z}=islandOne.cityArrival;
+   // Default testing spawn in the manor summit courtyard. Keep explicit city links at the normal arrival.
+   const manorSpawn=selected===null||selected==='manor';
+   const spawn=manorSpawn?{x:-591,z:-535.4,yaw:-Math.PI/2}:islandOne.cityArrival;
+   const {x,z}=spawn;
+   if(manorSpawn){
+     player.position.set(islandOne.origin+x,islandOne.floorHeight(x,z),z);player.rotation.y=spawn.yaw;
+     cam.alpha=-Math.PI/2-player.rotation.y;cam.target.copyFrom(player.position.add(new B.Vector3(0,firstPerson?1:3.15,0)));
+     islandLocation.textContent='Wayne Manor';
+   }
    carOnIsland=true;
-   // Park by the starting sidewalk with the nose pointing into Gotham.
-   vehicle.position.set(islandOne.origin+x+2.85,islandOne.floorHeight(x+2.85,z+.20),z+.20);
+   const carX=manorSpawn? -586:x+2.85,carZ=manorSpawn?-529.4:z+.20;
+   vehicle.position.set(islandOne.origin+carX,islandOne.floorHeight(carX,carZ),carZ);
    vehicle.rotation.y=Math.PI/2;
  }
  else{

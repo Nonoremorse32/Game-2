@@ -3954,31 +3954,55 @@ function createGotham(B, scene, origin) {
       if(facadeInside(u+d[0]*.66+t[0]*offset,v+d[1]*.66+t[1]*offset,height,owner))return false;
     }return true;
   }
+  // One non-overlapping front surface per window. Frame, gold glazing, and mullions
+  // are a single mipmapped artwork, not black polygons fighting the glass depth buffer.
+  function windowContour(){const p=[[-1,0],[1,0],[1,.52]];for(let j=1;j<=20;j++){const t=j/20,x=1-2*t;p.push([x,.52+.48*(1-Math.pow(Math.abs(x),1.5))]);}return p;}
+  const manorContour=windowContour();
+  function manorWindowMaterial(key,grand=false){
+    const tex=new B.DynamicTexture(key+' unified window face',{width:256,height:512},scene,true),c=tex.getContext();
+    const trace=(sx,sy,base)=>{c.beginPath();for(let j=0;j<manorContour.length;j++){const [x,y]=manorContour[j],a=128+x*124*sx,b=508-(y*500*sy+base);j?c.lineTo(a,b):c.moveTo(a,b);}c.closePath();};
+    c.fillStyle='#92818b';c.fillRect(0,0,256,512);
+    trace(.98,.99,0);c.fillStyle='#c2a8a0';c.fill();
+    trace(.88,.95,11);c.fillStyle='#685861';c.fill();
+    trace(.80,.91,20);c.fillStyle='#53424a';c.fill();
+    c.save();trace(.73,.88,26);c.clip();
+    const amber=c.createLinearGradient(0,0,256,512);amber.addColorStop(0,'#b6783e');amber.addColorStop(.43,'#ffce7b');amber.addColorStop(1,'#e7a44e');
+    c.fillStyle=amber;c.fillRect(0,0,256,512);
+    c.fillStyle='rgba(255,240,186,.30)';c.fillRect(71,0,32,512);
+    c.fillStyle='#55413a';
+    for(const x of grand?[64,128,192]:[128])c.fillRect(x-(grand?2:3),0,grand?4:6,512);
+    for(const y of grand?[190,310,414]:[244,368])c.fillRect(0,y-3,256,6);
+    if(grand){
+      // Inlaid bat crest: deliberately part of the same face, never a hovering black mesh.
+      const shape=[[-1,.11],[-.82,.45],[-.48,.52],[-.36,.28],[-.16,.22],[-.14,.65],[-.06,.50],[.06,.50],[.14,.65],[.16,.22],[.36,.28],[.48,.52],[.82,.45],[1,.11],[.62,.13],[.44,-.12],[.29,.04],[.12,-.12],[0,-.45],[-.12,-.12],[-.29,.04],[-.44,-.12],[-.62,.13]];
+      c.beginPath();shape.forEach(([x,y],j)=>{const a=128+x*83,b=175-y*65;j?c.lineTo(a,b):c.moveTo(a,b);});c.closePath();c.fillStyle='#27252e';c.fill();
+    }
+    c.restore();tex.update();tex.wrapU=B.Texture.CLAMP_ADDRESSMODE;tex.wrapV=B.Texture.CLAMP_ADDRESSMODE;tex.anisotropicFilteringLevel=4;
+    const m=new B.StandardMaterial(key,scene);m.diffuseTexture=tex;m.emissiveTexture=tex;m.emissiveColor.set(.48,.42,.34);m.specularColor.set(.07,.07,.07);m.backFaceCulling=false;materials[key]=m;
+  }
+  manorWindowMaterial('estateUnifiedWindow');manorWindowMaterial('estateUnifiedGrandWindow',true);
+  function unifiedWindow(u,v,y,w,h,face,grand=false){
+    const d=face==='south'?[0,1]:face==='north'?[0,-1]:face==='east'?[1,0]:[-1,0],t=[d[1],-d[0]],front=grand?.86:.88,back=grand?.02:.05;
+    const point=(a,b,z)=>[u+t[0]*a+d[0]*z,y+b,v+t[1]*a+d[1]*z],p=manorContour.map(([a,b])=>point(a*w/2,b*h,front));
+    const verts=[],uv=[],normals=[],ix=[],normal=[-d[0],0,d[1]];
+    // Convex arch face: every triangle shares a single plane and disjoint interior.
+    for(let j=0;j<p.length;j++){const q=p[j],[x,z]=toWorld(q[0],q[2]);verts.push(x,q[1],z);normals.push(...normal);uv.push(.5+manorContour[j][0]*124/256,(4+manorContour[j][1]*500)/512);}
+    for(let j=1;j<p.length-1;j++)ix.push(0,j,j+1);
+    const mesh=new B.Mesh('one-piece Gothic window glazing and tracery',scene),data=new B.VertexData();Object.assign(data,{positions:verts,normals,indices:ix,uvs:uv});data.applyToMesh(mesh);
+    add(estateGroup,mesh,-86,0,657.4,grand?'estateUnifiedGrandWindow':'estateUnifiedWindow');
+    // Solid stone reveal sides only: no second front polygon hidden behind the glass.
+    const sides=[],si=[];
+    for(const z of [back,front])for(const [a,b] of manorContour)sides.push(point(a*w/2,b*h,z));
+    for(let j=0;j<p.length;j++){const k=(j+1)%p.length,n=p.length;si.push(j,k,n+j,k,n+k,n+j);}
+    estateMesh('solid sculpted window reveal sides',sides,si,'estateTrim',true);
+  }
   function estateWindow(u,v,y,w,h,face,owner=null){
-    const d=face==='south'?[0,1]:face==='north'?[0,-1]:face==='east'?[1,0]:[-1,0],t=[d[1],-d[0]];
+    const d=face==='south'?[0,1]:face==='north'?[0,-1]:face==='east'?[1,0]:[-1,0];
     if(owner&&!exteriorWindow(u,v,y,w,h,face,owner)){windowAudit.rejected++;return;}
     windowAudit.accepted++;
-    // All visible layers have separated, non-coplanar front surfaces.
-    // A deep sill/backplate physically joins the frame to the exterior masonry.
-    const at=depth=>[u+d[0]*depth,v+d[1]*depth];
-    const arch=(name,depth,base,width,height,key,thick)=>{
-      const [a,b]=at(depth);estateArch(name,a,b,base,width,height,face,key,thick);
-    };
-    arch('solid window stone mounting relief',.32,y-.24,w+.74,h+.56,'estateTrim',.24);
-    arch('inset dark gothic window frame',.585,y-.015,w+.16,h+.15,'estateDark',.095);
-    arch('warm gold window glazing',.705,y+.08,w-.24,h-.19,'estateGlass',.025);
-    const [a,b]=at(.78);
-    eb('window raised central mullion',a,y+h*.48,b,d[1]?.10:.09,h*.85,d[1]?.09:.10,'estateDark');
-    for(const fy of [.31,.57]){
-      eBeam('window transverse bronze mullion',[a-t[0]*w*.40,y+h*fy,b-t[1]*w*.40],[a+t[0]*w*.40,y+h*fy,b+t[1]*w*.40],.085,.095,'estateDark');
-    }
-    const [su,sv]=at(.36);
-    eb('projecting window carved sill',su,y-.20,sv,d[1]?w+.78:.82,.24,d[1]?.82:w+.78,'estateTrim');
-    // Slender stone edge returns cover the join between lower wall and projecting relief.
-    for(const side of [-1,1]){
-      const x=u+t[0]*side*(w/2+.24)+d[0]*.25,z=v+t[1]*side*(w/2+.24)+d[1]*.25;
-      eb('window stone jamb return',x,y+h*.25,z,d[1]?.18:.60,h*.54,d[1]?.60:.18,'estateTrim');
-    }
+    unifiedWindow(u,v,y-.19,w+.70,h+.48,face);
+    // Sill is physically below the face, not intersecting the glass or trim.
+    eb('projecting carved stone window sill',u+d[0]*.40,y-.36,v+d[1]*.40,d[1]?w+.83:.99,.24,d[1]?.99:w+.83,'estateTrim');
   }
   function hipRoof(name,u,v,y,w,d,h){const p=[],ix=[],rings=[[y,w/2,d/2],[y+h*.16,w*.47,d*.47],[y+h*.86,w*.29,.55],[y+h,w*.27,.24]];for(const [a,b,c] of rings)p.push([u-b,a,v-c],[u+b,a,v-c],[u+b,a,v+c],[u-b,a,v+c]);for(let k=0;k<3;k++)for(let j=0;j<4;j++){const a=k*4+j,b=k*4+(j+1)%4;ix.push(a,b,a+4,b,b+4,a+4);}ix.push(12,13,14,12,14,15);estateMesh(name,p,ix,'estateRoof',true);eb('gold roof cornice',u,y+.04,v,w+.24,.24,d+.24,'estateGold');eBeam('gold roof ridge',[u-w*.27,y+h+.16,v],[u+w*.27,y+h+.16,v],.21,.21,'estateGold');for(const side of [-1,1])ec('gilded roof finial',u+side*w*.27,y+h+.76,v,.46,1.5,'estateGold',.05);}
   function estateWall(name,u,v,w,d,height=8.1,bottom=0,key='estateStone',block=true){
@@ -4028,10 +4052,8 @@ function createGotham(B, scene, origin) {
   estateMesh('central Gothic gable solid sculpture',gp,[0,1,2,3,5,4,0,3,4,0,4,1,0,2,5,0,5,3,1,4,5,1,5,2],'estateRoof',true);
   for(const side of [-1,1])eBeam('gilded central gable rake',[514+side*10,EY+22.8,102.27],[514,EY+34,102.27],.35,.35,'estateGold');
   ec('central gilded spire',514,EY+35.05,102.0,.76,2.1,'estateGold',.045);
-  estateArch('central grand stone tracery',514,102.12,EY+8,12.2,14.5,'south','estateTrim',.44);estateArch('central grand golden glass',514,102.61,EY+8.45,10.6,13.4,'south','estateGlass',.08);
-  for(const x of [-3.4,0,3.4])eb('central tall mullion',514+x,EY+14,102.81,.20,10.7,.16,'estateDark');eb('central transom',514,EY+13,102.81,10.3,.2,.16,'estateDark');
+  unifiedWindow(514,102.12,EY+8,12.2,14.5,'south',true);
   function estateBat(u,v,y,w,key){const shape=[[-1,.11],[-.82,.45],[-.48,.52],[-.36,.28],[-.16,.22],[-.14,.65],[-.06,.50],[.06,.50],[.14,.65],[.16,.22],[.36,.28],[.48,.52],[.82,.45],[1,.11],[.62,.13],[.44,-.12],[.29,.04],[.12,-.12],[0,-.45],[-.12,-.12],[-.29,.04],[-.44,-.12],[-.62,.13]],p=[[u,y,v],...shape.map(([a,b])=>[u+a*w*.5,y+b*w*.5,v])],ix=[];for(let j=1;j<p.length;j++)ix.push(0,j,j===p.length-1?1:j+1);estateMesh('sculpted bat crest',p,ix,key);}
-  estateBat(514,102.97,EY+18.2,7.6,'estateDark');
   // Real open arch, rather than a filled decorative polygon in front of the door.
   for(const side of [-1,1]){
     eb('carved door jamb',514+side*3.12,EY+2.53,102.34,.53,5.06,.75,'estateTrim');
@@ -4108,14 +4130,6 @@ function createGotham(B, scene, origin) {
   // 1. Central cathedral-like front: layered pointed stone moldings, gold tracery,
   // and carved narrow pinnacles. The center glass and crest stay unobstructed.
   for(const side of [-1,1]){
-    for(const off of [0,.30]){
-      const r=6.20+off,base=EY+8.05-off,h=14.8+off*2;
-      for(let j=0;j<12;j++){
-        const t=j/12,q=(j+1)/12,at=f=>[514+side*r*(1-f),base+h*.52+h*.48*(1-Math.pow(1-f,1.5)),102.96+off*.23];
-        eBeam('layered Gothic central window arch molding',at(t),at(q),.20+off*.15,.20,off?'estateGold':'estateTrim');
-      }
-      eb('central carved vertical arch jamb',514+side*r,base+h*.26,102.92+off*.23,.23,h*.52,.27,off?'estateGold':'estateTrim');
-    }
     const u=514+side*8.4;
     eb('tall carved entrance tower buttress',u,EY+15.9,102.3,.95,15.4,1.1,'estateTrim');
     ec('Gothic buttress pointed finial',u,EY+24.1,102.3,1.05,2.5,'estateGold',.04);
@@ -4169,6 +4183,59 @@ function createGotham(B, scene, origin) {
     eb('monumental carved terrace corner pier',u,EY+.78,v,1.65,1.56,1.65,'estateStone');
     eb('projecting corner pier cap',u,EY+1.61,v,2.0,.21,2.0,'estateTrim');
     estateLantern(u,EY+1.72,v,.85);estateFixtures.push({u:u-.94,v:v-.94,w:1.88,d:1.88});
+  }
+  // 1. Ornate carved stone quoins on exposed outer mansion corners.
+  for(const [u,v,du,dv] of [[462.5,54.5,-1,-1],[462.5,97.5,-1,1],[565.5,54.5,1,-1],[565.5,97.5,1,1],[485,50.5,-1,-1],[543,50.5,1,-1]]){
+    for(let n=0;n<15;n++){
+      const y=EY+.65+n*1.16,wide=n%2===0?1.14:.72;
+      eb('alternating carved corner quoin',u+du*.18,y,v+dv*.18,wide,.84,.67,'estateTrim');
+      eb('return face corner quoin',u+du*.20,y,v+dv*.17,.67,.84,wide,'estateTrim');
+    }
+  }
+  // 2. Four projecting upper-storey balconies with real stone supports and railings.
+  for(const [u,v,side] of [[469,97.5,1],[559,97.5,1],[469,54.5,-1],[559,54.5,-1]]){
+    const y=EY+6.68,z=v+side*1.45;
+    eb('sculpted balcony stone platform',u,y,z,5.25,.40,2.72,'estateTrim');
+    eb('balcony layered cornice',u,y-.28,z,5.0,.20,2.47,'estateStone');
+    for(const dx of [-1.65,1.65])eBeam('carved balcony corbel',[u+dx,y-.30,v+side*2.05],[u+dx,y-1.36,v+side*.30],.47,.54,'estateTrim');
+    for(let j=0;j<8;j++)ec('balcony turned stone baluster',u-2.36+j*.67,y+.72,v+side*2.68,.22,.99,'estateTrim',.17);
+    eBeam('balcony brass top railing',[u-2.55,y+1.23,v+side*2.68],[u+2.55,y+1.23,v+side*2.68],.20,.22,'estateGold');
+    for(const dx of [-2.45,2.45]){for(let j=0;j<3;j++)ec('balcony return baluster',u+dx,y+.72,v+side*(.65+j*.73),.21,.99,'estateTrim',.17);eBeam('balcony side top rail',[u+dx,y+1.23,v+side*.44],[u+dx,y+1.23,v+side*2.68],.20,.22,'estateGold');}
+  }
+  // 3. Chimney stacks receive twin clay pots, stepped caps and recessed bands.
+  for(const [u,w,v,h,rh] of [[514,58,75,19.2,13.6],[475,25,76,18.6,10],[553,25,76,18.6,10]])for(const side of [-1,1]){
+    const x=u+side*w*.31,z=v-3,y=EY+h+rh*.6+3.72;
+    eb('chimney upper carved crown',x,y+.10,z,2.16,.22,2.46,'estateStone');
+    for(const dx of [-.52,.52]){
+      ec('tall terracotta chimney pot',x+dx,y+.56,z,.73,.86,'terracotta',.61);
+      ec('chimney pot thick rim',x+dx,y+1.03,z,.84,.15,'terracotta');
+      ec('dark recessed chimney flue',x+dx,y+1.111,z,.52,.023,'estateDark');
+    }
+  }
+  // 4. Formal courtyard planted beds with sculpted shrubs, flower groupings and benches.
+  for(const u of [489,539])for(const v of [115,130]){
+    const y=EY,rx=3.1,rz=1.65;
+    const out=Array.from({length:32},(_,j)=>{const a=j*Math.PI/16;return [u+rx*Math.cos(a),y+.58,v+rz*Math.sin(a)];});
+    const inn=out.map(([a,b,c])=>[u+(a-u)*.87,b,v+(c-v)*.78]);
+    estateRing('formal carved oval planter coping',inn,out,'estateTrim');
+    estateRing('solid raised stone planter wall',out.map(([a,b,c])=>[a,y+.02,c]),out,'estateStone');
+    surface(estateGroup,'formal planter soil',inn.map(([a,b,c])=>[a,c]),y+.51,'loam');
+    for(let j=0;j<5;j++){const x=u+(j-2)*.96;shrub(estateGroup,x,v,.68,y+.52);for(const side of [-1,1]){const flower=add(estateGroup,B.MeshBuilder.CreateSphere('small manor garden blossom',{diameter:.20,segments:5},scene),x,y+.78,v+side*.82,j%2?'flowerRose':'flowerCream');flower.scaling.y=.60;}}
+    estateFixtures.push({u:u-rx,v:v-rz,w:rx*2,d:rz*2});
+    const bv=v+(v<122?-3:3);
+    eb('courtyard carved stone bench seat',u,y+.59,bv,3.1,.22,.83,'estateTrim');
+    for(const dx of [-1.13,1.13])eb('courtyard bench carved foot',u+dx,y+.27,bv,.34,.53,.66,'estateStone');
+    estateFixtures.push({u:u-1.55,v:bv-.42,w:3.1,d:.84});
+  }
+  // 5. Decorative estate lanterns and gold crest medallions on the entrance wings.
+  for(const side of [-1,1]){
+    const u=514+side*10.2,z=102.72;
+    eb('wall lantern carved mounting plaque',u,EY+4.60,z,.74,1.50,.30,'estateTrim');
+    eBeam('wall lantern projecting brass bracket',[u,EY+4.12,z],[u,EY+4.72,z+.83],.14,.14,'estateGold');
+    eb('warm glass hanging entrance lantern',u,EY+4.08,z+.83,.53,.82,.53,'estateGlass');
+    for(const dx of [-1,1])for(const dz of [-1,1])eb('wall lantern bronze frame',u+dx*.29,EY+4.08,z+.83+dz*.29,.07,.90,.07,'estateGold');
+    ec('wall lantern pointed cap',u,EY+4.63,z+.83,.84,.31,'estateGold',.13);
+    ec('wall lantern drop finial',u,EY+3.57,z+.83,.22,.34,'estateGold',.06);
   }
   console.info('Wayne Manor exterior window audit',windowAudit);
   // Front landing and short, walkable decorative threshold; no tall stair blocker.
