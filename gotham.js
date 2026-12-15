@@ -2857,7 +2857,6 @@ function createGotham(B, scene, origin) {
     beam(robinson,'hand-seamed copper roof rib',[u,4.17,v],[stage.u,6.50,stage.v],.081,.081,'oxidized');
   }
   cylinder(robinson,'suspended bandstand lamp',stage.u,3.85,stage.v,.54,.30,'amber',.36);
-  sign(robinson,'ROBINSON BANDSTAND',stage.u,3.88,stage.v-3.79,4.25,.39,'north','#ffe2b1');
 
   const grove=[[330.25,550.95,1.22],[337.15,555.9,1.28],[343.9,547.6,.98],[350.7,554.8,1.11],
     [330.4,564.4,1.0],[333.2,575.1,1.13],[339.4,577.8,1.20],[347.1,578.0,.97],
@@ -3237,8 +3236,6 @@ function createGotham(B, scene, origin) {
       beam(g,'arched garden entrance pergola',[x,y,entrance],[z,y2,entrance],.19,.21,'timber');
       organicLeaf(g,'overhead climbing vine canopy',x,y+.05,entrance,.49,.26,i*2.4,i%2?'gardenLeaf':'gardenYoung',.22);
     }
-    for(const side of [-1,1])beam(g,'garden sign suspension bracket',[u+side*.80,3.08,entrance-.12],[u+side*.80,3.10+Math.cos(.80/span*Math.PI)*.65,entrance],.055,.055,'metal');
-    sign(g,'COMMUNITY GARDEN',u,2.91,entrance-.16,Math.min(2.65,span-.25),.40,'north','#d9edb9');
     // Water barrel and tools are tucked into the planting footprint, not the walkway.
     const bx=u+offset,bz=v+bd/2-.40;
     cylinder(g,'rainwater collection barrel',bx,.87,bz,.43,.75,'oxidized',.45);
@@ -3494,7 +3491,6 @@ function createGotham(B, scene, origin) {
       }
       box(g,'alley skip body',u-1.48,.54,v+1.65,1.57,1.04,1.11,'oxidized');
       box(g,'alley skip hinged cap',u-1.48,1.086,v+1.65,1.65,.16,1.18,'metal');
-      sign(g,'LOADING COURT',u+w*.37,1.94,v+d*.31,2.43,.40,'south','#cde3c9','post');
     }else{
       cylinder(g,'checker-table granite foot',u-.84,.36,v,.28,.72,'stone');
       box(g,'checker-table stone slab',u-.84,.776,v,1.23,.14,1.23,'stone');
@@ -4854,21 +4850,54 @@ function createGotham(B, scene, origin) {
   }
   // 4. Concealed courtyard lift entrance and matching underground landing.
   // A controlled lift transition uses the matching endpoints; the shaft is hidden.
-  const liftLandingU=565,liftLandingV=108,liftGates=[];
-  function elevatorEntrance(g,y){
-    const u=liftLandingU,v=liftLandingV;
-    box(g,'concealed lift carved base',u,y+.06,v,5.1,.12,5.1,'estateTrim');
-    for(const side of [-1,1])box(g,'lift portal pillar',u+side*2.35,y+1.7,v,.45,3.4,4.9,'hqSteel');
-    box(g,'lift portal header',u,y+3.55,v,5.1,.38,4.9,'hqPanel');
-    box(g,'lift rear panel',u,y+1.7,v+2.32,4.4,3.4,.26,'hqPanel');
+  // Wall-integrated lift portals. The lower door faces increasing U (away from tunnel).
+  // Upper doorway is inside the grand hall, in the rear wall beside the fireplace.
+  const lowerLift={u:552.15,v:108,y:caveFloor,axis:'u',face:1,arrivalU:554.05,arrivalV:108};
+  const upperLift={u:530,v:52.0,y:estateY,axis:'v',face:1,arrivalU:530,arrivalV:54.05};
+  const liftGates=[];
+  function elevatorEntrance(g,q,manor=false){
+    const {u,v,y,axis,face}=q;
+    const point=(a,b)=>axis==='u'?[u+face*b,v+a]:[u+a,v+face*b];
+    const part=(name,a,b,height,w,h,d,key,batch=true)=>{
+      const [x,z]=point(a,b);return box(g,name,x,y+height,z,axis==='u'?d:w,h,axis==='u'?w:d,key,batch);
+    };
+    // Total depth 1.5m instead of the old freestanding 5.1m enclosure.
+    const casing=manor?'estateDoor':'hqPanel',trim=manor?'estateGold':'hqTrim',dark=manor?'estateDark':'hqBlack';
+    part('wall-mounted elevator back housing',0,-.48,1.76,3.90,3.52,.30,casing);
+    part('flush elevator sill',0,.02,.055,3.95,.11,1.54,trim);
     for(const side of [-1,1]){
-      const gate=box(g,'sliding lift door leaf',u+side*1.06,y+1.55,v-2.32,2.05,3.0,.16,'hqSteel',false);
-      liftGates.push({gate,side,y,baseX:gate.position.x});
-      box(g,'lift amber status strip',u+side*2.1,y+2.90,v-2.46,.13,.32,.08,'hqAmber');
+      part('slender beveled elevator side casing',side*1.72,.02,1.78,.44,3.56,1.36,casing);
+      part('elevator sculpted narrow upright trim',side*1.51,.72,1.77,.13,3.48,.12,trim);
+      part('inset vertical elevator light',side*1.71,.735,2.12,.08,1.95,.10,manor?'estateGlass':'hqBlue');
     }
-    box(g,'lift call button plaque',u+2.23,y+1.2,v-2.54,.31,.43,.10,'hqGold');
+    part('deep elevator overhead housing',0,.03,3.39,3.92,.48,1.4,casing);
+    part('metal elevator crown molding',0,.72,3.56,3.95,.14,.18,trim);
+    part('recessed illuminated floor indicator',0,.80,3.36,.68,.20,.10,manor?'estateGlass':'hqBlue');
+    part('dark inner door recess',0,.09,1.62,2.93,3.10,.12,dark);
+    for(const side of [-1,1]){
+      // Each moving leaf is a small transform with attached trim and inset panels.
+      const gate=node('sliding elevator leaf assembly',g.root),[cu,cv]=point(side*.70,.40),[wx,wz]=toWorld(cu,cv);
+      gate.position.set(wx,y,wz);
+      function leaf(name,x,h,w,height,d,key,offset=0){
+        const m=B.MeshBuilder.CreateBox(name,{width:axis==='u'?d:w,height,depth:axis==='u'?w:d},scene);
+        m.parent=gate;m.position.set(axis==='u'?-face*offset:-x,h,axis==='u'?x:face*offset);
+        m.material=materials[key];m.isPickable=false;return m;
+      }
+      leaf('solid sliding elevator door leaf',0,1.60,1.37,3.10,.18,manor?'timber':'hqSteel');
+      leaf('sculpted door inset graphite panel',0,1.65,1.13,2.69,.085,manor?'estateDoor':'hqPanel',.125);
+      for(const x of [-.48,.48])leaf('raised slender metallic door molding',x,1.65,.065,2.60,.10,trim,.17);
+      leaf('door lower kickplate',0,.33,1.12,.27,.095,trim,.18);
+      liftGates.push({gate,side,q,baseX:wx,baseZ:wz});
+    }
+    part('elevator call control plate',2.04,.70,1.21,.28,.48,.12,dark);
+    part('illuminated elevator call button',2.04,.79,1.24,.13,.13,.065,manor?'estateGlass':'hqBlue');
+    const [cx,cz]=point(0,0),w=axis==='u'?1.48:3.92,d=axis==='u'?3.92:1.48;
+    const bounds={u:cx-w/2,v:cz-d/2,w,d};
+    if(manor)estateFixtures.push(bounds);else hqFixtures.push({...bounds,bottom:0,top:3.65});
   }
-  elevatorEntrance(exteriorDetail,estateY);elevatorEntrance(annex,caveFloor);
+  const mansionLiftGroup=group('Manor grand hall concealed lift',interiorGroup.root);
+  elevatorEntrance(mansionLiftGroup,upperLift,true);finish(mansionLiftGroup);
+  elevatorEntrance(annex,lowerLift,false);
   // 5. Natural underground lake, bridges and cascading water at the back of HQ.
   // Annex floor is deliberately omitted beneath the lake footprint.
   const ap=[],ai=[],nx=52,nz=100;
@@ -4999,7 +5028,6 @@ function createGotham(B, scene, origin) {
       box(annex,'rear passage recessed cyan accent',551.0,2.4,z+side*2.43,.075,3.2,.11,'hqBlue');
     }
     box(annex,'rear passage lintel',551.4,5.0,z,.73,.45,5.15,'hqSteel');
-    rearSign(label,550.97,5.48,z,4.6,.74,'x');
   }
   // Promenade and lake rail: clear walkway around the carved water, with matching gold trim.
   for(const z of [99.0,117.4]){
@@ -5007,7 +5035,6 @@ function createGotham(B, scene, origin) {
     for(let u=553;u<576;u+=3.0)box(annex,'recessed corridor light',u,caveFloor+.047,z+.28,.72,.045,.12,'hqBlue');
   }
   // Four suit bays. Open fronts, separate rear/side panels, physical stands, distinct number plates.
-  rearSign('SUIT COLLECTION',573.72,4.95,108.3,16.8,.9,'x');
   for(let j=0;j<4;j++){
     const v=102+j*4.2,u=574.9;
     fixture('suit bay solid rear panel',u+.36,2.0,v,.40,3.8,3.48,'hqPanel');
@@ -5020,20 +5047,24 @@ function createGotham(B, scene, origin) {
     hb('suit stand shoulders',u-.18,2.74,v,.14,.15,1.24,'hqBlack');
     hb('suit bay canopy',u-.18,3.85,v,1.46,.23,3.55,'hqSteel');
     hb('suit bay warm ceiling light',u-.27,3.70,v,1.05,.08,2.6,'hqAmber');
-    rearSign('SUIT 0'+(j+1)+' · LOCKED',u-.94,4.10,v,3.25,.61,'x');
   }
-  // Six recessed gadget/weapon cases on a dedicated armory wall, not cluttering either passage.
-  rearSign('EQUIPMENT ARMORY',563.0,3.10,120.05,15.6,.83);
-  for(let j=0;j<6;j++){
-    const u=555.5+j*3.02,v=120.5;
-    fixture('armory lower steel cabinet',u,.64,v,2.72,1.28,1.62,'hqPanel');
-    hb('armory display back',u,1.88,v+.58,2.65,1.12,.18,'hqSteel');
-    hb('armory display upper canopy',u,2.48,v,2.72,.17,1.52,'hqSteel');
-    for(const side of [-1,1])hb('armory display thick side',u+side*1.31,1.86,v,.14,1.17,1.43,'hqTrim');
-    hb('armory empty equipment cradle',u,1.34,v-.05,2.35,.13,1.12,'hqBlack');
-    hb('armory display light strip',u,2.35,v-.50,2.15,.075,.13,'hqBlue');
-    hb('armory cabinet drawer handle',u,.65,v-.86,.74,.12,.11,'hqGold');
-    rearSign('GEAR 0'+(j+1),u,2.68,v-.80,2.5,.50);
+  // Four compact equipment bays in two balanced pairs, against solid walls.
+  // Orient each open display toward the promenade; leave the center and cell aisle empty.
+  const gearSlots=[{u:552.12,v:119.65,face:1},{u:552.12,v:123.12,face:1},{u:575.75,v:118.85,face:-1},{u:575.75,v:122.32,face:-1}];
+  for(const {u,v,face} of gearSlots){
+    const part=(name,a,b,y,w,h,d,key)=>box(annex,name,u+face*b,y,v+a,d,h,w,key);
+    fixture('wall-integrated equipment cabinet',u,.69,v,1.28,1.38,2.60,'hqPanel');
+    part('armory deep padded rear panel',0,-.49,2.02,2.6,1.34,.20,'hqBlack');
+    part('armory sculpted upper hood',0,0,2.77,2.70,.24,1.31,'hqSteel');
+    for(const side of [-1,1]){
+      part('equipment cabinet end pillar',side*1.22,0,2.06,.18,1.22,1.25,'hqTrim');
+      part('equipment slot inset side lighting',side*1.08,.60,2.10,.075,.92,.065,'hqBlue');
+      part('adjustable gear hook',side*.67,-.26,1.95,.12,.22,.29,'hqTrim');
+      part('equipment drawer recessed seam',side*.71,.65,.71,.045,1.04,.035,'hqTrim');
+    }
+    part('recessed equipment display tray',0,.04,1.47,2.27,.13,1.13,'hqSteel');
+    part('warm concealed cabinet light',0,.21,2.60,2.10,.08,.16,'hqAmber');
+    part('lower cabinet brass pull',0,.70,.76,.62,.10,.11,'hqGold');
   }
   // Four unmistakable jail cells: masonry/steel walls, a full fixed barred frontage,
   // and a distinct framed barred door with actual hinge cylinders, handle and lock.
@@ -5066,12 +5097,10 @@ function createGotham(B, scene, origin) {
     hb('cell mattress',u+1.52,.82,v+.8,1.0,.14,2.25,'hqPanel');
     for(const d of [-.85,.85])hb('bunk steel leg',u+1.52,.28,v+.8+d,.13,.56,.13,'hqSteel');
     hb('cell overhead light',u,4.02,v+.7,1.25,.12,1.65,'hqAmber');
-    rearSign('CELL 0'+(j+1)+' · LOCKED',u,4.48,front-.25,3.55,.65);
+    rearSign('0'+(j+1),u,4.34,front-.25,.86,.48);
   }
   fixture('containment final side wall',574.7,2.15,129.3,.38,4.3,6.25,'hqPanel');
-  rearSign('SECURE HOLDING',564.2,5.28,126.0,13.6,.95);
   // Replace the plain exterior-looking elevator surround with a visually integrated sign and steel framing.
-  rearSign('LIFT · MANOR',565,3.90,105.5,4.30,.62);
   // Restrict dynamic illumination to nearby relevant lights; keep lights from constantly
   // re-enabling and recompiling every material at the waterfall threshold.
   // Rear annex visual overhaul: match the motor court's heavy graphite industrial geometry.
@@ -5086,13 +5115,6 @@ function createGotham(B, scene, origin) {
     box(annex,'rear promenade graphite walking lane',563.5,caveFloor+.017,z,23.8,.026,1.8,'hqPanel');
     for(const side of [-1,1])box(annex,'rear promenade narrow brass border',563.5,caveFloor+.049,z+side*.94,23.7,.025,.095,'hqGold');
   }
-  // Distinct equipment cabinets: actual empty recessed bays with individual back panels, shelves and hardware.
-  for(let j=0;j<6;j++){
-    const u=555.5+j*3.02,v=120.5;
-    for(const x of [-.92,.92])box(annex,'armory cabinet panel seam',u+x,.64,v-.86,.055,.96,.045,'hqTrim');
-    box(annex,'equipment display padded backboard',u,1.87,v+.45,2.35,.89,.09,'hqBlack');
-    for(const x of [-.65,.65])box(annex,'empty adjustable equipment hook',u+x,1.79,v+.30,.11,.18,.25,'hqTrim');
-  }
   // Suit bays have clearly identifiable empty mannequin stands, not random floating trim.
   for(let j=0;j<4;j++){
     const v=102+j*4.2,u=574.9;
@@ -5100,8 +5122,6 @@ function createGotham(B, scene, origin) {
     box(annex,'suit mannequin hanger shoulder silhouette',u-.30,2.72,v,.28,.20,1.48,'hqTrim');
     cylinder(annex,'suit display mannequin head support',u-.30,3.01,v,.24,.48,'hqTrim');
   }
-  rearSign('DETENTION BLOCK',565,5.25,125.86,12,.9);
-  rearSign('LAKE ACCESS',555.0,3.3,97.9,3.8,.7);
   finish(servicePlatform);finish(exteriorDetail);finish(annex);
   function animateEstateExpansion(u,v,y,t,dt){
     const outside=y>=15||u<437||!caveLow(u,v,y),near=Math.hypot(u-514,v-107)<210;
@@ -5121,7 +5141,7 @@ function createGotham(B, scene, origin) {
       if(turnRemaining>0){const d=Math.min(turnRemaining,dt*.64);if(window.game2ParkedVehicle?.('rotate',531,108,d)){rotor.root.rotation.y+=d;turnRemaining-=d;}else turnRemaining=0;}
       if(Math.abs(liftTarget-serviceLiftHeight)>.001){const d=Math.sign(liftTarget-serviceLiftHeight)*Math.min(Math.abs(liftTarget-serviceLiftHeight),dt*.55);if(window.game2ParkedVehicle?.('lift',535,127.7,d)){serviceLiftHeight+=d;servicePlatform.root.position.y=serviceLiftHeight;}else liftTarget=serviceLiftHeight;}
     }
-    for(const o of liftGates){const close=Math.hypot(u-liftLandingU,v-liftLandingV)>4.7,amount=close?0:1.02;o.gate.position.x+=(o.baseX-o.side*amount-o.gate.position.x)*Math.min(1,dt*4);}
+    for(const o of liftGates){const q=o.q,active=Math.abs(y-q.y)<2&&Math.hypot(u-q.arrivalU,v-q.arrivalV)<2.1,amount=active?1.27:0,k=Math.min(1,dt*4);const x=o.baseX+(q.axis==='v'?-o.side*amount:0),z=o.baseZ+(q.axis==='u'?o.side*amount:0);o.gate.position.x+=(x-o.gate.position.x)*k;o.gate.position.z+=(z-o.gate.position.z)*k;}
     if(lakeFalls.isEnabled(false)!==inHQ)lakeFalls.setEnabled(inHQ);
   }
   finish(hq);
@@ -5568,7 +5588,8 @@ function createGotham(B, scene, origin) {
       !alleyCourts.some(c=>hits(c.rect)&&c.blockers.some(hits))&&!residentialCourts.some(c=>hits(c.rect));
   }
   function nearby(x,z,y=0){const [u,v]=toCity(x,z);if(estateIsHere(u,v)){
-    if(Math.hypot(u-565,v-104.9)<3.0){const [x,z]=toWorld(565,104.9);return {title:y>15?'Take concealed lift to Batcave':'Take lift to manor courtyard',kind:'lift',run(){return {position:[x,z,y>15?caveFloor:estateY],elevator:true,message:y>15?'Batcave · Collection Wing':'Wayne Manor · Courtyard'};}};}
+    const from=y>15?upperLift:lowerLift,to=y>15?lowerLift:upperLift;
+    if(Math.hypot(u-from.arrivalU,v-from.arrivalV)<2.0&&(y<15||estateDoorOpen&&estateInside(u,v))){return {title:y>15?'Take lift to Batcave':'Take lift to manor',kind:'lift',run(){const [x,z]=toWorld(to.arrivalU,to.arrivalV);if(to===upperLift&&!estateDoorOpen){estateOpenDoor();interiorGroup.root.setEnabled(true);}return {position:[x,z,to.y],elevator:true,message:y>15?'Batcave · Collection Wing':'Wayne Manor · Grand Hall'};}};}
     if(y<15&&Math.hypot(u-531,v-117)<3)return {title:'Rotate Batmobile turntable',kind:'station',run(){return {message:startTurntable()};}};
     if(y<15&&Math.hypot(u-535,v-123.4)<2.4)return {title:liftTarget>.1?'Lower vehicle lift':'Raise vehicle lift',kind:'station',run(){return {message:startServiceLift()};}};
     if(y>15&&!estateDoorOpen&&Math.abs(u-514)<4.0&&Math.abs(v-102.57)<3.9)return {title:'Open Wayne Manor doors',kind:'door',run(){estateOpenDoor();interiorGroup.root.setEnabled(true);return {message:'Wayne Manor · Grand Hall'};}};
