@@ -235,6 +235,17 @@ function createGotham(B, scene, origin) {
     const a=ridgePath[i], length=Math.hypot(b[0]-a[0],b[1]-a[1]);
     return {a,b,length,ux:(b[0]-a[0])/length,uz:(b[1]-a[1])/length};
   });
+  function ridgeOffset(i,d){
+    const a=ridgeSegments[Math.max(0,i-1)],b=ridgeSegments[Math.min(i,ridgeSegments.length-1)];
+    const divisor=1+a.ux*b.ux+a.uz*b.uz,[u,v]=ridgePath[i];
+    return [u-(a.uz+b.uz)*d/divisor,v+(a.ux+b.ux)*d/divisor];
+  }
+  function ridgeJoinFootprints(half){
+    const last=ridgePath.length-1;
+    return [0,last-1].map(i=>[
+      ridgeOffset(i,-half),ridgeOffset(i+1,-half),ridgeOffset(i+1,half),ridgeOffset(i,half)
+    ]);
+  }
   function ridgeAt(u,v,range=ridgeWalkHalf+1){
     if(u<258||u>494||v<269||v>351)return null;
     let nearest=null;
@@ -267,13 +278,15 @@ function createGotham(B, scene, origin) {
       const f=Math.max(0,gap/width),t=ease(f);
       const seam=Math.sin(u*.31+v*.23);
       const slot=Math.floor(u/7),shape=sampleCliffFace((slot+6)%6,slot%3,u/7-slot,1-f);
-      const steps=.08*Math.sin(f*15.5+seam*.44)+.033*seam+.047*shape;
+      const beds=.087*Math.sin(f*22+seam*.60)+.048*Math.sin(f*41+u*.27-v*.17);
+      const fault=.035*Math.cos(u*.88-v*.31)+.075*shape;
+      const steps=beds+fault;
       return level*Math.max(0,1-t+steps*Math.sin(Math.PI*f));
     };
     let earth=0;
     if(deck){
       const width=14+2.1*Math.cos(u*.12)+1.4*Math.sin(u*.29);
-      earth=shelf(deck.dist-6.75,width,Math.max(0,deck.y-.065));
+      earth=shelf(deck.dist-6.75,width,Math.max(0,deck.y-.165));
     }
     for(const [a,b,c,d] of ridgeTerraces){
       const gap=Math.hypot(Math.max(0,a+.12-u,u-c+.12),Math.max(0,b+.12-v,v-d+.12));
@@ -291,7 +304,7 @@ function createGotham(B, scene, origin) {
     if(onRidgeTerrace(u,v)&&y>4.5)return 6.2;
     const deck=ridgeAt(u,v,24);
     if(deck&&deck.dist<=ridgeWalkHalf&&(!underpassAt(u,v)||y>=2.5))
-      return deck.y+(deck.dist>ridgeDeckHalf?.115:.042);
+      return deck.y+(deck.dist>ridgeDeckHalf?.115:Math.min(.042,deck.y*.05));
     const ground=ridgeGround(u,v,deck);
     return ground>.075?ground:null;
   };
@@ -928,17 +941,69 @@ function createGotham(B, scene, origin) {
   const landGroup=group('Gotham islands, boulevards and causeways');
   const arkhamTerrainGroup=group('Completely rebuilt Arkham island terrain and roadway');
   buildArkhamMountain(arkhamTerrainGroup);finish(arkhamTerrainGroup);
-  for(const [j,p] of islands.entries()){
-    if(p===manor||p===arkham)continue;
-    surface(landGroup,'Gotham grass '+j,p,-.02,'sod');
-    for(let i=0;i<p.length;i++){
-      const a=p[i],b=p[(i+1)%p.length];
-      const q=box(landGroup,'harbor retaining blocks',(a[0]+b[0])/2,-1.21,(a[1]+b[1])/2,
-        1.6,2.30,Math.hypot(a[0]-b[0],a[1]-b[1])+.6,'stone');
-      q.rotation.y=Math.atan2(a[0]-b[0],b[1]-a[1]);
-      if(i%2===0)rock(landGroup,'riprap',a[0],-.94,a[1],2.8,1.3,3.7,'rock');
+  surface(landGroup,'Gotham grass',main,-.02,'sod');
+  function buildGothamShore(){
+    const slate=scene.getMaterialByName('Arkham exposed slate beds');
+    const stone=new B.StandardMaterial('Gotham coastal bedrock',scene);
+    stone.diffuseTexture=slate.diffuseTexture;stone.bumpTexture=slate.bumpTexture;
+    stone.diffuseColor.set(.62,.64,.63);stone.specularColor.set(.025,.025,.027);
+    stone.emissiveColor.set(.026,.028,.03);stone.backFaceCulling=false;stone.twoSidedLighting=true;
+    materials.gothamCoastalRock=stone;
+    const quay=(u,v)=>u>829&&v>778&&v<884;
+    const crossing=(u,v)=>bridges.some(b=>b.path.slice(1).some((q,i)=>
+      distance(u,v,b.path[i],q)<b.width/2+6.5));
+    const offsets=[[0,-.029],[.48,-.36],[1.27,-.64],[2.13,-1.62],[3.21,-1.73],
+      [4.18,-2.57],[6.25,-2.75],[8.5,-4.2]];
+    const coast=[];
+    let meters=0;
+    const normal=(a,b)=>{const dx=b[0]-a[0],dv=b[1]-a[1],h=Math.hypot(dx,dv);return [dv/h,-dx/h];};
+    for(let i=0;i<main.length;i++){
+      const a=main[i],b=main[(i+1)%main.length],n=normal(a,b),len=Math.hypot(b[0]-a[0],b[1]-a[1]);
+      const before=normal(main[(i+main.length-1)%main.length],a),after=normal(b,main[(i+2)%main.length]);
+      const count=Math.ceil(len/1.85);
+      for(let k=0;k<count;k++){
+        const f=k/count,u=a[0]+(b[0]-a[0])*f,v=a[1]+(b[1]-a[1])*f;
+        const start=Math.max(0,1-f*12),end=Math.max(0,1-(1-f)*12);
+        const nx=n[0]+(before[0]-n[0])*start*.5+(after[0]-n[0])*end*.5;
+        const nz=n[1]+(before[1]-n[1])*start*.5+(after[1]-n[1])*end*.5;
+        coast.push({u,v,nx,nz,d:meters+len*f});
+      }
+      meters+=len;
     }
+    const p=[],ix=[],uv=[],colors=[],normals=[];
+    const rows=offsets.length;
+    for(let i=0;i<=coast.length;i++){
+      const {u,v,nx,nz,d}=coast[i%coast.length];
+      const q=coast[(i+coast.length-1)%coast.length];
+      const port=quay(u,v),previousPort=quay(q.u,q.v);
+      if(i&&port&&previousPort){
+        const length=Math.hypot(u-q.u,v-q.v);
+        const wall=box(landGroup,'working dock seawall',(u+q.u)/2,-1.3,(v+q.v)/2,1.7,2.61,length+.18,'stone');
+        wall.rotation.y=Math.atan2(q.u-u,v-q.v);
+      }
+      const step=(1+i%coast.length)%coast.length,phase=(step/coast.length)*Math.PI*2;
+      const scale=1+.22*Math.sin(phase*13)+.15*Math.cos(phase*37);
+      for(let j=0;j<rows;j++){
+        const [width,y]=offsets[j],band=j/(rows-1);
+        const slot=Math.floor(d/15),relief=sampleCliffFace(slot%6,slot%3,d/15-slot,1-band);
+        const detail=j===0?0:(.15*Math.cos(phase*69+j*.83)+.30*relief)*Math.sin(band*Math.PI);
+        const reach=width*scale+detail,widthSafe=crossing(u,v)?Math.min(.7,width*.19):reach;
+        const [x,z]=toWorld(u+nx*widthSafe,v+nz*widthSafe);
+        p.push(x,y+detail,z);uv.push((i===coast.length?meters:d)/4,(width-y)/4.7);
+        const tone=.86-.23*band+.10*relief-.047*(j%2);
+        colors.push(tone*.98,tone,tone*1.03,1);
+        if(i&&j&&!(port&&previousPort)){
+          const n=i*rows+j,a=n-rows-1,b=n-rows,c=n-1;
+          ix.push(a,b,c,b,n,c);
+        }
+      }
+    }
+    B.VertexData.ComputeNormals(p,ix,normals);
+    const mesh=new B.Mesh('Layered bedrock around Gotham Island',scene),data=new B.VertexData();
+    Object.assign(data,{positions:p,indices:ix,uvs:uv,colors,normals});data.applyToMesh(mesh);
+    mesh.parent=landGroup.root;mesh.material=stone;mesh.isPickable=false;
   }
+  buildGothamShore();
   // Connect the gaps behind the Old Gotham plots and Wayne Tower with service streets.
   const garageSite={u:218.65,v:657.0,width:42.8,depth:34.9,step:3.25,entry:226.15};
   const rearLanes=[
@@ -1052,10 +1117,14 @@ function createGotham(B, scene, origin) {
       streetTriangle('asphalt',[p,[u+Math.cos(a)*r,0,v+Math.sin(a)*r],[u+Math.cos(b)*r,0,v+Math.sin(b)*r]]);
     }
   }
+  function ridgeStreetMerge(u,v){
+    return (u<311||u>448)&&v>315&&ridgeAt(u,v)?.dist<ridgeDeckHalf+1.6;
+  }
   function roadMarkings(seg,length=seg.l){
     if(seg.w<11)return;
     for(let k=3.2;k<length-3;k+=10.8){
       const [u,v]=streetPoint(seg,k);
+      if(ridgeStreetMerge(u,v))continue;
       if(streetsNear(u,v).some(other=>other!==seg&&Math.abs(cross(seg.dir,other.dir))>.28&&
         distance(u,v,other.a,other.b)<other.w/2+5.1))continue;
       streetPatch('yellowPaint',seg,k-1.46,k+1.46,-.055,.055,.010);
@@ -1166,7 +1235,9 @@ function createGotham(B, scene, origin) {
     function remove(p,map){const b=bb(p),items=new Set();for(const k of keys(b))for(const a of map.get(k)||[])if(hit(b,a.b))items.add(a);let pieces=[cc(p)];for(const a of items){pieces=pieces.flatMap(q=>hit(bb(q),a.b)?sub(q,a.p):[q]);if(!pieces.length)break;}return pieces;}
     const shape=(s,a,b,l,r)=>cc([streetPoint(s,a,l),streetPoint(s,b,l),streetPoint(s,b,r),streetPoint(s,a,r)]);
     const disk=(u,v,r)=>Array.from({length:32},(_,i)=>[u+r*Math.cos(i*Math.PI/16),v+r*Math.sin(i*Math.PI/16)]);
-    const roadsMap=new Map(),walkMap=new Map(),buildingMap=new Map(),raw=[],walks=[];
+    const roadsMap=new Map(),walkMap=new Map(),buildingMap=new Map(),ridgeRoadMap=new Map(),ridgeWalkMap=new Map(),raw=[],walks=[];
+    for(const footprint of ridgeJoinFootprints(ridgeDeckHalf))put(ridgeRoadMap,footprint);
+    for(const footprint of ridgeJoinFootprints(ridgeWalkHalf))put(ridgeWalkMap,footprint);
     const approach=streetNetwork.find(k=>!k.bridge&&k.b[0]===508&&k.b[1]===272),cut=approach?Math.max(0,approach.l-12):0;
     const level=(u,v)=>approach?Math.max(0,Math.min(1,((u-approach.a[0])*approach.dir[0]+(v-approach.a[1])*approach.dir[1]-cut)/12))*bridgeTop:0;
     const face=(p,key,y)=>{for(let i=1;i<p.length-1;i++)streetTriangle(key,[p[0],p[i],p[i+1]].map(([u,v])=>[u,y(u,v),v]));};
@@ -1181,13 +1252,13 @@ function createGotham(B, scene, origin) {
       for(let t=0;t<end;t+=2.4)for(const side of [-1,1])walks.push({p:shape(seg,t,Math.min(end,t+2.4),Math.min(side*r,side*(r+2.75)),Math.max(side*r,side*(r+2.75)))});
     }
     let nRoad=0,nWalk=0;
-    for(const {p,y} of raw){for(const q of remove(p,roadsMap)){face(q,'asphalt',y);nRoad++;}put(roadsMap,p);}
+    for(const {p,y} of raw){for(const a of remove(p,roadsMap))for(const q of remove(a,ridgeRoadMap)){face(q,'asphalt',y);nRoad++;}put(roadsMap,p);}
     for(const seg of streetNetwork.filter(k=>k.bridge))put(roadsMap,shape(seg,0,seg.l,-seg.w/2,seg.w/2));
     for(const b of buildings)put(buildingMap,[[b.u-.06,b.v-.06],[b.u+b.w+.06,b.v-.06],[b.u+b.w+.06,b.v+b.d+.06],[b.u-.06,b.v+b.d+.06]]);
     for(const {p,taper} of walks){
       const center=p.reduce((a,b)=>[a[0]+b[0]/p.length,a[1]+b[1]/p.length],[0,0]);
       if(!land(...center)&&!p.some(q=>land(...q)))continue;
-      for(const a of remove(p,roadsMap))for(const b of remove(a,buildingMap))for(const q of remove(b,walkMap)){
+      for(const join of remove(p,ridgeWalkMap))for(const a of remove(join,roadsMap))for(const b of remove(a,buildingMap))for(const q of remove(b,walkMap)){
         if(!q.some(k=>land(...k)))continue;
         const y=(u,v)=>taper?Math.max(bridgeTop,.145-.12*level(u,v)/bridgeTop):rampAt(u,v)?.034:.154;
         face(q,'walk',y);nWalk++;
@@ -2564,6 +2635,7 @@ function createGotham(B, scene, origin) {
     }
   }
   function shrub(g,u,v,scale,base=.02,autumn=false){
+    if(base<.17&&ridgeAt(u,v)?.dist<ridgeDeckHalf+.8&&!underpassAt(u,v))return;
     for(const [x,y,z,k] of [[-.26,.33,0,0],[.25,.36,.11,1],[0,.52,-.16,2]]){
       foliage(g,'pruned shrub mass',u+x*scale,base+y*scale,v+z*scale,scale,.82*scale,.89*scale,
         autumn&&k===2?'copperLeaf':['leafDark','leafCool','leafSun'][k]);
@@ -2580,6 +2652,7 @@ function createGotham(B, scene, origin) {
     else shrub(g,u,v,scale,y+.053);
   }
   function lamp(g,u,v,cold=false){
+    if(ridgeAt(u,v)?.dist<ridgeDeckHalf+.45&&!underpassAt(u,v))return;
     const y=pavementHeight(u,v);
     cylinder(g,'cast iron lamp',u,y+1.76,v,.14,3.52,'metal',.077);
     cylinder(g,'streetlight lens',u,y+3.67,v,.32,.28,cold?'cold':'amber',.22);
@@ -6365,8 +6438,8 @@ function createGotham(B, scene, origin) {
       // Include height in the UVs to retain texture detail on the steep ledges.
       uvs.push(u/4.6+height*.17,(v+height*.78)/4.2);
       const mottling=.5+.25*Math.cos(u*.39+v*.36)+.25*Math.sin(u*.17-v*.54);
-      const soil=Math.max(0,1-height/2.25);
-      const band=.70+.14*mottling+.055*Math.sin(height*5.2+u*.065);
+      const soil=Math.max(0,1-height/1.95)*(.72+.28*mottling);
+      const band=.76+.16*mottling+.095*Math.sin(height*6.2+u*.11)+.04*Math.sin(u*1.7+v*.54);
       colors.push(band*(1-.21*soil),band*(1+.08*soil),band*(1-.30*soil),1);
       if(i&&j){
         const d=points.length-1,b=d-1,c=d-columns-1,a=c-1;
@@ -6388,9 +6461,8 @@ function createGotham(B, scene, origin) {
   function buildRidge(g){
     buildRidgeEscarpment(g);
     function offset(i,d,y){
-      const a=ridgeSegments[Math.max(0,i-1)],b=ridgeSegments[Math.min(i,ridgeSegments.length-1)];
-      const nx=-a.uz-b.uz,nz=a.ux+b.ux,div=1+a.ux*b.ux+a.uz*b.uz,[u,v,h]=ridgePath[i];
-      return [u+nx*d/div,h+y,v+nz*d/div];
+      const [u,v]=ridgeOffset(i,d),h=ridgePath[i][2];
+      return [u,h+Math.min(y,h*.14),v];
     }
     function strip(name,lo,hi,height,key){
       const p=[],ix=[],uv=[];
@@ -6418,7 +6490,7 @@ function createGotham(B, scene, origin) {
         for(let t=2;t<seg.length;t+=2.5){
           const u=seg.a[0]+seg.ux*t-seg.uz*side*6.93,v=seg.a[1]+seg.uz*t+seg.ux*side*6.93;
           const y=seg.a[2]+(seg.b[2]-seg.a[2])*t/seg.length;
-          if(y<.6)continue;
+          if(y<.85)continue;
           cylinder(g,'iron ridge railing picket',u,y+.69,v,.08,.94,'metal',.062);
         }
         if(i>0&&i<ridgePath.length-2)
@@ -6429,6 +6501,7 @@ function createGotham(B, scene, origin) {
       const {a,b,length,ux,uz}=seg;
       for(let t=4;t<length-2;t+=7){
         const u=a[0]+ux*t,v=a[1]+uz*t,y=a[2]+(b[2]-a[2])*t/length;
+        if(y<.7)continue;
         beam(g,'intermittent ridge lane paint',[u-ux*1.1,y-(b[2]-a[2])*1.1/length+.058,v-uz*1.1],
           [u+ux*1.1,y+(b[2]-a[2])*1.1/length+.058,v+uz*1.1],.091,.018,'yellowPaint');
       }
@@ -6449,16 +6522,6 @@ function createGotham(B, scene, origin) {
         }
       }
       const wall=organicMesh('continuous ridge retaining face',p,ix,'stone',g.root);wall.setVerticesData(B.VertexBuffer.UVKind,uv);if(!g.by.has('stone'))g.by.set('stone',[]);g.by.get('stone').push(wall);
-    }
-    // At either end the asphalt flares out to the adjacent ground road.
-    for(const i of [0,ridgePath.length-1]){
-      const seg=ridgeSegments[i===0?0:ridgeSegments.length-1],sign=i===0?1:-1,[u,v]=ridgePath[i],d=7,y=(i===0?seg.b[2]:seg.a[2])*d/seg.length;
-      for(const side of [-1,1]){
-        const pt=(t,w,h)=>{const [x,z]=toWorld(u+seg.ux*t*sign-seg.uz*side*w,v+seg.uz*t*sign+seg.ux*side*w);return [x,h,z];};
-        const p=[pt(0,5.2,.043),pt(0,6.5,.043),pt(d,5.2,y+.043)];
-        const m=organicMesh('smooth ridge road merger',p.flat(),[0,1,2,0,2,1],'asphalt',g.root);m.setVerticesData(B.VertexBuffer.UVKind,p.flatMap(q=>[q[0]/5,q[2]/5]));
-        if(!g.by.has('asphalt'))g.by.set('asphalt',[]);g.by.get('asphalt').push(m);
-      }
     }
     beam(g,'underpass south stone bridge lintel',[366,5.71,309.1],[384,5.71,309.1],.65,.78,'limestone');
     beam(g,'underpass north stone bridge lintel',[366,5.71,294.95],[384,5.71,294.95],.65,.78,'limestone');
