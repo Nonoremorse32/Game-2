@@ -4475,7 +4475,10 @@ function createGotham(B, scene, origin) {
   const estateIsHere=(u,v)=>inside(u,v,manor);
   const estatePlaza=(u,v)=>u>=451&&u<=577&&v>=42&&v<=141;
   // Reuse the six original cliff face profiles and Arkham's layered reconstruction.
-  const estateBeds=[[0,24],[.10,23.9],[.17,22.9],[.23,20.1],[.29,17.9],[.37,17.2],[.44,16.6],[.50,13.1],[.57,10.8],[.65,10.1],[.71,8.9],[.77,5.1],[.84,3.2],[.91,1.3],[1,0]];
+  // Translate Arkham's actual stepped bed sequence to Manor's 24m height.
+  // Preserve the relative shelf thicknesses and steep exposed faces, while
+  // terminating the last bed at the dry beach rather than under the sea.
+  const estateBeds=arkhamBeds.map(([q,y])=>[q,24*(y+1.27)/13.27]);
   // The archived sculpt depth fields are the primary cliff relief. Keep each
   // original's three sections distinct, and crossfade just the connecting seams.
   const estateSlices=448,estateSourceUsage=new Set();
@@ -4496,22 +4499,34 @@ function createGotham(B, scene, origin) {
   }
   const estateRings=Array.from({length:estateSlices},(_,i)=>{
     const a=i*Math.PI*2/estateSlices,dx=Math.cos(a),dz=Math.sin(a);
-    const inner=Math.min(63/Math.max(Math.abs(dx),1e-6),(dz<0?65:34)/Math.max(Math.abs(dz),1e-6));
+    // The entire courtyard remains supported; a mildly irregular summit
+    // rim extends outside its rectangular architectural footprint.
+    const inner=Math.min((64.7+1.15*Math.cos(a*7))/Math.max(Math.abs(dx),1e-6),
+      ((dz<0?66.6:35.8)+.9*Math.sin(a*5))/Math.max(Math.abs(dz),1e-6));
     const shore=1/Math.hypot(dx/147,dz/118);
-    const outer=Math.max(inner+13,Math.min(shore-19,inner+45+8*Math.sin(a*3+.9)+5*Math.cos(a*5)));
+    const outer=Math.max(inner+14,Math.min(shore-20,inner+46+9*Math.sin(a*3+.9)+5*Math.cos(a*5)));
     const width=outer-inner;
+    const triangular=x=>4*Math.abs(x-Math.floor(x+.5))-1;
+    // Use the same faults, staggered joints and buttress formation as Arkham,
+    // scaled to the larger mountain rather than evenly spaced sine ridges.
+    const longFault=.090*Math.sin(5*a-.5)+.039*Math.cos(13*a+1.2);
+    const joint=a/(Math.PI*2)*39+.34*Math.sin(a*6+.9);
+    const seam=joint-Math.floor(joint);
+    const cleft=Math.pow(Math.max(0,1-Math.min(seam,1-seam)/.26),2);
+    const shoreRibs=triangular(joint)*1.25+triangular(joint*.512+.34)*1.31;
+    const pointyCove=Math.cos(a*3+.9);
     const beds=estateBeds.map(([q,y],j)=>{
-      const crest=Math.sin(Math.PI*q),rock=estateSculptProfile(a+.19,j+3,y/24);
-      // Broad connected buttresses carry the upper ledges into the lower rock;
-      // smaller fissures shift with height instead of forming vertical stripes.
-      const joint=a/(Math.PI*2)*26+.53*Math.sin(a*5)+j*.24+.17*Math.cos(a*8+j*.31);
-      const frac=joint-Math.floor(joint),cleft=Math.pow(Math.max(0,1-Math.min(frac,1-frac)/.25),2);
-      const buttress=3.8*Math.sin(a*5+.55)+2.0*Math.cos(a*9-j*.23);
-      const shelf=2.05*Math.sin(a*7+j*.59);
-      return [inner+width*q+crest*(rock*11.5+buttress+shelf-2.25*cleft),
-        y+crest*(rock*3.5+1.05*Math.sin(a*5+j*.36)-.68*cleft)];
+      const crest=Math.sin(Math.PI*q);
+      const rock=estateSculptProfile(a+.19,j+3,y/24);
+      const split=triangular(joint+j*.173+.15*Math.cos(a*7-j*.19));
+      const terrace=longFault+.062*Math.cos(a*8+j*.92)+.043*split;
+      const toe=Math.exp(-((q-.77)**2)/.019)*shoreRibs;
+      const radius=inner+width*(q+crest*terrace)+crest*(rock*7.8+split*1.85-(2.2+.8*Math.cos(j*.65))*cleft+toe*1.55);
+      const height=y+crest*(1.75*pointyCove+1.3*Math.sin(a*4-j*.29)+1.0*split-1.15*cleft+1.35*rock);
+      return [radius,height];
     });
-    for(let j=1;j<beds.length-1;j++)beds[j][0]=Math.max(beds[j-1][0]+.55,Math.min(outer-(beds.length-1-j)*.55,beds[j][0]));
+    // Keep the radial topology monotone; no folded or crossing cliff beds.
+    for(let j=1;j<beds.length-1;j++)beds[j][0]=Math.max(beds[j-1][0]+.48,Math.min(outer-(beds.length-1-j)*.48,beds[j][0]));
     return {inner,outer,shore,beds};
   });
   function estateNatural(u,v){
@@ -4524,12 +4539,12 @@ function createGotham(B, scene, origin) {
     // Actual relief on the exposed face, not a noise overlay on flat rock:
     // short offset seams and sloping crests fade to zero at summit and foot.
     const envelope=esmooth(fraction/.12)*esmooth((1-fraction)/.15);
-    const ribs=.54*Math.sin(u*.53+v*.29+fraction*4)+.37*Math.sin(u*.93-v*.47)+.17*Math.cos(u*1.4+v*.85);
+    const ribs=.22*Math.sin(u*.53+v*.29+fraction*4)+.16*Math.sin(u*.93-v*.47)+.09*Math.cos(u*1.4+v*.85);
     const faults=estateSculptProfile(angle+.19,Math.floor(fraction*13)+3,1-fraction);
     for(let j=1;j<estateBeds.length;j++){
       const outer=mix(j,0);
       if(r<=outer){const inner=mix(j-1,0),f=ecl((r-inner)/(outer-inner),0,1);
-        return Math.max(0,mix(j-1,1)*(1-f)+mix(j,1)*f+envelope*(ribs+.92*faults));}
+        return Math.max(0,mix(j-1,1)*(1-f)+mix(j,1)*f+envelope*(ribs+.52*faults));}
     }
     return 0;
   }
@@ -4565,8 +4580,8 @@ function createGotham(B, scene, origin) {
   const estateRoadBuckets=new Map(),estateRoadCell=12;
   for(let j=1;j<estatePath.length;j++){
     const [a,b]=[estatePath[j-1],estatePath[j]];
-    for(let x=Math.floor((Math.min(a[0],b[0])-14)/estateRoadCell);x<=Math.floor((Math.max(a[0],b[0])+14)/estateRoadCell);x++)
-    for(let z=Math.floor((Math.min(a[1],b[1])-14)/estateRoadCell);z<=Math.floor((Math.max(a[1],b[1])+14)/estateRoadCell);z++){
+    for(let x=Math.floor((Math.min(a[0],b[0])-22)/estateRoadCell);x<=Math.floor((Math.max(a[0],b[0])+22)/estateRoadCell);x++)
+    for(let z=Math.floor((Math.min(a[1],b[1])-22)/estateRoadCell);z<=Math.floor((Math.max(a[1],b[1])+22)/estateRoadCell);z++){
       const key=x+':'+z;if(!estateRoadBuckets.has(key))estateRoadBuckets.set(key,[]);estateRoadBuckets.get(key).push(j);
     }
   }
@@ -4582,12 +4597,19 @@ function createGotham(B, scene, origin) {
       if(gap<d){d=gap;y=eh[j-1]+(eh[j]-eh[j-1])*t;}
     }
     if(estatePlaza(u,v)&&d>roadHalf+3.5)return estateY-.30;
-    if(d>=roadHalf+8)return Math.max(0,nat);
-    const cut=Math.max(-.014,y-.62),t=esmooth((d-roadHalf-1.45)/6.55);
-    // Rock-cut embankments have real irregular ribs, but leave the entire
-    // asphalt, shoulder and retaining structure clear.
-    const rib=Math.sin(Math.PI*t)*(.45*Math.sin(u*.56+v*.41)+.27*Math.sin(u*1.11-v*.77));
-    return roadHalf+1.45>=d?cut:Math.max(0,cut*(1-t)+nat*t+rib);
+    if(d>=roadHalf+15)return Math.max(0,nat);
+    const cut=Math.max(-.014,y-.62);
+    if(d<=roadHalf+1.45)return cut;
+    const angle=Math.atan2(v-107,u-514),height=ecl((Math.max(nat,cut))/24,0,1);
+    const face=estateSculptProfile(angle+.19,Math.floor(height*14)+3,height);
+    const elevated=cut>nat;
+    // Wide talus toes below the elevated switchbacks; narrower cliff cuts
+    // where the road is carved into rock. Both fade to the untouched terrain.
+    const reach=elevated?11.6+1.8*Math.sin(u*.18+v*.12):8.1+1.7*Math.cos(u*.23-v*.17);
+    const f=ecl((d-roadHalf-1.45)/reach,0,1),t=esmooth(f);
+    const ledge=4*Math.abs((f*2.5+.15*Math.sin(u*.24+v*.22))-Math.floor(f*2.5+.15*Math.sin(u*.24+v*.22)+.5))-1;
+    const relief=Math.sin(Math.PI*f)*(.6*ledge+.85*face+.30*Math.sin(u*.7+v*.42));
+    return Math.max(0,cut*(1-t)+nat*t+relief);
   }
   function caveLayer(u,v,y){
     if(!cavePass(u,v))return false;
@@ -4643,36 +4665,13 @@ function createGotham(B, scene, origin) {
   // than cloning a dynamic-texture material (which can be unready on mobile).
   const arkhamStone=scene.getMaterialByName('Arkham exposed slate beds');
   const estateCliffMaterial=new B.StandardMaterial('Wayne Manor solid weathered cliff stone',scene);
-  estateCliffMaterial.diffuseColor.set(.49,.47,.51);
-  estateCliffMaterial.emissiveColor.set(.052,.050,.057);
+  estateCliffMaterial.diffuseColor.set(.57,.59,.64);
+  estateCliffMaterial.emissiveColor.set(.054,.058,.065);
   estateCliffMaterial.specularColor.set(.018,.021,.029);
   estateCliffMaterial.alpha=1;estateCliffMaterial.backFaceCulling=false;
   estateCliffMaterial.twoSidedLighting=true;
-  // High-contrast mineral layers and fractures. Share the original Arkham
-  // normal map but keep a dedicated, warm grey manor stone color atlas.
-  const manorRockTexture=new B.DynamicTexture('Manor weathered fractured slate',{width:256,height:256},scene,true);
-  const mctx=manorRockTexture.getContext(),mpix=mctx.createImageData(256,256);
-  const mineralHash=(x,y)=>{
-    x=((x%8)+8)%8;y=((y%8)+8)%8;
-    return ((Math.imul((Math.imul(x+19,374761393)^Math.imul(y+73,668265263))>>>0,1274126177)>>>9)&65535)/65535;
-  };
-  for(let y=0;y<256;y++)for(let x=0;x<256;x++){
-    const u=x+y*.25,v=y*.90+x*.08,bx=Math.floor(u/32),by=Math.floor(v/32);
-    let near=Infinity,next=Infinity,shade=.5;
-    for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){
-      const a=bx+i,b=by+j,n=mineralHash(a,b),m=mineralHash(b+3,a+1);
-      const d=Math.hypot(u-(a+.15+.7*n)*32,(v-(b+.18+.64*m)*32)*1.7);
-      if(d<near){next=near;near=d;shade=n;}else if(d<next)next=d;
-    }
-    const seam=Math.max(0,1-(next-near)/3.6),seed=(Math.imul(x+17,92837111)^Math.imul(y+39,689287499))>>>0;
-    const grit=((seed^(seed>>>17))&31)-15.5;
-    const strata=Math.sin(y*.21+x*.065+.9*Math.sin(x*.04));
-    const tone=Math.max(52,Math.min(235,177+33*shade+13*strata+grit*.7-69*seam));
-    const k=(y*256+x)*4;mpix.data.set([tone*.99,tone*.96,tone,255],k);
-  }
-  mctx.putImageData(mpix,0,0);manorRockTexture.update(false);
-  manorRockTexture.anisotropicFilteringLevel=4;
-  estateCliffMaterial.diffuseTexture=manorRockTexture;
+  // Use the exact Arkham stone color and normal maps on the opaque manor material.
+  estateCliffMaterial.diffuseTexture=arkhamStone.diffuseTexture;
   estateCliffMaterial.bumpTexture=arkhamStone.bumpTexture;
   for(const key of ['estateRock','estateRock2']){
     materials[key].diffuseTexture=arkhamStone.diffuseTexture;materials[key].bumpTexture=arkhamStone.bumpTexture;
@@ -4683,7 +4682,7 @@ function createGotham(B, scene, origin) {
   // relief and covers the entire road, summit and shoulders; it cannot leave
   // open rings or empty bands between independently batched rock meshes.
   const estateTerrainRoot=node('Wayne Manor exterior solid terrain',estateGroup.root);
-  const estateStep=.95,estateMinU=369,estateMinV=-10,estateNX=306,estateNZ=250;
+  const estateStep=.80,estateMinU=365,estateMinV=-13,estateNX=373,estateNZ=300;
   const estateHeights=new Float32Array((estateNX+1)*(estateNZ+1));
   const stride=estateNX+1;
   for(let z=0;z<=estateNZ;z++)for(let x=0;x<=estateNX;x++){
@@ -4702,8 +4701,8 @@ function createGotham(B, scene, origin) {
       const dz=(estateSurfaceSample(x,z+1)-estateSurfaceSample(x,z-1))/(2*estateStep);
       const len=Math.hypot(dx,1,dz);
       const angle=Math.atan2(v-107,u-514);
-      const mineral=y*1.37+.34*Math.sin(angle*5)+.17*Math.sin(u*.25+v*.12);
-      const strata=.93+.11*Math.sin(mineral)-.18*Math.pow(Math.max(0,Math.cos(mineral)),10)
+      const mineral=y*1.16+.48*Math.sin(angle*5)+.23*Math.sin(u*.25+v*.12);
+      const strata=.95+.075*Math.sin(mineral)-.13*Math.pow(Math.max(0,Math.cos(mineral)),10)
         +.09*estateSculptProfile(angle,Math.max(0,Math.min(14,Math.floor((24-y)/1.7))),Math.max(0,Math.min(1,y/24)));
       const wet=.75+.25*esmooth(y/3.2);
       const tone=Math.max(.58,Math.min(1.08,strata*wet));
@@ -4712,7 +4711,8 @@ function createGotham(B, scene, origin) {
       // Blend horizontal and vertical mapping on steep rock faces to avoid
       // texture stretch on ledges and cliff walls.
       const radius=Math.hypot(u-514,v-107);
-      uvs.push((u*.83+v*.58)/3.9,(y*1.25+radius*.38)/3.5);
+      // Continuous world-anchored mapping: no UV changes across terrain chunks.
+      uvs.push((u*.83+v*.58)/4.6,(y*1.5+radius*.35)/4.2);
       colors.push(tone*.99,tone*.985,tone,1);return i;
     }
     for(let z=z0;z<z1;z++)for(let x=x0;x<x1;x++){
