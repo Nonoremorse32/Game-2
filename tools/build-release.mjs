@@ -106,28 +106,58 @@ characters = replaceMarker(characters,"'assets/swim-draft.glb'", "'"+swimDraftPa
 const characterPath = digestName('characters', 'js', characters);
 const motionPath = digestName('motion', 'js', motion);
 const islandPath = digestName('island-one', 'js', islandOne);
-// Decode the original uploaded GLB geometry without surface resampling.
+// Preserve the original sculpture proportions. Only the temporary window and door
+// openings are cut from the original panel; distant versions share reduced geometry.
 const wallModels={};
+function packWall(id,verts,faces,size){
+  const p=Buffer.alloc(verts.length*4),ix=Buffer.alloc(faces.length*4);
+  verts.forEach((x,i)=>p.writeFloatLE(x,i*4));faces.forEach((x,i)=>ix.writeUInt32LE(x,i*4));
+  wallModels[id]={p:p.toString('base64'),ix:ix.toString('base64'),size};
+}
+function cutWall(verts,faces,regions){
+  const out=[],ix=[],map=new Map();
+  function vertex(v){const key=v.map(x=>Math.round(x*1e6)).join(',');if(!map.has(key)){map.set(key,out.length/3);out.push(...v);}return map.get(key);}
+  function clip(poly,axis,limit,sign){
+    const result=[];
+    for(let i=0;i<poly.length;i++){
+      const a=poly[i],b=poly[(i+1)%poly.length],da=(a[axis]-limit)*sign,db=(b[axis]-limit)*sign;
+      if(da>=-1e-8)result.push(a);
+      if((da>0)!==(db>0)){const t=da/(da-db);result.push(a.map((x,k)=>x+(b[k]-x)*t));}
+    }
+    return result;
+  }
+  for(let i=0;i<faces.length;i+=3){
+    const tri=faces.slice(i,i+3).map(k=>verts.slice(k*3,k*3+3));
+    for(const region of regions){let poly=tri;for(const plane of region){poly=clip(poly,...plane);if(poly.length<3)break;}
+      if(poly.length>=3){const ids=poly.map(vertex);for(let j=1;j+1<ids.length;j++)if(ids[0]!==ids[j]&&ids[j]!==ids[j+1]&&ids[0]!==ids[j+1])ix.push(ids[0],ids[j],ids[j+1]);}
+    }
+  }
+  return [out,ix];
+}
+function distantWall(verts,faces){
+  const cells=new Map(),out=[],remap=[];
+  for(let i=0;i<verts.length;i+=3){const v=verts.slice(i,i+3),key=v.map(x=>Math.round(x*30)).join(',');let n=cells.get(key);if(n===undefined){n=out.length/3;cells.set(key,n);out.push(...v);}remap.push(n);}
+  const ix=[],seen=new Set();for(let i=0;i<faces.length;i+=3){const f=faces.slice(i,i+3).map(k=>remap[k]);if(new Set(f).size<3)continue;const k=[...f].sort((a,b)=>a-b).join(',');if(!seen.has(k)){seen.add(k);ix.push(...f);}}
+  return [out,ix];
+}
 for(const id of [44,45,46,47,48,49]){
   const bytes=await readFile('hy3d-model ('+id+').glb');
   const jsonLength=bytes.readUInt32LE(12),doc=JSON.parse(bytes.subarray(20,20+jsonLength).toString('utf8'));
-  const bin=28+jsonLength;
-  const prim=doc.meshes[0].primitives[0],pa=doc.accessors[prim.attributes.POSITION],ia=doc.accessors[prim.indices];
-  const pv=doc.bufferViews[pa.bufferView],iv=doc.bufferViews[ia.bufferView];
-  const p=Buffer.alloc(pa.count*12),ix=Buffer.alloc(ia.count*4);
+  const bin=28+jsonLength,prim=doc.meshes[0].primitives[0],pa=doc.accessors[prim.attributes.POSITION],ia=doc.accessors[prim.indices];
+  const pv=doc.bufferViews[pa.bufferView],iv=doc.bufferViews[ia.bufferView],verts=[],faces=[];
+  const size=pa.max.map((x,k)=>x-pa.min[k]);
   for(let i=0;i<pa.count;i++)for(let k=0;k<3;k++){
-    const x=bytes.readFloatLE(bin+pv.byteOffset+(pa.byteOffset||0)+i*(pv.byteStride||12)+k*4);
-    const size=pa.max[k]-pa.min[k],center=(pa.max[k]+pa.min[k])/2;
-    p.writeFloatLE((x-center)/size*(k===2?-1:1),i*12+k*4);
+    const x=bytes.readFloatLE(bin+(pv.byteOffset||0)+(pa.byteOffset||0)+i*(pv.byteStride||12)+k*4);
+    verts.push((x-(pa.max[k]+pa.min[k])/2)/size[k]*(k===2?-1:1));
   }
-  for(let i=0;i<ia.count;i+=3){
-    for(let j=0;j<3;j++){
-      const src=i+[0,2,1][j],offset=bin+iv.byteOffset+(ia.byteOffset||0);
-      const index=ia.componentType===5125?bytes.readUInt32LE(offset+src*4):bytes.readUInt16LE(offset+src*2);
-      ix.writeUInt32LE(index,(i+j)*4);
-    }
+  for(let i=0;i<ia.count;i++){const offset=bin+(iv.byteOffset||0)+(ia.byteOffset||0)+i*(ia.componentType===5125?4:2);faces.push(ia.componentType===5125?bytes.readUInt32LE(offset):bytes.readUInt16LE(offset));}
+  const variants=[[String(id),verts,faces]];
+  if(id===46){
+    const [p,f]=cutWall(verts,faces,[[[0,-.215,-1]],[[0,.215,1]],[[0,-.215,1],[0,.215,-1],[1,-.20,-1]],[[0,-.215,1],[0,.215,-1],[1,.205,1]]]);
+    variants.push(['46w',p,f]);
+    const [dp,df]=cutWall(verts,faces,[[[1,.23,1]]]);variants.push(['46d',dp,df]);
   }
-  wallModels[id]={p:p.toString('base64'),ix:ix.toString('base64')};
+  for(const [name,p,f] of variants){packWall(name,p,f,size);const [lp,lf]=distantWall(p,f);packWall(name+'l',lp,lf,size);}
 }
 const wallKit='window.GothamWallKit='+JSON.stringify(wallModels)+';';
 const gothamBundled = wallKit+'\n'+gotham;
