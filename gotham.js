@@ -627,45 +627,135 @@ function createGotham(B, scene, origin) {
   // Source-derived architectural relief kit. Keep the backing walls and collision,
   // but replace their flat visible faces with a shared sampled sculpt surface.
   const wallKit=window.GothamWallKit||{};
-  const sculptMasters=new Map();
+  const sculptMasters=new Map(),sculptMaterials=new Map();
   function sculptMaster(id,key){
     const cache=id+':'+key;
     if(sculptMasters.has(cache))return sculptMasters.get(cache);
     const source=wallKit[id];if(!source||!source.p||!source.ix)return null;
-    const bytes=Uint8Array.from(atob(source.p),c=>c.charCodeAt(0));
-    const faces=Uint8Array.from(atob(source.ix),c=>c.charCodeAt(0));
-    const positions=new Float32Array(bytes.buffer),indices=new Uint32Array(faces.buffer);
+    const positions=new Float32Array(Uint8Array.from(atob(source.p),c=>c.charCodeAt(0)).buffer);
+    const indices=new Uint32Array(Uint8Array.from(atob(source.ix),c=>c.charCodeAt(0)).buffer);
     const normals=[],uvs=[];
     B.VertexData.ComputeNormals(positions,indices,normals);
     for(let i=0;i<positions.length;i+=3)uvs.push(positions[i]+.5,positions[i+1]+.5);
-    const mesh=new B.Mesh('Original imported wall '+id+' '+key,scene);
+    const mesh=new B.Mesh('Source architecture '+id+' '+key,scene);
     const data=new B.VertexData();Object.assign(data,{positions,indices,normals,uvs});data.applyToMesh(mesh);
-    mesh.material=materials[key];mesh.isVisible=false;mesh.isPickable=false;
+    if(!sculptMaterials.has(key)){
+      const mat=new B.StandardMaterial('Sculpted masonry '+key,scene);
+      const base=materials[key]||materials.stone;
+      mat.diffuseColor=base.diffuseColor.scale(.78).add(new B.Color3(.13,.12,.11));
+      mat.specularColor.set(.055,.052,.048);mat.specularPower=24;
+      mat.backFaceCulling=false;sculptMaterials.set(key,mat);
+    }
+    mesh.material=sculptMaterials.get(key);mesh.isVisible=false;mesh.isPickable=false;
     sculptMasters.set(cache,mesh);return mesh;
   }
-  function sculptWall(g,name,u,y,v,w,h,d,key,corner=false){
-    const horizontal=w>=d,span=horizontal?w:d,depth=horizontal?d:w;
-    if(!corner&&(span<.55||h<.4||depth>1.6||span/depth<1.8))return null;
-    const ornate=/funhouse|theater|after-hours/i.test(name);
-    const id=corner?45:ornate?46:49;
+  function wallPart(g,id,key,u,y,v,w,h,d,angle=0){
     const master=sculptMaster(id,key);if(!master)return null;
-    const count=corner?1:Math.max(1,Math.round(span/(h*.67)));
-    const width=span/count,[wx,wz]=toWorld(u,v);
+    const m=master.createInstance('Architectural module '+id);
+    const [x,z]=toWorld(u,v);m.parent=g.root;m.isPickable=false;m.isVisible=true;
+    m.position.set(x,y,z);m.rotation.y=angle;m.scaling.set(w,h,d);return m;
+  }
+  function sculptWall(g,name,u,y,v,w,h,d,key){
+    const horizontal=w>=d,span=horizontal?w:d,depth=horizontal?d:w;
+    if(span<1.5||h<2.1||depth>1.6||span/depth<2.2)return null;
+    const id=/funhouse|theater|after-hours/i.test(name)?44:46;
+    const size=wallKit[id]?.size;if(!size)return null;
+    const target=h*size[0]/size[1],thick=h*size[2]/size[1];
+    const count=Math.max(1,Math.round(span/target)),width=span/count;
     let first=null;
     for(let i=0;i<count;i++){
-      const m=master.createInstance(name+' original GLB '+id+' '+i);
-      m.parent=g.root;m.isPickable=false;m.isVisible=true;
       const s=-span/2+(i+.5)*width;
-      m.position.set(wx+(horizontal?s:0),y,wz+(horizontal?0:s));
-      m.rotation.y=horizontal?0:Math.PI/2;
-      m.scaling.set(width+.012,h,corner?depth:Math.max(depth,.18));
+      const m=wallPart(g,id,key,u+(horizontal?s:0),y,v+(horizontal?0:s),width+.012,h,thick,horizontal?0:Math.PI/2);
       if(!first)first=m;
     }
     return first;
   }
+  function modularRing(b,g,base,h,full,entrance){
+    const [u,v]=b.plan.mid,skin=['blueGlass','zinc','blueSteel'].includes(b.skin)?'stone':b.skin;
+    const panel=wallKit[46].size,corner=wallKit[47].size;
+    const cw=Math.min(h*corner[0]/corner[1],b.w*.23),cd=Math.min(h*corner[2]/corner[1],b.d*.23);
+    const thick=h*panel[2]/panel[1],nominal=h*panel[0]/panel[1];
+    const detail=full?'':'l';
+    // The original four-sided corner is placed inside the footprint, not squeezed into a post.
+    for(const sx of [-1,1])for(const sz of [-1,1]){
+      wallPart(g,'47'+detail,skin,u+sx*(b.w/2-cw/2),base+h/2,v+sz*(b.d/2-cd/2),cw+.012,h,cd+.012,0);
+    }
+    let doorMesh=null;
+    for(const [du,dv] of [[-1,0],[1,0],[0,-1],[0,1]]){
+      const span=du?b.d:b.w,edge=du?b.w/2:b.d/2,cornerSpan=du?cd:cw;
+      const lo=-span/2+cornerSpan,hi=span/2-cornerSpan;
+      const angle=Math.atan2(-du,dv);
+      const point=(s,inset=0)=>[u+du*(edge-inset)+(dv?s:0),v+dv*(edge-inset)+(du?s:0)];
+      const put=(label,s,y,w,height,dep,inset,mat,dynamic=false)=>{
+        const [x,z]=point(s,inset);return box(g,label,x,y,z,du?dep:w,height,du?w:dep,mat,!dynamic);
+      };
+      const front=entrance&&du===b.plan.d[0]&&dv===b.plan.d[1];
+      const dw=front?Math.min(doorWidth(b),Math.max(.85,(hi-lo)*.55)):0;
+      const doorAt=front?Math.max(lo+dw/2,Math.min(hi-dw/2,du?b.plan.door[1]-v:b.plan.door[0]-u)):0;
+      const intervals=front?[[lo,doorAt-dw/2],[doorAt+dw/2,hi]]:[[lo,hi]];
+      for(const [left,right] of intervals){
+        const span=right-left;if(span<.055)continue;
+        const count=Math.max(1,Math.round(span/nominal)),width=span/count;
+        for(let i=0;i<count;i++){
+          const s=left+(i+.5)*width,[x,z]=point(s,thick/2-.012);
+          const hasWindow=width>=1.25;
+          wallPart(g,(hasWindow?'46w':'46')+detail,skin,x,base+h/2,z,width+.012,h,thick,angle);
+          if(hasWindow){
+            const wy=base+h*(.5+.0025),ww=width*.43,wh=h*.405;
+            // Real opening cut from the panel, with temporary jambs lining its depth.
+            const inset=thick*.40,frame=.075;
+            const tone=(i+Math.round(b.u+b.v+base)+du+dv)%5===0?'paneAmber':'paneDark';
+            put('temporary recessed glazing',s,wy,ww+.008,wh+.008,.055,inset,tone);
+            for(const side of [-1,1]){
+              put('window opening side liner',s+side*(ww/2+.018),wy,frame,wh+.08,thick*.65,thick*.42,'dark');
+              put('window opening horizontal liner',s,wy+side*(wh/2+.016),ww+.08,frame,thick*.65,thick*.42,'dark');
+            }
+            put('temporary recessed mullion',s,wy,.055,wh,.065,inset-.045,'metal');
+          }
+        }
+      }
+      if(front){
+        const [x,z]=point(doorAt,thick/2-.012);
+        wallPart(g,'46d'+detail,skin,x,base+h/2,z,dw+.014,h,thick,angle);
+        const dh=h*.73;
+        doorMesh=put('street entrance',doorAt,base+dh/2,dw-.12,dh,.12,.19,'blueSteel',true);
+        doorMesh.setEnabled(!b.open);
+        for(const sign of [-1,1])put('temporary door jamb',doorAt+sign*(dw/2-.035),base+dh/2,.09,dh+.025,thick*.72,thick*.40,'limestone');
+        put('temporary door frame header',doorAt,base+dh,dw,.11,thick*.72,thick*.40,'limestone');
+        put('stone threshold',doorAt,base+.05,dw,.10,thick*.8,thick*.35,'stone');
+      }
+    }
+    return doorMesh;
+  }
+  function modularBuilding(b,shell,upper,full){
+    const ground=Math.min(4.15,b.h-.4),door=modularRing(b,shell,0,ground,full,true);
+    const [u,v]=b.plan.mid;
+    const available=b.h-ground;
+    if(available>.5){
+      const count=Math.max(1,Math.round(available/3.55)),h=available/count;
+      const limit=full?Math.min(count,5):Math.min(count,2);
+      for(let i=0;i<limit;i++)modularRing(b,upper,ground+i*h,h,false,false);
+      if(limit<count)windowVolume({...b,style:b.style||'midrise'},upper,u,v,ground+limit*h,b.h,b.w,b.d);
+    }
+    box(upper,'roof deck',u,b.h+.12,v,b.w+.12,.25,b.d+.12,'roof');
+    if(b.style==='townhouse'||b.kind==='home'){
+      const rise=Math.min(1.65,b.d*.12);
+      for(const side of [-1,1]){
+        const roof=box(upper,'pitched roof',u,b.h+rise/2,v+side*b.d/4,b.w+.24,.16,Math.hypot(b.d/2,rise)+.15,'roof');
+        roof.rotation.x=side*Math.atan2(rise,b.d/2);
+      }
+    }else{
+      box(upper,'roof parapet',u,b.h+.35,v,b.w+.24,.38,b.d+.24,'stone');
+      if(b.style==='tower'||b.kind==='tower'){
+        box(upper,'tower crown',u,b.h+1.7,v,b.w*.66,3.1,b.d*.62,'roof');
+        cylinder(upper,'tower antenna',u,b.h+6.2,v,.24,6,'metal',.08);
+      }
+    }
+    return door;
+  }
   function box(g,name,u,y,v,w,h,d,key,batched=true){
     if(batched&&v>265&&u<940&&/wall|ground floor masonry|ground-level base course|stone head above shopfront|recessed street facade|street-level frontage/i.test(name)&&!/glass|lamp|light|mirror|sconce|seawall|cap|coping|rail|lining|glazing|clock|asylum|arkham|manor/i.test(name)&&!glazingKeys.includes(key)){
-      const replacement=sculptWall(g,name,u,y,v,w,h,d,key,/corner structural return/.test(name));
+      const replacement=sculptWall(g,name,u,y,v,w,h,d,key);
       if(replacement)return replacement;
     }
     const m=B.MeshBuilder.CreateBox(name,{width:w,height:h,depth:d},scene);
@@ -2650,7 +2740,8 @@ function createGotham(B, scene, origin) {
     if(b.kind==='asylum'){const shell=group('New Arkham street level'),upper=group('New Arkham upper and roof',shell.root);const {door,rearDoor}=arkhamArchitecture(b,shell,upper);finish(shell);finish(upper);shell.root.position.y=arkhamY;return {shell,upper,door,rearDoor,marquee:[],full};}
     const shell=group(b.name+' street level');
     const upper=group(b.name+' upper facade',shell.root);
-    const door=b.style?infillFront(b,shell,upper,full):facade(b,shell,upper);
+    const modular=b.kind!=='station'&&b.kind!=='manor'&&b.v>265&&b.u<940&&wallKit['46w']&&wallKit[47];
+    const door=modular?modularBuilding(b,shell,upper,full):b.style?infillFront(b,shell,upper,full):facade(b,shell,upper);
     if(b.kind==='station')terminalFacade(b,shell,upper);
     if(b.level){
       shell.root.position.y=b.level;
@@ -2673,21 +2764,8 @@ function createGotham(B, scene, origin) {
         marquee.push(bulb);
       }
     }
-    if(full&&b.kind!=='station'&&b.kind!=='manor'){
-      // Continuous street-level corner returns, joined to the backing envelope.
-      for(const sx of [-1,1])for(const sz of [-1,1]){
-        const u=b.u+(sx>0?b.w:0),v=b.v+(sz>0?b.d:0);
-        box(shell,'sculpted corner structural return',u,2.075,v,.42,4.15,.42,b.skin);
-        box(shell,'corner plinth',u,.22,v,.58,.44,.58,'stone');
-      }
-      const f=b.plan,door=doorWidth(b),width=Math.max(0,(f.span-door)/2);
-      if(width>1.2)for(const side of [-1,1]){
-        const [u,v]=f.pos(side*(width+door)/2,f.depth/2+.015);
-        // No overlay: the original ground-floor wall is replaced in box().
-      }
-    }
     districtSilhouette(b,upper);
-    facadeCharacter(b,shell,full);
+    if(!modular)facadeCharacter(b,shell,full);
     if(full)fireEscape(b,upper);
     [shell,upper].forEach(finish);
     return {shell,upper,door,marquee,full};
