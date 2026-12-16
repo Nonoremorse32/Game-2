@@ -594,6 +594,12 @@ function createGotham(B, scene, origin) {
     return mesh;
   }
   function finish(g){
+    if(g.wallBatches){for(const [master,matrices] of g.wallBatches){
+      const mesh=master.clone('Batched architectural modules',g.root,true);
+      mesh.isVisible=true;mesh.isPickable=false;
+      mesh.thinInstanceSetBuffer('matrix',new Float32Array(matrices),16,true);
+      mesh.thinInstanceRefreshBoundingInfo(true);
+    }g.wallBatches.clear();}
     if(g.sculptedLeaves){
       for(const [key,{positions,indices,colors}] of g.sculptedLeaves){
         const leaf=organicMesh('Batched sculpted forest leaves · '+key,positions,indices,key,g.root);
@@ -627,18 +633,22 @@ function createGotham(B, scene, origin) {
   // Source-derived architectural relief kit. Keep the backing walls and collision,
   // but replace their flat visible faces with a shared sampled sculpt surface.
   const wallKit=window.GothamWallKit||{};
-  const sculptMasters=new Map(),sculptMaterials=new Map();
+  const sculptMasters=new Map(),sculptMaterials=new Map(),sculptGeometries=new Map(),bakedFacadeMaterials=new Map();
   function sculptMaster(id,key){
     const cache=id+':'+key;
     if(sculptMasters.has(cache))return sculptMasters.get(cache);
     const source=wallKit[id];if(!source||!source.p||!source.ix)return null;
     const positions=new Float32Array(Uint8Array.from(atob(source.p),c=>c.charCodeAt(0)).buffer);
     const indices=new Uint32Array(Uint8Array.from(atob(source.ix),c=>c.charCodeAt(0)).buffer);
-    const normals=[],uvs=[];
-    B.VertexData.ComputeNormals(positions,indices,normals);
-    for(let i=0;i<positions.length;i+=3)uvs.push(positions[i]+.5,positions[i+1]+.5);
-    const mesh=new B.Mesh('Source architecture '+id+' '+key,scene);
-    const data=new B.VertexData();Object.assign(data,{positions,indices,normals,uvs});data.applyToMesh(mesh);
+    let mesh;
+    if(sculptGeometries.has(id))mesh=sculptGeometries.get(id).clone('Source architecture '+id+' '+key,null,true);
+    else{
+      const normals=source.normals?new Float32Array(Uint8Array.from(atob(source.normals),c=>c.charCodeAt(0)).buffer):[],uvs=[];
+      if(!source.normals)B.VertexData.ComputeNormals(positions,indices,normals);
+      for(let i=0;i<positions.length;i+=3)uvs.push(positions[i]+.5,positions[i+1]+.5);
+      mesh=new B.Mesh('Source architecture '+id+' '+key,scene);
+      const data=new B.VertexData();Object.assign(data,{positions,indices,normals,uvs});data.applyToMesh(mesh);sculptGeometries.set(id,mesh);
+    }
     if(!sculptMaterials.has(key)){
       const mat=new B.StandardMaterial('Sculpted masonry '+key,scene);
       const base=materials[key]||materials.stone;
@@ -654,6 +664,32 @@ function createGotham(B, scene, origin) {
     const m=master.createInstance('Architectural module '+id);
     const [x,z]=toWorld(u,v);m.parent=g.root;m.isPickable=false;m.isVisible=true;
     m.position.set(x,y,z);m.rotation.y=angle;m.scaling.set(w,h,d);return m;
+  }
+  function batchWallPart(g,id,key,u,y,v,w,h,d,angle=0){
+    const master=sculptMaster(id,key);if(!master)return;
+    if(!g.wallBatches)g.wallBatches=new Map();
+    if(!g.wallBatches.has(master))g.wallBatches.set(master,[]);
+    const [x,z]=toWorld(u,v),matrix=B.Matrix.Compose(new B.Vector3(w,h,d),B.Quaternion.RotationYawPitchRoll(angle,0,0),new B.Vector3(x,y,z));
+    g.wallBatches.get(master).push(...matrix.m);
+  }
+  function bakedArchitectureMaterial(b){
+    const skin=['blueGlass','zinc','blueSteel'].includes(b.skin)?'stone':b.skin;
+    if(bakedFacadeMaterials.has(skin))return bakedFacadeMaterials.get(skin);
+    const bake=wallKit.bake;if(!bake)return frontageMaterial(b);
+    const n=bake.n,pixels=Uint8Array.from(atob(bake.pixels),c=>c.charCodeAt(0));
+    const tile=new B.DynamicTexture('Original Gothic facade distant atlas '+skin,{width:512,height:512},scene,true);
+    const ctx=tile.getContext(),image=ctx.createImageData(512,512),base=(materials[skin]||materials.stone).diffuseColor;
+    const rgb=[base.r,base.g,base.b].map(v=>Math.round((v*.78+.12)*255));
+    for(let y=0;y<512;y++)for(let x=0;x<512;x++){
+      const tx=x%128,ty=y%128,sx=Math.min(n-1,Math.floor(tx*n/128)),sy=Math.min(n-1,Math.floor(ty*n/128)),sh=pixels[sy*n+sx];
+      const o=(y*512+x)*4,window=tx>=37&&tx<=90&&ty>=38&&ty<=89;
+      if(window){const lit=(Math.floor(x/128)+Math.floor(y/128)*3)%5===0,frame=tx<41||tx>86||ty<42||ty>85||Math.abs(tx-64)<2;
+        const shade=frame?[36,40,44]:lit?[177,124,76]:[56,77,96];for(let k=0;k<3;k++)image.data[o+k]=shade[k];
+      }else for(let k=0;k<3;k++)image.data[o+k]=Math.min(255,rgb[k]*(sh?sh/170:.88));
+      image.data[o+3]=255;
+    }
+    ctx.putImageData(image,0,0);tile.update();tile.wrapU=tile.wrapV=B.Texture.WRAP_ADDRESSMODE;tile.anisotropicFilteringLevel=4;
+    const key='source Gothic distance '+skin,mat=new B.StandardMaterial(key,scene);mat.diffuseTexture=tile;mat.specularColor.set(.025,.025,.025);materials[key]=mat;bakedFacadeMaterials.set(skin,key);return key;
   }
   function sculptWall(g,name,u,y,v,w,h,d,key){
     const horizontal=w>=d,span=horizontal?w:d,depth=horizontal?d:w;
@@ -675,10 +711,10 @@ function createGotham(B, scene, origin) {
     const panel=wallKit[46].size,corner=wallKit[47].size;
     const cw=Math.min(h*corner[0]/corner[1],b.w*.23),cd=Math.min(h*corner[2]/corner[1],b.d*.23);
     const thick=h*panel[2]/panel[1],nominal=h*panel[0]/panel[1];
-    const detail=full?'':'l';
+    const detail=full?'m':'l';
     // The original four-sided corner is placed inside the footprint, not squeezed into a post.
     for(const sx of [-1,1])for(const sz of [-1,1]){
-      wallPart(g,'47'+detail,skin,u+sx*(b.w/2-cw/2),base+h/2,v+sz*(b.d/2-cd/2),cw+.012,h,cd+.012,0);
+      batchWallPart(g,'47'+detail,skin,u+sx*(b.w/2-cw/2),base+h/2,v+sz*(b.d/2-cd/2),cw+.012,h,cd+.012,0);
     }
     let doorMesh=null;
     for(const [du,dv] of [[-1,0],[1,0],[0,-1],[0,1]]){
@@ -699,7 +735,7 @@ function createGotham(B, scene, origin) {
         for(let i=0;i<count;i++){
           const s=left+(i+.5)*width,[x,z]=point(s,thick/2-.012);
           const hasWindow=width>=1.25;
-          wallPart(g,(hasWindow?'46w':'46')+detail,skin,x,base+h/2,z,width+.012,h,thick,angle);
+          batchWallPart(g,(hasWindow?'46w':'46')+detail,skin,x,base+h/2,z,width+.012,h,thick,angle);
           if(hasWindow){
             const wy=base+h*(.5+.0025),ww=width*.43,wh=h*.405;
             // Real opening cut from the panel, with temporary jambs lining its depth.
@@ -716,7 +752,7 @@ function createGotham(B, scene, origin) {
       }
       if(front){
         const [x,z]=point(doorAt,thick/2-.012);
-        wallPart(g,'46d'+detail,skin,x,base+h/2,z,dw+.014,h,thick,angle);
+        batchWallPart(g,'46d'+detail,skin,x,base+h/2,z,dw+.014,h,thick,angle);
         const dh=h*.73;
         doorMesh=put('street entrance',doorAt,base+dh/2,dw-.12,dh,.12,.19,'blueSteel',true);
         doorMesh.setEnabled(!b.open);
@@ -733,9 +769,9 @@ function createGotham(B, scene, origin) {
     const available=b.h-ground;
     if(available>.5){
       const count=Math.max(1,Math.round(available/3.55)),h=available/count;
-      const limit=full?Math.min(count,5):Math.min(count,2);
-      for(let i=0;i<limit;i++)modularRing(b,upper,ground+i*h,h,false,false);
-      if(limit<count)windowVolume({...b,style:b.style||'midrise'},upper,u,v,ground+limit*h,b.h,b.w,b.d);
+      const limit=full?Math.min(count,1):0;
+      for(let i=0;i<limit;i++)modularRing(b,upper,ground+i*h,h,true,false);
+      if(limit<count)windowVolume({...b,style:b.style||'midrise',sculptProxy:true},upper,u,v,ground+limit*h,b.h,b.w,b.d);
     }
     box(upper,'roof deck',u,b.h+.12,v,b.w+.12,.25,b.d+.12,'roof');
     if(b.style==='townhouse'||b.kind==='home'){
@@ -1647,6 +1683,13 @@ function createGotham(B, scene, origin) {
   function farBuilding(b){
     if(b.kind==='asylum'){const g=group('Distant new Arkham Asylum');arkhamArchitecture(b,g,g,true);finish(g);g.root.position.y=arkhamY;return g;}
     const g=group('Distant '+b.name);g.root.position.y=b.level||0;
+    if(b.kind!=='station'&&b.kind!=='manor'&&b.v>265&&b.u<940&&wallKit.bake){
+      const [u,v]=b.plan.mid;
+      windowVolume({...b,style:b.style||'midrise',sculptProxy:true},g,u,v,0,b.h,b.w,b.d);
+      box(g,'far roof',u,b.h+.12,v,b.w+.2,.25,b.d+.2,'roof');
+      if(b.style==='tower'||b.kind==='tower')box(g,'far crown',u,b.h+1.7,v,b.w*.66,3.1,b.d*.62,'roof');
+      finish(g);return g;
+    }
     if(b.style){infillUpper(b,g,0);districtSilhouette(b,g);finish(g);return g;}
     const center=b.plan.mid;
     const inheritedStyle=b.kind==='home'||b.kind==='manor'?'townhouse':b.kind==='tower'?'tower':'midrise';
@@ -1726,7 +1769,7 @@ function createGotham(B, scene, origin) {
   }
   function windowVolume(b,g,u,v,bottom,top,w,d,skipFace=null){
     if(top-bottom<.05)return;
-    const key=frontageMaterial(b);
+    const key=b.sculptProxy?bakedArchitectureMaterial(b):frontageMaterial(b);
     const storey=b.style==='tower'?4.1:3.36,bay=b.style==='tower'?3.45:2.65;
     const rows=Math.max(1,Math.round((top-bottom)/storey));
     const vertices=new B.VertexData(), positions=[], indices=[], normals=[], uvs=[];
