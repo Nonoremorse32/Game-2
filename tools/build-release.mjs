@@ -109,10 +109,11 @@ const islandPath = digestName('island-one', 'js', islandOne);
 // Preserve the original sculpture proportions. Only the temporary window and door
 // openings are cut from the original panel; distant versions share reduced geometry.
 const wallModels={};
-function packWall(id,verts,faces,size){
+function packWall(id,verts,faces,size,normals=null){
   const p=Buffer.alloc(verts.length*4),ix=Buffer.alloc(faces.length*4);
   verts.forEach((x,i)=>p.writeFloatLE(x,i*4));faces.forEach((x,i)=>ix.writeUInt32LE(x,i*4));
   wallModels[id]={p:p.toString('base64'),ix:ix.toString('base64'),size};
+  if(normals){const n=Buffer.alloc(normals.length*4);normals.forEach((x,i)=>n.writeFloatLE(x,i*4));wallModels[id].normals=n.toString('base64');}
 }
 function cutWall(verts,faces,regions){
   const out=[],ix=[],map=new Map();
@@ -134,11 +135,46 @@ function cutWall(verts,faces,regions){
   }
   return [out,ix];
 }
-function distantWall(verts,faces){
-  const cells=new Map(),out=[],remap=[];
-  for(let i=0;i<verts.length;i+=3){const v=verts.slice(i,i+3),key=v.map(x=>Math.round(x*30)).join(',');let n=cells.get(key);if(n===undefined){n=out.length/3;cells.set(key,n);out.push(...v);}remap.push(n);}
+// Average source vertices and preserve source lighting normals in the reduced meshes.
+// Coarse cells follow the actual physical proportions, rather than exaggerating depth.
+function wallNormals(p,f){
+  const n=new Float64Array(p.length);
+  for(let i=0;i<f.length;i+=3){const a=f[i]*3,b=f[i+1]*3,c=f[i+2]*3;
+    const x=p[b]-p[a],y=p[b+1]-p[a+1],z=p[b+2]-p[a+2],u=p[c]-p[a],v=p[c+1]-p[a+1],w=p[c+2]-p[a+2];
+    const nx=z*v-y*w,ny=x*w-z*u,nz=y*u-x*v;
+    for(const k of [a,b,c]){n[k]+=nx;n[k+1]+=ny;n[k+2]+=nz;}
+  }
+  for(let i=0;i<n.length;i+=3){const l=Math.hypot(n[i],n[i+1],n[i+2])||1;for(let k=0;k<3;k++)n[i+k]/=l;}
+  return n;
+}
+function distantWall(verts,faces,size,res){
+  const normals=wallNormals(verts,faces),cells=new Map(),out=[],ns=[],counts=[],remap=[],max=Math.max(...size);
+  for(let i=0;i<verts.length;i+=3){
+    const v=verts.slice(i,i+3),key=v.map((x,k)=>Math.round(x*res*size[k]/max)).join(',');
+    let n=cells.get(key);if(n===undefined){n=counts.length;cells.set(key,n);out.push(0,0,0);ns.push(0,0,0);counts.push(0);}
+    counts[n]++;for(let k=0;k<3;k++){out[n*3+k]+=v[k];ns[n*3+k]+=normals[i+k];}remap.push(n);
+  }
+  for(let i=0;i<counts.length;i++){const n=i*3,l=Math.hypot(ns[n],ns[n+1],ns[n+2])||1;for(let k=0;k<3;k++){out[n+k]/=counts[i];ns[n+k]/=l;}}
   const ix=[],seen=new Set();for(let i=0;i<faces.length;i+=3){const f=faces.slice(i,i+3).map(k=>remap[k]);if(new Set(f).size<3)continue;const k=[...f].sort((a,b)=>a-b).join(',');if(!seen.has(k)){seen.add(k);ix.push(...f);}}
-  return [out,ix];
+  return [out,ix,ns];
+}
+// Orthographic image of the actual carved panel for the far skyline facade.
+function bakeWall(p,f){
+  const n=192,z=new Float32Array(n*n).fill(-Infinity),shade=new Uint8Array(n*n),normal=wallNormals(p,f);
+  for(let k=0;k<f.length;k+=3){
+    const ids=f.slice(k,k+3),a=ids.map(i=>[(p[i*3]+.5)*(n-1),(.5-p[i*3+1])*(n-1),p[i*3+2]]);
+    const [A,B,C]=a,den=(B[1]-C[1])*(A[0]-C[0])+(C[0]-B[0])*(A[1]-C[1]);
+    if(Math.abs(den)<1e-8)continue;
+    for(let y=Math.max(0,Math.ceil(Math.min(A[1],B[1],C[1])));y<=Math.min(n-1,Math.floor(Math.max(A[1],B[1],C[1])));y++)
+    for(let x=Math.max(0,Math.ceil(Math.min(A[0],B[0],C[0])));x<=Math.min(n-1,Math.floor(Math.max(A[0],B[0],C[0])));x++){
+      const u=((B[1]-C[1])*(x-C[0])+(C[0]-B[0])*(y-C[1]))/den,v=((C[1]-A[1])*(x-C[0])+(A[0]-C[0])*(y-C[1]))/den,w=1-u-v;
+      if(Math.min(u,v,w)<-1e-6)continue;const depth=u*A[2]+v*B[2]+w*C[2],i=y*n+x;
+      if(depth<=z[i])continue;z[i]=depth;
+      const nx=normal[ids[0]*3]*u+normal[ids[1]*3]*v+normal[ids[2]*3]*w,ny=normal[ids[0]*3+1]*u+normal[ids[1]*3+1]*v+normal[ids[2]*3+1]*w;
+      shade[i]=Math.round(Math.min(255,Math.max(55,172+ny*43-nx*28+depth*42)));
+    }
+  }
+  return {n,pixels:Buffer.from(shade).toString('base64')};
 }
 for(const id of [44,45,46,47,48,49]){
   const bytes=await readFile('hy3d-model ('+id+').glb');
@@ -157,7 +193,11 @@ for(const id of [44,45,46,47,48,49]){
     variants.push(['46w',p,f]);
     const [dp,df]=cutWall(verts,faces,[[[1,.23,1]]]);variants.push(['46d',dp,df]);
   }
-  for(const [name,p,f] of variants){packWall(name,p,f,size);const [lp,lf]=distantWall(p,f);packWall(name+'l',lp,lf,size);}
+  for(const [name,p,f] of variants){
+    packWall(name,p,f,size);
+    for(const [suffix,res] of [['m',24],['l',12]]){const [lp,lf,ln]=distantWall(p,f,size,res);packWall(name+suffix,lp,lf,size,ln);console.log('Architecture',name+suffix,lf.length/3,'triangles');}
+    if(name==='46w')wallModels.bake=bakeWall(p,f);
+  }
 }
 const wallKit='window.GothamWallKit='+JSON.stringify(wallModels)+';';
 const gothamBundled = wallKit+'\n'+gotham;
