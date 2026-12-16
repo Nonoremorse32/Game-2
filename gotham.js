@@ -636,7 +636,7 @@ function createGotham(B, scene, origin) {
     const columns=Math.max(1,Math.min(12,Math.round(span/(ornate?h*.85:Math.max(2,h*.76)))));
     const rows=Math.max(1,Math.min(5,Math.round(h/4)));
     const sideWidth=span/columns,rowHeight=h/rows;
-    const relief=Math.min(.075,depth*.22);
+    const relief=Math.min(.32,Math.max(.13,depth*.75),sideWidth*.13,rowHeight*.14);
     const [wx,wz]=toWorld(u,v);
     const positions=[],indices=[],normals=[],uvs=[];
     const n=kit.n;
@@ -644,13 +644,14 @@ function createGotham(B, scene, origin) {
       const base=positions.length/3;
       for(let iy=0;iy<n;iy++)for(let ix=0;ix<n;ix++){
         const s=(col+ix/(n-1))*sideWidth-span/2,t=(row+iy/(n-1))*rowHeight-h/2;
-        const z=depth/2+.006+kit.z[iy*n+ix]/255*relief;
+        const edge=Math.min(1,ix,iy,n-1-ix,n-1-iy);
+        const z=depth/2+.008+kit.z[iy*n+ix]/255*relief*edge;
         positions.push(horizontal?wx+s:wx+side*z,y+t,horizontal?wz+side*z:wz+s);
         uvs.push(s/2.6,t/2.6);
       }
       for(let iy=0;iy<n-1;iy++)for(let ix=0;ix<n-1;ix++){
         const a=base+iy*n+ix,b=a+1,c=a+n,d=c+1;
-        if(horizontal?side>0:side<0)indices.push(a,c,b,b,c,d);else indices.push(a,b,c,b,d,c);
+        if(horizontal?side<0:side>0)indices.push(a,c,b,b,c,d);else indices.push(a,b,c,b,d,c);
       }
     }
     B.VertexData.ComputeNormals(positions,indices,normals);
@@ -2667,6 +2668,19 @@ function createGotham(B, scene, origin) {
         const p=b.plan.pos(k*.65,b.plan.depth/2+depth);
         const bulb=box(shell,'marquee chase bulb',p[0],3.19,p[1],.18,.22,.18,k%3===0?'pink':'amber',false);
         marquee.push(bulb);
+      }
+    }
+    if(full&&b.kind!=='station'&&b.kind!=='manor'){
+      // Continuous street-level corner returns, joined to the backing envelope.
+      for(const sx of [-1,1])for(const sz of [-1,1]){
+        const u=b.u+(sx>0?b.w:0),v=b.v+(sz>0?b.d:0);
+        box(shell,'sculpted corner structural return',u,2.075,v,.42,4.15,.42,b.skin);
+        box(shell,'corner plinth',u,.22,v,.58,.44,.58,'stone');
+      }
+      const f=b.plan,door=doorWidth(b),width=Math.max(0,(f.span-door)/2);
+      if(width>1.2)for(const side of [-1,1]){
+        const [u,v]=f.pos(side*(width+door)/2,f.depth/2+.015);
+        sculptWall(shell,'ground floor masonry base',u,.32,v,f.d[0]?.34:width,.64,f.d[0]?width:.34,b.skin);
       }
     }
     districtSilhouette(b,upper);
