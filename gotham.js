@@ -7520,6 +7520,18 @@ function createGotham(B, scene, origin) {
         lamp.parent=g.root;lamp.diffuse.set(.63,.86,.52);lamp.intensity=.34;lamp.range=5.1;
       }
     }
+    for(const [i,[u,v,h,yaw]] of [
+      [546.05,911.65,1.60,-.1],[553.76,912.23,1.55,.42],[539.5,917.1,1.52,1.1],
+      [544.5,921.8,1.31,-1.6],[555.25,923.6,1.52,1.74],[540.1,925,1.70,.43],
+      [545.7,929.7,1.37,2.64],[557.2,926.55,1.32,-.83],[562.4,930.1,1.81,.15],
+      [537.18,932.1,1.40,2.2],[563.2,915.2,1.56,-1.0]
+    ].entries())placeWaterfrontSculpt(g,i%3===0?41:43,u,.10,v,h,yaw);
+    for(const [i,[u,v,h,yaw]] of [
+      [533.43,914.7,4.55,-Math.PI/2],[533.43,922.2,4.42,-Math.PI/2],
+      [533.47,930.2,4.54,-Math.PI/2],[538.0,934.59,3.3,Math.PI],
+      [544.5,934.67,3.4,Math.PI],[566.58,914.2,4.49,Math.PI/2],
+      [566.57,926.4,4.52,Math.PI/2],[565.2,934.61,3.5,Math.PI]
+    ].entries())placeWaterfrontSculpt(g,i%2?39:40,u,.11,v,h,yaw);
     const rt=new B.TransformNode('Orchid grotto rock parent',scene);rt.parent=g.root;
     const p=[],ix=[];
     for(let j=0;j<=16;j++){
@@ -7592,22 +7604,97 @@ function createGotham(B, scene, origin) {
     m.diffuseTexture=tex;m.diffuseColor.set(.91,.86,.79);m.specularColor.set(.17,.13,.105);m.specularPower=25;
     materials.wharfPlanks=m;
   }
+  const waterfrontSculpts=new Map(),sculptFallbacks=[];
+  const sculptNames={
+    35:'Carved prize booth',36:'Carved ticket booth',37:'Gothic iron railing',38:'Gothic iron post',
+    39:'Narrow ivy vine',40:'Full ivy vine',41:'Cast-iron broadleaf',43:'Elephant ear broadleaf'
+  };
+  let waterfrontSculptLoad;
+  function placeWaterfrontSculpt(g,id,u,y,v,height,yaw=0,width=null,depth=null){
+    if(!waterfrontSculpts.has(g.root))waterfrontSculpts.set(g.root,new Map());
+    const byId=waterfrontSculpts.get(g.root);
+    if(!byId.has(id))byId.set(id,[]);
+    byId.get(id).push({u,y,v,height,yaw,width,depth});
+  }
+  async function loadWaterfrontSculpts(){
+    const response=await fetch('assets/waterfront-sculpts-v1.bin.gz');
+    if(!response.ok||!response.body)throw new Error('Waterfront sculpt download failed');
+    const bytes=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    const src=new DataView(bytes),shapes=new Map();
+    if(src.getUint32(0,false)!==0x47575031)throw new Error('Incorrect waterfront sculpt format');
+    let offset=4;
+    while(offset<src.byteLength){
+      const id=src.getUint32(offset,true),count=src.getUint32(offset+4,true),size=src.getUint32(offset+8,true);
+      const width=src.getFloat32(offset+12,true),depth=src.getFloat32(offset+16,true);
+      offset+=24;
+      if(!sculptNames[id]||shapes.has(id)||!count||count>=65536||!size||size%3||
+         offset+9*count+2*size>src.byteLength||!Number.isFinite(width+depth)||width<=0||depth<=0)
+        throw new Error('Invalid waterfront sculpt mesh');
+      const positions=new Float32Array(count*3),colors=new Float32Array(count*4),indices=new Uint16Array(size),normals=[];
+      for(let i=0;i<count;i++,offset+=9){
+        positions[i*3]=src.getUint16(offset,true)/65535-.5;
+        positions[i*3+1]=src.getUint16(offset+2,true)/65535;
+        positions[i*3+2]=src.getUint16(offset+4,true)/65535-.5;
+        colors.set([src.getUint8(offset+6)/255,src.getUint8(offset+7)/255,src.getUint8(offset+8)/255,1],i*4);
+      }
+      // The source mesh uses counterclockwise exterior faces.
+      for(let i=0;i<size;i+=3,offset+=6){
+        indices[i]=src.getUint16(offset,true);
+        indices[i+1]=src.getUint16(offset+4,true);
+        indices[i+2]=src.getUint16(offset+2,true);
+        if(Math.max(indices[i],indices[i+1],indices[i+2])>=count)throw new Error('Invalid sculpt index');
+      }
+      B.VertexData.ComputeNormals(positions,indices,normals);
+      shapes.set(id,{data:Object.assign(new B.VertexData(),{positions,normals,indices,colors}),width,depth});
+    }
+    if(shapes.size!==Object.keys(sculptNames).length)throw new Error('Incomplete waterfront sculpt pack');
+    const material=new B.StandardMaterial('Hand-painted waterfront sculpts',scene);
+    material.diffuseColor.set(.97,.97,.94);
+    material.specularColor.set(.065,.067,.062);
+    material.specularPower=28;
+    for(const [parent,byId] of waterfrontSculpts)for(const [id,placements] of byId){
+      const shape=shapes.get(id),mesh=new B.Mesh(sculptNames[id]+' · imported sculpt',scene);
+      shape.data.applyToMesh(mesh);
+      mesh.material=material;mesh.parent=parent;mesh.isPickable=false;
+      const matrices=new Float32Array(placements.length*16);
+      for(const [i,{u,y,v,height,yaw,width,depth}] of placements.entries()){
+        const [x,z]=toWorld(u,v);
+        B.Matrix.Compose(new B.Vector3(width??height*shape.width,height,depth??height*shape.depth),
+          B.Quaternion.RotationAxis(B.Axis.Y,yaw),new B.Vector3(x,y,z)).copyToArray(matrices,i*16);
+      }
+      mesh.thinInstanceSetBuffer('matrix',matrices,16,true);
+      mesh.thinInstanceRefreshBoundingInfo();
+    }
+    for(const fallback of sculptFallbacks)fallback.setEnabled(false);
+  }
+  function sculptRailingRun(g,a,b,y=.10){
+    const [u,v]=a,[x,z]=b,du=x-u,dv=z-v;
+    const length=Math.hypot(du,dv),count=Math.ceil(length/2.45),spacing=length/count,yaw=Math.atan2(-dv,-du);
+    for(let j=0;j<=count;j++){
+      placeWaterfrontSculpt(g,38,u+du*j/count,y,v+dv*j/count,1.29,yaw);
+      if(j<count)placeWaterfrontSculpt(g,37,u+du*(j+.5)/count,y+.035,v+dv*(j+.5)/count,1.05,yaw,spacing-.22,.10);
+    }
+  }
   function buildMidwayMarket(g){
     // Clusters of stalls frame the midway without cutting off its through route.
-    for(const [i,[x,z,label]] of [[581.7,975.6,'THE HARBOR GRILL'],[597.9,981.1,'RING TOSS'],[581.8,992.5,'SOUVENIRS'],[600.9,1006.7,'AFTER DARK']].entries()){
+    for(const [i,[x,z,label]] of [[581.7,975.6,'THE HARBOR GRILL'],[597.9,971.15,'RING TOSS'],[581.8,992.5,'SOUVENIRS'],[600.9,1006.7,'AFTER DARK']].entries()){
       const side=x<590?1:-1,face=side>0?'west':'east';
       const q=x+side*1.96;
-      districtBarrier(g,'solid brick market back wall',x-side*1.28,z,.28,5.0,.10,2.62,'brownstone');
+      const use=group('Market placeholder pending sculpt',g.root);
+      const height=4.42;
+      placeWaterfrontSculpt(g,i%2?35:36,x+.23*side,.10,z,height,-side*Math.PI/2,4.55,i%2?2.74:2.20);
+      districtObstacles.push({u:x-1.20,v:z-2.16,w:2.42,d:4.32,bottom:.10,top:4.36});
+      box(use,'solid brick market back wall',x-side*1.28,1.41,z,.28,5.0,2.62,'brownstone');
       for(let j=0;j<17;j++){
         const v=z-2.4+j*.30;
-        box(g,'market glazed beadboard panel',x+side*.75,.61,v,.114,.97,.27,i%2?'estateRoof':'oxidized');
+        box(use,'market glazed beadboard panel',x+side*.75,.61,v,.114,.97,.27,i%2?'estateRoof':'oxidized');
       }
-      districtBarrier(g,'market serving counter with dark endgrain',x+side*.67,z,.66,4.9,.10,.90,'timber');
-      lines([[q-side*1.10,z-2.44],[q-side*1.10,z+2.44]],'brass',g,.068,1.018,.09);
+      box(use,'market serving counter with dark endgrain',x+side*.67,.55,z,.66,.90,4.9,'timber');
+      lines([[q-side*1.10,z-2.44],[q-side*1.10,z+2.44]],'brass',use,.068,1.018,.09);
       for(const end of [-1,1]){
         const v=z+end*2.29;
-        latheProp(g,'market canopy turned iron support',q,.11,v,[[.20,0],[.16,.18],[.09,.38],[.10,2.31],[.16,2.52],[.12,2.77]],'oxidized');
-        beam(g,'market eave diagonal scroll', [q,2.25,v],[q-side*.61,2.75,v],.083,.08,'brass');
+        latheProp(use,'market canopy turned iron support',q,.11,v,[[.20,0],[.16,.18],[.09,.38],[.10,2.31],[.16,2.52],[.12,2.77]],'oxidized');
+        beam(use,'market eave diagonal scroll', [q,2.25,v],[q-side*.61,2.75,v],.083,.08,'brass');
       }
       const p=[],ix=[];
       for(let k=0;k<=30;k++){
@@ -7619,16 +7706,25 @@ function createGotham(B, scene, origin) {
           if(k&&j){const a=k*8+j,b=a-8;ix.push(a,b,a-1,b,b-1,a-1);}
         }
       }
-      organicMesh('Bound scalloped market canvas with sewn ribs',p,ix,i%2?'estateRoof':'canvas',g.root).material=twoSidedFinish(i%2?'estateRoof':'canvas');
+      organicMesh('Bound scalloped market canvas with sewn ribs',p,ix,i%2?'estateRoof':'canvas',use.root).material=twoSidedFinish(i%2?'estateRoof':'canvas');
       for(let j=0;j<=9;j++){
         const v=z-2.47+j*.545;
-        beam(g,'awning stitched bright rib',[x-side*1.49,3.69,v],[x+side*2.76,3.035,v],.021,.021,'brass');
+        beam(use,'awning stitched bright rib',[x-side*1.49,3.69,v],[x+side*2.76,3.035,v],.021,.021,'brass');
       }
-      sign(g,label,q+side*.53,2.74,z,3.86,.34,face,'#ffe6a0','post');
+      sign(use,label,q+side*.53,2.74,z,3.86,.34,face,'#ffe6a0','post');
       for(let j=0;j<7;j++){
         const v=z-2.25+j*.72;
-        lightBulb(g,'market canopy festoon light',q+side*.20,2.76,v,.145,'windowWarm');
-        if(j%2===0)latheProp(g,'stacked painted market display tin',x+side*.45,1.00,v,[[.09,0],[.10,.045],[.11,.35+(j%3)*.07],[.086,.39+(j%3)*.07],[0,.40+(j%3)*.07]],j%3?'terracotta':'oxidized');
+        lightBulb(use,'market canopy festoon light',q+side*.20,2.76,v,.145,'windowWarm');
+        if(j%2===0)latheProp(use,'stacked painted market display tin',x+side*.45,1.00,v,[[.09,0],[.10,.045],[.11,.35+(j%3)*.07],[.086,.39+(j%3)*.07],[0,.40+(j%3)*.07]],j%3?'terracotta':'oxidized');
+      }
+      finish(use);sculptFallbacks.push(use.root);
+      sign(g,label,x+side*1.38,4.20,z,2.45,.27,side>0?'east':'west','#fae5b3');
+      const ivyX=x-side*1.12,ivyYaw=-side*Math.PI/2;
+      placeWaterfrontSculpt(g,i%2?40:39,ivyX,.11,z-(i%2?2.0:-2.04),2.57,ivyYaw);
+      for(const dz of [-2.2,2.2]){
+        const u=x+side*1.36;
+        latheProp(g,'brass window sconce mount',u,2.67,z+dz,[[.12,0],[.16,.07],[.16,.15],[.07,.24]],'brass');
+        lightBulb(g,'glowing sculpt booth sconce',u,2.92,z+dz,.22,'windowWarm');
       }
       box(g,'reflected warm market glow',q+side*.42,.126,z,3.72,.009,5.1,'lightPatch');
       contactShade(g,'deep awning and stall shadow',x,.115,z,3.4,5.4);
@@ -7640,10 +7736,15 @@ function createGotham(B, scene, origin) {
       box(g,'fat plank deck on dedicated wheel wharf',x,-.20,z,w,.60,d,'wharfPlanks');
       for(const side of [-1,1]){
         const edge=x+side*(w*.5-.39);
-        for(const h of [.43,1.12])beam(g,'continuous maritime wharf guardrail',[edge,h,v+.12],[edge,h,v+d-.12],.11,.11,'oxidized');
+        const rail=deck===wheelApproach?group('Wheel approach temporary guardrail',g.root):g;
+        if(rail!==g){
+          sculptRailingRun(g,[edge,v+.21],[edge,v+d-.21]);
+          sculptFallbacks.push(rail.root);
+        }
+        for(const h of [.43,1.12])beam(rail,'continuous maritime wharf guardrail',[edge,h,v+.12],[edge,h,v+d-.12],.11,.11,'oxidized');
         districtObstacles.push({u:edge-.05,v:v+.10,w:.10,d:d-.20,bottom:.10,top:1.17});
         for(let j=1.3;j<d;j+=2.7){
-          cylinder(g,'weathered railing pedestal',edge,.63,v+j,.12,1.06,'brass');
+          cylinder(rail,'weathered railing pedestal',edge,.63,v+j,.12,1.06,'brass');
           if(Math.round(j/2.7)%3===0){
             box(g,'dressed blackened pile head',edge,-1.06,v+j,.82,2.80,.81,'timber');
             beam(g,'wharf diagonal pile frame',[edge,-.55,v+j],[edge-side*2,-2.24,v+j+1.8],.38,.33,'timber');
@@ -7651,6 +7752,7 @@ function createGotham(B, scene, origin) {
             lightBulb(g,'wheel pier warm opal guide light',edge-side*.44,2.79,v+j,.26,'windowWarm');
           }
         }
+        if(rail!==g)finish(rail);
       }
     }
     const {u,v,w,d}=wheelWharf;
@@ -7900,6 +8002,14 @@ function createGotham(B, scene, origin) {
       for(const side of [-1,1])box(g,'flush brass court edge',x+side*(w/2-.12),.15,z,.10,.016,d,'brass');
     }
     for(const [x,z,tag] of [[583.1,954.8,'TICKETS & TOKENS'],[597.5,956.1,'CARNIVAL MAP'],[602.9,974.8,'LOST & FOUND'],[579,1006,'PHOTO BOOTH'],[629,1013,'WHEEL SOUVENIRS']]){
+      if(tag==='TICKETS & TOKENS'||tag==='CARNIVAL MAP'){
+        placeWaterfrontSculpt(g,tag==='CARNIVAL MAP'?35:36,x,.10,z+.38,4.13,Math.PI,4.31,2.20);
+        districtObstacles.push({u:x-2.09,v:z-.69,w:4.18,d:2.16,bottom:.10,top:4.23});
+        sign(g,tag,x,3.99,z-.78,2.52,.29,'north','#ffe6a5');
+        for(const side of [-1,1])lightBulb(g,'entrance booth amber light',x+side*1.83,2.91,z-.85,.19,'windowWarm');
+        box(g,'counter lamp light on entry deck',x,.121,z-1.42,4.0,.014,3.2,'lightPatch');
+        continue;
+      }
       districtBarrier(g,'boardwalk booth timber counter',x,z+.99,4.13,1.0,.1,1.16,'timber');
       box(g,'boardwalk kiosk dressed wall',x,1.65,z+1.63,4.24,3.10,.36,'estateRoof');
       for(const side of [-1,1]){
@@ -7930,6 +8040,12 @@ function createGotham(B, scene, origin) {
       photoAt=attractionClock;
       return afterHours.lit?'A grinning silhouette appears in the picture.':'Your picture catches the Ferris wheel behind you.';
     });
+    for(const [i,[x,z,yaw]] of [[585.3,968.2,.47],[596.9,989.2,-.65],[601,1025,.79],[626,1030,-.78]].entries()){
+      latheProp(g,'cast metal boardwalk planter',x,.10,z,[[.57,0],[.64,.12],[.70,.61],[.74,.71],[.71,.77],[.62,.76]],'oxidized');
+      cylinder(g,'boardwalk planter earth',x,.818,z,1.26,.045,'loam');
+      districtObstacles.push({u:x-.60,v:z-.60,w:1.2,d:1.2,bottom:.1,top:.86});
+      placeWaterfrontSculpt(g,i%2?41:43,x,.83,z,1.10,yaw);
+    }
     for(const [x,z] of [[578.4,958],[600.8,967],[579.2,984],[575,1017],[633,1023],[598,1033]]){
       latheProp(g,'textured cast iron waste bin',x,.11,z,[[.42,0],[.49,.12],[.46,.64],[.51,.73],[.46,.79],[.30,.82]],'oxidized');
       bench(g,x+1.1,z+1.25,590,z+1.25,.10);
@@ -8734,6 +8850,9 @@ function createGotham(B, scene, origin) {
     const inGarage=garageArea(u,v);
     interiorGroup.root.setEnabled(estateDoorOpen&&Math.hypot(u-514,v-85)<80);
     updateAttractions(dt,u,v);
+    if(!waterfrontSculptLoad&&Math.hypot(u-594,v-968)<287){
+      waterfrontSculptLoad=loadWaterfrontSculpts().catch(error=>console.warn('Waterfront sculpt fallback retained:',error));
+    }
     animateCrows(dt,u,v,elapsed);
     activeRegion=boardingTransit?.kind==='train'?'Gotham Elevated · On board':underground?'Batcave':inGarage?
       'Finger Avenue Garage · Level '+(1+Math.max(0,Math.round(y/deck))):parkContains(u,v)?'Robinson Park':layout(u,v,y);
