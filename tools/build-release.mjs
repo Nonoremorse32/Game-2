@@ -218,7 +218,7 @@ function encodeProjection(projection,strength=1){
 }
 
 wallModels.bakes={};
-for(const id of [44,46,47,49]){
+for(const id of [44,46,47,48,49]){
   const bytes=await readFile('hy3d-model ('+id+').glb');
   const jsonLength=bytes.readUInt32LE(12),doc=JSON.parse(bytes.subarray(20,20+jsonLength).toString('utf8'));
   const bin=28+jsonLength,prim=doc.meshes[0].primitives[0],pa=doc.accessors[prim.attributes.POSITION],ia=doc.accessors[prim.indices];
@@ -244,32 +244,39 @@ for(const id of [44,46,47,49]){
   }
   if(id===46)wallModels.legacyPanelSize=size;
   if(id===47)wallModels.legacyCornerSize=size;
+  if(id===48)wallModels.bakes.brickCorner=encodeProjection(projectWall(verts,faces),.72);
   if(id===49)wallModels.bakes.brick=encodeProjection(projectWall(verts,faces),.78);
 }
-const masonryInput=await readFile('assets/gotham-masonry/fitted-input.bin');
-if(masonryInput.toString('ascii',0,4)!=='GMS1')throw Error('Invalid Gotham masonry kit');
-let stoneOffset=4;
-for(const [id,name,corner] of [[50,'slateCorner',true],[51,'slateWall',false],[52,'basaltCorner',true],[53,'basaltWall',false]]){
-  const count=masonryInput.readUInt32LE(stoneOffset+4),length=masonryInput.readUInt32LE(stoneOffset+8);
-  if(masonryInput.readUInt32LE(stoneOffset)!==id||length%3)throw Error('Invalid masonry part '+id);
-  stoneOffset+=12;
-  const input=Array.from({length:count*3},(_,i)=>masonryInput.readFloatLE(stoneOffset+i*4));
-  stoneOffset+=count*12;
-  const faces=Array.from({length},(_,i)=>masonryInput.readUInt16LE(stoneOffset+i*2));
-  stoneOffset+=length*2;
-  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
-  input.forEach((v,i)=>{const k=i%3;min[k]=Math.min(min[k],v);max[k]=Math.max(max[k],v);});
-  const size=max.map((v,k)=>v-min[k]);
-  const points=input.map((v,i)=>{const k=i%3;return (v-(min[k]+max[k])/2)/size[k]*(k===2?-1:1);});
-  fitMasonry(name,points,faces,size,corner);
-  const planar=projectWall(points,faces);
-  wallModels.bakes[name]=encodeProjection(planar,.52);
-  if(corner){
-    const side=points.flatMap((v,i)=>i%3===0?[-points[i+2],points[i+1],v]:[]);
-    wallModels.bakes[name+'Side']=encodeProjection(projectWall(side,faces),.52);
+for(const [path,parts] of [
+  ['fitted-input.bin',[[50,'slateCorner',true],[51,'slateWall',false],[52,'basaltCorner',true],[53,'basaltWall',false]]],
+  ['brick-input.bin',[[48,'brickQuoin',true],[49,'brickBlock',false]]]
+]){
+  const input=await readFile('assets/gotham-masonry/'+path);
+  if(input.toString('ascii',0,4)!=='GMS1')throw Error('Invalid Gotham masonry kit '+path);
+  let offset=4;
+  for(const [id,name,corner] of parts){
+    const count=input.readUInt32LE(offset+4),length=input.readUInt32LE(offset+8);
+    if(input.readUInt32LE(offset)!==id||length%3)throw Error('Invalid masonry part '+id);
+    offset+=12;
+    const raw=Array.from({length:count*3},(_,i)=>input.readFloatLE(offset+i*4));
+    offset+=count*12;
+    const faces=Array.from({length},(_,i)=>input.readUInt16LE(offset+i*2));
+    offset+=length*2;
+    const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+    raw.forEach((v,i)=>{const k=i%3;min[k]=Math.min(min[k],v);max[k]=Math.max(max[k],v);});
+    const size=max.map((v,k)=>v-min[k]);
+    const points=raw.map((v,i)=>{const k=i%3;return (v-(min[k]+max[k])/2)/size[k]*(k===2?-1:1);});
+    fitMasonry(name,points,faces,size,corner);
+    if(id>=50){
+      wallModels.bakes[name]=encodeProjection(projectWall(points,faces),.52);
+      if(corner){
+        const side=points.flatMap((v,i)=>i%3===0?[-points[i+2],points[i+1],v]:[]);
+        wallModels.bakes[name+'Side']=encodeProjection(projectWall(side,faces),.52);
+      }
+    }
   }
+  if(offset!==input.length)throw Error('Trailing bytes in Gotham masonry kit '+path);
 }
-if(stoneOffset!==masonryInput.length)throw Error('Trailing bytes in Gotham masonry kit');
 const wallKit='window.GothamWallKit='+JSON.stringify(wallModels)+';';
 const gothamBundled = wallKit+'\n'+gotham;
 const gothamPath = digestName('gotham', 'js', gothamBundled);

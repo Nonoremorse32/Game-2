@@ -372,6 +372,13 @@ function createIslandOne(B, scene) {
   let harborTime=0;
   const harborViewer=new B.Vector3();
   const gotham=createGotham(B,scene,origin);
+  const gateMasonry=gotham.masonryFinishes;
+  for(const [key,material,meters] of [
+    ['gateBlocks',gateMasonry.stone,3.05],['gateBrick',gateMasonry.brick,1.48],['gateBrickCorners',gateMasonry.cornerBrick,1.26]
+  ]){
+    if(material){materials[key]=material;textured.set(key,meters);}
+  }
+  const storageBrick=materials.gateBrick?'gateBrick':'stone';
   function inGotham(x,z){return x < -78 || (x < -74 && gotham.isBridge(x,z));}
   function leavesForTestIsland(x,z){
     return (Math.abs(x)>=bounds.x||Math.abs(z)>=bounds.z)&&!inGotham(x,z);
@@ -497,7 +504,7 @@ function createIslandOne(B, scene) {
 
       const partitionDepth = Math.max(depth, depths[lineup[column-1]] ?? 0);
       solid('locker partition', left-wall/2, front-face*partitionDepth/2, wall, partitionDepth, 4.65, 'stone');
-      solid('locker back', x, front-face*(depth+wall/2), width+2*wall, wall, 4.65, 'stone');
+      solid('locker back', x, front-face*(depth+wall/2), width+2*wall, wall, 4.65, storageBrick);
       if (column === lineup.length-1) solid('end pier', left+width+wall/2, z, wall, depth, 4.65, 'stone');
       box('locker slab', x, slabY, z, width, .025, depth, 'slate');
       box('deep structural lintel',x,4.35,front-face*.12,width+wall,.70,.92,'stoneFace');
@@ -784,9 +791,10 @@ function createIslandOne(B, scene) {
     const w=13.7,d=11.3,front=-1.5,back=front+d,center=front+d/2;
     const height=5.05, opening=workshop?5.5:2.12;
     const left=u-w/2,right=u+w/2;
-    facadeSolid(title+' west return',left,center,.45,d,height,'stone');
-    facadeSolid(title+' east return',right,center,.45,d,height,'stone');
-    facadeSolid(title+' back wall',u,back,w,.47,height,'stone');
+    const shellStone=workshop?storageBrick:materials.gateBlocks?'gateBlocks':'stone';
+    facadeSolid(title+' west return',left,center,.45,d,height,shellStone);
+    facadeSolid(title+' east return',right,center,.45,d,height,shellStone);
+    facadeSolid(title+' back wall',u,back,w,.47,height,shellStone);
     // The elevation visible from arrival has windows and masonry, with the doors on the opposite side.
     box('outer foundation course',u,.52,back+.255,w+.10,1.04,.14,'stoneFace');
     box('rear eave cornice',u,4.71,back+.31,w+.36,.28,.32,'bevel');
@@ -799,13 +807,13 @@ function createIslandOne(B, scene) {
       box('rear transom',x,2.92,back+.465,1.73,.052,.08,'dark');
     }
     for(const x of [-6.3,-2.23,2.23,6.3]){
-      box('rear masonry pier',x,2.40,back+.31,.44,4.75,.24,'stoneFace');
+      box('rear masonry pier',x,2.40,back+.31,.44,4.75,.24,workshop&&materials.gateBrickCorners?'gateBrickCorners':'stoneFace');
       box('rear pier cap',x,4.48,back+.43,.58,.17,.30,'bevel');
     }
     const frontWidth=(w-opening)/2;
     for(const side of [-1,1]){
       const x=u+side*(w+opening)/4;
-      facadeSolid('front masonry',x,front,frontWidth,.52,height,'stoneFace');
+      facadeSolid('front masonry',x,front,frontWidth,.52,height,shellStone);
       const bayX=u+side*(workshop?4.68:4.12);
       box('recessed window frame',bayX,2.82,front-.298,2.25,2.38,.23,'dark');
       box('lit stained window',bayX,2.78,front-.425,1.91,2.10,.075,workshop?'teal':'lamp');

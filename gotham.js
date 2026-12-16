@@ -648,10 +648,16 @@ function createGotham(B, scene, origin) {
       mat.diffuseColor=base.diffuseColor.scale(.78).add(new B.Color3(.13,.12,.11));
       mat.emissiveColor=mat.diffuseColor.scale(.22);
       mat.specularColor.set(.02,.02,.02);
+      if(masonryRepeats.has(key)){
+        mat.diffuseColor.copyFrom(base.diffuseColor);
+        mat.emissiveColor.copyFrom(base.emissiveColor);
+        if(id.endsWith('Wall'))mat.diffuseTexture=base.diffuseTexture;
+        else mat.diffuseColor.scaleInPlace(.83);
+      }
       mat.backFaceCulling=false;sculptMaterials.set(key,mat);
     }
     mesh.material=sculptMaterials.get(key);mesh.isVisible=false;mesh.isPickable=false;
-    if(/^(slate|basalt)(Wall|Corner)$/.test(id)){
+    if(/^(slate|basalt)(Wall|Corner)$/.test(id)||id==='brickQuoin'||id==='brickBlock'){
       // The visible instances use independent wall width, height and depth.
       // Babylon compiles their shared material using the hidden source mesh.
       mesh.scaling.z=1.001;mesh.computeWorldMatrix(true);
@@ -674,6 +680,39 @@ function createGotham(B, scene, origin) {
     mat.specularColor.set(.015,.015,.015);
     materials[style.skin]=mat;
   }
+  const masonryRepeats=new Map(),masonryMaps=new Map();
+  function landmarkMasonry(key,part,meters,color){
+    const source=wallKit.bakes?.[part];
+    if(!source)return;
+    const mat=materials[key]||new B.StandardMaterial(key,scene);
+    if(!masonryMaps.has(part)){
+      const {n,pixels}=source,shade=Uint8Array.from(atob(pixels),c=>c.charCodeAt(0));
+      const tile=new B.DynamicTexture('Carved '+part+' masonry',{width:n,height:n},scene,true);
+      const ctx=tile.getContext(),img=ctx.createImageData(n,n);
+      for(let i=0;i<shade.length;i++){
+        const light=Math.min(250,Math.round(224+(shade[i]-170)*(part.endsWith('Wall')?1.55:1.16)));
+        img.data.set([light,light,light,255],i*4);
+      }
+      ctx.putImageData(img,0,0);tile.update();
+      tile.wrapU=tile.wrapV=B.Texture.WRAP_ADDRESSMODE;tile.anisotropicFilteringLevel=4;
+      masonryMaps.set(part,tile);
+    }
+    mat.diffuseTexture=masonryMaps.get(part);
+    if(color)mat.diffuseColor=B.Color3.FromHexString(color);
+    mat.emissiveColor=mat.diffuseColor.scale(.075);
+    mat.specularColor.set(.022,.022,.022);
+    materials[key]=mat;masonryRepeats.set(key,meters);
+  }
+  landmarkMasonry('stationBlocks','slateWall',3.25,'#737986');
+  landmarkMasonry('harborBlocks','basaltWall',3.05,'#77706b');
+  landmarkMasonry('harborBrick','brick',1.48,'#85574c');
+  landmarkMasonry('harborBrickTrim','brickCorner',1.26,'#755348');
+  function quoinStack(g,id,key,u,v,w,d,base,height,width,direction){
+    const [sx,sz]=direction,angle=sx===-1?(sz===1?0:Math.PI/2):(sz===1?-Math.PI/2:Math.PI);
+    const count=Math.max(1,Math.round(height/(width*1.27))),h=height/count;
+    const x=u+sx*(w-width)/2,z=v+sz*(d-width)/2;
+    for(let i=0;i<count;i++)wallPart(g,id,key,x,base+(i+.5)*h,z,width,h,width,angle);
+  }
   function masonryStyle(id){
     // Hash the lot ID so streaming and reloading never change a building's pair.
     let hash=2166136261;
@@ -692,9 +731,9 @@ function createGotham(B, scene, origin) {
     const key='Gotham sculpt '+skin+' '+part;
     if(bakedFacadeMaterials.has(key))return bakedFacadeMaterials.get(key);
     const brick=part==='brickWall'||part==='brickWindow';
-    const windows=part==='brickWindow';
-    const repeated=brick;
-    const {n,pixels}=wallKit.bakes[brick?'brick':part];
+    const windows=part.endsWith('Window');
+    const repeated=brick||windows;
+    const {n,pixels}=wallKit.bakes[brick?'brick':windows?part.slice(0,-6):part];
     const shade=Uint8Array.from(atob(pixels),c=>c.charCodeAt(0));
     const tile=new B.DynamicTexture(key,{width:256,height:256},scene,true);
     const ctx=tile.getContext(),image=ctx.createImageData(256,256);
@@ -745,6 +784,7 @@ function createGotham(B, scene, origin) {
     const cd=Math.min(ground*corner[2]/corner[1],b.d*.23);
     const nominal=ground*panel[0]/panel[1];
     const masonry=masonryStyle(b.id);
+    const upperStone=(b.kind==='home'||b.style==='townhouse')&&masonry===masonryStyles[0];
     const stoneWidth=Math.min(ground*.71,Math.min(b.w,b.d)*.25);
     const stoneFloors=floors>=2?1:0;
     const sides=[[-1,0],[1,0],[0,-1],[0,1]].map(([du,dv])=>{
@@ -756,7 +796,7 @@ function createGotham(B, scene, origin) {
       const runs=front?[run(-limit,-door/2),run(-door/2,door/2),run(door/2,limit)]:[run(-limit,limit)];
       return {du,dv,span,point,runs,limit,angle:Math.atan2(-du,dv)};
     });
-    return b.sculptPlan={u,v,skin,masonry,stoneWidth,ground,storey,floors,stoneFloors,sides};
+    return b.sculptPlan={u,v,skin,masonry,stoneWidth,ground,storey,floors,stoneFloors,upperStone,sides};
   }
   function masonryRing(b,g,plan,base,h){
     const {u,v,sides,stoneWidth,masonry:{wall,corner,skin}}=plan;
@@ -778,13 +818,15 @@ function createGotham(B, scene, origin) {
     }
   }
   // Both distance tiers keep the same storey heights and corner positions.
-  function bakedFacade(g,plan,bottom,height,rows,brick=false){
+  function bakedFacade(g,plan,bottom,height,rows,upper=false){
+    const brick=upper&&!plan.upperStone;
     const buffers=new Map();
     for(const {du,dv,span,point,limit,runs} of plan.sides){
       const part=brick?'brickWall':plan.masonry.corner+(du?'Side':'');
-      const windowPart=brick?'brickWindow':plan.masonry.wall;
+      const windowPart=brick?'brickWindow':plan.masonry.wall+(upper?'Window':'');
       const end=brick?limit:span/2-plan.stoneWidth;
-      const count=brick?0:Math.max(1,Math.round(2*end/(height/rows*wallKit[windowPart].size[0]/wallKit[windowPart].size[1])));
+      const wallSize=wallKit[plan.masonry.wall].size;
+      const count=brick?0:Math.max(1,Math.round(2*end/(height/rows*wallSize[0]/wallSize[1])));
       const middle=brick?runs.map(({left,right,count})=>[windowPart,left,right,count]):[[windowPart,-end,end,count]];
       const strips=[[part,-span/2,-end,1],...middle,[part,end,span/2,1]];
       for(const [id,left,right,count] of strips){
@@ -795,7 +837,7 @@ function createGotham(B, scene, origin) {
         for(let i=0;i<4;i++)normals.push(-du,0,dv);
         if(du<0||dv>0)indices.push(start,start+1,start+2,start,start+2,start+3);
         else indices.push(start,start+2,start+1,start,start+3,start+2);
-        const scale=brick?.5:1;
+        const scale=brick||id.endsWith('Window')?.5:1;
         const startU=brick&&id===part&&left>0?.5:0;
         const endU=startU+count*scale;
         uvs.push(startU,0,endU,0,endU,rows*scale,startU,rows*scale);
@@ -837,7 +879,7 @@ function createGotham(B, scene, origin) {
     }
   }
   function box(g,name,u,y,v,w,h,d,key,batched=true){
-    if(batched&&v>265&&u<940&&/wall|ground floor masonry|ground-level base course|stone head above shopfront|recessed street facade|street-level frontage/i.test(name)&&!/glass|lamp|light|mirror|sconce|seawall|cap|coping|rail|lining|glazing|clock|asylum|arkham|manor/i.test(name)&&!glazingKeys.includes(key)){
+    if(batched&&!masonryRepeats.has(key)&&v>265&&u<940&&/wall|ground floor masonry|ground-level base course|stone head above shopfront|recessed street facade|street-level frontage/i.test(name)&&!/glass|lamp|light|mirror|sconce|seawall|cap|coping|rail|lining|glazing|clock|asylum|arkham|manor/i.test(name)&&!glazingKeys.includes(key)){
       const replacement=sculptWall(g,name,u,y,v,w,h,d,key);
       if(replacement)return replacement;
     }
@@ -846,7 +888,7 @@ function createGotham(B, scene, origin) {
       !['lightPatch','entryWarm','entryCool','entryRose'].includes(key)){
       const p=m.getVerticesData(B.VertexBuffer.PositionKind);
       const n=m.getVerticesData(B.VertexBuffer.NormalKind),uv=[];
-      const scale=key==='sod'?earthScale:key==='asphalt'?5:key==='walk'?3.6:key==='cobbles'?2.7:2.6;
+      const scale=masonryRepeats.get(key)??(key==='sod'?earthScale:key==='asphalt'?5:key==='walk'?3.6:key==='cobbles'?2.7:2.6);
       for(let i=0;i<p.length;i+=3){
         const a=p[i]+u,b=p[i+1]+y,c=p[i+2]+v;
         if(Math.abs(n[i+1])>.6)uv.push((key==='sod'?u-p[i]:a)/scale,c/scale);
@@ -2119,7 +2161,7 @@ function createGotham(B, scene, origin) {
   finish(skyline);
 
   function facade(b,outer,upper){
-    const f=b.plan,d=f.d, mid=f.mid;
+    const f=b.plan,d=f.d, mid=f.mid, body=b.kind==='station'&&materials.stationBlocks?'stationBlocks':b.skin;
     const ground=4.15, door=b.kind==='home'?1.26:2.9;
     const jamb=(f.span-door)/2;
     const put=(g,label,s,y,t,w,h,a,m)=>{
@@ -2127,17 +2169,17 @@ function createGotham(B, scene, origin) {
       return box(g,label,u,y,v,d[0]?a:w,h,d[0]?w:a,m);
     };
     for(const side of [-1,1]){
-      put(outer,'ground floor masonry',side*(jamb+door)/2,ground/2,f.depth/2,jamb,ground,.35,b.skin);
+      put(outer,'ground floor masonry',side*(jamb+door)/2,ground/2,f.depth/2,jamb,ground,.35,body);
       put(outer,'foundation course',side*(jamb+door)/2,.34,f.depth/2+.14,jamb,.68,.30,'stone');
       put(outer,'stone entrance surround',side*(door/2+.20),1.58,f.depth/2+.22,.37,3.16,.36,'ivory');
     }
-    put(outer,'entrance lintel',0,3.52,f.depth/2,door+.14,1.29,.42,b.skin);
+    put(outer,'entrance lintel',0,3.52,f.depth/2,door+.14,1.29,.42,body);
     put(outer,'entrance pediment',0,3.16,f.depth/2+.24,door+.89,.24,.48,'ivory');
     const [rearX,rearZ]=f.pos(0,-f.depth/2);
-    box(outer,'rear wall',rearX,ground/2,rearZ,d[0]?.38:f.span,ground,d[0]?f.span:.38,b.skin);
+    box(outer,'rear wall',rearX,ground/2,rearZ,d[0]?.38:f.span,ground,d[0]?f.span:.38,body);
     for(const side of [-1,1]){
       const [u,v]=f.pos(side*f.span/2,0);
-      box(outer,'party wall',u,ground/2,v,d[0]?f.depth:.38,ground,d[0]?.38:f.depth,b.skin);
+      box(outer,'party wall',u,ground/2,v,d[0]?f.depth:.38,ground,d[0]?.38:f.depth,body);
     }
     const doorMesh=put(outer,'street entrance',0,1.42,f.depth/2+.08,door,2.84,.105,'metal');
     // Keep the operable door separate from the merged facade.
@@ -2163,7 +2205,7 @@ function createGotham(B, scene, origin) {
         box(outer,'projecting sill',x+fx*.135,1.34,z+fz*.135,fx?.34:1.66,.11,fx?1.66:.34,'stone');
       }
     }
-    box(upper,'upper masonry envelope',mid[0],(ground+b.h)/2,mid[1],b.w,b.h-ground,b.d,b.skin);
+    box(upper,'upper masonry envelope',mid[0],(ground+b.h)/2,mid[1],b.w,b.h-ground,b.d,body);
     for(const y of [ground+.33,b.h-.52]){
       box(upper,'stone string course',mid[0],y,mid[1],b.w+.48,.23,b.d+.49,'ivory');
     }
@@ -2236,8 +2278,8 @@ function createGotham(B, scene, origin) {
       }
     }else{
       box(upper,'flat roof',mid[0],b.h,mid[1],b.w+.54,.42,b.d+.54,'roof');
-      for(const x of [-1,1])box(upper,'parapet',mid[0]+x*b.w/2,b.h+.50,mid[1],.32,1.0,b.d+.4,b.skin);
-      for(const z of [-1,1])box(upper,'coping',mid[0],b.h+.50,mid[1]+z*b.d/2,b.w+.4,1.0,.30,b.skin);
+      for(const x of [-1,1])box(upper,'parapet',mid[0]+x*b.w/2,b.h+.50,mid[1],.32,1.0,b.d+.4,body);
+      for(const z of [-1,1])box(upper,'coping',mid[0],b.h+.50,mid[1]+z*b.d/2,b.w+.4,1.0,.30,body);
       box(upper,'glass clerestory',mid[0]+b.w*.16,b.h+1.20,mid[1],b.w*.32,2.2,b.d*.36,'glass');
       box(upper,'steel service roof',mid[0]+b.w*.16,b.h+2.36,mid[1],b.w*.34,.33,b.d*.38,'tin');
       if(b.kind==='tower'){
@@ -2419,7 +2461,10 @@ function createGotham(B, scene, origin) {
   // The original sculpt guides the silhouette, bays and tower proportions.
   // Build each elevation as the same dressed masonry and standing-seam slate.
   const arkhamGateU=1019;
-  texture('asylumStone','ashlar');
+  if(wallKit.bakes?.brick){
+    landmarkMasonry('asylumStone','brick',1.43,'#965d50');
+    landmarkMasonry('asylumTrim','brickCorner',1.24,'#765047');
+  }else texture('asylumStone','ashlar');
   materials.arkhamRoofTwoSided=materials.asylumRoof.clone('Arkham dark slate roof');
   materials.arkhamRoofTwoSided.backFaceCulling=false;
   materials.arkhamGlass=materials.glass.clone('Arkham shaded glass');
@@ -2427,9 +2472,19 @@ function createGotham(B, scene, origin) {
   materials.arkhamAmber.emissiveColor.set(.29,.162,.055);
 
   function arkhamArchitecture(b,g,upper,far=false){
-    const mid=b.plan.mid[1],front=b.u;
+    const mid=b.plan.mid[1],front=b.u,tile=masonryRepeats.get('asylumStone')||2.6;
     function masonryMesh(target,name,positions,indices,key){
       const mesh=organicMesh(name,positions,indices,key,target.root);
+      const scale=masonryRepeats.get(key);
+      if(scale){
+        const normals=mesh.getVerticesData(B.VertexBuffer.NormalKind),uv=[];
+        for(let i=0;i<positions.length;i+=3){
+          const x=positions[i],y=positions[i+1],z=positions[i+2];
+          if(Math.abs(normals[i+1])>.72)uv.push(x/scale,z/scale);
+          else uv.push((Math.abs(normals[i])>Math.abs(normals[i+2])?z:x)/scale,y/scale);
+        }
+        mesh.setVerticesData(B.VertexBuffer.UVKind,uv);
+      }
       if(!target.by.has(key))target.by.set(key,[]);
       target.by.get(key).push(mesh);
       return mesh;
@@ -2457,7 +2512,7 @@ function createGotham(B, scene, origin) {
         const angle=Math.PI*(1-j/14),z=v+(r+thickness)*Math.cos(angle);
         const y=spring+(h+thickness)*Math.sin(angle);
         for(const level of [y-.02,masonryTop]){
-          const [wx,wz]=toWorld(plane,z);frontP.push(wx,level,wz);uv.push(z/2.6,level/2.6);
+          const [wx,wz]=toWorld(plane,z);frontP.push(wx,level,wz);uv.push(z/tile,level/tile);
         }
         if(j){const p=j*2;frontI.push(p-2,p-1,p,p,p-1,p+1);}
       }
@@ -2539,8 +2594,16 @@ function createGotham(B, scene, origin) {
       box(upper,'Clock tower shoulder coping',front+.28,15.08,v,1.48,.27,1.43,'asylumTrim');
     }
     for(const off of [-3.23,0,3.23])bay(upper,tower,mid+off,13.83,3.23,5.52,off!==0);
-    for(const [bottom,top] of [[8.66,13.83],[19.35,24.85],[29.72,wallHeight]])
-      box(upper,'Tower solid ashlar band',tower+.57,(bottom+top)/2,mid,1.14,top-bottom,11.08,'asylumStone');
+    for(const [bottom,top] of [[8.66,13.83],[19.35,24.85],[29.72,wallHeight]]){
+      box(upper,'Tower solid brick band',tower+.57,(bottom+top)/2,mid,1.14,top-bottom,11.08,'asylumStone');
+      if(!far&&wallKit.brickBlock&&bottom<9){
+        const rows=Math.max(1,Math.round((top-bottom)/1.45)),height=(top-bottom)/rows;
+        const columns=Math.max(1,Math.round(10.7/1.22)),width=10.7/columns;
+        for(let row=0;row<rows;row++)for(let col=0;col<columns;col++){
+          wallPart(upper,'brickBlock','asylumStone',tower-.044,bottom+(row+.5)*height,mid-5.35+(col+.5)*width,width,height,.18,Math.PI/2);
+        }
+      }
+    }
     for(const [y,w,h,d] of [[8.88,.95,.40,11.17],[12.88,.80,.27,10.88],
       [19.77,.63,.33,11.06],[23.91,.69,.37,11.02]]){
       box(upper,'Clock tower dressed projecting belt course',tower+.028,y,mid,w,h,d,'asylumTrim');
@@ -2570,7 +2633,7 @@ function createGotham(B, scene, origin) {
       const boxR=Math.min(2.44/Math.max(.001,Math.abs(dy)),2.56/Math.max(.001,Math.abs(dz)));
       for(const r of [2.15,boxR]){
         const [x,z]=toWorld(tower,mid+dz*r),y=clockY+dy*r;
-        clockWell.push(x,y,z);clockUv.push(z/2.6,y/2.6);
+        clockWell.push(x,y,z);clockUv.push(z/tile,y/tile);
       }
       const k=j*2;
       if(j)clockWellIndices.push(k-2,k-1,k,k,k-1,k+1);
@@ -2609,6 +2672,9 @@ function createGotham(B, scene, origin) {
           box(upper,'Side tower iron grille',u+k*.48,y+1.03,v+side*.205,.084,2.04,.082,'metal');
         box(upper,'Side tower dressed sill',u,y-.062,v+side*.17,2.35,.19,.59,'asylumTrim');
       }
+    }
+    if(!far&&wallKit.brickQuoin)for(const side of [-1,1]){
+      quoinStack(upper,'brickQuoin','asylumStone',1042.91,mid,11.36,10.96,8.8,21.6,1.07,[1,side]);
     }
     cap(upper,1042.3,mid,12.1,12.15,31.14,40.20);
     cap(upper,1038.22,mid-5.09,2.55,2.34,29.62,33.66);
@@ -2665,11 +2731,8 @@ function createGotham(B, scene, origin) {
           for(const k of [-.44,0,.44])box(upper,'Recessed iron ward glazing bar',x+k,y-.22,z+side*.17,.08,1.97,.10,'metal');
         }
       }
-      for(const k of [-1,1]){
-        const z=v+k*12.6;
-        box(upper,'Rear projecting ashlar corner quoin',1087.31,6.75,z,.63,13.5,.93,'asylumTrim');
-        for(let layer=0;layer<9;layer++)
-          box(upper,'Alternating dressed stone corner block',1087.69,.74+layer*1.42,z,.17,.26,layer%2?.82:1.12,'asylumStone');
+      if(!far&&wallKit.brickQuoin){
+        quoinStack(upper,'brickQuoin','asylumStone',1064.77,v,44.98,27.28,.045,13.35,1.24,[1,side]);
       }
       for(const k of [-1,0,1])for(const y of [2.3,7,11]){
         const z=v+k*6.2;
@@ -4082,7 +4145,8 @@ function createGotham(B, scene, origin) {
   const rampEnds=[665.45,682.4],rampA=[241.6,249.25],rampB=[251.85,259.6];
   const garageArea=(u,v,r=0)=>u>gl-r&&u<gr+r&&v>gn-r&&v<gs+r;
   function barrier(name,a,b,c,d,bottom,top,mat){
-    box(parkingGarage,name,(a+b)/2,(bottom+top)/2,(c+d)/2,b-a,top-bottom,d-c,mat);
+    const finish=materials.harborBrick&&/reinforced parking perimeter|street-facing safety parapet/.test(name)?'harborBrick':mat;
+    box(parkingGarage,name,(a+b)/2,(bottom+top)/2,(c+d)/2,b-a,top-bottom,d-c,finish);
     garageObstacles.push({u:a,v:c,w:b-a,d:d-c,bottom,top});
   }
   function parkingFloor(a,b,c,d,y,color){
@@ -4926,6 +4990,7 @@ function createGotham(B, scene, origin) {
   for(const [key,hex] of Object.entries(em)){const m=new B.StandardMaterial('Wayne estate '+key,scene);m.diffuseColor=B.Color3.FromHexString(hex);m.specularColor.set(.09,.08,.10);m.backFaceCulling=false;if(key==='estateGlass')m.emissiveColor.set(.82,.43,.09);if(key==='estateGold')m.specularColor.set(.35,.27,.13);if(key==='estateWater')m.specularColor.set(.4,.55,.6);materials[key]=m;}
   materials.estatePaving.diffuseTexture=materials.cobbles.diffuseTexture;
   materials.estateStone.diffuseTexture=materials.stone.diffuseTexture;
+  landmarkMasonry('estateStone','slateWall',3.31,'#777c8c');
   materials.estateRoof.diffuseTexture=materials.roof.diffuseTexture;
   const ecl=(n,a,b)=>Math.max(a,Math.min(b,n)),esmooth=t=>{t=ecl(t,0,1);return t*t*(3-2*t);};
   // Radius-controlled turns keep the two lanes and shoulders separated through both hairpins.
@@ -5497,22 +5562,34 @@ function createGotham(B, scene, origin) {
     eb(name,u,EY+bottom+height/2,v,w,height,d,key);
     if(block&&bottom<2.2)estateWalls.push({u:u-w/2,v:v-d/2,w,d});
   }
-  function estateWallLine(name,a,b,fixed,axis,gaps=[],height=8.1){
+  function estateWallLine(name,a,b,fixed,axis,gaps=[],height=8.1,outward=0){
     let cursor=a;
-    const add=(lo,hi)=>{if(hi-lo<.05)return;const mid=(lo+hi)/2,len=hi-lo;
-      if(axis==='u')estateWall(name,mid,fixed,len,.55,height);else estateWall(name,fixed,mid,.55,len,height);};
+    const add=(lo,hi,h=height,bottom=0)=>{
+      if(hi-lo<.05||h<=0)return;
+      const mid=(lo+hi)/2,len=hi-lo,horizontal=axis==='u';
+      if(horizontal)estateWall(name,mid,fixed,len,.55,h,bottom,'estateStone',bottom===0);
+      else estateWall(name,fixed,mid,.55,len,h,bottom,'estateStone',bottom===0);
+      if(!outward||!wallKit.slateWall)return;
+      const rows=Math.max(1,Math.round(h/3.8)),storey=h/rows;
+      const count=Math.max(1,Math.round(len/(storey*1.19))),width=len/count;
+      const face=fixed+outward*.30,angle=horizontal?(outward>0?0:Math.PI):Math.atan2(-outward,0);
+      for(let row=0;row<rows;row++)for(let i=0;i<count;i++){
+        const pos=lo+(i+.5)*width;
+        wallPart(estateGroup,'slateWall','estateStone',horizontal?pos:face,EY+bottom+(row+.5)*storey,horizontal?face:pos,width,storey,.39,angle);
+      }
+    };
     for(const [lo,hi] of gaps){add(cursor,lo);cursor=hi;}
     add(cursor,b);
-    for(const [lo,hi] of gaps){const mid=(lo+hi)/2,len=hi-lo;if(axis==='u')estateWall('lintel above open passage',mid,fixed,len,.55,height-5.9,5.9,'estateStone',false);else estateWall('lintel above open passage',fixed,mid,.55,len,height-5.9,5.9,'estateStone',false);}
+    for(const [lo,hi] of gaps)add(lo,hi,height-5.9,5.9);
   }
   function estateBlock(u,v,w,d,h,rh){
     const x0=u-w/2,x1=u+w/2,z0=v-d/2,z1=v+d/2,central=u===514;
     // Upper stories remain a full exterior envelope; the ground floor is truly hollow.
     eb('upper storey manor masonry',u,EY+8.1+(h-8.1)/2,v,w,h-8.1,d,'estateStone');
-    estateWallLine('north exterior masonry wall',x0,x1,z0,'u');
-    estateWallLine('south exterior masonry wall',x0,x1,z1,'u',central?[[510.9,517.1]]:[]);
-    estateWallLine('west masonry wall',z0,z1,x0,'v',central||u===553?[[71,79]]:[]);
-    estateWallLine('east masonry wall',z0,z1,x1,'v',central||u===475?[[71,79]]:[]);
+    estateWallLine('north exterior masonry wall',x0,x1,z0,'u',[],8.1,-1);
+    estateWallLine('south exterior masonry wall',x0,x1,z1,'u',central?[[510.9,517.1]]:[],8.1,1);
+    estateWallLine('west masonry wall',z0,z1,x0,'v',central||u===553?[[71,79]]:[],8.1,u===475?-1:0);
+    estateWallLine('east masonry wall',z0,z1,x1,'v',central||u===475?[[71,79]]:[],8.1,u===553?1:0);
     // No solid cornice crosses the playable interior. Exterior horizontal bands only.
     for(const y of [EY+.65,EY+6.1,EY+12.1,EY+h-.24]){
       for(const side of [-1,1]){
@@ -5522,6 +5599,13 @@ function createGotham(B, scene, origin) {
         if(y>EY+2||(!central&&((side===-1&&u===475)||(side===1&&u===553))))eb('side exterior stone belt course',u+side*w/2,y,v,.58,.37,d+.55,'estateTrim');
       }
     }
+    if(wallKit.slateCorner){
+      const exposed=central?[]:u===475?[-1]:[1];
+      for(const side of exposed)for(const end of [-1,1]){
+        quoinStack(estateGroup,'slateCorner','estateStone',u,v,w+.08,d+.08,EY+8.1,h-8.1,1.52,[side,end]);
+        quoinStack(estateGroup,'slateCorner','estateStone',u,v,w+.61,d+.61,EY,8.1,1.52,[side,end]);
+      }
+    }
     hipRoof('steep slate roof',u,v,EY+h,w+.9,d+.9,rh);
     const owner=facadeVolumes.find(b=>b.u===u&&b.v===v);
     const nx=Math.max(2,Math.floor(w/6.5)),nz=Math.max(2,Math.floor(d/7.2));
@@ -5529,12 +5613,46 @@ function createGotham(B, scene, origin) {
     for(const face of ['east','west'])for(let j=0;j<nz;j++)for(let floor=0;floor<3;floor++)estateWindow(u+(face==='east'?1:-1)*(w/2+.015),v-d/2+(j+.5)*d/nz,EY+1.1+floor*6,2.55,4.15,face,owner);
     for(const side of [-1,1]){eb('stone chimney',u+side*w*.31,EY+h+rh*.6,v-3,2,7,2.3,'estateStone');eb('chimney lip',u+side*w*.31,EY+h+rh*.6+3.5,v-3,2.4,.4,2.7,'estateTrim');}
   }
+  function buildManorTurretStone(){
+    const source=wallKit.slateWall;
+    if(!source)return null;
+    const vertices=new Float32Array(Uint8Array.from(atob(source.p),c=>c.charCodeAt(0)).buffer);
+    const faces=new Uint16Array(Uint8Array.from(atob(source.ix),c=>c.charCodeAt(0)).buffer);
+    const positions=[],indices=[],normals=[],uvs=[];
+    const segments=9,rows=6,height=20.8,baseRadius=5.07;
+    for(let row=0;row<rows;row++)for(let section=0;section<segments;section++){
+      const start=positions.length/3;
+      for(let i=0;i<vertices.length;i+=3){
+        const t=vertices[i]+.5;
+        const angle=(section+t+row*.5)*Math.PI*2/segments;
+        const radius=baseRadius+vertices[i+2]*.53;
+        positions.push(radius*Math.cos(angle),(row+vertices[i+1]+.5)*height/rows,radius*Math.sin(angle));
+        uvs.push(t,vertices[i+1]+.5);
+      }
+      for(const face of faces)indices.push(start+face);
+    }
+    B.VertexData.ComputeNormals(positions,indices,normals);
+    // The donor front points toward +Z. The angle mapping keeps that winding outward.
+    const data=new B.VertexData();Object.assign(data,{positions,indices,normals,uvs});
+    const mesh=new B.Mesh('Wayne Manor continuous curved slate shell',scene);
+    data.applyToMesh(mesh);mesh.material=materials.estateStone;
+    mesh.isVisible=false;mesh.isPickable=false;
+    return mesh;
+  }
+  const manorTurretStone=buildManorTurretStone();
+  function manorTurret(u,v){
+    if(!manorTurretStone){ec('octagonal turret masonry',u,EY+10.4,v,11,20.8,'estateStone');return;}
+    const backing=B.MeshBuilder.CreateCylinder('Turret inner masonry and mortar bed',{diameter:9.99,height:20.8,tessellation:48},scene);
+    add(estateGroup,backing,u,EY+10.4,v,'estateStone');
+    const skin=manorTurretStone.createInstance('Curved sculpted slate turret');
+    const [x,z]=toWorld(u,v);skin.position.set(x,EY,z);skin.parent=estateGroup.root;skin.isVisible=true;skin.isPickable=false;
+  }
   estateBlock(514,75,58,49,19.2,13.6);estateBlock(475,76,25,43,18.6,10);estateBlock(553,76,25,43,18.6,10);
-  for(const u of [481,547])for(const v of [56,98]){ec('octagonal turret masonry',u,EY+10.4,v,11,20.8,'estateStone');estateWalls.push({u:u-5.0,v:v-5.0,w:10,d:10});for(let floor=0;floor<3;floor++){ec('turret story band',u,EY+floor*6.1+.65,v,11.6,.42,'estateTrim');for(const [face,du,dv] of [['north',0,-1],['south',0,1],['east',1,0],['west',-1,0]])estateWindow(u+du*5.20,v+dv*5.20,EY+1.1+floor*6.1,2.45,4.2,face,facadeTurrets.find(t=>t.u===u&&t.v===v));}ec('turret gold eave',u,EY+20.65,v,12.1,.56,'estateGold');ec('turret slate pavilion',u,EY+25.4,v,12.3,9.6,'estateRoof',.34);ec('turret gold finial',u,EY+30.7,v,.64,1.9,'estateGold',.04);}
+  for(const u of [481,547])for(const v of [56,98]){manorTurret(u,v);estateWalls.push({u:u-5.0,v:v-5.0,w:10,d:10});for(let floor=0;floor<3;floor++){ec('turret story band',u,EY+floor*6.1+.65,v,11.6,.42,'estateTrim');for(const [face,du,dv] of [['north',0,-1],['south',0,1],['east',1,0],['west',-1,0]])estateWindow(u+du*5.20,v+dv*5.20,EY+1.1+floor*6.1,2.45,4.2,face,facadeTurrets.find(t=>t.u===u&&t.v===v));}ec('turret gold eave',u,EY+20.65,v,12.1,.56,'estateGold');ec('turret slate pavilion',u,EY+25.4,v,12.3,9.6,'estateRoof',.34);ec('turret gold finial',u,EY+30.7,v,.64,1.9,'estateGold',.04);}
   eb('central projecting upper tower bay',514,EY+8.1+(23-8.1)/2,100.3,16,23-8.1,3.4,'estateStone');
   estateWallLine('projecting vestibule side wall',98.85,102.0,506,'v');
   estateWallLine('projecting vestibule side wall',98.85,102.0,522,'v');
-  estateWallLine('front vestibule masonry with open door aperture',506,522,102.0,'u',[[511.0,517.0]]);
+  estateWallLine('front vestibule masonry with open door aperture',506,522,102.0,'u',[[511.0,517.0]],8.1,1);
   // More faithful pointed central gable, gold-edged masonry and steep roof silhouette.
   const gp=[[504,EY+22.8,102.1],[524,EY+22.8,102.1],[514,EY+34.0,102.1],[504,EY+22.8,99.0],[524,EY+22.8,99.0],[514,EY+34.0,99.0]];
   estateMesh('central Gothic gable solid sculpture',gp,[0,1,2,3,5,4,0,3,4,0,4,1,0,2,5,0,5,3,1,4,5,1,5,2],'estateRoof',true);
@@ -6725,12 +6843,12 @@ function createGotham(B, scene, origin) {
     return box(g,name,u,bottom+height/2,v,w,height,d,key);
   }
   function terminalFacade(b,shell,upper){
-    const {mid:[u,v]}=b.plan,x=b.u+b.w;
+    const {mid:[u,v]}=b.plan,x=b.u+b.w,stone=materials.stationBlocks?'stationBlocks':'limestone';
     // Repeated voussoirs, projecting masonry, and a clock built from concentric metal faces.
     for(const offset of [-12,0,12]){
       const center=v+offset;
       for(const k of [-1,1]){
-        box(upper,'central station dressed arch pier',x+.65,4.75,center+k*4.25,1.42,9.5,1.1,'limestone');
+        box(upper,'central station dressed arch pier',x+.65,4.75,center+k*4.25,1.42,9.5,1.1,stone);
         box(upper,'central station pier capital',x+.81,9.20,center+k*4.25,2.13,.47,1.49,'ivory');
       }
       const glassBottom=offset?2.1:5.1,glassX=x+.23;
@@ -6758,12 +6876,15 @@ function createGotham(B, scene, origin) {
       for(let i=0;i<14;i++){
         const a=Math.PI*i/14,c=Math.PI*(i+1)/14;
         beam(upper,'carved station arch block',[x+.68,9.47+4.26*Math.sin(a),center+4.26*Math.cos(a)],
-          [x+.68,9.47+4.26*Math.sin(c),center+4.26*Math.cos(c)],.78,.83,i===6||i===7?'ivory':'limestone');
+          [x+.68,9.47+4.26*Math.sin(c),center+4.26*Math.cos(c)],.78,.83,i===6||i===7?'ivory':stone);
       }
     }
-    for(const y of [4.2,14.7,20.8])box(upper,'heavy station masonry cornice',x+.42,y,v,1.76,.53,b.d+.82,'limestone');
-    box(upper,'station clock tower',x-2,25.7,v,7.6,11.8,11.1,'limestone');
+    for(const y of [4.2,14.7,20.8])box(upper,'heavy station masonry cornice',x+.42,y,v,1.76,.53,b.d+.82,stone);
+    box(upper,'station clock tower',x-2,25.7,v,7.6,11.8,11.1,stone);
     box(upper,'station clock tower setback',x-2,32.08,v,6.2,1.42,8.8,'oxidized');
+    if(wallKit.slateCorner&&materials.stationBlocks)for(const side of [-1,1]){
+      quoinStack(upper,'slateCorner','stationBlocks',x-2,v,7.61,11.11,20,11.4,1.4,[1,side]);
+    }
     cylinder(upper,'central station cupola',x-2,35.06,v,5.7,5.05,'copperRoof',.38);
     const clockFace=(label,xx,r,th,key)=>{
       const clock=add(upper,B.MeshBuilder.CreateCylinder(label,{diameter:r*2,height:th,tessellation:48},scene),xx,26.7,v,key);
@@ -7535,7 +7656,7 @@ function createGotham(B, scene, origin) {
         }
       }
       const left=side<0?533:553;
-      for(const v of [z0,z1])districtBarrier(g,'botanical stone end wall',left+6.95,v,13.9,.34,0,3.5,'limestone');
+      for(const v of [z0,z1])districtBarrier(g,'botanical stone end wall',left+6.95,v,13.9,.34,0,3.5,materials.harborBlocks?'harborBlocks':'limestone');
     }
     const roofP=[],roofI=[];
     for(let i=0;i<=24;i++){
@@ -7911,7 +8032,7 @@ function createGotham(B, scene, origin) {
       const height=4.42;
       placeWaterfrontSculpt(g,i%2?35:36,x+.23*side,.10,z,height,-side*Math.PI/2,4.55,i%2?2.74:2.20);
       districtObstacles.push({u:x-1.20,v:z-2.16,w:2.42,d:4.32,bottom:.10,top:4.36});
-      box(use,'solid brick market back wall',x-side*1.28,1.41,z,.28,5.0,2.62,'brownstone');
+      box(use,'solid brick market back wall',x-side*1.28,1.41,z,.28,5.0,2.62,materials.harborBrick?'harborBrick':'brownstone');
       for(let j=0;j<17;j++){
         const v=z-2.4+j*.30;
         box(use,'market glazed beadboard panel',x+side*.75,.61,v,.114,.97,.27,i%2?'estateRoof':'oxidized');
@@ -8238,7 +8359,7 @@ function createGotham(B, scene, origin) {
         continue;
       }
       districtBarrier(g,'boardwalk booth timber counter',x,z+.99,4.13,1.0,.1,1.16,'timber');
-      box(g,'boardwalk kiosk dressed wall',x,1.65,z+1.63,4.24,3.10,.36,'estateRoof');
+      box(g,'boardwalk kiosk dressed wall',x,1.65,z+1.63,4.24,3.10,.36,materials.harborBlocks?'harborBlocks':'estateRoof');
       for(const side of [-1,1]){
         beam(g,'carved kiosk brass support',[x+side*2.02,.12,z-.47],[x+side*2.02,3.44,z-.47],.16,.16,'brass');
         beam(g,'kiosk eave scroll brace',[x+side*2.02,2.68,z-.47],[x+side*2.02,3.35,z-1.09],.12,.12,'oxidized');
@@ -9174,6 +9295,7 @@ function createGotham(B, scene, origin) {
     return activeRegion;
   }
   return {
+    masonryFinishes:{stone:materials.harborBlocks,brick:materials.harborBrick,cornerBrick:materials.harborBrickTrim},
     setActive, playerCanWalk, carCanDrive, floorHeight:(x,z,y=0)=>cityFloor(...toCity(x,z),y),
     inGarage:(x,z)=>garageArea(...toCity(x,z)),
     nearby, step, camera, ridePosition,
