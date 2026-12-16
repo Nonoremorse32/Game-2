@@ -226,14 +226,17 @@ function createGotham(B, scene, origin) {
   ];
   const ferryBoarding=[{u:924.8,v:791.08,w:6.4,d:1.84,drive:false},{u:930.25,v:788.75,w:5.1,d:4.17,drive:false}];
   const laughingPier={u:546,v:942,w:92,d:97,drive:false};
-  const quayWheel={u:615,v:1021,radius:18.2,height:19.0,bay:1015.8};
+  const quayWheel={u:615,v:1080,radius:18.2,height:19.0,bay:1074.8};
+  const wheelApproach={u:606,v:1039,w:18,d:25,drive:false};
+  const wheelWharf={u:590,v:1064,w:50,d:32,drive:false};
+  const isLaughingPier=deck=>deck===laughingPier||deck===wheelApproach||deck===wheelWharf;
   const gardenGround={u:524,v:902,w:52,d:40};
   const signalGround={u:642,v:900,w:43,d:30};
   const waterfrontWalk=[
     [[641,887],[641,896]],[[641,896],[592,896]],[[592,896],[590,948]],
     [[592,896],[550,896]],[[550,896],[550,908]],[[641,896],[663,896]],[[663,896],[663,906]]
   ];
-  const harborWalkable=[...harborDecks,...ferryBoarding,laughingPier];
+  const harborWalkable=[...harborDecks,...ferryBoarding,laughingPier,wheelApproach,wheelWharf];
   const harborDeckAt=(u,v,r=0)=>harborWalkable.find(d=>
     u>=d.u+r&&u<=d.u+d.w-r&&v>=d.v+r&&v<=d.v+d.d-r);
   const ridgeMouths=[
@@ -403,9 +406,10 @@ function createGotham(B, scene, origin) {
     [326.95,615.45],[326.73,544.25],[352.55,544.25]];
   const parkEntryPoints=[[367.6,516.0],[384.04,567.8],[355.4,615.45],[326.81,570.65]];
   const parkContains=(u,v)=>u>326.6&&u<384.6&&v>515.8&&v<615.7&&inside(u,v,parkOutline);
+  const botanicalParcel=[514,893,83,25];
   const parks = [
     [164,448,49,37],[582,390,35,35],[765,416,47,52],originalPark,
-    [155,780,49,23],[283,893,66,21],[514,893,83,25],[781,532,47,41]
+    [155,780,49,23],[283,893,66,21],botanicalParcel,[781,532,47,41]
   ];
   const colors={
     asylumStone:'#646c78', asylumTrim:'#969eaa', asylumRoof:'#394754', foreshore:'#3a434b', loam:'#323d34', sod:GAME_GRASS_COLOR, hedge:'#394d40',
@@ -590,6 +594,14 @@ function createGotham(B, scene, origin) {
     return mesh;
   }
   function finish(g){
+    if(g.sculptedLeaves){
+      for(const [key,{positions,indices,colors}] of g.sculptedLeaves){
+        const leaf=organicMesh('Batched sculpted forest leaves · '+key,positions,indices,key,g.root);
+        leaf.material=twoSidedFinish(key);
+        leaf.setVerticesData(B.VertexBuffer.ColorKind,colors);
+      }
+      g.sculptedLeaves.clear();
+    }
     for(const list of g.by.values()){
       if(list.length<2)continue;
       const compatible=new Map();
@@ -1340,7 +1352,7 @@ function createGotham(B, scene, origin) {
   }
   streetBatches.clear();
   for(const subplot of parks){
-    if(subplot===originalPark)continue;
+    if(subplot===originalPark||subplot===botanicalParcel)continue;
     const [u,v,w,d]=subplot;
     box(landGroup,'park footpath',u+w*.52,.022,v+d/2,2.25,.035,d,'cobbles');
     box(landGroup,'park footpath',u+w/2,.023,v+d*.55,w,.035,2.26,'cobbles');
@@ -3114,7 +3126,7 @@ function createGotham(B, scene, origin) {
       for(let k=5;k<seg.l-5;k+=9.4){
         for(const side of [-1,1]){
           const [u,v]=streetPoint(seg,k,side*(seg.w/2+1.45));
-          const clear=(x,z,r)=>inCell(x,z)&&land(x,z,1.0)&&streetEdge(x,z)>.60&&!rampAt(x,z)&&
+          const clear=(x,z,r)=>inCell(x,z)&&!inPlantRect(x,z,gardenGround,1)&&land(x,z,1.0)&&streetEdge(x,z)>.60&&!rampAt(x,z)&&
             !ridgeStreetMerge(x,z)&&
             !buildings.some(b=>overlap(b,{u:x-r,v:z-r,w:r*2,d:r*2},.36));
           if(!clear(u,v,.76)||garageArea(u,v,1.6)||
@@ -3154,7 +3166,7 @@ function createGotham(B, scene, origin) {
     for(const court of residentialCourts)if(inCell(court.u,court.v))decorateResidentialCourt(g,court);
     for(const [u,v] of serviceSites)if(inCell(u,v))deliveryBay(g,u,v);
     for(const subplot of parks){
-      if(subplot===originalPark)continue;
+      if(subplot===originalPark||subplot===botanicalParcel)continue;
       const [u,v,w,d]=subplot;
       for(const side of [-1,1])for(let n=0;n<Math.floor(w/1.7);n++){
         const x=u+1+n*1.7,z=v+d/2+side*(d/2-1.05);
@@ -3197,6 +3209,16 @@ function createGotham(B, scene, origin) {
   }
 
   // Low-poly organic surface meshes: shared vertex layouts batch with the city geometry.
+  const twoSidedFinishes=new Map();
+  function twoSidedFinish(key){
+    if(!twoSidedFinishes.has(key)){
+      const face=materials[key].clone('Two-sided sculpted '+key);
+      face.backFaceCulling=false;face.twoSidedLighting=true;
+      if(key.startsWith('leaf')||key==='gardenLeaf')face.emissiveColor.set(.042,.083,.041);
+      twoSidedFinishes.set(key,face);
+    }
+    return twoSidedFinishes.get(key);
+  }
   function organicMesh(name,positions,indices,material,parent){
     const m=new B.Mesh(name,scene),data=new B.VertexData(),normals=[],uvs=[];
     B.VertexData.ComputeNormals(positions,indices,normals);
@@ -4434,7 +4456,7 @@ function createGotham(B, scene, origin) {
       if(parkFurniture.some(([u,v,r])=>Math.hypot(x-u,z-v)<r+.36))return false;
     }
     for(const p of parks){
-      if(p===originalPark)continue;
+      if(p===originalPark||p===botanicalParcel)continue;
       const [u,v,w,d]=p;
       if(inPlantRect(x,z,{u,v,w,d},.1)&&
          (Math.abs(x-(u+w*.52))<1.5||Math.abs(z-(v+d*.55))<1.5||Math.hypot(x-u-w*.53,z-v-d*.55)<6.1))return false;
@@ -4452,7 +4474,7 @@ function createGotham(B, scene, origin) {
   function shadedGround(x,z){
     if(buildings.some(b=>{const dx=Math.max(b.u-x,0,x-b.u-b.w),dz=Math.max(b.v-z,0,z-b.v-b.d);return Math.hypot(dx,dz)<3.5;}))return true;
     if(grove.some(([u,v,s])=>Math.hypot(x-u,z-v)<s*2.0))return true;
-    return parks.some(p=>p!==originalPark&&inPlantRect(x,z,{u:p[0],v:p[1],w:p[2],d:p[3]},0)&&
+    return parks.some(p=>p!==originalPark&&p!==botanicalParcel&&inPlantRect(x,z,{u:p[0],v:p[1],w:p[2],d:p[3]},0)&&
       Array.from({length:10},(_,i)=>[p[0]+6+(i%5)*(p[2]-12)/4,p[1]+7+Math.floor(i/5)*(p[3]-14)]).some(([u,v])=>Math.hypot(x-u,z-v)<2.2));
   }
   function grassBlade(q,x,z,h,w,a,color,phase){
@@ -7175,16 +7197,29 @@ function createGotham(B, scene, origin) {
       box(g,'split entry parapet coping',x,1.76,906,11.26,.19,.79,'limestone');
     }
     sign(g,'GOTHAM SIGNAL YARD',663,2.32,905.49,8.1,.49,'north','#ffe2a0','post');
-    const screen=paintPanel('Bat-Signal test screen',512,256,signalDrawing);
+    const screen=paintPanel('Bat-Signal brass diagnostic dial',512,256,signalDrawing);
     screen.mat.diffuseTexture.uScale=screen.mat.diffuseTexture.vScale=1;
     screen.mat.diffuseTexture.uOffset=screen.mat.diffuseTexture.vOffset=0;
     signalScreen=screen;
-    for(const x of [654.7,671.3]){
-      districtBarrier(g,'steel riveted screen tower',x,927,1.08,1.42,signalDeck,8.0,'brownstone');
-      for(const y of [1.29,4.10,7.89])box(g,'cut granite collar',x,y,927,1.26,.20,1.63,'limestone');
+    box(g,'aged diagnostic pedestal',663,1.19,915.09,2.26,.86,.69,'oxidized');
+    box(g,'framed diagnostic instrument housing',663,1.69,915.06,2.43,.64,.34,'brass').rotation.x=.14;
+    const gauge=box(g,'illuminated wing and ears diagnostic dial',663,1.70,914.865,2.25,.51,.026,'metal',false);
+    gauge.rotation.x=.14;gauge.material=screen.mat;
+    for(const x of [651,675])bench(g,x,925.4,663,923,.76);
+    for(const x of [647.7,678.3]){
+      for(const z of [913,921.9]){
+        box(g,'reclaimed granite planter',x,.92,z,2.4,.32,4.7,'shale');
+        for(let i=0;i<4;i++)glasshouseFern(g,x+.26*Math.sin(i*2.399),1.09,z+(i-1.5)*.98,.80,i+7);
+      }
     }
-    box(g,'elevated projection baffle',663,5.47,927,16.65,6.48,.54,'blueSteel');
-    box(g,'projected interactive silhouettes',663,5.47,926.70,15.58,5.77,.052,'dark',false).material=screen.mat;
+    for(const [a,b] of [[644,652],[654,672],[674,682]]){
+      districtBarrier(g,'weathered rooftop parapet overlooking the harbor',(a+b)/2,928.05,b-a,.49,signalDeck,.72,'brownstone');
+      box(g,'worn rooftop parapet cap',(a+b)/2,1.51,928.05,b-a,.17,.61,'limestone');
+    }
+    for(const x of [651.4,674.6]){
+      beam(g,'slender parapet opening rail',[x-.62,1.55,928.05],[x+.62,1.55,928.05],.077,.089,'oxidized');
+      beam(g,'slender parapet opening rail',[x-.62,1.18,928.05],[x+.62,1.18,928.05],.077,.089,'oxidized');
+    }
     latheProp(g,'cast signal rotating pedestal',663,signalDeck,911,[[.93,0],[.93,.13],[.72,.18],[.48,.42],[.48,1.23],[.80,1.47],[.85,1.56]],'oxidized');
     signalProjector=group('Moving Bat-Signal drum',g.root);
     const [sx,sz]=toWorld(663,911);
@@ -7209,16 +7244,32 @@ function createGotham(B, scene, origin) {
     }
     finish(signalProjector);
     signalProjector.root.position.set(sx,3.28,sz);
-    signalProjector.root.rotation.x=-.13;
+    signalProjector.root.rotation.set(-.39,-.28,0);
     const rayMat=new B.StandardMaterial('Harbor mist projection cone',scene);
-    rayMat.emissiveColor.set(.66,.51,.29);rayMat.alpha=.07;rayMat.disableDepthWrite=true;rayMat.backFaceCulling=false;
-    const vertices=[0,0,.74],faces=[];
+    rayMat.emissiveColor.set(.65,.55,.36);rayMat.alpha=.076;rayMat.disableDepthWrite=true;rayMat.backFaceCulling=false;
+    const vertices=[0,0,.75],faces=[];
     for(let i=0;i<32;i++){
       const a=i*Math.PI/16;
-      vertices.push(7.5*Math.cos(a),2.92*Math.sin(a),15.82);
+      vertices.push(13.5*Math.cos(a),13.5*Math.sin(a),78);
       faces.push(0,i+1,(i+1)%32+1);
     }
-    organicMesh('Cast searchlight beam in harbor haze',vertices,faces,'metal',signalProjector.root).material=rayMat;
+    const ray=organicMesh('Skylight reaching out over South Quay',vertices,faces,'metal',signalProjector.root);
+    ray.material=rayMat;ray.setEnabled(false);
+    const projected=paintPanel('Bat outline on an artificial cloud veil',256,256,(c,w,h)=>{
+      c.clearRect(0,0,w,h);
+      const light=c.createRadialGradient(128,128,29,128,128,124);
+      light.addColorStop(0,'rgba(250,230,174,.79)');light.addColorStop(.65,'rgba(238,223,165,.59)');light.addColorStop(1,'rgba(223,229,213,0)');
+      c.fillStyle=light;c.fillRect(0,0,w,h);
+      c.beginPath();
+      const outline=[[2,104],[45,69],[73,84],[96,103],[109,105],[111,85],[122,97],[134,97],[145,85],[147,105],[160,103],[182,84],[211,69],[254,104],[215,118],[208,135],[180,129],[163,159],[140,148],[128,176],[116,148],[93,159],[76,129],[48,135],[41,118]];
+      outline.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));
+      c.closePath();c.globalCompositeOperation='destination-out';c.fill();c.globalCompositeOperation='source-over';
+    });
+    projected.mat.diffuseTexture.hasAlpha=true;projected.mat.useAlphaFromDiffuseTexture=true;projected.mat.backFaceCulling=false;
+    projected.mat.disableDepthWrite=true;projected.mat.emissiveColor.set(.72,.69,.54);
+    const cloud=B.MeshBuilder.CreatePlane('Translucent illuminated bat on the cloud layer',{size:31},scene);
+    cloud.parent=signalProjector.root;cloud.position.z=77.99;cloud.material=projected.mat;cloud.isPickable=false;
+    cloud.setEnabled(false);
     for(const [i,label] of ['Left wing','Bat ears','Right wing'].entries()){
       const x=657+i*6;
       latheProp(g,'bronze lever pedestal',x,signalDeck,914,[[.4,0],[.38,.12],[.20,.20],[.20,.88],[.39,.93]],'oxidized');
@@ -7227,7 +7278,7 @@ function createGotham(B, scene, origin) {
       attractionControl(x,914,'Turn '+label.toLowerCase(),()=>{
         signalDials[i]=(signalDials[i]+1)%3;signalScreen.paint();
         const solved=signalDials[0]===1&&signalDials[1]===2&&signalDials[2]===1;
-        signalHatch.rotation.y=solved?.96:0;
+        signalHatch.rotation.y=solved?.96:0;ray.setEnabled(solved);cloud.setEnabled(solved);
         return solved?'Bat-Signal aligned. The evidence locker is open.':label+' · position '+(signalDials[i]+1);
       },2.25,signalDeck);
     }
@@ -7242,7 +7293,9 @@ function createGotham(B, scene, origin) {
   }
 
   function buildConservatory(g){
-    box(g,'conservatory limestone court',550,.014,921,49,.064,36,'cobbles');
+    box(g,'conservatory dark foundation',550,.014,921,47,.064,35,'stone');
+    box(g,'glasshouse forest floor',550,.057,922,33.42,.025,25.9,'loam');
+    surface(g,'worn entry fan of stone setts',[[545.5,905],[554.5,905],[553.4,913],[547.1,913]],.075,'parkBrick');
     const half=17,z0=909,z1=935;
     for(const side of [-1,1]){
       districtBarrier(g,'conservatory stone side foundation',550+side*half,922,.57,z1-z0,0,.79,'limestone');
@@ -7251,7 +7304,7 @@ function createGotham(B, scene, origin) {
         box(g,'conservatory cast iron mullion',550+side*half,3,v,.16,5.5,.18,'oxidized');
         if(v%2<1.2)for(let k=0;k<5;k++){
           const x=550+side*(half-.34-.19*k),h=.78+k*.88,z=v+Math.sin(k*.86)*.32;
-          foliage(g,'creeping conservatory ivy cluster',x,h,z,.56,.70,.77,k%2?'leafDark':'leafCool');
+          for(let j=0;j<3;j++)sculptPetal(g,'overlapping climbing ivy blade',x,h,z,.54+.09*j,.16,j*2.38+k*.7,.20,k%2?'leafDark':'leafCool');
         }
       }
       const left=side<0?533:553;
@@ -7266,19 +7319,72 @@ function createGotham(B, scene, origin) {
       }
       beam(g,'glasshouse longitudinal roof glazing bar',[u,y,909],[u,y,935],.065,.078,'oxidized');
       if(i>0){
-        const n=i*2;roofI.push(n-2,n,n+1,n-2,n+1,n-1,n-2,n+1,n,n-2,n-1,n+1);
+        const n=i*2;roofI.push(n-2,n,n+1,n-2,n+1,n-1);
       }
     }
-    organicMesh('Continuous vaulted conservatory glazing',roofP,roofI,'conservatoryGlass',g.root);
+    const canopyGlass=materials.conservatoryGlass.clone('weathered cool night glass');
+    canopyGlass.alpha=.23;canopyGlass.backFaceCulling=false;canopyGlass.twoSidedLighting=true;canopyGlass.specularColor.set(.18,.23,.22);
+    const roof=organicMesh('Continuous vaulted conservatory glazing',roofP,roofI,'conservatoryGlass',g.root);
+    roof.material=canopyGlass;
+    for(const v of [909,935]){
+      const [x,z]=toWorld(550,v),p=[x,5.36,z],ix=[];
+      for(let i=0;i<=24;i++){
+        const a=i*Math.PI/24;
+        p.push(x-17*Math.cos(a),5.36+4.70*Math.sin(a),z);
+        if(i)ix.push(0,i,i+1);
+      }
+      organicMesh('glazed iron end fan above the forest',p,ix,'conservatoryGlass',g.root).material=canopyGlass;
+    }
     for(let v=912.25;v<935;v+=3.25)waterfrontArc(g,'vaulted iron greenhouse roof rib',550,5.36,v,17,4.70,.16,.16,'oxidized');
     buildBotanicalRooms(g);
     sign(g,'GOTHAM BOTANICAL CONSERVATORY',550,4.97,908.76,15.0,.64,'north','#eeedb1');
-    box(g,'sunken orchid pool water',550,.045,923,5.56,.06,6.8,'parkWater');
+    const pond=Array.from({length:38},(_,i)=>{
+      const a=i*Math.PI/19,r=1+.087*Math.sin(3*a+.2)+.058*Math.cos(5*a);
+      return [550+4.70*r*Math.cos(a),922.5+4.42*r*Math.sin(a)];
+    });
+    const stillWater=materials.parkWater.clone('dark forest pool with reflected greenhouse ribs');
+    const poolMap=new B.DynamicTexture('Painted forest water and short reflected highlights',{width:256,height:256},scene,true);
+    const water=poolMap.getContext(),color=water.createRadialGradient(119,126,11,128,128,161);
+    color.addColorStop(0,'#293f41');color.addColorStop(.62,'#375859');color.addColorStop(1,'#64807a');
+    water.fillStyle=color;water.fillRect(0,0,256,256);
+    for(let i=0;i<83;i++){
+      const x=vegetationRand(i,46,8)*250,z=vegetationRand(i,34,8)*250,w=5+vegetationRand(i,93,8)*21;
+      water.strokeStyle=i%6===0?'rgba(230,223,155,.25)':'rgba(152,207,190,.11)';
+      water.beginPath();water.moveTo(x,z);water.quadraticCurveTo(x+w*.55,z-1.6,x+w,z);water.stroke();
+    }
+    poolMap.update();
+    stillWater.diffuseTexture=poolMap;stillWater.emissiveTexture=poolMap;
+    stillWater.emissiveColor.set(.25,.37,.35);stillWater.diffuseColor.set(.48,.60,.57);
+    const pool=surface(g,'dark irregular conservatory tarn',pond,.086,'parkWater');
+    const poolPositions=pool.getVerticesData(B.VertexBuffer.PositionKind),poolUV=[];
+    const [poolX,poolZ]=toWorld(550,922.5);
+    for(let i=0;i<poolPositions.length;i+=3)
+      poolUV.push((poolX-poolPositions[i])/11+.5,(poolPositions[i+2]-poolZ)/10+.5);
+    pool.setVerticesData(B.VertexBuffer.UVKind,poolUV);
+    g.by.get('parkWater').pop();pool.material=stillWater;
+    const [edgeP,edgeI]=[[],[]];
+    for(const [i,[u,v]] of pond.entries()){
+      const a=i*Math.PI/19;
+      for(const [dr,h] of [[-.08,.079],[.20,.23],[.69,.17],[.89,.068]]){
+        const [x,z]=toWorld(u+dr*Math.cos(a),v+dr*Math.sin(a));
+        edgeP.push(x,h+.07*Math.sin(i*2.9)*Math.sin(Math.min(1,dr+.23)*Math.PI),z);
+      }
+      const n=((i+1)%pond.length)*4;
+      for(let j=0;j<3;j++)edgeI.push(i*4+j,n+j,i*4+j+1,n+j,n+j+1,i*4+j+1);
+    }
+    organicMesh('Continuous cut rock pond shore',edgeP,edgeI,'shale',g.root).material=twoSidedFinish('shale');
     waterLift=box(g,'floating irrigation walkway',550,-.12,923,2.56,.16,5.35,'timber',false);
-    for(const x of [547.07,552.93]){
-      districtBarrier(g,'curved-edge orchid pool coping',x,923,.37,6.96,.03,.30,'limestone');
-      for(const z of [920.0,923,926.0])cylinder(g,'pool rope bollard',x,.55,z,.14,.77,'brass');
-      beam(g,'dark orchid pool safety chain',[x,.67,919.95],[x,.67,926.09],.04,.04,'oxidized');
+    for(const v of [919.40,926.35])
+      surface(g,'reclaimed pavers at the floating walk',[[548.58,v-.55],[551.44,v-.55],[551.37,v+.72],[548.69,v+.72]],.139,'parkBrick');
+    for(let i=0;i<17;i++){
+      const a=i*2.399,r=2.0+(i%5)*.40,u=550+r*Math.cos(a),v=922.7+r*Math.sin(a);
+      if(Math.abs(u-550)<1.65)continue;
+      const leaf=Array.from({length:16},(_,j)=>{
+        const angle=a+j*Math.PI/8,rad=j===0?.085:.232+(i%4)*.031;
+        return [u+rad*Math.cos(angle),v+rad*Math.sin(angle)];
+      });
+      surface(g,'notched floating forest lily',leaf,.11+(i%3)*.003,i%3?'lilyDeep':'lilyGreen');
+      if(i%3===0)for(let j=0;j<7;j++)sculptPetal(g,'small pond lily petals',u,.129,v,.16,.043,j*.897,.059,'flowerCream');
     }
     attractionControl(560,918,()=>waterRaised?'Drain the orchid pool':'Open orchid irrigation valve',()=>{
       waterRaised=!waterRaised;gardenFlow?.setEnabled(waterRaised);pottingDoor?.setEnabled(!waterRaised);return waterRaised?'Water is lifting the floating bridge.':'The orchid bridge is lowering.';
@@ -7293,17 +7399,125 @@ function createGotham(B, scene, origin) {
     installWaterfrontScenery(g,'garden');
   }
 
+  function glasshouseFern(g,u,y,v,scale,seed){
+    for(let j=0;j<7;j++){
+      const a=j*2.40+seed*.46,l=scale*(.64+(j%4)*.23),arc=scale*(.32+(j%3)*.19);
+      const key=['leafDark','gardenLeaf','leafCool','leafSun'][(j+seed)%4];
+      if(seed%3===0)sculptPetal(g,'pleated broad forest leaf',u,y,v,l,.29*l,a,arc,key);
+      else{
+        sculptPetal(g,'arching fern rachis',u,y,v,l,.037*l,a,arc,key);
+        for(let k=1;k<=3;k++){
+          const t=k/4,x=u+Math.cos(a)*l*t,z=v+Math.sin(a)*l*t,h=y+arc*Math.sin(t*2.2)+l*t*.13;
+          for(const side of [-1,1])sculptPetal(g,'paired tapered fern leaflet',x,h,z,l*(.42-k*.059),l*.078,a+side*.92,.10*l,key);
+        }
+      }
+    }
+  }
+  function glasshouseTree(g,u,v,h){
+    const p=[],ix=[],sections=10;
+    const trunk=(t)=>[u+.63*t*t-.22*Math.sin(t*4),.09+h*t,v+.39*Math.sin(t*2.4)];
+    for(let i=0;i<=sections;i++){
+      const t=i/sections,[x,y,z]=trunk(t);
+      for(let j=0;j<12;j++){
+        const a=j*Math.PI/6,r=(.135+.30*(1-t)**1.75+.39*(1-t)**14)*(1+.18*Math.cos(a*5+t*1.6));
+        const [wx,wz]=toWorld(x+Math.cos(a)*r,z+Math.sin(a)*r);
+        p.push(wx,y,wz);
+        if(i){const n=i*12+j,b=i*12+(j+1)%12;ix.push(n-12,b,n,b-12,b,n-12);}
+      }
+    }
+    const trunkMesh=organicMesh('Fluted mesh trunk with broad buttress roots',p,ix,'bark',g.root);
+    trunkMesh.setVerticesData(B.VertexBuffer.UVKind,p.flatMap((x,i)=>i%3===0?[(x+p[i+2])*.45,p[i+1]*.78]:[]));
+    if(!g.by.has('bark'))g.by.set('bark',[]);
+    g.by.get('bark').push(trunkMesh);
+    districtObstacles.push({u:u-.43,v:v-.43,w:.86,d:.86,bottom:0,top:h});
+    contactShade(g,'forest root and canopy contact shadow',u,v,.093,3.2,3.2);
+    for(let j=0;j<7;j++){
+      const a=j*2.399+u;
+      sculptPetal(g,'tapered exposed surface root',u,.081,v,1.12+j%4*.19,.15,a,.21,'bark');
+      const [x,y,z]=trunk(.54+j*.055);
+      const br=1.35+(j%3)*.43,bx=x+Math.cos(a)*br,bz=z+Math.sin(a)*br,by=y+.81;
+      const [sx,sz]=toWorld(x,z),[ex,ez]=toWorld(bx,bz);
+      const paths=[new B.Vector3(sx,y,sz),new B.Vector3((sx+ex)*.5,y+.37,(sz+ez)*.5),new B.Vector3(ex,by,ez)];
+      const b=B.MeshBuilder.CreateTube('Curved tapering canopy bough',{path:paths,tessellation:7,radiusFunction:i=>[.177,.095,.026][i]},scene);
+      add(g,b,-86,0,657.4,'bark');
+      for(let k=0;k<32;k++){
+        const turn=k*2.399,rad=.25+(k%7)*.22,px=bx+Math.cos(turn)*rad,pz=bz+Math.sin(turn)*rad;
+        sculptPetal(g,'individual pointed canopy blade',px,by+.10+(k%5)*.21,pz,1.06+(k%4)*.18,.24+(k%3)*.045,turn+j*.31,(k%3-.7)*.19,['leafDark','leafCool','gardenLeaf','leafSun'][k%4]);
+      }
+    }
+  }
   let gardenFlow,pottingDoor;
   function buildBotanicalRooms(g){
-    for(const [u,v,rx,rz] of [[539.4,914.8,2.8,2.9],[542.3,927.3,2.6,3.8],[562.8,915,2.34,3.2],[564.5,929.8,2.4,2.7]]){
-      latheProp(g,'hand-profiled terracotta botanical island',u,.034,v,[[0,0],[.87,0],[.94,.14],[.97,.42],[1,.48],[1,.56],[.91,.57],[.87,.47]],'brownstone',rx,rz);
-      latheProp(g,'mulched planting island',u,.51,v,[[0,0],[.88,0]],'loam',rx,rz);
-      for(const [du,dz,k] of [[0,0,1.1],[-.79,.90,.66],[.64,-.45,.78]]){
-        for(let j=0;j<9;j++)sculptPetal(g,'arched tropical frond',u+du,.54,v+dz,(1.22+j%3*.26)*k,(.20+j%2*.13)*k,j*2.399,k*(j<4?1.62:.75),j%3?'leafCool':'leafDark');
+    const walkways=[
+      [[550,908.8],[550,916.2],[549.8,920]],
+      [[550,912.8],[545.2,915.3],[543.0,920.3],[541.6,926.0],[543.6,930.4],[548.5,932.0],[550,935]],
+      [[550,912.8],[555.4,914.75],[558.1,917.5],[559.2,922.1],[559.2,934.1],[553.4,935.0]],
+      [[543.6,930.4],[550,928.5],[554.8,930.4]]
+    ];
+    const clear=(u,v,width)=>walkways.some(path=>path.slice(1).some((b,i)=>distance(u,v,path[i],b)<width));
+    const treeSites=[[537.9,912.3,5.9],[540.2,918.5,6.2],[534.8,923.1,5.0],[538.4,928.1,6.25],[545.8,934.1,5.35],[553.9,909.9,5.7],[563.1,913.7,6.1],[563.8,921.5,6.45],[564.6,927.2,5.7],[563.5,933,6.2],[555.8,926.6,6.15]];
+    for(const [u,v,h] of treeSites)glasshouseTree(g,u,v,h);
+    for(const path of walkways){
+      const vertices=[],indices=[];
+      for(const [i,[u,v]] of path.entries()){
+        const a=path[Math.max(0,i-1)],b=path[Math.min(path.length-1,i+1)],dx=b[0]-a[0],dz=b[1]-a[1],d=Math.hypot(dx,dz);
+        for(const side of [-1,1]){
+          const w=1.03+.12*Math.sin(i*3.7+v),[x,z]=toWorld(u-side*dz*w/d,v+side*dx*w/d);
+          vertices.push(x,.105,z);
+        }
+        if(i)indices.push(i*2-2,i*2,i*2-1,i*2-1,i*2,i*2+1);
       }
-      for(let j=0;j<5;j++){
-        const a=j*2.399;
-        for(let k=0;k<5;k++)sculptPetal(g,'orchid flower cluster',u+Math.cos(a)*rx*.59,.67+j*.09,v+Math.sin(a)*rz*.55,.24,.084,k*Math.PI*.4,.14,j%2?'flowerRose':'flowerCream');
+      const mesh=organicMesh('Branching earth and flagstone forest trail',vertices,indices,'parkBrick',g.root);
+      mesh.material=twoSidedFinish('parkBrick');
+      mesh.setVerticesData(B.VertexBuffer.NormalKind,vertices.map((_,i)=>i%3===1?1:0));
+      mesh.setVerticesData(B.VertexBuffer.UVKind,vertices.flatMap((q,i)=>i%3===0?[q*.19,vertices[i+2]*.19]:[]));
+    }
+    for(const [i,path] of walkways.entries())for(const [j,b] of path.slice(1).entries()){
+      const a=path[j],length=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.ceil(length/.86);
+      const nx=(b[1]-a[1])/length,nz=(a[0]-b[0])/length;
+      for(let k=0;k<n;k++){
+        const t=(k+.58)/n,px=a[0]+(b[0]-a[0])*t,pz=a[1]+(b[1]-a[1])*t;
+        if(Math.hypot((px-550)*.94,pz-922.6)<4.62)continue;
+        for(const side of [-1,1]){
+          const u=px+side*.49*nx,v=pz+side*.49*nz;
+          const slab=Array.from({length:7},(_,m)=>{
+            const phase=m*Math.PI*2/7+.28*vegetationRand(i,k+j*11,4),r=.85+.22*vegetationRand(k+j*11,m+side,6);
+            return [u+.48*r*Math.cos(phase),v+.42*r*Math.sin(phase)];
+          });
+          surface(g,'hand-shaped woodland trail flagstone',slab,.132+vegetationRand(k,j,23)*.018,(k+j+i)%4?'parkBrick':'shale');
+        }
+      }
+    }
+    for(const [x,z,angle] of [[534.0,915.5,0],[534.1,921.4,0],[534.1,930.2,0],[537.8,934.35,-Math.PI/2],[543.6,934.43,-Math.PI/2],[565.84,921.3,Math.PI],[565.80,930.6,Math.PI],[563.2,934.47,-Math.PI/2]]){
+      for(let i=0;i<11;i++){
+        const t=i/10,u=x+.32*Math.sin(i*1.5+z),v=z+.46*Math.sin(i*.75+x),y=.2+3.9*t;
+        for(let j=0;j<5;j++)sculptPetal(g,'Creeping wall vine leaf layers',u,y,v,.39+(i%3)*.15,.16,angle+(j-2)*.61,.19,j%4?'leafCool':'gardenLeaf');
+      }
+    }
+    for(const [u,v,h] of [[535.2,915.9,1.9],[538.6,920.6,1.6],[540.4,923.9,1.35],[535.7,928.4,2.0],[544.1,932.9,1.6],[555.4,911.7,1.6],[560.8,913.8,1.9],[565.1,919.3,2.2],[563.4,926,1.6],[556.2,924.3,1.8],[564.6,931.7,2.3]]){
+      for(let j=0;j<11;j++){
+        const a=j*2.4+u;
+        sculptPetal(g,'Large spear-shaped understory leaf',u,.19,v,h*(.63+(j%4)*.17),h*.21,a,h*(.53+(j%4)*.21),j%4?'gardenLeaf':'leafSun');
+      }
+    }
+    for(let i=0;i<184;i++){
+      const u=533.7+vegetationRand(i,29,8)*32.6,v=909.6+vegetationRand(i,31,9)*24.7;
+      if(clear(u,v,1.42)||Math.hypot((u-550)*.94,v-922.6)<5.69||
+        (u>551.5&&u<557.8&&v>929.55)||Math.hypot(u-560,v-918)<1.85||Math.hypot(u-550,v-929)<1.37)continue;
+      const scale=.58+vegetationRand(i,51,6)*.74;
+      glasshouseFern(g,u,.09,v,scale,i);
+      if(i%9===0){
+        const f=.17+scale*.16;
+        for(let j=0;j<6;j++)sculptPetal(g,'scarlet bromeliad bracts',u,.36+scale*.36,v,f,.056,j*1.047,f*.74,i%2?'flowerRose':'copperLeaf');
+      }
+    }
+    for(const [i,[u,v]] of [[546.3,910.2],[554.9,915.35],[541.5,920.1],[538.6,926.4],[562.5,923.2],[546.2,930.7],[562.3,931.2]].entries()){
+      box(g,'recessed path lantern foot',u,.13,v,.38,.20,.38,'stone');
+      latheProp(g,'profiled bronze woodland lantern',u,.21,v,[[.18,0],[.12,.08],[.10,.37],[.18,.45],[.18,.51],[.09,.62]],'oxidized');
+      latheProp(g,'hooded amber woodland lamp',u,.52,v,[[.136,0],[.136,.14]],'windowWarm');
+      if(i%2===0){
+        const [x,z]=toWorld(u,v),lamp=new B.PointLight('Soft woodland path light',new B.Vector3(x,.83,z),scene);
+        lamp.parent=g.root;lamp.diffuse.set(.63,.86,.52);lamp.intensity=.34;lamp.range=5.1;
       }
     }
     const rt=new B.TransformNode('Orchid grotto rock parent',scene);rt.parent=g.root;
@@ -7322,7 +7536,7 @@ function createGotham(B, scene, origin) {
     organicMesh('Continuous weathered rock grotto arch',p,ix,'stone',rt);
     for(const x of [537.60,541.82])districtBarrier(g,'grotto foot collision',x,933.2,1.05,1.30,.03,.04,'stone');
     for(const x of [547.04,552.96])beam(g,'carved stone irrigation runnel edge',[x,.12,918.8],[x,.12,920.10],.15,.16,'limestone');
-    gardenFlow=box(g,'moving botanical irrigation ribbon',550,.088,919.27,5.66,.027,1.1,'streamWater',false);
+    gardenFlow=box(g,'moving botanical irrigation ribbon',552.6,.124,919.27,.37,.027,1.1,'streamWater',false);
     gardenFlow.setEnabled(false);
     for(let j=0;j<24;j++){
       const v=922.18+j*.506,h=1.34*ecl(Math.min(v-921.9,934.4-v)/2.5,0,1);
@@ -7348,16 +7562,123 @@ function createGotham(B, scene, origin) {
     sign(g,'POTTING ROOM',554.8,2.03,932.46,2.7,.32,'north','#f3e9b8','post');
     attractionControl(554.8,931.30,()=>waterRaised?'Inspect potting room tray':null,()=> 'Under the glass · A cutting of the Midnight Orchid.');
   }
+  function buildWharfMaterials(){
+    const tex=new B.DynamicTexture('Hand-laid tide-darkened boardwalk',{width:512,height:256},scene,true);
+    const c=tex.getContext();
+    for(let i=0;i<8;i++){
+      const x=i*64,base=66+Math.floor(vegetationRand(i,78,3)*31);
+      c.fillStyle='rgb('+base+','+(base-15)+','+(base-24)+')';
+      c.fillRect(x,0,64,256);
+      c.fillStyle='#242023';c.fillRect(x,0,2,256);
+      c.fillStyle='rgba(211,174,129,.19)';c.fillRect(x+2,0,2,256);
+      for(let k=0;k<77;k++){
+        const q=vegetationRand(i,k,11),a=x+5+q*55,b=vegetationRand(i,k,13)*256;
+        c.strokeStyle=k%3?'rgba(34,23,21,.16)':'rgba(195,159,118,.12)';
+        c.beginPath();c.moveTo(a,b);c.bezierCurveTo(a+2,b+22,a-1,b+55,a+q,b+87);c.stroke();
+      }
+      const end=i%2?83:204;
+      c.fillStyle='#281f21';c.fillRect(x,end,64,2);
+      for(const z of [end-7,end+8]){
+        c.fillStyle='#262328';c.fillRect(x+9,z,3,3);c.fillRect(x+52,z,3,3);
+      }
+      const knot=x+16+vegetationRand(i,2,2)*32,knotY=vegetationRand(i,9,1)*220+12;
+      for(let j=1;j<=4;j++){
+        c.strokeStyle='rgba(31,20,21,.17)';c.beginPath();c.ellipse(knot,knotY,1.5+j,3+j*2.8,.10,0,Math.PI*2);c.stroke();
+      }
+    }
+    tex.update();
+    tex.uScale=1.28;tex.vScale=.47;tex.anisotropicFilteringLevel=8;
+    const m=materials.timber.clone('Milled pier boards with vertical grain and seams');
+    m.diffuseTexture=tex;m.diffuseColor.set(.91,.86,.79);m.specularColor.set(.17,.13,.105);m.specularPower=25;
+    materials.wharfPlanks=m;
+  }
+  function buildMidwayMarket(g){
+    // Clusters of stalls frame the midway without cutting off its through route.
+    for(const [i,[x,z,label]] of [[581.7,975.6,'THE HARBOR GRILL'],[597.9,981.1,'RING TOSS'],[581.8,992.5,'SOUVENIRS'],[600.9,1006.7,'AFTER DARK']].entries()){
+      const side=x<590?1:-1,face=side>0?'west':'east';
+      const q=x+side*1.96;
+      districtBarrier(g,'solid brick market back wall',x-side*1.28,z,.28,5.0,.10,2.62,'brownstone');
+      for(let j=0;j<17;j++){
+        const v=z-2.4+j*.30;
+        box(g,'market glazed beadboard panel',x+side*.75,.61,v,.114,.97,.27,i%2?'estateRoof':'oxidized');
+      }
+      districtBarrier(g,'market serving counter with dark endgrain',x+side*.67,z,.66,4.9,.10,.90,'timber');
+      lines([[q-side*1.10,z-2.44],[q-side*1.10,z+2.44]],'brass',g,.068,1.018,.09);
+      for(const end of [-1,1]){
+        const v=z+end*2.29;
+        latheProp(g,'market canopy turned iron support',q,.11,v,[[.20,0],[.16,.18],[.09,.38],[.10,2.31],[.16,2.52],[.12,2.77]],'oxidized');
+        beam(g,'market eave diagonal scroll', [q,2.25,v],[q-side*.61,2.75,v],.083,.08,'brass');
+      }
+      const p=[],ix=[];
+      for(let k=0;k<=30;k++){
+        const t=k/30,v=z-2.71+t*5.42;
+        for(let j=0;j<=7;j++){
+          const q=j/7,u=x+side*(-1.55+q*4.33),h=3.67-.57*q+.24*Math.sin(q*Math.PI)-Math.sin(t*Math.PI*13)**2*(.06+.19*q**5);
+          const [wx,wz]=toWorld(u,v);
+          p.push(wx,h,wz);
+          if(k&&j){const a=k*8+j,b=a-8;ix.push(a,b,a-1,b,b-1,a-1);}
+        }
+      }
+      organicMesh('Bound scalloped market canvas with sewn ribs',p,ix,i%2?'estateRoof':'canvas',g.root).material=twoSidedFinish(i%2?'estateRoof':'canvas');
+      for(let j=0;j<=9;j++){
+        const v=z-2.47+j*.545;
+        beam(g,'awning stitched bright rib',[x-side*1.49,3.69,v],[x+side*2.76,3.035,v],.021,.021,'brass');
+      }
+      sign(g,label,q+side*.53,2.74,z,3.86,.34,face,'#ffe6a0','post');
+      for(let j=0;j<7;j++){
+        const v=z-2.25+j*.72;
+        lightBulb(g,'market canopy festoon light',q+side*.20,2.76,v,.145,'windowWarm');
+        if(j%2===0)latheProp(g,'stacked painted market display tin',x+side*.45,1.00,v,[[.09,0],[.10,.045],[.11,.35+(j%3)*.07],[.086,.39+(j%3)*.07],[0,.40+(j%3)*.07]],j%3?'terracotta':'oxidized');
+      }
+      box(g,'reflected warm market glow',q+side*.42,.126,z,3.72,.009,5.1,'lightPatch');
+      contactShade(g,'deep awning and stall shadow',x,.115,z,3.4,5.4);
+    }
+  }
+  function buildWheelWharf(g){
+    for(const deck of [wheelApproach,wheelWharf]){
+      const {u,v,w,d}=deck,x=u+w/2,z=v+d/2;
+      box(g,'fat plank deck on dedicated wheel wharf',x,-.20,z,w,.60,d,'wharfPlanks');
+      for(const side of [-1,1]){
+        const edge=x+side*(w*.5-.39);
+        for(const h of [.43,1.12])beam(g,'continuous maritime wharf guardrail',[edge,h,v+.12],[edge,h,v+d-.12],.11,.11,'oxidized');
+        districtObstacles.push({u:edge-.05,v:v+.10,w:.10,d:d-.20,bottom:.10,top:1.17});
+        for(let j=1.3;j<d;j+=2.7){
+          cylinder(g,'weathered railing pedestal',edge,.63,v+j,.12,1.06,'brass');
+          if(Math.round(j/2.7)%3===0){
+            box(g,'dressed blackened pile head',edge,-1.06,v+j,.82,2.80,.81,'timber');
+            beam(g,'wharf diagonal pile frame',[edge,-.55,v+j],[edge-side*2,-2.24,v+j+1.8],.38,.33,'timber');
+            latheProp(g,'profiled guide lamp brass stanchion',edge-side*.44,.10,v+j,[[.27,0],[.17,.26],[.11,2.39],[.19,2.59]],'oxidized');
+            lightBulb(g,'wheel pier warm opal guide light',edge-side*.44,2.79,v+j,.26,'windowWarm');
+          }
+        }
+      }
+    }
+    const {u,v,w,d}=wheelWharf;
+    for(const [a,b,z] of [[u,606,v],[624,u+w,v],[u,u+w,v+d-.34]])
+      districtBarrier(g,'end wheel wharf railing',(a+b)/2,z,b-a,.17,.10,1.12,'oxidized');
+    for(const [x,z] of [[607.6,1046],[622.6,1052],[607.6,1058],[594.3,1072],[635.0,1070],[598.0,1090],[632.6,1091]])
+      bench(g,x,z,x<615?x+2:x-2,z,.10);
+    sign(g,'LAST LAUGH WHEEL  •  BOARD AHEAD',615,2.78,1041,9.2,.42,'north','#ffeabb','post');
+    for(const side of [-1,1]){
+      const x=615+side*9.0;
+      box(g,'wheel approach vermilion band',x,.109,1051.5,.21,.024,22.6,'canvas');
+      box(g,'wheel approach worn brass band',x-side*.42,.112,1051.5,.055,.018,22.6,'brass');
+    }
+  }
   function buildLaughingPier(g){
     const {u,v,w,d}=laughingPier,x=u+w/2,z=v+d/2;
-    box(g,'Laughing Pier continuous load-bearing boardwalk',x,-.19,z,w,.58,d,'timber');
+    buildWharfMaterials();
+    box(g,'Laughing Pier continuous load-bearing boardwalk',x,-.19,z,w,.58,d,'wharfPlanks');
     for(let j=2;j<d;j+=8)for(const side of [-1,1]){
       box(g,'waterfront pier timber pile',x+side*(w/2-1.4),-1.36,v+j,.73,3.2,.71,'timber');
       box(g,'pier rubbed iron pile cuff',x+side*(w/2-1.4),-.57,v+j,.78,.19,.78,'metal');
     }
     for(const side of [-1,1])districtBarrier(g,'boardwalk perimeter guardrail',x+side*(w/2-.48),z,.27,d-2,.10,.98,'oxidized');
-    districtBarrier(g,'boardwalk end guardrail',x,v+d-.54,w-1,.24,.10,1.02,'oxidized');
-    box(g,'diamond-pattern midway center strip',590,.105,988,13,.018,81,'cobbles');
+    for(const [a,b] of [[u+.48,wheelApproach.u],[wheelApproach.u+wheelApproach.w,u+w-.48]])
+      districtBarrier(g,'boardwalk end guardrail',(a+b)/2,v+d-.54,b-a,.24,.10,1.02,'oxidized');
+    buildWheelWharf(g);
+    box(g,'softly worn center boardwalk runner',590,.105,988,10.8,.016,81,'wharfPlanks');
+    for(const x of [584.64,595.36])box(g,'midway inlaid flat brass border',x,.116,987,.054,.017,78,'brass');
     for(let j=0;j<24;j++){
       const zz=951+j*3.4;
       const badge=box(g,'purple and green midway diamond',590,.121,zz,.68,.02,.68,j%2?'oxidized':'estateRoof');
@@ -7395,11 +7716,21 @@ function createGotham(B, scene, origin) {
       }
     }
     buildDockDistrict(g);
+    buildMidwayMarket(g);
     buildMidwayStalls(g);
     buildBumperCourt(g);
     buildFunhouse(g);
     buildFunhouseFacade(g);
     buildPierWheel(g);
+    for(const x of [604.6,625.3]){
+      bench(g,x,1027.6,615,1040,.10);
+      bench(g,x,1032.7,615,1040,.10);
+    }
+    waterfrontArc(g,'rivet-built wheel approach gateway',615,2.9,1035.7,6.1,2.15,.19,.30,'brass');
+    for(let i=0;i<=16;i++){
+      const a=i*Math.PI/16;
+      lightBulb(g,'promenade wheel approach bulb',615+6.1*Math.cos(a),2.9+2.15*Math.sin(a),1035.52,.16,'windowWarm');
+    }
     for(let i=0;i<3;i++){
       const xx=610+i*6.1,zz=966;
       districtBarrier(g,'midway moving target stall countertop',xx,zz,4.65,1.14,.1,1.02,'estateRoof');
@@ -7483,8 +7814,19 @@ function createGotham(B, scene, origin) {
     for(const x of [612.1,615.9])beam(g,'theater scenic backdrop frame',[x,1.18,1005.49],[x,5.44,1005.49],.11,.13,'brass');
     for(const side of [-1,1]){
       const x=614+side*5.40;
-      latheProp(g,'rippling velvet fold',x,.28,999.8,[[.18,0],[.35,.22],[.32,1.9],[.44,2.45],[.27,3.25],[.19,3.78]],'red',1.16,.75);
-      for(let j=0;j<7;j++)cylinder(g,'stage scalloped curtain rib',x+side*j*.35,2.74,999.74,.34,4.76,'red');
+      const p=[],ix=[];
+      for(let i=0;i<=28;i++){
+        const t=i/28,fu=x+side*t*3.02;
+        for(let j=0;j<=7;j++){
+          const h=j/7,dr=side*(.66*Math.sin(h*Math.PI*.93)*(1-t)**2);
+          const [wx,wz]=toWorld(fu+dr,999.85+Math.cos(t*52+h*1.7)*(.21+.12*(1-h))-.12*Math.sin(h*Math.PI));
+          p.push(wx,.48+4.62*h+.15*Math.cos(t*15)*(1-h)**4,wz);
+          if(i&&j){const a=i*8+j,b=a-8;ix.push(a,a-1,b,b,a-1,b-1);}
+        }
+      }
+      const cloth=organicMesh('Sculpted pleated heavy burgundy theater drape',p,ix,'canvas',g.root);
+      cloth.material=twoSidedFinish('canvas');
+      beam(g,'tarnished stage curtain tie',[x+side*.57,2.26,999.57],[x+side*2.4,2.41,999.57],.053,.06,'brass');
       const wing=group('Rotating scenery flat',g.root);
       const [wx,wz]=toWorld(x,1001.26);
       box(wing,'painted reversible scenery wing',-86,2.72,657.4,3.22,3.27,.18,'estateRoof');
@@ -7523,7 +7865,7 @@ function createGotham(B, scene, origin) {
     cylinder(g,'theater master lever post',614,.59,996.65,.29,1.05,'oxidized');
     beam(g,'theater master lever crank',[614,1.05,996.65],[614.36,1.49,996.65],.11,.12,'brass');
     lightBulb(g,'theater padded lever grip',614.36,1.49,996.65,.21,'red');
-    sign(g,'PULL FOR THE PUNCHLINE',614,1.92,996.47,3.9,.31,'north','#ffe7b3');
+    sign(g,'PUNCHLINE',614,1.12,996.46,1.08,.19,'north','#ffe7b3','post');
     attractionControl(614,995.82,()=>theaterStarted?'Replay the stage trick':'Pull the theater lever',()=>{
       theaterStarted=true;theaterAt=attractionClock;
       return 'The scenery turns and the backstage passage opens.';
@@ -7615,9 +7957,14 @@ function createGotham(B, scene, origin) {
     }
   }
   function buildFunhouse(g){
-    box(g,'funhouse colorful checker floor',614,.12,994.5,31,.05,22.8,'cobbles');
-    for(let i=0;i<11;i++)for(let j=0;j<8;j++)if((i+j)%2===0)
-      box(g,'funhouse contrasting floor square',600+i*2.8,.154,985+j*2.6,2.8,.012,2.6,'estateRoof');
+    box(g,'worn dark funhouse timber floor',614,.12,994.5,31,.05,22.8,'timber');
+    const aisle=[[612.37,983.3],[615.63,983.3],[615.85,989.5],[616.24,995.7],[615.08,999.66],[612.92,999.66],[611.77,995.7],[612.23,989.5]];
+    surface(g,'threadbare red theater aisle',aisle,.154,'canvas');
+    for(const side of [-1,1])for(const z of [990.4,993.6,997.2]){
+      const x=614+side*12.23;
+      latheProp(g,'art deco wall-light backplate spindle',x,1.20,z,[[.23,0],[.15,.12],[.14,.51],[.19,.55]],'brass');
+      latheProp(g,'ribbed amber wall light',x,1.72,z,[[.23,0],[.26,.20],[.19,.32],[.11,.34],[0,.35]],'windowWarm');
+    }
     for(const x of [598.7,629.3])districtBarrier(g,'funhouse painted outer wall',x,994.5,.30,22.8,.12,4.1,'estateRoof');
     districtBarrier(g,'funhouse rear wall west section',602.45,1005.8,7.3,.32,.12,4.1,'oxidized');
     districtBarrier(g,'funhouse rear wall east section',618.94,1005.8,20.42,.32,.12,4.1,'oxidized');
@@ -7737,7 +8084,7 @@ function createGotham(B, scene, origin) {
     }
     for(const lamp of pierLamps)lamp.setEnabled(pierPower[0]||afterHours.lit);
     if(signalProjector&&Math.hypot(u-663,v-914)<75)
-      signalProjector.root.rotation.y+=(((signalDials[2]-signalDials[0])*.024)-signalProjector.root.rotation.y)*Math.min(1,dt*4);
+      signalProjector.root.rotation.y+=((-.28+(signalDials[2]-signalDials[0])*.036)-signalProjector.root.rotation.y)*Math.min(1,dt*4);
     if(waterLift&&Math.hypot(u-550,v-923)<140)waterLift.position.y+=((waterRaised?.19:-.12)-waterLift.position.y)*Math.min(1,dt*2.3);
     if(!boardingTransit&&Math.hypot(u-590,v-990)>235)return;
     if(theaterStarted&&theaterJack){
@@ -7858,7 +8205,7 @@ function createGotham(B, scene, origin) {
     pierOriginalMaterials=pierLamps.map(lamp=>lamp.material);
   }
   function updateJokerTakeover(dt,u,v){
-    const onPier=harborDeckAt(u,v)===laughingPier;
+    const onPier=isLaughingPier(harborDeckAt(u,v));
     if(onPier){
       afterHours.presence+=dt;
       if(afterHours.presence>=16&&attractionClock-afterHours.announcedAt>=135){
@@ -7989,21 +8336,24 @@ function createGotham(B, scene, origin) {
     return add(g,m,u,y,v,key);
   }
   function sculptPetal(g,name,u,y,v,length,width,angle,rise,key){
-    const [x,z]=toWorld(u,v),p=[],ix=[];
-    for(let j=0;j<=8;j++){
-      const t=j/8,l=t*length,w=width*(.04+.96*Math.sin(Math.PI*t)**.73);
+    const [x,z]=toWorld(u,v),segments=length<.5?4:7;
+    g.sculptedLeaves??=new Map();
+    if(!g.sculptedLeaves.has(key))g.sculptedLeaves.set(key,{positions:[],indices:[],colors:[]});
+    const {positions,indices,colors}=g.sculptedLeaves.get(key),offset=positions.length/3;
+    const ca=Math.cos(angle),sa=Math.sin(angle);
+    for(let j=0;j<=segments;j++){
+      const t=j/segments,l=t*length,w=width*(.04+.96*Math.sin(Math.PI*t)**.73);
       for(const side of [-1,0,1]){
         const d=w*side,h=y+rise*Math.sin(t*2.2)+l*.13-Math.abs(side)*w*.38;
-        p.push(x-Math.cos(angle)*l+Math.sin(angle)*d,h,z+Math.sin(angle)*l+Math.cos(angle)*d);
+        positions.push(x-ca*l+sa*d,h,z+sa*l+ca*d);
+        const tone=.64+.32*t+.13*(1-Math.abs(side))+.12*Math.sin(u*7.12+v*3.71+j*.35);
+        colors.push(tone,tone+.027,tone-.029,1);
       }
       if(j)for(let k=0;k<2;k++){
-        const a=(j-1)*3+k,b=a+3;
-        ix.push(a,a+1,b,b,a+1,b+1,b,a+1,a,b+1,a+1,b);
+        const a=offset+(j-1)*3+k,b=a+3;
+        indices.push(a,a+1,b,b,a+1,b+1);
       }
     }
-    const m=organicMesh(name,p,ix,key,g.root);
-    if(!g.by.has(key))g.by.set(key,[]);
-    g.by.get(key).push(m);
   }
   function carnivalFront(g){
     const logo=paintPanel('Illuminated hand-lettered Laughing Pier fascia',1024,192,marqueeCanvas);
@@ -8127,10 +8477,8 @@ function createGotham(B, scene, origin) {
         lightBulb(g,'greenhouse bronze lantern opal glass',x,2.21,v-.88,.28,'windowWarm');
       }
     }
-    for(const u of [535,565]){
-      box(g,'limestone conservatory approach planter',u,.26,905.35,8.3,.52,2.17,'limestone');
-      for(let i=0;i<3;i++)for(let j=0;j<5;j++)sculptPetal(g,'entry planter copper fern',u+(i-1)*1.55,.56,905.35,.87,.18,j*1.26,.36,'leafCool');
-    }
+    for(const [i,[u,v,scale]] of [[537,904,1.5],[540,906,1.1],[543.2,904.2,1.35],[558.1,904.6,1.6],[561.7,905.8,1.2],[566,904.5,1.7]].entries())
+      glasshouseFern(g,u,.085,v,scale,i+1);
   }
 
   const developments=[
@@ -8160,7 +8508,7 @@ function createGotham(B, scene, origin) {
   }
   function layout(u,v,y=0) {
     if(u>701&&u<762&&v>442&&v<478)return 'Gotham Central Station';
-    if(harborDeckAt(u,v)===laughingPier)return 'The Laughing Pier';
+    if(isLaughingPier(harborDeckAt(u,v)))return 'The Laughing Pier';
     if(u>=524&&u<=576&&v>=902&&v<=942)return 'Gotham Botanical Conservatory';
     if(u>=642&&u<=685&&v>=900&&v<=930)return 'Gotham Signal Yard';
     if(y>6.85&&onStationDeck(u,v))return v>800?'South Quay Station':'Burnside Heights Station';
@@ -8233,6 +8581,7 @@ function createGotham(B, scene, origin) {
     if(!waterRaised&&Math.abs(u-554.7)<.98+radius&&Math.abs(v-930.99)<.10+radius)return false;
     if((!theaterStarted||attractionClock-theaterAt<1.15)&&Math.abs(u-614)<1.12+radius&&Math.abs(v-1000.2)<.22+radius)return false;
     if(!afterHours.opened&&Math.abs(u-607)<1.7+radius&&Math.abs(v-1005.81)<.23+radius)return false;
+    if(Math.abs(u-550)>1.27&&Math.hypot((u-550)*.91,v-922.5)<3.96)return false;
     if(Math.abs(u-550)<1.23&&v>920.6&&v<925.4&&(!waterLift||waterLift.position.y<.07))return false;
     if(!land(u,v,radius)||parkWalkBlocked(u,v,radius,y,air)||(!air&&raisedEdge(u,v,y)))return false;
     if(!air&&inside(u,v,arkham)&&(arkhamGrade(u,v)>.58||Math.abs(arkhamHeight(u,v)-y)>1.1||(u<1007&&Math.abs(v-arkhamLane(u))>7.50)))return false;
