@@ -8925,24 +8925,26 @@ function createGotham(B, scene, origin) {
     const targets=buildings.map(b=>[b,Math.hypot(
       Math.max(0,b.u-u,u-b.u-b.w),Math.max(0,b.v-v,v-b.v-b.d))])
       .sort((a,b)=>a[1]-b[1]);
-    let shellBudget=1,proxyBudget=10,interiorBudget=3;
+    let shellBudget=2,proxyBudget=18,interiorBudget=3;
     for(let rank=0;rank<targets.length;rank++){
       const [b,d]=targets[rank];
       const local=b===current;
       const distanceToDoor=Math.hypot(u-b.plan.door[0],v-b.plan.door[1]);
-      const fullRange=current?36:driving?94:102;
-      const mediumRange=current?83:driving?146:154;
+      const fullRange=current?36:driving?108:116;
+      const mediumRange=current?92:driving?175:185;
       const fullSlots=b.detail?.full?15:12;
       const shellSlots=b.detail?35:32;
-      const desired=local||b.open&&distanceToDoor<18||rank<fullSlots&&d<fullRange+(b.detail?.full?18:0);
-      const exterior=local||rank<shellSlots&&d<mediumRange+(b.detail?19:0);
-      if(b.detail&&!exterior)unloadShell(b);
-      if(b.detail&&!local&&b.style&&!b.room&&b.detail.full!==desired&&shellBudget>0){
-        unloadShell(b);loadShell(b,desired);shellBudget--;
-      }else if(!b.detail&&exterior&&(local||shellBudget>0)){
+      const urgent=d<34;
+      const desired=local||urgent||b.open&&distanceToDoor<18||rank<fullSlots&&d<fullRange+(b.detail?.full?27:0);
+      const exterior=local||d<64||rank<shellSlots&&d<mediumRange+(b.detail?30:0);
+      if(b.detail&&!exterior){if(!b.proxy)b.proxy=farBuilding(b);unloadShell(b);}
+      if(b.detail&&!local&&b.style&&!b.room&&b.detail.full!==desired&&(urgent||shellBudget>0)){
+        const old=b.detail;
+        try{const replacement=detailed(b,desired);b.detail=replacement;release(old.upper);release(old.shell);shellBudget--;}catch(error){b.detail=old;console.warn('Retaining building detail',error);}
+      }else if(!b.detail&&exterior&&(local||urgent||shellBudget>0)){
         loadShell(b,desired);shellBudget--;
       }
-      const proxyRadius=b.h>58?720:515;
+      const proxyRadius=b.h>58?760:600;
       const showProxy=!b.detail&&d<proxyRadius;
       if(showProxy&&!b.proxy&&proxyBudget>0){
         b.proxy=farBuilding(b);proxyBudget--;
@@ -8968,14 +8970,14 @@ function createGotham(B, scene, origin) {
       tiles.push({x,z,key,distance:Math.hypot(dx,dz)-(streetTiles.has(key)?9:0)});
     }
     tiles.sort((a,b)=>a.distance-b.distance);
-    const wanted=tiles.slice(0,current?2:6);
+    const wanted=tiles.filter((tile,index)=>tile.distance<48||index<(current?4:7));
     const keep=new Set(wanted.map(tile=>tile.key));
     for(const [key,g] of streetTiles){
       if(!keep.has(key)){release(g);streetTiles.delete(key);}
     }
     if(u>-35){
       const next=wanted.find(tile=>!streetTiles.has(tile.key));
-      if(next&&(shellBudget>0||streetTiles.size<2||Math.floor(elapsed*60)%3===0))
+      if(next&&(next.distance<35||shellBudget>0||streetTiles.size<2||Math.floor(elapsed*60)%3===0))
         streetTiles.set(next.key,buildStreet(next.key,next.x,next.z));
     }
     return activeRegion;
