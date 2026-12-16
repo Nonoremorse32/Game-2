@@ -2091,8 +2091,8 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    if(!onIslandOne||!islandOne)return;
    // Default spawn outside the new Arkham entry gate, facing the asylum.
    // Summit arrival faces the open wrought-iron estate gate.
-   const arkhamSpawn=selected==='arkham',manorSpawn=selected===null||selected==='manor';
-   const spawn=pierSpawn?{x:-676,z:278.6,yaw:0}:arkhamSpawn?{x:-1099,z:-123.4,yaw:-Math.PI/2}:manorSpawn?{x:-596,z:-448.4,yaw:Math.PI}:islandOne.cityArrival;
+   const arkhamSpawn=selected==='arkham',manorSpawn=selected===null||selected==='manor'||selected==='city';
+   const spawn=pierSpawn?{x:-676,z:278.6,yaw:0}:arkhamSpawn?{x:-1099,z:-123.4,yaw:-Math.PI/2}:manorSpawn?{x:-600,z:-545.4,yaw:Math.PI}:islandOne.cityArrival;
    const {x,z}=spawn;
    if(arkhamSpawn||manorSpawn||pierSpawn){
      if(firstPerson)setCameraMode(false);cam.radius=islandZoom=islandAppliedZoom=12;cam.beta=1.30;
