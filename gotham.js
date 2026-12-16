@@ -2630,7 +2630,51 @@ function createGotham(B, scene, origin) {
     mesh.setVerticesData(B.VertexBuffer.ColorKind,colors);
     return mesh;
   }
+  // One sculpt trial near the city arrival; keep original tree until replacement is ready.
+  const sculptTreeCandidates=[];
+  let sculptTreeQueued=false;
+  async function installTrialTree(){
+    const candidate=sculptTreeCandidates.sort((a,b)=>a.distance-b.distance)[0];
+    if(!candidate)return;
+    try{
+      const response=await fetch('assets/tree-sculpt-trial.glb');
+      if(!response.ok)throw Error('Tree asset unavailable');
+      const buffer=await response.arrayBuffer(), view=new DataView(buffer);
+      const jsonLength=view.getUint32(12,true);
+      const meta=JSON.parse(new TextDecoder().decode(new Uint8Array(buffer,20,jsonLength)));
+      const start=28+jsonLength;
+      const posView=meta.bufferViews[meta.accessors[1].bufferView],idxView=meta.bufferViews[meta.accessors[0].bufferView];
+      const positions=new Float32Array(buffer,start+posView.byteOffset,meta.accessors[1].count*3);
+      const indices=new Uint32Array(buffer,start+idxView.byteOffset,meta.accessors[0].count);
+      const p=[],idx=[],colors=[],map=new Map();
+      // Upper-left healthy tree: a disconnected component, separated by the measured Y gap and X gap.
+      const valid=i=>positions[i*3]<.12&&positions[i*3+1]>.04;
+      const vertex=i=>{
+        if(map.has(i))return map.get(i);
+        const k=p.length/3;map.set(i,k);
+        const x=positions[i*3],y=positions[i*3+1],z=positions[i*3+2];
+        p.push((x+.3099)*4.9*candidate.scale,(y-.0853973)*4.9*candidate.scale,(z+.0224)*4.9*candidate.scale);
+        const leaf=y>.42;colors.push(leaf?.25:.34,leaf?.48:.20,leaf?.16:.10,1);
+        return k;
+      };
+      for(let i=0;i<indices.length;i+=3){const a=indices[i],b=indices[i+1],c=indices[i+2];if(valid(a)&&valid(b)&&valid(c))idx.push(vertex(a),vertex(b),vertex(c));}
+      if(p.length/3!==7681||!idx.length)throw Error('Unexpected tree component');
+      const mesh=new B.Mesh('Imported healthy tree trial',scene),data=new B.VertexData(),normals=[];
+      B.VertexData.ComputeNormals(p,idx,normals);data.positions=p;data.indices=idx;data.normals=normals;data.colors=colors;data.applyToMesh(mesh);
+      const material=new B.StandardMaterial('Trial tree green and bark',scene);material.diffuseColor=new B.Color3(1,1,1);material.specularColor=new B.Color3(.03,.03,.03);material.backFaceCulling=false;
+      mesh.material=material;mesh.parent=candidate.parent;mesh.position.set(...candidate.position);mesh.isPickable=false;
+      candidate.old.dispose(false);
+    }catch(error){console.warn('Tree trial kept original:',error);}
+  }
   function streetTree(g,u,v,scale,base=.04){
+    const distance=Math.hypot(u-518.9,v-284.4);
+    if(distance<100){
+      const original=g, isolated=group('Trial candidate tree',g.root);
+      g=isolated;
+      const [x,z]=toWorld(u,v);
+      sculptTreeCandidates.push({distance,scale,parent:original.root,position:[x,base,z],old:isolated.root});
+      if(!sculptTreeQueued){sculptTreeQueued=true;Promise.resolve().then(installTrialTree);}
+    }
     const lean=Math.sin(u*8.4+v)*.22;
     const crown=3.52*scale;
     contactShade(g,'shadow under hardwood',u-.24*scale,v+.20*scale,base,3.7*scale,3.15*scale,.35);
