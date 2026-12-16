@@ -5595,8 +5595,8 @@ function createGotham(B, scene, origin) {
       for(const side of [-1,1]){
         if(central&&side===1&&y<EY+2){
           for(const x of [-1,1])eb('split stone exterior belt course',u+x*(w/4+1.55),y,z1,(w-6.2)/2,.37,.58,'estateTrim');
-        }else eb('exterior horizontal stone belt course',u,y,v+side*d/2,w+.55,.37,.58,'estateTrim');
-        if(y>EY+2||(!central&&((side===-1&&u===475)||(side===1&&u===553))))eb('side exterior stone belt course',u+side*w/2,y,v,.58,.37,d+.55,'estateTrim');
+        }else eb('exterior horizontal stone belt course',u,y,v+side*d/2,w+.12,.37,.58,'estateTrim');
+        if(!central&&((side===-1&&u===475)||(side===1&&u===553)))eb('side exterior stone belt course',u+side*w/2,y,v,.58,.37,d+.12,'estateTrim');
       }
     }
     if(wallKit.slateCorner){
@@ -5816,7 +5816,7 @@ function createGotham(B, scene, origin) {
   }
   // 2. Four projecting upper-storey balconies with real stone supports and railings.
   for(const [u,v,side] of [[469,97.5,1],[559,97.5,1],[469,54.5,-1],[559,54.5,-1]]){
-    const y=EY+6.68,z=v+side*1.45;
+    const y=EY+6.68,z=v+side*1.28;
     eb('sculpted balcony stone platform',u,y,z,5.25,.40,2.72,'estateTrim');
     eb('balcony layered cornice',u,y-.28,z,5.0,.20,2.47,'estateStone');
     for(const dx of [-1.65,1.65])eBeam('carved balcony corbel',[u+dx,y-.30,v+side*2.05],[u+dx,y-1.36,v+side*.30],.47,.54,'estateTrim');
@@ -5851,9 +5851,9 @@ function createGotham(B, scene, origin) {
   }
   // 5. Decorative estate lanterns and gold crest medallions on the entrance wings.
   for(const side of [-1,1]){
-    const u=514+side*10.2,z=102.72;
+    const u=514+side*10.2,z=99.87;
     eb('wall lantern carved mounting plaque',u,EY+4.60,z,.74,1.50,.30,'estateTrim');
-    eBeam('wall lantern projecting brass bracket',[u,EY+4.12,z],[u,EY+4.72,z+.83],.14,.14,'estateGold');
+    eBeam('wall lantern projecting brass bracket',[u,EY+4.12,z],[u,EY+4.63,z+.83],.14,.14,'estateGold');
     eb('warm glass hanging entrance lantern',u,EY+4.08,z+.83,.53,.82,.53,'estateGlass');
     for(const dx of [-1,1])for(const dz of [-1,1])eb('wall lantern bronze frame',u+dx*.29,EY+4.08,z+.83+dz*.29,.07,.90,.07,'estateGold');
     ec('wall lantern pointed cap',u,EY+4.63,z+.83,.84,.31,'estateGold',.13);
