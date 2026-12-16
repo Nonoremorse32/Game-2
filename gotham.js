@@ -624,6 +624,41 @@ function createGotham(B, scene, origin) {
     if(!g)return;
     g.root.dispose(false,false);
   }
+  // Source-derived architectural relief kit. Keep the backing walls and collision,
+  // but replace their flat visible faces with a shared sampled sculpt surface.
+  const wallKit=window.GothamWallKit||{};
+  function sculptWall(g,name,u,y,v,w,h,d,key){
+    const horizontal=w>d,span=horizontal?w:d,depth=horizontal?d:w;
+    if(span<1.1||h<.55||depth>1.6||span/depth<2.2)return;
+    const ornate=/funhouse|theater|after-hours/i.test(name);
+    const id=ornate?44+Math.abs(Math.round(u+v))%4:(/stone|limestone|garden|botanical/i.test(name+' '+key)?49:48);
+    const kit=wallKit[id];if(!kit)return;
+    const columns=Math.max(1,Math.min(12,Math.round(span/(ornate?h*.85:Math.max(2,h*.76)))));
+    const rows=Math.max(1,Math.min(5,Math.round(h/4)));
+    const sideWidth=span/columns,rowHeight=h/rows;
+    const relief=Math.min(.075,depth*.22);
+    const [wx,wz]=toWorld(u,v);
+    const positions=[],indices=[],normals=[],uvs=[];
+    const n=kit.n;
+    for(const side of [-1,1])for(let row=0;row<rows;row++)for(let col=0;col<columns;col++){
+      const base=positions.length/3;
+      for(let iy=0;iy<n;iy++)for(let ix=0;ix<n;ix++){
+        const s=(col+ix/(n-1))*sideWidth-span/2,t=(row+iy/(n-1))*rowHeight-h/2;
+        const z=depth/2+.006+kit.z[iy*n+ix]/255*relief;
+        positions.push(horizontal?wx+s:wx+side*z,y+t,horizontal?wz+side*z:wz+s);
+        uvs.push(s/2.6,t/2.6);
+      }
+      for(let iy=0;iy<n-1;iy++)for(let ix=0;ix<n-1;ix++){
+        const a=base+iy*n+ix,b=a+1,c=a+n,d=c+1;
+        if(horizontal?side>0:side<0)indices.push(a,c,b,b,c,d);else indices.push(a,b,c,b,d,c);
+      }
+    }
+    B.VertexData.ComputeNormals(positions,indices,normals);
+    const m=new B.Mesh('Sculpted architectural facing '+id+' '+name,scene);
+    const data=new B.VertexData();Object.assign(data,{positions,indices,normals,uvs});data.applyToMesh(m);
+    m.parent=g.root;m.material=materials[key];m.isPickable=false;
+    if(!g.by.has(key))g.by.set(key,[]);g.by.get(key).push(m);
+  }
   function box(g,name,u,y,v,w,h,d,key,batched=true){
     const m=B.MeshBuilder.CreateBox(name,{width:w,height:h,depth:d},scene);
     if(materials[key].diffuseTexture&&!glazingKeys.includes(key)&&
@@ -639,7 +674,11 @@ function createGotham(B, scene, origin) {
       }
       m.setVerticesData(B.VertexBuffer.UVKind,uv);
     }
-    return add(g,m,u,y,v,key,batched);
+    const result=add(g,m,u,y,v,key,batched);
+    if(batched&&v>265&&u<940&&/wall|ground floor masonry|ground-level base course|stone head above shopfront|recessed street facade/i.test(name)&&!/glass|lamp|light|mirror|sconce|seawall|cap|coping|rail|lining|glazing|clock|asylum|arkham|manor/i.test(name)){
+      sculptWall(g,name,u,y,v,w,h,d,key);
+    }
+    return result;
   }
   function contactShade(g,name,u,v,y,w,d,yaw=0){
     const shadow=add(g,B.MeshBuilder.CreateGround(name,{width:w,height:d},scene),u,y+.006,v,'contactShade');
