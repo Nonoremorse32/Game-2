@@ -115,26 +115,6 @@ function packWall(id,verts,faces,size,normals=null){
   wallModels[id]={p:p.toString('base64'),ix:ix.toString('base64'),size};
   if(normals){const n=Buffer.alloc(normals.length*4);normals.forEach((x,i)=>n.writeFloatLE(x,i*4));wallModels[id].normals=n.toString('base64');}
 }
-function cutWall(verts,faces,regions){
-  const out=[],ix=[],map=new Map();
-  function vertex(v){const key=v.map(x=>Math.round(x*1e6)).join(',');if(!map.has(key)){map.set(key,out.length/3);out.push(...v);}return map.get(key);}
-  function clip(poly,axis,limit,sign){
-    const result=[];
-    for(let i=0;i<poly.length;i++){
-      const a=poly[i],b=poly[(i+1)%poly.length],da=(a[axis]-limit)*sign,db=(b[axis]-limit)*sign;
-      if(da>=-1e-8)result.push(a);
-      if((da>0)!==(db>0)){const t=da/(da-db);result.push(a.map((x,k)=>x+(b[k]-x)*t));}
-    }
-    return result;
-  }
-  for(let i=0;i<faces.length;i+=3){
-    const tri=faces.slice(i,i+3).map(k=>verts.slice(k*3,k*3+3));
-    for(const region of regions){let poly=tri;for(const plane of region){poly=clip(poly,...plane);if(poly.length<3)break;}
-      if(poly.length>=3){const ids=poly.map(vertex);for(let j=1;j+1<ids.length;j++)if(ids[0]!==ids[j]&&ids[j]!==ids[j+1]&&ids[0]!==ids[j+1])ix.push(ids[0],ids[j],ids[j+1]);}
-    }
-  }
-  return [out,ix];
-}
 function wallNormals(p,f){
   const n=new Float64Array(p.length);
   for(let i=0;i<f.length;i+=3){const a=f[i]*3,b=f[i+1]*3,c=f[i+2]*3;
@@ -146,7 +126,7 @@ function wallNormals(p,f){
   return n;
 }
 // Orthographic image of the actual carved panel for the far skyline facade.
-function bakeWall(p,f){
+function projectWall(p,f){
   const n=192,z=new Float32Array(n*n).fill(-Infinity),shade=new Uint8Array(n*n),normal=wallNormals(p,f);
   for(let k=0;k<f.length;k+=3){
     const ids=f.slice(k,k+3),a=ids.map(i=>[(p[i*3]+.5)*(n-1),(.5-p[i*3+1])*(n-1),p[i*3+2]]);
@@ -161,10 +141,62 @@ function bakeWall(p,f){
       shade[i]=Math.round(Math.min(255,Math.max(55,170+ny*27-nx*18+depth*38)));
     }
   }
-  return {n,pixels:Buffer.from(shade).toString('base64')};
+  return {n,shade,z};
 }
+// The relief meets a common masonry plane at every tile edge. Each aperture
+// has an exact rectangle and returns to the same depth as its frame.
+function packRelief(id,projection,size,opening=null){
+  const {n,z}=projection,positions=[],faces=[],vertices=new Map();
+  const extent=.5;
+  const grid=(count,extra=[])=>[...new Set([...Array.from({length:count+1},(_,i)=>i/count-.5),...extra])].sort((a,b)=>a-b);
+  const columns=grid(26,opening?[opening[0],opening[1]]:[]);
+  const rows=grid(30,opening?[opening[2],opening[3]]:[]);
+  const depthAt=(x,y)=>{
+    const ix=(x+.5)*(n-1),iy=(.5-y)*(n-1);
+    const cx=Math.min(n-2,Math.floor(ix)),cy=Math.min(n-2,Math.floor(iy));
+    let total=0,weight=0;
+    for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++){
+      const d=z[(cy+dy)*n+cx+dx],w=(dx?ix-cx:1-ix+cx)*(dy?iy-cy:1-iy+cy);
+      if(Number.isFinite(d)){total+=d*w;weight+=w;}
+    }
+    const edge=Math.min(extent-Math.abs(x),extent-Math.abs(y));
+    const fade=Math.min(1,edge/.042);
+    return weight?Math.max(0,Math.min(.54,total/weight+.12))*fade:0;
+  };
+  const put=(x,y,d=depthAt(x,y))=>{
+    const key=[x,y,d].join(',');
+    if(!vertices.has(key)){vertices.set(key,positions.length/3);positions.push(x,y,d);}
+    return vertices.get(key);
+  };
+  const quad=(a,b,c,d)=>faces.push(a,d,b,b,d,c);
+  for(let j=1;j<rows.length;j++)for(let i=1;i<columns.length;i++){
+    const l=columns[i-1],r=columns[i],b=rows[j-1],t=rows[j];
+    if(opening&&l>=opening[0]&&r<=opening[1]&&b>=opening[2]&&t<=opening[3])continue;
+    quad(put(l,b),put(r,b),put(r,t),put(l,t));
+  }
+  if(opening){
+    const [l,r,b,t]=opening,back=-.62;
+    const reveal=(ax,ay,bx,by)=>quad(put(ax,ay),put(bx,by),put(bx,by,back),put(ax,ay,back));
+    const ys=rows.filter(y=>y>=b&&y<=t),xs=columns.filter(x=>x>=l&&x<=r);
+    for(let j=1;j<ys.length;j++){
+      reveal(l,ys[j-1],l,ys[j]);
+      reveal(r,ys[j],r,ys[j-1]);
+    }
+    for(let i=1;i<xs.length;i++){
+      if(b>-.5)reveal(xs[i],b,xs[i-1],b);
+      reveal(xs[i-1],t,xs[i],t);
+    }
+  }
+  packWall(id,positions,faces,size,wallNormals(positions,faces));
+}
+function encodeProjection(projection,strength=1){
+  const {n,shade}=projection;
+  const pixels=Uint8Array.from(shade,s=>s?Math.round(170+(s-170)*strength):170);
+  return {n,pixels:Buffer.from(pixels).toString('base64')};
+}
+
 wallModels.bakes={};
-for(const id of [44,46,47]){
+for(const id of [44,46,47,49]){
   const bytes=await readFile('hy3d-model ('+id+').glb');
   const jsonLength=bytes.readUInt32LE(12),doc=JSON.parse(bytes.subarray(20,20+jsonLength).toString('utf8'));
   const bin=28+jsonLength,prim=doc.meshes[0].primitives[0],pa=doc.accessors[prim.attributes.POSITION],ia=doc.accessors[prim.indices];
@@ -175,29 +207,34 @@ for(const id of [44,46,47]){
     verts.push((x-(pa.max[k]+pa.min[k])/2)/size[k]*(k===2?-1:1));
   }
   for(let i=0;i<ia.count;i++){const offset=bin+(iv.byteOffset||0)+(ia.byteOffset||0)+i*(ia.componentType===5125?4:2);faces.push(ia.componentType===5125?bytes.readUInt32LE(offset):bytes.readUInt16LE(offset));}
-  // The companion meshes were decimated from these GLBs in source coordinates.
-  // Keep original bounds so corner widths and aperture positions match both LODs.
-  const compact=await readFile('assets/gotham-wall-'+id+'.bin');
-  const vertexCount=compact.readUInt32LE(0),indexCount=compact.readUInt32LE(4);
-  const indexStart=8+vertexCount*12;
-  if(compact.length!==indexStart+indexCount*2||indexCount%3)throw Error('Invalid Gotham wall mesh '+id);
-  const positions=Array.from({length:vertexCount*3},(_,i)=>{
-    const axis=i%3,center=(pa.max[axis]+pa.min[axis])/2;
-    return (compact.readFloatLE(8+i*4)-center)/size[axis]*(axis===2?-1:1);
-  });
-  const indices=Array.from({length:indexCount},(_,i)=>compact.readUInt16LE(indexStart+i*2));
-  packWall(id+'m',positions,indices,size,wallNormals(positions,indices));
-  if(id===46){
-    const [p,f]=cutWall(positions,indices,[[[0,-.215,-1]],[[0,.215,1]],[[0,-.215,1],[0,.215,-1],[1,-.20,-1]],[[0,-.215,1],[0,.215,-1],[1,.205,1]]]);
-    packWall('46wm',p,f,size,wallNormals(p,f));
-    const [dp,df]=cutWall(positions,indices,[[[1,.23,1]]]);
-    packWall('46dm',dp,df,size,wallNormals(dp,df));
+  // Custom structures still use the original compact mesh instances.
+  if(id===44||id===46){
+    const compact=await readFile('assets/gotham-wall-'+id+'.bin');
+    const vertexCount=compact.readUInt32LE(0),indexCount=compact.readUInt32LE(4);
+    const indexStart=8+vertexCount*12;
+    if(compact.length!==indexStart+indexCount*2||indexCount%3)throw Error('Invalid Gotham wall mesh '+id);
+    const positions=Array.from({length:vertexCount*3},(_,i)=>{
+      const axis=i%3,center=(pa.max[axis]+pa.min[axis])/2;
+      return (compact.readFloatLE(8+i*4)-center)/size[axis]*(axis===2?-1:1);
+    });
+    const indices=Array.from({length:indexCount},(_,i)=>compact.readUInt16LE(indexStart+i*2));
+    packWall(id+'m',positions,indices,size,wallNormals(positions,indices));
   }
-  if(id===46)wallModels.bakes.panel=bakeWall(verts,faces);
-  if(id===47){
-    wallModels.bakes.cornerFront=bakeWall(verts,faces);
-    const rotated=verts.flatMap((x,i)=>i%3===0?[-verts[i+2],verts[i+1],x]:[]);
-    wallModels.bakes.cornerSide=bakeWall(rotated,faces);
+  if(id===44)continue;
+  const projection=projectWall(verts,faces);
+  if(id===46){
+    wallModels.bakes.panel=encodeProjection(projection,.52);
+    packRelief('stonePanel',projection,size,[-.215,.215,-.20,.205]);
+    packRelief('stoneDoor',projection,size,[-.5,.5,-.5,.23]);
+    packRelief('stoneSolid',projection,size);
+  }else if(id===47){
+    const side=projectWall(verts.flatMap((x,i)=>i%3===0?[-verts[i+2],verts[i+1],x]:[]),faces);
+    wallModels.bakes.cornerFront=encodeProjection(projection,.52);
+    wallModels.bakes.cornerSide=encodeProjection(side,.52);
+    packRelief('cornerFront',projection,size);
+    packRelief('cornerSide',side,size);
+  }else{
+    wallModels.bakes.brick=encodeProjection(projection,.78);
   }
 }
 const wallKit='window.GothamWallKit='+JSON.stringify(wallModels)+';';

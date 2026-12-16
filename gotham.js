@@ -663,28 +663,32 @@ function createGotham(B, scene, origin) {
     return ['blueGlass','zinc','blueSteel'].includes(b.skin)?'stone':b.skin;
   }
   function usesSculptFacade(b){
-    return b.kind!=='station'&&b.kind!=='manor'&&b.v>265&&b.u<940&&wallKit['46wm']&&wallKit['47m']&&wallKit.bakes;
+    return b.kind!=='station'&&b.kind!=='manor'&&b.v>265&&b.u<940&&wallKit.stonePanel&&wallKit.cornerFront&&wallKit.bakes?.brick;
   }
   function bakedArchitectureMaterial(skin,part){
     const key='Gotham sculpt '+skin+' '+part;
     if(bakedFacadeMaterials.has(key))return bakedFacadeMaterials.get(key);
-    const {n,pixels}=wallKit.bakes[part];
+    const brick=part==='brickWall'||part==='brickWindow';
+    const windows=part==='panel'||part==='brickWindow';
+    const repeated=windows||brick;
+    const {n,pixels}=wallKit.bakes[brick?'brick':part];
     const shade=Uint8Array.from(atob(pixels),c=>c.charCodeAt(0));
     const tile=new B.DynamicTexture(key,{width:256,height:256},scene,true);
     const ctx=tile.getContext(),image=ctx.createImageData(256,256);
     const base=(materials[skin]||materials.stone).diffuseColor;
-    const rgb=[base.r,base.g,base.b].map(v=>(v*.78+.12)*255);
+    const rgb=[base.r,base.g,base.b].map((v,k)=>brick?v*140+[55,32,23][k]:(v*.78+.12)*255);
     for(let y=0;y<256;y++)for(let x=0;x<256;x++){
-      const tx=part==='panel'?x%128/128:x/256,ty=part==='panel'?y%128/128:y/256;
-      const sh=shade[Math.floor(ty*n)*n+Math.floor(tx*n)];
-      const opening=part==='panel'&&tx>=.285&&tx<=.715&&ty>=.295&&ty<=.70;
+      const tx=repeated?x%128/128:x/256,ty=repeated?y%128/128:y/256;
+      const sx=brick?.02+.96*((tx*2)%1):tx,sy=brick?.02+.96*((ty*2)%1):ty;
+      const sh=shade[Math.floor(sy*n)*n+Math.floor(sx*n)];
+      const opening=windows&&tx>=.285&&tx<=.715&&ty>=.295&&ty<=.70;
       const offset=(y*256+x)*4;
       if(opening){
-        const color=(x<128&&y<128)?[171,115,69]:[53,76,101];
+        const warm=(x<128&&y<128),color=warm?[171,115,69]:[53,76,101];
         const frame=tx<.31||tx>.69||ty<.325||ty>.67||Math.abs(tx-.5)<.012;
-        const fill=frame?[34,39,45]:color.map(v=>v*(1.35-ty*.78+tx*.10));
-        image.data.set(fill,offset);
-      }else for(let k=0;k<3;k++)image.data[offset+k]=Math.min(255,rgb[k]*(sh?sh/170:.78));
+        const l=1.35-ty*.78+tx*.10;
+        for(let k=0;k<3;k++)image.data[offset+k]=frame?[34,39,45][k]:color[k]*l;
+      }else for(let k=0;k<3;k++)image.data[offset+k]=Math.min(255,rgb[k]*sh/170);
       image.data[offset+3]=255;
     }
     ctx.putImageData(image,0,0);tile.update();
@@ -713,10 +717,11 @@ function createGotham(B, scene, origin) {
     const floors=available>.5?Math.max(1,Math.round(available/3.55)):0;
     const storey=floors?available/floors:0;
     const [u,v]=b.plan.mid,skin=architectureSkin(b);
-    const panel=wallKit['46m'].size,corner=wallKit['47m'].size;
+    const panel=wallKit.stonePanel.size,corner=wallKit.cornerFront.size;
     const cw=Math.min(ground*corner[0]/corner[1],b.w*.23);
     const cd=Math.min(ground*corner[2]/corner[1],b.d*.23);
-    const nominal=ground*panel[0]/panel[1],thick=ground*panel[2]/panel[1];
+    const nominal=ground*panel[0]/panel[1], relief=ground*.072;
+    const stoneFloors=floors>=2?1:0;
     const sides=[[-1,0],[1,0],[0,-1],[0,1]].map(([du,dv])=>{
       const span=du?b.d:b.w,edge=du?b.w/2:b.d/2,cornerSpan=du?cd:cw;
       const limit=span/2-cornerSpan,front=du===b.plan.d[0]&&dv===b.plan.d[1];
@@ -726,57 +731,67 @@ function createGotham(B, scene, origin) {
       const runs=front?[run(-limit,-door/2),run(-door/2,door/2),run(door/2,limit)]:[run(-limit,limit)];
       return {du,dv,span,point,front,runs,limit,angle:Math.atan2(-du,dv)};
     });
-    return b.sculptPlan={u,v,skin,cw,cd,thick,ground,storey,floors,sides};
+    return b.sculptPlan={u,v,skin,relief,ground,storey,floors,stoneFloors,sides};
   }
   function modularRing(b,g,plan,base,h,entrance){
-    const {u,v,skin,cw,cd,thick,sides}=plan;
-    for(const sx of [-1,1])for(const sz of [-1,1]){
-      wallPart(g,'47m',skin,u+sx*(b.w-cw)/2,base+h/2,v+sz*(b.d-cd)/2,cw+.012,h+.012,cd+.012,sx===sz?0:Math.PI);
-    }
+    const {skin,relief,sides}=plan;
     let doorMesh=null;
-    for(const {du,dv,runs,point,angle,front} of sides){
+    for(const {du,dv,runs,point,angle,front,span,limit} of sides){
+      const face=du?'cornerSide':'cornerFront';
+      for(const side of [-1,1]){
+        const [x,z]=point(side*(span/2+limit)/2);
+        wallPart(g,face,skin,x,base+h/2,z,span/2-limit,h,relief,angle);
+      }
       const put=(label,s,y,w,height,dep,inset,mat,dynamic=false)=>{
         const [x,z]=point(s,inset);
         return box(g,label,x,y,z,du?dep:w,height,du?w:dep,mat,!dynamic);
       };
+      // A single masonry core per side bridges the sculpt seams and meets the
+      // neighboring core at the corner. The entrance keeps a full-height cutout.
+      const coreInset=relief*.85,coreDepth=relief*.36;
+      if(entrance&&front){
+        const entry=runs[1].right-runs[1].left,entryTop=h*.73;
+        for(const side of [-1,1]){
+          put('masonry core',side*(span+entry)/4,base+h/2,(span-entry)/2,h,coreDepth,coreInset,skin);
+        }
+        put('masonry core over entrance',0,base+(h+entryTop)/2,entry,h-entryTop,coreDepth,coreInset,skin);
+      }else{
+        put('masonry core',0,base+h/2,span,h,coreDepth,coreInset,skin);
+      }
       for(const [section,{left,right,count}] of runs.entries()){
         const width=(right-left)/count;
         const isDoor=entrance&&front&&section===1;
         for(let i=0;i<count;i++){
-          const s=left+(i+.5)*width,[x,z]=point(s,thick/2-.006);
+          const s=left+(i+.5)*width,[x,z]=point(s);
           const hasWindow=width>=1.18&&!isDoor;
-          const part=isDoor?'46dm':hasWindow?'46wm':'46m';
-          wallPart(g,part,skin,x,base+h/2,z,width+.012,h+.012,thick,angle);
+          const part=isDoor?'stoneDoor':hasWindow?'stonePanel':'stoneSolid';
+          wallPart(g,part,skin,x,base+h/2,z,width,h,relief,angle);
           if(hasWindow){
-            const wy=base+h*.5025,ww=width*.43,wh=h*.405,inset=thick*.40;
+            const wy=base+h*.5025,ww=width*.43,wh=h*.405,inset=relief*.58;
             const tone=(i+section+Math.round(b.u+b.v+base)+du+dv)%5===0?'paneAmber':'paneDark';
-            put('recessed glazing',s,wy,ww,wh,.055,inset,tone);
-            for(const side of [-1,1]){
-              put('window side reveal',s+side*(ww/2+.018),wy,.063,wh+.06,thick*.58,thick*.42,'dark');
-              put('window horizontal reveal',s,wy+side*(wh/2+.016),ww+.06,.063,thick*.58,thick*.42,'dark');
-            }
-            put('recessed window mullion',s,wy,.045,wh,.065,inset-.045,'metal');
+            put('recessed glazing',s,wy,ww+.014,wh+.014,.055,inset,tone);
+            put('recessed window mullion',s,wy,.045,wh,.055,inset-.034,'metal');
           }
         }
         if(isDoor){
-          const dh=h*.73;
-          doorMesh=put('street entrance',0,base+dh/2,width-.025,dh,.12,.19,'blueSteel',true);
+          const dh=h*.73,inset=relief*.55;
+          doorMesh=put('street entrance',0,base+dh/2,width-.025,dh,.12,inset,'blueSteel',true);
           doorMesh.setEnabled(!b.open);
-          for(const sign of [-1,1])put('door jamb',sign*(width/2-.035),base+dh/2,.07,dh+.025,thick*.72,thick*.40,'limestone');
-          put('door frame header',0,base+dh,width,.11,thick*.72,thick*.40,'limestone');
-          put('stone threshold',0,base+.05,width,.10,thick*.8,thick*.35,'stone');
+          for(const sign of [-1,1])put('door jamb',sign*(width/2-.024),base+dh/2,.082,dh+.025,relief*.8,inset*.67,'limestone');
+          put('door frame header',0,base+dh,width,.11,relief*.8,inset*.67,'limestone');
+          put('stone threshold',0,base+.05,width,.10,relief*.8,inset*.67,'stone');
         }
       }
     }
     return doorMesh;
   }
-  // Project the same panel runs and corner widths for distant floors. Only the
-  // source meshes at street level and immediately above need full depth.
-  function bakedFacade(g,plan,bottom,height,rows){
+  // Both distance tiers keep the same storey heights and corner positions.
+  function bakedFacade(g,plan,bottom,height,rows,brick=false){
     const buffers=new Map();
     for(const {du,dv,span,point,limit,runs} of plan.sides){
-      const part=du?'cornerSide':'cornerFront';
-      const strips=[[part,-span/2,-limit,1],...runs.map(({left,right,count})=>['panel',left,right,count]),[part,limit,span/2,1]];
+      const part=brick?'brickWall':du?'cornerSide':'cornerFront';
+      const windowPart=brick?'brickWindow':'panel';
+      const strips=[[part,-span/2,-limit,1],...runs.map(({left,right,count})=>[windowPart,left,right,count]),[part,limit,span/2,1]];
       for(const [id,left,right,count] of strips){
         if(!buffers.has(id))buffers.set(id,{positions:[],indices:[],normals:[],uvs:[]});
         const {positions,indices,normals,uvs}=buffers.get(id),start=positions.length/3;
@@ -785,8 +800,10 @@ function createGotham(B, scene, origin) {
         for(let i=0;i<4;i++)normals.push(-du,0,dv);
         if(du<0||dv>0)indices.push(start,start+1,start+2,start,start+2,start+3);
         else indices.push(start,start+2,start+1,start,start+3,start+2);
-        const scale=id==='panel'?.5:1;
-        uvs.push(0,0,count*scale,0,count*scale,rows*scale,0,rows*scale);
+        const scale=brick||id==='panel'?.5:1;
+        const startU=brick&&id===part&&left>0?.5:0;
+        const endU=startU+count*scale;
+        uvs.push(startU,0,endU,0,endU,rows*scale,startU,rows*scale);
       }
     }
     for(const [part,buffer] of buffers){
@@ -796,16 +813,18 @@ function createGotham(B, scene, origin) {
     }
   }
   function modularBuilding(b,shell,upper,full){
-    const plan=modularFacadePlan(b),{u,v,ground,storey,floors}=plan;
+    const plan=modularFacadePlan(b),{u,v,ground,storey,floors,stoneFloors}=plan;
     const door=full?modularRing(b,shell,plan,0,ground,true):null;
     if(!full)bakedFacade(shell,plan,0,ground,1);
-    const detailedFloors=full?Math.min(1,floors):0;
-    for(let i=0;i<detailedFloors;i++)modularRing(b,upper,plan,ground+i*storey,storey,false);
-    const remaining=floors-detailedFloors;
-    if(remaining){
-      const ledge=ground+detailedFloors*storey;
-      bakedFacade(upper,plan,ledge,remaining*storey,remaining);
-      if(full)box(upper,'stone bed joint between façade levels',u,ledge,v,b.w+.025,.09,b.d+.025,plan.skin);
+    if(stoneFloors){
+      if(full)modularRing(b,upper,plan,ground,storey,false);
+      else bakedFacade(upper,plan,ground,storey,1);
+    }
+    const brickFloors=floors-stoneFloors;
+    if(brickFloors){
+      const ledge=ground+stoneFloors*storey;
+      bakedFacade(upper,plan,ledge,brickFloors*storey,brickFloors,true);
+      box(upper,'stone course between stone and brick',u,ledge,v,b.w+.035,.13,b.d+.035,plan.skin);
     }
     box(upper,'roof deck',u,b.h+.12,v,b.w+.12,.25,b.d+.12,'roof');
     if(b.style==='townhouse'||b.kind==='home'){
@@ -1718,9 +1737,9 @@ function createGotham(B, scene, origin) {
     if(b.kind==='asylum'){const g=group('Distant new Arkham Asylum');arkhamArchitecture(b,g,g,true);finish(g);g.root.position.y=arkhamY;return g;}
     const g=group('Distant '+b.name);g.root.position.y=b.level||0;
     if(usesSculptFacade(b)){
-      const plan=modularFacadePlan(b),{u,v,ground,storey,floors}=plan;
-      bakedFacade(g,plan,0,ground,1);
-      if(floors)bakedFacade(g,plan,ground,floors*storey,floors);
+      const plan=modularFacadePlan(b),{u,v,ground,storey,floors,stoneFloors}=plan;
+      bakedFacade(g,plan,0,ground+stoneFloors*storey,1+stoneFloors);
+      if(floors>stoneFloors)bakedFacade(g,plan,ground+stoneFloors*storey,(floors-stoneFloors)*storey,floors-stoneFloors,true);
       box(g,'far roof',u,b.h+.12,v,b.w+.2,.25,b.d+.2,'roof');
       if(b.style==='tower'||b.kind==='tower')box(g,'far crown',u,b.h+1.7,v,b.w*.66,3.1,b.d*.62,'roof');
       finish(g);return g;
