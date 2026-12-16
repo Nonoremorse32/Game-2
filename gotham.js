@@ -226,6 +226,7 @@ function createGotham(B, scene, origin) {
   ];
   const ferryBoarding=[{u:924.8,v:791.08,w:6.4,d:1.84,drive:false},{u:930.25,v:788.75,w:5.1,d:4.17,drive:false}];
   const laughingPier={u:546,v:942,w:92,d:97,drive:false};
+  const quayWheel={u:615,v:1021,radius:18.2,height:19.0,bay:1015.8};
   const gardenGround={u:524,v:902,w:52,d:40};
   const signalGround={u:642,v:900,w:43,d:30};
   const waterfrontWalk=[
@@ -6863,8 +6864,8 @@ function createGotham(B, scene, origin) {
       return [x,z,8.28];
     }
     const a=wheelAngle+boardingTransit.slot*Math.PI/6;
-    const [x,z]=toWorld(617+13*Math.cos(a),1020);
-    return [x,z,15.2+13*Math.sin(a)-.48];
+    const [x,z]=toWorld(quayWheel.u+quayWheel.radius*Math.cos(a),quayWheel.v);
+    return [x,z,quayWheel.height+quayWheel.radius*Math.sin(a)-.62];
   }
   function transitAction(){
     if(boardingTransit.kind==='bumper')return {title:'Exit bumper car · '+bumperHits+' bumps',run(){
@@ -6872,10 +6873,10 @@ function createGotham(B, scene, origin) {
       return {position:[...toWorld(565,968.8),.10],message:'Laughing Pier · '+bumperHits+' bump'+(bumperHits===1?'':'s')};
     }};
     if(boardingTransit.kind==='wheel'){
-      if(Math.sin(wheelAngle+boardingTransit.slot*Math.PI/6)>-.985)return null;
+      if(!boardingTransit.docked)return null;
       return {title:'Step off the wheel',run(){
         boardingTransit=null;
-        return {position:[...toWorld(617,1015.8),.10],message:'Laughing Pier'};
+        return {position:[...toWorld(quayWheel.u,quayWheel.bay),.10],message:'Laughing Pier'};
       }};
     }
     if(stoppedTrain<0)return null;
@@ -7104,6 +7105,7 @@ function createGotham(B, scene, origin) {
   const attractionControls=[];
   const pierPower=[false,false,false],pierTargets=[false,false,false];
   const pierLamps=[],bumperCars=[],wheelCabins=[];
+  const wheelChase=[];
   let wheelAngle=-Math.PI/2,wheelRotor,prizeDoor,prizeClaimed=false,waterLift,waterRaised=false;
   let bumperX=563,bumperZ=986,bumperYaw=0,bumperHits=0,bumperContact=0;
   const signalDials=[0,0,0];
@@ -7155,47 +7157,88 @@ function createGotham(B, scene, origin) {
     c.fillStyle=correct?'#bbf0c5':'#ffdf9a';c.font='bold 20px sans-serif';c.textAlign='center';
     c.fillText(correct?'SIGNAL ALIGNED · LOCKER OPEN':'MATCH THE WINGS AND EARS',w/2,h-17);
   }
+  let signalProjector;
+  const signalDeck=.76;
   function buildSignalYard(g){
-    box(g,'Bat-Signal paved experiment yard',663,.005,915,41,.05,28,'cobbles');
-    const screen=paintPanel('Working Bat-Signal projection',512,256,signalDrawing);
-    signalScreen=screen;
-    box(g,'heavy projection screen housing',663,4.3,902,18,8.4,.54,'blueSteel');
-    box(g,'projected interactive silhouettes',663,4.48,902.30,16.6,7.38,.05,'dark',false).material=screen.mat;
-    const lamp=cylinder(g,'Bat-Signal cast searchlight shell',663,2.73,921,2.0,1.31,'metal');
-    lamp.rotation.x=Math.PI/2.35;
-    const lens=cylinder(g,'Bat-Signal warm searchlight lens',663,3.1,920.35,1.63,.1,'windowWarm');
-    lens.rotation.x=Math.PI/2.35;
-    const rayMat=new B.StandardMaterial('Searchlight airborne haze',scene);
-    rayMat.diffuseColor.set(.94,.76,.43);rayMat.emissiveColor.set(.59,.43,.22);
-    rayMat.alpha=.065;rayMat.disableDepthWrite=true;rayMat.backFaceCulling=false;
-    const source=[...toWorld(663,920.2)],vertices=[source[0],3.05,source[1]],faces=[];
-    for(let i=0;i<20;i++){
-      const a=i*Math.PI/10,[x,z]=toWorld(663+7.6*Math.cos(a),902.48);
-      vertices.push(x,4.34+3.48*Math.sin(a),z);
-      faces.push(0,i+1,(i+1)%20+1);
+    box(g,'granite signal roof platform',663,.33,917,39,.86,23,'cobbles');
+    for(let i=0;i<5;i++){
+      const y=(i+1)*signalDeck/5;
+      box(g,'broad granite signal arrival step',663,y/2,901.3+i*1.05,11.2,y,1.05,'limestone');
+      box(g,'signal stair nosing',663,y+.01,900.8+i*1.05,11.1,.028,.09,'brass');
     }
-    const ray=organicMesh('Bat-Signal cone through harbor mist',vertices,faces,'metal',g.root);
-    ray.material=rayMat;
-    cylinder(g,'searchlight rotating pedestal',663,1.13,921,1.18,2.26,'oxidized');
-    box(g,'signal console steel plinth',663,.53,923,2.46,1.06,.84,'blueSteel');
+    for(const x of [644.2,681.8]){
+      districtBarrier(g,'deep masonry signal roof parapet',x,917,.7,22.6,signalDeck,.89,'brownstone');
+      box(g,'signal parapet dressed coping',x,1.69,917,.91,.18,22.65,'limestone');
+    }
+    for(const x of [651.8,674.2]){
+      districtBarrier(g,'split entry parapet',x,906,.01+11.1,.63,signalDeck,.92,'brownstone');
+      box(g,'split entry parapet coping',x,1.76,906,11.26,.19,.79,'limestone');
+    }
+    sign(g,'GOTHAM SIGNAL YARD',663,2.32,905.49,8.1,.49,'north','#ffe2a0','post');
+    const screen=paintPanel('Bat-Signal test screen',512,256,signalDrawing);
+    screen.mat.diffuseTexture.uScale=screen.mat.diffuseTexture.vScale=1;
+    screen.mat.diffuseTexture.uOffset=screen.mat.diffuseTexture.vOffset=0;
+    signalScreen=screen;
+    for(const x of [654.7,671.3]){
+      districtBarrier(g,'steel riveted screen tower',x,927,1.08,1.42,signalDeck,8.0,'brownstone');
+      for(const y of [1.29,4.10,7.89])box(g,'cut granite collar',x,y,927,1.26,.20,1.63,'limestone');
+    }
+    box(g,'elevated projection baffle',663,5.47,927,16.65,6.48,.54,'blueSteel');
+    box(g,'projected interactive silhouettes',663,5.47,926.70,15.58,5.77,.052,'dark',false).material=screen.mat;
+    latheProp(g,'cast signal rotating pedestal',663,signalDeck,911,[[.93,0],[.93,.13],[.72,.18],[.48,.42],[.48,1.23],[.80,1.47],[.85,1.56]],'oxidized');
+    signalProjector=group('Moving Bat-Signal drum',g.root);
+    const [sx,sz]=toWorld(663,911);
+    for(const [key,profile] of [
+      ['metal',[[.83,0],[1.00,.16],[1.14,.58],[1.18,1.42],[1.22,1.51],[1.23,1.80],[1.14,1.92],[1.02,1.83]]],
+      ['brass',[[1.15,.57],[1.21,.64],[1.21,.76],[1.16,.82]]],
+      ['windowWarm',[[0,1.81],[.86,1.81],[1.02,1.78]]]
+    ]){
+      const m=latheProp(signalProjector,'turned searchlight body, bezel and recessed lens',-86,0,657.4,profile,key);
+      m.rotation.x=Math.PI/2;m.position.z=-1.1;
+    }
+    for(let i=0;i<12;i++){
+      const a=i*Math.PI/6;
+      const x=-86+1.12*Math.cos(a),y=1.12*Math.sin(a);
+      lightBulb(signalProjector,'searchlight bezel bolt',x,y,658.17,.16,'metal');
+      beam(signalProjector,'cast drum cooling fin',[x,y,656.40],[x,y,657.01],.12,.13,'blueSteel');
+    }
+    for(const signX of [-1,1]){
+      beam(g,'heavy searchlight yoke',[663+signX*.58,2.02,911],[663+signX*1.38,3.14,911],.25,.26,'blueSteel');
+      const m=cylinder(g,'searchlight trunnion',663+signX*1.34,3.28,911,.52,.32,'brass');
+      m.rotation.z=Math.PI/2;
+    }
+    finish(signalProjector);
+    signalProjector.root.position.set(sx,3.28,sz);
+    signalProjector.root.rotation.x=-.13;
+    const rayMat=new B.StandardMaterial('Harbor mist projection cone',scene);
+    rayMat.emissiveColor.set(.66,.51,.29);rayMat.alpha=.07;rayMat.disableDepthWrite=true;rayMat.backFaceCulling=false;
+    const vertices=[0,0,.74],faces=[];
+    for(let i=0;i<32;i++){
+      const a=i*Math.PI/16;
+      vertices.push(7.5*Math.cos(a),2.92*Math.sin(a),15.82);
+      faces.push(0,i+1,(i+1)%32+1);
+    }
+    organicMesh('Cast searchlight beam in harbor haze',vertices,faces,'metal',signalProjector.root).material=rayMat;
     for(const [i,label] of ['Left wing','Bat ears','Right wing'].entries()){
       const x=657+i*6;
-      box(g,'three-position silhouette lever station',x,.54,914,.85,1.08,.69,'metal');
-      box(g,'brass silhouette lever',x,1.18,914,.39,.20,.23,'brass');
-      sign(g,label.toUpperCase(),x,1.55,914.37,2.73,.31,'south','#ffe2a0');
+      latheProp(g,'bronze lever pedestal',x,signalDeck,914,[[.4,0],[.38,.12],[.20,.20],[.20,.88],[.39,.93]],'oxidized');
+      box(g,'brass three-position lever',x,signalDeck+1.06,914,.39,.25,.23,'brass');
+      sign(g,label.toUpperCase(),x,signalDeck+1.45,913.60,2.60,.31,'north','#ffe2a0');
       attractionControl(x,914,'Turn '+label.toLowerCase(),()=>{
         signalDials[i]=(signalDials[i]+1)%3;signalScreen.paint();
         const solved=signalDials[0]===1&&signalDials[1]===2&&signalDials[2]===1;
         signalHatch.rotation.y=solved?.96:0;
         return solved?'Bat-Signal aligned. The evidence locker is open.':label+' · position '+(signalDials[i]+1);
-      });
+      },2.25,signalDeck);
     }
-    box(g,'Bat-Signal evidence locker cabinet',675,1.04,907,2.8,2.08,1.02,'oxidized');
-    signalHatch=box(g,'Bat-Signal hinged evidence panel',675,1.05,907.54,2.54,1.95,.11,'metal',false);
+    districtBarrier(g,'brick maintenance booth back wall',677.3,905.9,6.6,.36,signalDeck,3.1,'brownstone');
+    for(const x of [674,680.6])districtBarrier(g,'maintenance booth side wall',x,908.04,.30,4.3,signalDeck,3.1,'brownstone');
+    box(g,'maintenance booth overhanging copper roof',677.3,3.94,908.08,7.05,.28,4.85,'oxidized');
+    box(g,'evidence locker cabinet',675.7,1.82,907.05,2.52,2.10,1.07,'oxidized');
+    signalHatch=box(g,'hinged evidence panel',675.7,1.82,907.62,2.36,1.91,.11,'metal',false);
+    sign(g,'SIGNAL MAINTENANCE',677.3,3.51,910.60,5.5,.31,'south','#ffe2a0');
     attractionControl(675,909,()=>signalDials[0]===1&&signalDials[1]===2&&signalDials[2]===1?'Read the evidence card':null,
-      ()=>'Evidence card · The Laughing Pier was condemned with three circuits still connected.');
-    sign(g,'GOTHAM SIGNAL YARD',663,3.02,928.3,8.2,.56,'south','#ffe2a0','post');
-    installWaterfrontScenery(g,'signal');
+      ()=>'Evidence card · The Laughing Pier was condemned with three circuits still connected.',2.25,signalDeck);
   }
 
   function buildConservatory(g){
@@ -7205,7 +7248,6 @@ function createGotham(B, scene, origin) {
       districtBarrier(g,'conservatory stone side foundation',550+side*half,922,.57,z1-z0,0,.79,'limestone');
       box(g,'weathered botanical side glazing',550+side*half,3.05,922,.09,4.57,z1-z0,'conservatoryGlass');
       for(let v=z0;v<=z1;v+=3.25){
-        beam(g,'oxidized iron greenhouse roof rib',[550+side*half,5.4,v],[550,10.1,v],.17,.16,'oxidized');
         box(g,'conservatory cast iron mullion',550+side*half,3,v,.16,5.5,.18,'oxidized');
         if(v%2<1.2)for(let k=0;k<5;k++){
           const x=550+side*(half-.34-.19*k),h=.78+k*.88,z=v+Math.sin(k*.86)*.32;
@@ -7214,21 +7256,32 @@ function createGotham(B, scene, origin) {
       }
       const left=side<0?533:553;
       for(const v of [z0,z1])districtBarrier(g,'botanical stone end wall',left+6.95,v,13.9,.34,0,3.5,'limestone');
-      const roof=box(g,'sloped botanical roof glazing',550+side*8.5,7.75,922,17.62,.084,26,'conservatoryGlass');
-      roof.rotation.z=side*.27;
-      for(const x of [544,556])for(const v of [914,920,926,932]){
-        if(Math.sign(x-550)!==side)continue;
-        box(g,'raised exotic plant bed',x,.19,v,4.3,.38,3.36,'stone');
-        box(g,'rich soil in botanical bed',x,.40,v,4.04,.075,3.05,'loam');
-        for(let k=0;k<4;k++)shrub(g,x+(k-1.5)*.89,v+.56*Math.cos(k*2),1.15+(k%3)*.28,.46,k%2===0);
+    }
+    const roofP=[],roofI=[];
+    for(let i=0;i<=24;i++){
+      const a=i*Math.PI/24,u=550+17*Math.cos(a),y=5.36+4.70*Math.sin(a);
+      for(const v of [909,935]){
+        const [x,z]=toWorld(u,v);
+        roofP.push(x,y,z);
+      }
+      beam(g,'glasshouse longitudinal roof glazing bar',[u,y,909],[u,y,935],.065,.078,'oxidized');
+      if(i>0){
+        const n=i*2;roofI.push(n-2,n,n+1,n-2,n+1,n-1,n-2,n+1,n,n-2,n-1,n+1);
       }
     }
+    organicMesh('Continuous vaulted conservatory glazing',roofP,roofI,'conservatoryGlass',g.root);
+    for(let v=912.25;v<935;v+=3.25)waterfrontArc(g,'vaulted iron greenhouse roof rib',550,5.36,v,17,4.70,.16,.16,'oxidized');
+    buildBotanicalRooms(g);
     sign(g,'GOTHAM BOTANICAL CONSERVATORY',550,4.97,908.76,15.0,.64,'north','#eeedb1');
-    box(g,'rainwater collection basin',550,.051,923,4.83,.08,5.2,'blueSteel');
+    box(g,'sunken orchid pool water',550,.045,923,5.56,.06,6.8,'parkWater');
     waterLift=box(g,'floating irrigation walkway',550,-.12,923,2.56,.16,5.35,'timber',false);
-    for(const x of [547.16,552.84])districtBarrier(g,'irrigation basin protective rail',x,923,.12,5.38,.05,.91,'oxidized');
+    for(const x of [547.07,552.93]){
+      districtBarrier(g,'curved-edge orchid pool coping',x,923,.37,6.96,.03,.30,'limestone');
+      for(const z of [920.0,923,926.0])cylinder(g,'pool rope bollard',x,.55,z,.14,.77,'brass');
+      beam(g,'dark orchid pool safety chain',[x,.67,919.95],[x,.67,926.09],.04,.04,'oxidized');
+    }
     attractionControl(560,918,()=>waterRaised?'Drain the orchid pool':'Open orchid irrigation valve',()=>{
-      waterRaised=!waterRaised;return waterRaised?'Water is lifting the floating bridge.':'The orchid bridge is lowering.';
+      waterRaised=!waterRaised;gardenFlow?.setEnabled(waterRaised);pottingDoor?.setEnabled(!waterRaised);return waterRaised?'Water is lifting the floating bridge.':'The orchid bridge is lowering.';
     });
     cylinder(g,'greenhouse irrigation valve stand',560,.53,918,.22,1.06,'oxidized');
     const valve=cylinder(g,'red irrigation handwheel',560,1.17,918,.64,.10,'red');valve.rotation.x=Math.PI/2;
@@ -7236,10 +7289,65 @@ function createGotham(B, scene, origin) {
     attractionControl(550,926.6,()=>waterRaised?'Read the orchid plaque':null,
       ()=>'The Midnight Orchid only unfolds after the glasshouse goes dark.');
     box(g,'Midnight Orchid display plinth',550,.43,929,1.32,.86,1.21,'limestone');
-    shrub(g,550,929,1.68,.9,true);
+    for(let i=0;i<8;i++)sculptPetal(g,'sculpted orchid display petal',550,1.50,929,.63,.21,i*Math.PI/4,.22,i%2?'flowerRose':'flowerCream');
     installWaterfrontScenery(g,'garden');
   }
 
+  let gardenFlow,pottingDoor;
+  function buildBotanicalRooms(g){
+    for(const [u,v,rx,rz] of [[539.4,914.8,2.8,2.9],[542.3,927.3,2.6,3.8],[562.8,915,2.34,3.2],[564.5,929.8,2.4,2.7]]){
+      latheProp(g,'hand-profiled terracotta botanical island',u,.034,v,[[0,0],[.87,0],[.94,.14],[.97,.42],[1,.48],[1,.56],[.91,.57],[.87,.47]],'brownstone',rx,rz);
+      latheProp(g,'mulched planting island',u,.51,v,[[0,0],[.88,0]],'loam',rx,rz);
+      for(const [du,dz,k] of [[0,0,1.1],[-.79,.90,.66],[.64,-.45,.78]]){
+        for(let j=0;j<9;j++)sculptPetal(g,'arched tropical frond',u+du,.54,v+dz,(1.22+j%3*.26)*k,(.20+j%2*.13)*k,j*2.399,k*(j<4?1.62:.75),j%3?'leafCool':'leafDark');
+      }
+      for(let j=0;j<5;j++){
+        const a=j*2.399;
+        for(let k=0;k<5;k++)sculptPetal(g,'orchid flower cluster',u+Math.cos(a)*rx*.59,.67+j*.09,v+Math.sin(a)*rz*.55,.24,.084,k*Math.PI*.4,.14,j%2?'flowerRose':'flowerCream');
+      }
+    }
+    const rt=new B.TransformNode('Orchid grotto rock parent',scene);rt.parent=g.root;
+    const p=[],ix=[];
+    for(let j=0;j<=16;j++){
+      const a=Math.PI*j/16;
+      for(let k=0;k<6;k++){
+        const q=k*Math.PI/3,r=.56+.16*Math.sin(j*2.31+k*3.39);
+        const [x,z]=toWorld(539.7+(2.15+r*Math.cos(q))*Math.cos(a),933.2+r*Math.sin(q));
+        p.push(x,.38+(2.55+r*Math.cos(q))*Math.sin(a),z);
+      }
+      if(j)for(let k=0;k<6;k++){
+        const a=(j-1)*6+k,b=(j-1)*6+(k+1)%6;ix.push(a,b,a+6,b,b+6,a+6);
+      }
+    }
+    organicMesh('Continuous weathered rock grotto arch',p,ix,'stone',rt);
+    for(const x of [537.60,541.82])districtBarrier(g,'grotto foot collision',x,933.2,1.05,1.30,.03,.04,'stone');
+    for(const x of [547.04,552.96])beam(g,'carved stone irrigation runnel edge',[x,.12,918.8],[x,.12,920.10],.15,.16,'limestone');
+    gardenFlow=box(g,'moving botanical irrigation ribbon',550,.088,919.27,5.66,.027,1.1,'streamWater',false);
+    gardenFlow.setEnabled(false);
+    for(let j=0;j<24;j++){
+      const v=922.18+j*.506,h=1.34*ecl(Math.min(v-921.9,934.4-v)/2.5,0,1);
+      box(g,'iron catwalk grated tread',559.2,h-.05,v,2.08,.10,.497,'oxidized');
+      for(const side of [-1,1]){
+        const x=559.2+side*1.06;
+        if(j>0&&j<23&&j%3===0)cylinder(g,'catwalk baluster',x,h+.47,v,.08,.94,'brass');
+        if(j<23)beam(g,'climbing botanical rail',[x,h+.91,v],[x,.91+1.34*ecl(Math.min(v+.506-921.9,934.4-v-.506)/2.5,0,1),v+.506],.10,.10,'oxidized');
+      }
+    }
+    for(const x of [558.1,560.3])districtBarrier(g,'upper catwalk rail collision',x,928.18,.10,7.7,.80,1.57,'oxidized');
+    districtBarrier(g,'potting room reclaimed brick rear wall',554.7,934.3,5.8,.31,.01,2.68,'brownstone');
+    for(const x of [551.8,557.6]){
+      box(g,'glazed potting room side panel',x,1.70,932.58,.074,2.0,3.42,'conservatoryGlass');
+      for(const v of [931,934.1])districtBarrier(g,'potting room steel jamb',x,v,.14,.15,.01,2.77,'oxidized');
+    }
+    pottingDoor=box(g,'greenhouse valve-interlocked glass potting door',554.7,1.36,930.99,1.87,2.69,.16,'conservatoryGlass',false);
+    for(const x of [552.55,556.85])districtBarrier(g,'potting room glazed entry frame',x,930.99,1.45,.12,.01,2.68,'conservatoryGlass');
+    const pottingRoof=box(g,'potting room sloped glass cap',554.7,2.83,932.53,5.92,.095,3.75,'conservatoryGlass');
+    pottingRoof.rotation.x=-.11;
+    districtBarrier(g,'glasshouse potting counter',554.8,932.52,3.0,.64,.01,.91,'timber');
+    for(let i=0;i<6;i++)latheProp(g,'hand-thrown nursery clay pot',553.57+i*.49,.96,932.53,[[.11,0],[.15,.19],[.17,.21],[.16,.25],[.12,.25]],'brownstone');
+    sign(g,'POTTING ROOM',554.8,2.03,932.46,2.7,.32,'north','#f3e9b8','post');
+    attractionControl(554.8,931.30,()=>waterRaised?'Inspect potting room tray':null,()=> 'Under the glass · A cutting of the Midnight Orchid.');
+  }
   function buildLaughingPier(g){
     const {u,v,w,d}=laughingPier,x=u+w/2,z=v+d/2;
     box(g,'Laughing Pier continuous load-bearing boardwalk',x,-.19,z,w,.58,d,'timber');
@@ -7286,6 +7394,7 @@ function createGotham(B, scene, origin) {
         bench(g,x+side*.9,z+1.25,590,z+1.25,.10);
       }
     }
+    buildDockDistrict(g);
     buildMidwayStalls(g);
     buildBumperCourt(g);
     buildFunhouse(g);
@@ -7358,6 +7467,153 @@ function createGotham(B, scene, origin) {
       return {position:ridePosition(),message:'Steer with the joystick. Bump the other cars.'};
     });
   }
+  let theaterStarted=false,theaterAt=0,theaterJack,theaterShutter,stagePropClaimed=false,photoFlash,photoAt=-10;
+  const theaterWings=[];
+  function buildJokerTheater(g){
+    districtBarrier(g,'stage apron with step cutout west',608.1,1002.6,9.12,5.06,.12,1.04,'estateDark');
+    districtBarrier(g,'stage apron with step cutout east',619.93,1002.6,9.34,5.06,.12,1.04,'estateDark');
+    for(let j=0;j<8;j++){
+      const h=.10+(j+1)*1.06/8;
+      box(g,'theater service ramp tread',614,h/2,999.96+j*.326,2.30,h,.324,'timber');
+    }
+    box(g,'theater backstage crossover wood deck',614,.63,1003.90,10,1.06,2.75,'timber');
+    theaterShutter=box(g,'mechanical theater stage shutter',614,1.56,1000.20,2.28,2.75,.17,'red',false);
+    box(g,'theater backstage dark acoustic wall',614,6.22,1005.90,31.1,4.29,.28,'estateDark');
+    box(g,'theater backstage lower black cyclorama',619,2.97,1005.62,20.46,4.04,.10,'estateDark');
+    for(const x of [612.1,615.9])beam(g,'theater scenic backdrop frame',[x,1.18,1005.49],[x,5.44,1005.49],.11,.13,'brass');
+    for(const side of [-1,1]){
+      const x=614+side*5.40;
+      latheProp(g,'rippling velvet fold',x,.28,999.8,[[.18,0],[.35,.22],[.32,1.9],[.44,2.45],[.27,3.25],[.19,3.78]],'red',1.16,.75);
+      for(let j=0;j<7;j++)cylinder(g,'stage scalloped curtain rib',x+side*j*.35,2.74,999.74,.34,4.76,'red');
+      const wing=group('Rotating scenery flat',g.root);
+      const [wx,wz]=toWorld(x,1001.26);
+      box(wing,'painted reversible scenery wing',-86,2.72,657.4,3.22,3.27,.18,'estateRoof');
+      for(let j=0;j<4;j++){
+        const a=-87.2+j*.77,m=box(wing,'scenery harlequin diamond',a,2.84,657.24,.43,.52,.14,j%2?'brass':'oxidized');
+        m.rotation.z=Math.PI*.25;
+      }
+      finish(wing);wing.root.position.set(wx,0,wz);theaterWings.push(wing.root);
+    }
+    waterfrontArc(g,'cast theater proscenium',614,3.55,999.68,7.25,2.05,.29,.39,'brass');
+    for(let i=0;i<19;i++){
+      const a=i*Math.PI/18;
+      lightBulb(g,'theater proscenium incandescent bulb',614+7.25*Math.cos(a),3.55+2.05*Math.sin(a),999.45,.15,'windowWarm');
+    }
+    const jack=group('Sculpted clockwork jack-in-the-box',g.root);
+    const [jx,jz]=toWorld(614,1004.82);
+    const profile=[[0,0],[.46,.06],[.71,.22],[.89,.57],[.98,.97],[.80,1.30],[.48,1.47],[0,1.51]];
+    latheProp(jack,'sculpted jester bust',-86,2.08,657.4,profile,'cream',1.35,.74);
+    for(const side of [-1,1]){
+      const point=k=>[-86+side*(.24+k*.20),3.28+Math.sin(k*.46)*.69,657.4-.10-k*.035];
+      for(let k=0;k<7;k++)beam(jack,'curled jester horn',point(k),point(k+1),.39-k*.037,.38-k*.034,side<0?'oxidized':'red');
+      lightBulb(jack,'clockwork cap bell',...point(7),.28,'brass');
+      const eye=lightBulb(jack,'jack rising amber eye',-86+side*.36,2.97,656.73,.31,'windowWarm');
+      eye.scaling.y=.66;
+    }
+    const mouth=lightBulb(jack,'jack red enamel lower lip',-86,2.58,656.73,.62,'red');
+    mouth.scaling.set(1.48,.42,.40);
+    for(let j=0;j<6;j++)box(jack,'jack enamel teeth',-86+(j-2.5)*.12,2.66,656.58,.107,.10,.058,'white');
+    for(let j=0;j<48;j++){
+      const point=k=>[-86+.46*Math.cos(k*.55),.34+k*.037,657.4+.46*Math.sin(k*.55)];
+      beam(jack,'continuous articulated brass spring',point(j),point(j+1),.088,.088,'brass');
+    }
+    finish(jack);jack.root.position.set(jx,-.65,jz);theaterJack=jack.root;
+    districtBarrier(g,'clockwork base cabinet',614,1004.93,3.15,.65,1.16,.53,'estateRoof');
+    for(const x of [611.95,616.05])latheProp(g,'backstage drive pulley',x,1.16,1004.9,[[.28,0],[.30,.11],[.24,.25],[.31,.33]],'brass');
+    cylinder(g,'theater master lever post',614,.59,996.65,.29,1.05,'oxidized');
+    beam(g,'theater master lever crank',[614,1.05,996.65],[614.36,1.49,996.65],.11,.12,'brass');
+    lightBulb(g,'theater padded lever grip',614.36,1.49,996.65,.21,'red');
+    sign(g,'PULL FOR THE PUNCHLINE',614,1.92,996.47,3.9,.31,'north','#ffe7b3');
+    attractionControl(614,995.82,()=>theaterStarted?'Replay the stage trick':'Pull the theater lever',()=>{
+      theaterStarted=true;theaterAt=attractionClock;
+      return 'The scenery turns and the backstage passage opens.';
+    });
+    const caseLid=box(g,'hinged backstage prop drawer',611.62,1.72,1004.49,.97,.67,.15,'brass',false);
+    box(g,'backstage stage-prop drawer cabinet',611.62,1.48,1004.68,1.05,.65,.39,'estateRoof');
+    sign(g,'STAGE PROPS',611.62,2.20,1004.47,1.79,.27,'north','#ffe5a1');
+    attractionControl(611.8,1003.87,()=>theaterStarted&&!stagePropClaimed?'Open the backstage prop drawer':null,()=>{
+      stagePropClaimed=true;
+      caseLid.rotation.x=-1.17;caseLid.position.y=1.44;
+      return 'Prop found · A brass wind-up jester.';
+    },1.10,1.16);
+    attractionControl(615.64,1003.69,()=>theaterStarted?'Inspect the clockwork drive':null,
+      ()=>'The jack runs on a counterweight under the stage. You can hear it winding down.',1.12,1.16);
+  }
+  function buildDockDistrict(g){
+    for(const side of [-1,1]){
+      const x=592+side*44;
+      for(let z=947;z<1036;z+=8){
+        beam(g,'diagonal intertidal pier bracing',[x,-.49,z],[x,-2.23,z+5],.24,.24,'timber');
+        beam(g,'opposing intertidal pier bracing',[x,-2.23,z],[x,-.49,z+5],.18,.18,'timber');
+        latheProp(g,'turned mooring bollard with flared cap',x,.09,z,[[.27,0],[.24,.10],[.12,.15],[.12,.49],[.21,.52],[.22,.61],[.15,.68],[0,.69]],'metal');
+      }
+    }
+    for(const [x,z] of [[548.2,962],[635.5,975],[548.2,1005]]){
+      for(const dx of [-.33,.33])beam(g,'steel tide ladder upright',[x+dx,-1.83,z],[x+dx,1.17,z],.09,.09,'brass');
+      for(let j=0;j<9;j++)beam(g,'steel tide ladder rung',[x-.30,-1.76+j*.32,z],[x+.30,-1.76+j*.32,z],.079,.079,'brass');
+    }
+    const areas=[[590,967.5,22,8],[591,988,24,10],[600,1016.4,31,12]];
+    for(const [x,z,w,d] of areas){
+      box(g,'midway gathering court',x,.131,z,w,.026,d,'cobbles');
+      for(const side of [-1,1])box(g,'flush brass court edge',x+side*(w/2-.12),.15,z,.10,.016,d,'brass');
+    }
+    for(const [x,z,tag] of [[583.1,954.8,'TICKETS & TOKENS'],[597.5,956.1,'CARNIVAL MAP'],[602.9,974.8,'LOST & FOUND'],[579,1006,'PHOTO BOOTH'],[629,1013,'WHEEL SOUVENIRS']]){
+      districtBarrier(g,'boardwalk booth timber counter',x,z+.99,4.13,1.0,.1,1.16,'timber');
+      box(g,'boardwalk kiosk dressed wall',x,1.65,z+1.63,4.24,3.10,.36,'estateRoof');
+      for(const side of [-1,1]){
+        beam(g,'carved kiosk brass support',[x+side*2.02,.12,z-.47],[x+side*2.02,3.44,z-.47],.16,.16,'brass');
+        beam(g,'kiosk eave scroll brace',[x+side*2.02,2.68,z-.47],[x+side*2.02,3.35,z-1.09],.12,.12,'oxidized');
+        const a=box(g,'bent tin kiosk canopy',x+side*1.12,3.59,z+.12,2.43,.16,3.70,side>0?'oxidized':'estateRoof');
+        a.rotation.z=side*.21;
+      }
+      sign(g,tag,x,3.13,z-1.32,3.91,.35,'north','#ffe3a9','post');
+      for(let j=0;j<7;j++)lightBulb(g,'kiosk under-eave carnival globe',x+(j-3)*.55,2.87,z-1.15,.14,'windowWarm');
+    }
+    for(const side of [-1,1]){
+      const x=590+side*5.25;
+      const awning=box(g,'striped canvas midway arcade edge',x,3.83,962,3.25,.18,6.35,'estateRoof');
+      awning.rotation.z=-side*.07;
+      for(let i=0;i<6;i++){
+        box(g,'stitched arcade canvas stripe',x,3.94,959.5+i*.98,3.19,.056,.33,i%2?'oxidized':'red').rotation.z=-side*.07;
+        lightBulb(g,'caged arcade sconce',x-side*1.45,3.67,959.55+i*.98,.16,'windowWarm');
+      }
+      for(const z of [959.0,965.1])cylinder(g,'cast arcade iron upright',x+side*.91,1.94,z,.14,3.68,'brass');
+    }
+    attractionControl(598.2,955.65,'Read the Laughing Pier directory',()=>
+      'Midway games near the entrance. Bumper cars to the west. Funhouse ahead on the east. Last Laugh Wheel at the end.');
+    const [fx,fz]=toWorld(579,1005.54);
+    photoFlash=new B.PointLight('Momentary photo booth flash',new B.Vector3(fx,2.14,fz),scene);
+    photoFlash.parent=g.root;photoFlash.diffuse.set(.86,.93,1);photoFlash.range=8;photoFlash.setEnabled(false);
+    attractionControl(579,1004.7,'Try the photo booth',()=>{
+      photoAt=attractionClock;
+      return afterHours.lit?'A grinning silhouette appears in the picture.':'Your picture catches the Ferris wheel behind you.';
+    });
+    for(const [x,z] of [[578.4,958],[600.8,967],[579.2,984],[575,1017],[633,1023],[598,1033]]){
+      latheProp(g,'textured cast iron waste bin',x,.11,z,[[.42,0],[.49,.12],[.46,.64],[.51,.73],[.46,.79],[.30,.82]],'oxidized');
+      bench(g,x+1.1,z+1.25,590,z+1.25,.10);
+    }
+    for(const [x,z,face] of [[595,972,'south'],[585,1009,'north'],[606,1010,'north']]){
+      sign(g,'WHEEL · FUNHOUSE',x,2.44,z,3.24,.33,face,'#ffe6a1','post');
+    }
+    for(const x of [552,557,628,632.5]){
+      const z=x<570?1018.5:1001.2;
+      for(let i=0;i<3;i++){
+        const crate=box(g,'routed-edge boardwalk freight crate',x+(i%2)*.91,.44+Math.floor(i/2)*.62,z+(i%2)*.21,.88,.68,.76,'timber');
+        crate.rotation.y=i*.21;
+        beam(g,'painted wood crate strap',[x+(i%2)*.91-.37,.20+Math.floor(i/2)*.62,z-.39+(i%2)*.21],
+          [x+(i%2)*.91+.33,.70+Math.floor(i/2)*.62,z-.39+(i%2)*.21],.07,.08,'zinc');
+      }
+    }
+    for(const [x,z] of [[561.8,1006],[566.3,1016.7],[632.3,1027.0]]){
+      const y=.77;
+      cylinder(g,'cast iron fishing-picnic table stem',x,.43,z,.35,.67,'oxidized');
+      latheProp(g,'turned round boardwalk table',x,y,z,[[0,0],[.95,0],[1.05,.05],[1.04,.15],[0,.15]],'timber');
+      for(let j=0;j<3;j++){
+        const a=j*Math.PI*2/3;
+        latheProp(g,'round boardwalk stool',x+1.40*Math.cos(a),.10,z+1.4*Math.sin(a),[[.26,0],[.16,.10],[.18,.37],[.36,.39],[.38,.46],[0,.46]],'oxidized');
+      }
+    }
+  }
   function buildFunhouse(g){
     box(g,'funhouse colorful checker floor',614,.12,994.5,31,.05,22.8,'cobbles');
     for(let i=0;i<11;i++)for(let j=0;j<8;j++)if((i+j)%2===0)
@@ -7365,11 +7621,25 @@ function createGotham(B, scene, origin) {
     for(const x of [598.7,629.3])districtBarrier(g,'funhouse painted outer wall',x,994.5,.30,22.8,.12,4.1,'estateRoof');
     districtBarrier(g,'funhouse rear wall west section',602.45,1005.8,7.3,.32,.12,4.1,'oxidized');
     districtBarrier(g,'funhouse rear wall east section',618.94,1005.8,20.42,.32,.12,4.1,'oxidized');
-    for(const [x,z,w,d] of [[607,987,10,.26],[621,990,12,.26],[608,995,14,.26],[621,999,10,.26]]){
-      districtBarrier(g,'funhouse zigzag mirror partition',x,z,w,d,.12,3.35,'blueSteel');
-      box(g,'funhouse distorted mirror face',x,1.97,z-.153,w-.38,2.92,.031,'conservatoryGlass');
+    for(const side of [-1,1]){
+      const x=614+side*8.85;
+      districtBarrier(g,'funhouse recessed street facade',x,982.98,11.25,.46,.12,4.66,'estateRoof');
+      box(g,'funhouse tin mansard eave',614+side*7.72,6.57,994.1,16.2,.23,23,'estateRoof').rotation.z=side*.196;
+      box(g,'funhouse dark plaster sidewall cap',614+side*15.1,5.15,994.4,.30,2.14,22.8,'estateRoof');
+      for(const z of [984.7,986.2,987.7]){
+        const u=614+side*(2.55+.16*(z-984));
+        districtBarrier(g,'mirror alley structural frame',u,z,.22,1.50,.12,3.39,'blueSteel');
+        const m=box(g,'handwarped mercury mirror',u-side*.14,1.92,z,.062,2.80,1.24,'tin',false);
+        m.rotation.y=side*.12*Math.sin(z);
+        for(const y of [.53,3.34])box(g,'mirror panel gilt frame',u,y,z,.28,.14,1.57,'brass');
+      }
+      beam(g,'underlit alley cove',[614+side*2.58,3.42,983.6],[614+side*3.27,3.42,988.5],.10,.10,'windowWarm');
+      for(const z of [989.9,993.6,997.7]){
+        districtBarrier(g,'carved velvet theater booth',614+side*10.6,z,2.5,1.32,.13,.91,'estateDark');
+        box(g,'red velvet booth cushion',614+side*10.6,.62,z,2.46,.21,1.30,'red');
+      }
     }
-    box(g,'purple funhouse open-gable canopy',614,4.92,993,31.2,.27,23.7,'estateRoof');
+    buildJokerTheater(g);
     for(const x of [599.0,605,623,629]){
       box(g,'funhouse striped facade pilaster',x,2.47,982.84,.83,4.76,.58,'oxidized');
       for(let n=0;n<7;n++)box(g,'purple inset carnival pilaster stripe',x,.43+n*.62,982.53,.85,.26,.09,'estateRoof');
@@ -7388,55 +7658,118 @@ function createGotham(B, scene, origin) {
     });
   }
   function buildPierWheel(g){
-    const wheelU=617,wheelV=1020,center=15.2,r=13;
-    for(const side of [-1,1])for(const z of [1018.7,1021.3]){
-      beam(g,'Ferris wheel A-frame iron girder',[wheelU+side*7.0,.14,z],[wheelU,center,z],.49,.49,'oxidized');
+    const {u,v,radius:r,height:h,bay}=quayWheel;
+    for(const side of [-1,1])for(const offset of [-3.1,3.1]){
+      const foot=u+side*10.4,z=v+offset;
+      districtBarrier(g,'cast stone wheel abutment',foot,z,2.06,1.92,.10,.76,'limestone');
+      beam(g,'tapered wheel A-frame channel',[foot,.8,z],[u,h,z],.58,.66,'oxidized');
+      beam(g,'cross braced wheel tower flange',[foot,.82,z],[u,h,z],.73,.14,'brass');
+      beam(g,'lower tower cross-brace',[foot,.88,z],[u+side*4.0,h*.60,v-offset],.22,.27,'blueSteel');
     }
-    beam(g,'Ferris wheel central axle',[wheelU,center,1017.7],[wheelU,center,1022.3],.66,.64,'metal');
-    wheelRotor=group('Laughing Pier wheel rotating ironwork',g.root);
-    for(let i=0;i<36;i++){
-      const a=i*Math.PI/18,b=(i+1)*Math.PI/18;
-      for(const side of [-1,1])beam(wheelRotor,'Ferris wheel lighted outer rim',[-86+r*Math.cos(a),r*Math.sin(a),657.4+side*.72],
-        [-86+r*Math.cos(b),r*Math.sin(b),657.4+side*.72],.135,.15,i%2?'oxidized':'windowWarm');
-      if(i%3===0)beam(wheelRotor,'Ferris wheel spoke',[-86,0,657.4],[-86+r*Math.cos(a),r*Math.sin(a),657.4],.10,.12,'blueSteel');
+    beam(g,'wheel through axle',[u,h,v-3.6],[u,h,v+3.6],1.24,1.24,'metal');
+    wheelRotor=group('Last Laugh Wheel · rotating crown',g.root);
+    const center=657.4;
+    for(let i=0;i<72;i++){
+      const a=i*Math.PI/36,b=(i+1)*Math.PI/36;
+      const point=(angle,rad,depth)=>[-86+rad*Math.cos(angle),rad*Math.sin(angle),center+depth];
+      for(const face of [-1,1]){
+        beam(wheelRotor,'riveted outer wheel hoop',point(a,r,face*1.27),point(b,r,face*1.27),.18,.21,'oxidized');
+        beam(wheelRotor,'chasing brass marquee rim',point(a,r-.45,face*1.40),point(b,r-.45,face*1.40),.105,.12,i%6<3?'windowWarm':'green');
+        if(i%3===0)beam(wheelRotor,'diamond truss in wheel rim',point(a,r,face*1.27),point(b+Math.PI/18,r-.45,-face*1.27),.09,.11,'brass');
+        if(i%6===0){
+          wheelChase.push(lightBulb(wheelRotor,'Last Laugh Wheel chase lamp',...point(a,r-.15,face*1.48),.28,'windowWarm',true));
+          beam(wheelRotor,'wheel double spoke',[-86,0,center+face*.46],point(a,r-.16,face*1.27),.125,.15,i%12?'brass':'blueSteel');
+          beam(wheelRotor,'wheel hub rosette',point(a,4.9,face*.72),point(a+Math.PI/6,4.9,face*.72),.21,.23,'windowWarm');
+        }
+      }
     }
     finish(wheelRotor);
-    wheelRotor.root.position.set(...(()=>{const [x,z]=toWorld(wheelU,wheelV);return [x,center,z];})());
-    for(let i=0;i<12;i++){
-      const cab=group('Upright Ferris wheel passenger gondola '+i,g.root);
-      box(cab,'gondola painted floor',-86,-.57,657.4,2.1,.24,1.58,i%2?'estateRoof':'oxidized');
-      box(cab,'gondola closed rear panel',-86,-.03,658.10,2.10,1.03,.16,'blueSteel');
-      for(const side of [-1,1])box(cab,'gondola safety side',-86+side,0,657.4,.11,.95,1.49,'metal');
-      box(cab,'gondola rain cap',-86,.98,657.4,2.22,.11,1.67,'zinc');
-      finish(cab);wheelCabins.push(cab.root);
+    const [x,z]=toWorld(u,v);
+    wheelRotor.root.position.set(x,h,z);
+    for(const side of [-1,1]){
+      const badge=cylinder(g,'scalloped amber wheel hub',u,h,v+side*3.73,3.45,.34,'windowWarm');
+      badge.rotation.x=Math.PI/2;
+      sign(g,'HA!',u,h,v+side*3.96,2.5,1.0,side<0?'north':'south','#ffe6a0','post');
     }
-    sign(g,'THE LAST LAUGH WHEEL',617,3.0,1014.8,8.6,.56,'north','#fff3ad','post');
-    attractionControl(617,1015.8,()=>pierReady()?'Board the Last Laugh Wheel':'Check wheel controls',()=>{
+    for(let i=0;i<12;i++){
+      const cab=group('Upright Last Laugh Wheel gondola '+i,g.root);
+      const trim=i%2?'estateRoof':'oxidized';
+      latheProp(cab,'rolled gondola tin shell',-86,-.71,center,[[0,0],[.67,0],[1.01,.11],[1.20,.25],[1.27,.57],[1.24,.67]],trim,1,.81);
+      box(cab,'gondola interior floor',-86,-.57,center,1.9,.10,1.45,'timber');
+      box(cab,'gondola curved rear bench',-86,-.32,center+.51,1.7,.21,.43,'red');
+      for(const side of [-1,1]){
+        beam(cab,'gondola curved canopy stay',[-86+side*.99,-.54,center+.57],[-86+side*.80,1.14,center+.53],.073,.073,'brass');
+        beam(cab,'gondola entry canopy stay',[-86+side*.99,-.54,center-.57],[-86+side*.80,1.14,center-.53],.073,.073,'brass');
+      }
+      latheProp(cab,'domed gondola canvas hood',-86,1.03,center,[[1.25,0],[1.25,.09],[.99,.24],[.59,.35],[0,.42]],trim,1,.83);
+      lightBulb(cab,'wheel cabin amber lamp',-86,.88,center,.22,'windowWarm');
+      finish(cab);
+      const a=wheelAngle+i*Math.PI/6,[cx,cz]=toWorld(u+r*Math.cos(a),v);
+      cab.root.position.set(cx,h+r*Math.sin(a),cz);
+      wheelCabins.push(cab.root);
+    }
+    box(g,'flush Ferris wheel timber loading platform',u,.095,v-2.8,12,.035,7.6,'limestone');
+    for(const side of [-1,1]){
+      const x=u+side*4.7;
+      districtBarrier(g,'wheel station brick half wall',x,bay+.8,.34,4.8,.10,.88,'brownstone');
+      cylinder(g,'wheel station cast iron post',x,1.96,bay,.31,3.7,'oxidized');
+      lightBulb(g,'wheel station lantern',x,3.9,bay,.34,'windowWarm');
+    }
+    waterfrontArc(g,'brass wheel boarding arch',u,2.7,bay,4.7,1.72,.18,.27,'brass');
+    sign(g,'THE LAST LAUGH WHEEL',u,3.07,bay-.19,8.6,.56,'north','#fff3ad');
+    attractionControl(u,bay,()=>pierReady()?'Board the Last Laugh Wheel':'Check wheel controls',()=>{
       if(!pierReady())return 'Restore the three Laughing Pier circuits first.';
       let slot=0;
       for(let i=1;i<12;i++)if(Math.sin(wheelAngle+i*Math.PI/6)<Math.sin(wheelAngle+slot*Math.PI/6))slot=i;
-      boardingTransit={kind:'wheel',slot};
-      return {position:ridePosition(),message:'Enjoy the view. Step off when your gondola returns to the bottom.'};
+      wheelAngle=-Math.PI/2-slot*Math.PI/6;
+      boardingTransit={kind:'wheel',slot,travel:0,docked:false};
+      return {position:ridePosition(),message:'One full loop. The wheel stops at the platform so you can step off.'};
     });
   }
 
   function updateAttractions(dt,u,v){
     attractionClock+=dt;
     updateJokerTakeover(dt,u,v);
+    if(photoFlash){
+      const age=attractionClock-photoAt,flash=age<.38&&Math.hypot(u-579,v-1005)<12;
+      if(photoFlash.isEnabled(false)!==flash)photoFlash.setEnabled(flash);
+      if(flash)photoFlash.intensity=3.7*Math.exp(-12*age);
+    }
     for(const lamp of pierLamps)lamp.setEnabled(pierPower[0]||afterHours.lit);
+    if(signalProjector&&Math.hypot(u-663,v-914)<75)
+      signalProjector.root.rotation.y+=(((signalDials[2]-signalDials[0])*.024)-signalProjector.root.rotation.y)*Math.min(1,dt*4);
     if(waterLift&&Math.hypot(u-550,v-923)<140)waterLift.position.y+=((waterRaised?.19:-.12)-waterLift.position.y)*Math.min(1,dt*2.3);
     if(!boardingTransit&&Math.hypot(u-590,v-990)>235)return;
+    if(theaterStarted&&theaterJack){
+      const progress=ecl((attractionClock-theaterAt)/2.5,0,1);
+      const eased=progress*progress*(3-2*progress);
+      theaterJack.position.y=-.65+1.8*eased+Math.sin(progress*Math.PI*4)*.35*progress*(1-progress);
+      theaterShutter.position.y=1.56-3.15*eased;
+      theaterShutter.setEnabled(progress<.99);
+      for(const [i,wing] of theaterWings.entries())wing.rotation.y=(i===0?1:-1)*2.67*eased;
+    }
     if(clockworkGrin)clockworkGrin.root.rotation.z=afterHours.lit?.15*Math.sin(attractionClock*2.8):.018*Math.sin(attractionClock*1.05);
     if(afterHours.lit){
       const chase=Math.floor(attractionClock*11);
       for(let i=0;i<midwayBeacons.length;i++)midwayBeacons[i].setEnabled((chase+i)%6!==0);
     }else for(const beacon of midwayBeacons)if(!beacon.isEnabled(false))beacon.setEnabled(true);
-    if(pierReady())wheelAngle=(wheelAngle+dt*.26)%(Math.PI*2);
+    if(boardingTransit?.kind==='wheel'){
+      const ride=boardingTransit;
+      const step=Math.min(dt*.30,2*Math.PI-ride.travel);
+      wheelAngle+=step;ride.travel+=step;
+      ride.docked=ride.travel>=2*Math.PI-1e-5;
+    }else if(pierReady())wheelAngle=(wheelAngle+dt*.12)%(Math.PI*2);
     if(wheelRotor){
+      const chase=Math.floor(attractionClock*7);
+      for(const [i,lamp] of wheelChase.entries()){
+        const key=afterHours.lit?(i%4<2?'green':'red'):'windowWarm';
+        lamp.material=materials[key];
+        lamp.setEnabled(!pierReady()||(Math.floor(i/2)-chase)%5!==0);
+      }
       wheelRotor.root.rotation.z=-wheelAngle;
       for(let i=0;i<wheelCabins.length;i++){
-        const a=wheelAngle+i*Math.PI/6,[x,z]=toWorld(617+13*Math.cos(a),1020);
-        wheelCabins[i].position.set(x,15.2+13*Math.sin(a),z);
+        const a=wheelAngle+i*Math.PI/6,[x,z]=toWorld(quayWheel.u+quayWheel.radius*Math.cos(a),quayWheel.v);
+        wheelCabins[i].position.set(x,quayWheel.height+quayWheel.radius*Math.sin(a),z);
       }
     }
     for(const [i,o] of pierTargetMeshes.entries()){
@@ -7650,6 +7983,28 @@ function createGotham(B, scene, origin) {
     c.fillStyle='#ffe2a9';c.fillText('THE LAUGHING PIER',w/2,76);
     c.font='bold 26px Georgia';c.fillStyle='#bbd58b';c.fillText('GOTHAM’S BOARDWALK OF BAD IDEAS',w/2,139);
   }
+  function latheProp(g,name,u,y,v,profile,key,sx=1,sz=1){
+    const m=B.MeshBuilder.CreateLathe(name,{shape:profile.map(([r,h])=>new B.Vector3(r,h,0)),tessellation:24,sideOrientation:B.Mesh.DOUBLESIDE},scene);
+    m.scaling.set(sx,1,sz);
+    return add(g,m,u,y,v,key);
+  }
+  function sculptPetal(g,name,u,y,v,length,width,angle,rise,key){
+    const [x,z]=toWorld(u,v),p=[],ix=[];
+    for(let j=0;j<=8;j++){
+      const t=j/8,l=t*length,w=width*(.04+.96*Math.sin(Math.PI*t)**.73);
+      for(const side of [-1,0,1]){
+        const d=w*side,h=y+rise*Math.sin(t*2.2)+l*.13-Math.abs(side)*w*.38;
+        p.push(x-Math.cos(angle)*l+Math.sin(angle)*d,h,z+Math.sin(angle)*l+Math.cos(angle)*d);
+      }
+      if(j)for(let k=0;k<2;k++){
+        const a=(j-1)*3+k,b=a+3;
+        ix.push(a,a+1,b,b,a+1,b+1,b,a+1,a,b+1,a+1,b);
+      }
+    }
+    const m=organicMesh(name,p,ix,key,g.root);
+    if(!g.by.has(key))g.by.set(key,[]);
+    g.by.get(key).push(m);
+  }
   function carnivalFront(g){
     const logo=paintPanel('Illuminated hand-lettered Laughing Pier fascia',1024,192,marqueeCanvas);
     logo.mat.diffuseTexture.uScale=logo.mat.diffuseTexture.vScale=1;
@@ -7695,6 +8050,13 @@ function createGotham(B, scene, origin) {
     }
     waterfrontArc(g,'Joker grin entrance iron skeleton',x,2.69,v-.28,5.02,2.57,.43,.63,'estateRoof');
     waterfrontArc(g,'Grin marquee illuminated lip',x,2.69,v-.59,5.39,2.78,.15,.22,'red');
+    waterfrontArc(g,'deep black mouth vault',x,2.47,v+.10,3.56,2.17,.42,1.45,'estateDark');
+    waterfrontArc(g,'deep purple inner cast lip',x,2.65,v-.99,3.88,2.07,.25,.35,'red');
+    for(let j=1;j<11;j++){
+      const a=j*Math.PI/12,tx=x+3.72*Math.cos(a),y=2.61+2.0*Math.sin(a);
+      const tooth=latheProp(g,'cast ivory entrance tooth',tx,y-.49,v-1.00,[[.13,0],[.25,.14],[.27,.46],[.23,.61],[0,.64]],'cream',.85,.60);
+      tooth.rotation.z=(a-Math.PI/2)*.52;
+    }
     for(let j=0;j<17;j++){
       const a=j*Math.PI/16;
       midwayBeacons.push(lightBulb(g,'funhouse grin arch light',x+5.4*Math.cos(a),2.69+2.79*Math.sin(a),v-.74,.27,j%2?'windowWarm':'green',true));
@@ -7765,22 +8127,9 @@ function createGotham(B, scene, origin) {
         lightBulb(g,'greenhouse bronze lantern opal glass',x,2.21,v-.88,.28,'windowWarm');
       }
     }
-    for(const v of [911,920,929,934]){
-      const o=(v===911||v===934)?16.38:16.26;
-      for(const side of [-1,1]){
-        const x=550+side*o;
-        box(g,'raised fern bed terracotta sill',x,.40,v,2.16,.76,4.05,'brownstone');
-        box(g,'fern bed compost',x,.80,v,1.92,.048,3.89,'loam');
-        for(let i=0;i<6;i++){
-          const a=i*2.399;
-          const leaf=foliage(g,'layered shade fern rosette',x+Math.cos(a)*.51,1.01+(i%3)*.16,v+(i-2.5)*.53,1.15,.33,1.37,i%2?'leafCool':'leafDark');
-          leaf.rotation.y=a;
-        }
-      }
-    }
     for(const u of [535,565]){
       box(g,'limestone conservatory approach planter',u,.26,905.35,8.3,.52,2.17,'limestone');
-      for(let i=0;i<5;i++)shrub(g,u+(i-2)*1.42,905.35,.97,.55,i%3===0);
+      for(let i=0;i<3;i++)for(let j=0;j<5;j++)sculptPetal(g,'entry planter copper fern',u+(i-1)*1.55,.56,905.35,.87,.18,j*1.26,.36,'leafCool');
     }
   }
 
@@ -7847,6 +8196,13 @@ function createGotham(B, scene, origin) {
     return Math.abs(transverse)<doorWidth(b)/2-radius&&Math.abs(out)<.63;
   }
   function cityFloor(u,v,y=0){
+    if(u>643.8&&u<682.2&&v>=905.78&&v<928.5)return signalDeck;
+    if(Math.abs(u-663)<5.6&&v>900.78&&v<905.79)return signalDeck*ecl((v-900.78)/5.0,0,1);
+    if(u>558.15&&u<560.25&&v>921.9&&v<934.4)
+      return 1.34*ecl(Math.min(v-921.9,934.4-v)/2.5,0,1);
+    if(theaterStarted&&Math.abs(u-614)<1.17&&v>999.78&&v<1002.55)return .10+1.06*ecl((v-999.78)/2.77,0,1);
+    if(u>609&&u<619&&v>=1002.55&&v<=1005.25)return 1.16;
+
     if(Math.abs(u-550)<1.27&&v>920.33&&v<925.67&&waterLift?.position.y>.07)
       return waterLift.position.y+.08;
     const stair=civicStairAt(u,v);
@@ -7874,6 +8230,8 @@ function createGotham(B, scene, origin) {
   function playerCanWalk(x,z,radius=.29,y=0,air=false){
     const [u,v]=toCity(x,z);
     if(estateIsHere(u,v))return estateFree(u,v,radius,false,y,air);
+    if(!waterRaised&&Math.abs(u-554.7)<.98+radius&&Math.abs(v-930.99)<.10+radius)return false;
+    if((!theaterStarted||attractionClock-theaterAt<1.15)&&Math.abs(u-614)<1.12+radius&&Math.abs(v-1000.2)<.22+radius)return false;
     if(!afterHours.opened&&Math.abs(u-607)<1.7+radius&&Math.abs(v-1005.81)<.23+radius)return false;
     if(Math.abs(u-550)<1.23&&v>920.6&&v<925.4&&(!waterLift||waterLift.position.y<.07))return false;
     if(!land(u,v,radius)||parkWalkBlocked(u,v,radius,y,air)||(!air&&raisedEdge(u,v,y)))return false;
