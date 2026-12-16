@@ -106,7 +106,30 @@ characters = replaceMarker(characters,"'assets/swim-draft.glb'", "'"+swimDraftPa
 const characterPath = digestName('characters', 'js', characters);
 const motionPath = digestName('motion', 'js', motion);
 const islandPath = digestName('island-one', 'js', islandOne);
-const wallKit = await readFile('wall-kit.js','utf8');
+// Decode the original uploaded GLB geometry without surface resampling.
+const wallModels={};
+for(const id of [44,45,46,47,48,49]){
+  const bytes=await readFile('hy3d-model ('+id+').glb');
+  const jsonLength=bytes.readUInt32LE(12),doc=JSON.parse(bytes.subarray(20,20+jsonLength).toString('utf8'));
+  const bin=28+jsonLength;
+  const prim=doc.meshes[0].primitives[0],pa=doc.accessors[prim.attributes.POSITION],ia=doc.accessors[prim.indices];
+  const pv=doc.bufferViews[pa.bufferView],iv=doc.bufferViews[ia.bufferView];
+  const p=Buffer.alloc(pa.count*12),ix=Buffer.alloc(ia.count*4);
+  for(let i=0;i<pa.count;i++)for(let k=0;k<3;k++){
+    const x=bytes.readFloatLE(bin+pv.byteOffset+(pa.byteOffset||0)+i*(pv.byteStride||12)+k*4);
+    const size=pa.max[k]-pa.min[k],center=(pa.max[k]+pa.min[k])/2;
+    p.writeFloatLE((x-center)/size*(k===2?-1:1),i*12+k*4);
+  }
+  for(let i=0;i<ia.count;i+=3){
+    for(let j=0;j<3;j++){
+      const src=i+[0,2,1][j],offset=bin+iv.byteOffset+(ia.byteOffset||0);
+      const index=ia.componentType===5125?bytes.readUInt32LE(offset+src*4):bytes.readUInt16LE(offset+src*2);
+      ix.writeUInt32LE(index,(i+j)*4);
+    }
+  }
+  wallModels[id]={p:p.toString('base64'),ix:ix.toString('base64')};
+}
+const wallKit='window.GothamWallKit='+JSON.stringify(wallModels)+';';
 const gothamBundled = wallKit+'\n'+gotham;
 const gothamPath = digestName('gotham', 'js', gothamBundled);
 let html = replaceMarker(htmlSource, 'src="characters.js"', `src="${characterPath}"`);
