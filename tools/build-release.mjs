@@ -143,48 +143,70 @@ function projectWall(p,f){
   }
   return {n,shade,z};
 }
-// The relief meets a common masonry plane at every tile edge. Each aperture
-// has an exact rectangle and returns to the same depth as its frame.
-function packRelief(id,projection,size,opening=null){
-  const {n,z}=projection,positions=[],faces=[],vertices=new Map();
-  const extent=.5;
-  const grid=(count,extra=[])=>[...new Set([...Array.from({length:count+1},(_,i)=>i/count-.5),...extra])].sort((a,b)=>a-b);
-  const columns=grid(26,opening?[opening[0],opening[1]]:[]);
-  const rows=grid(30,opening?[opening[2],opening[3]]:[]);
-  const depthAt=(x,y)=>{
-    const ix=(x+.5)*(n-1),iy=(.5-y)*(n-1);
-    const cx=Math.min(n-2,Math.floor(ix)),cy=Math.min(n-2,Math.floor(iy));
-    let total=0,weight=0;
-    for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++){
-      const d=z[(cy+dy)*n+cx+dx],w=(dx?ix-cx:1-ix+cx)*(dy?iy-cy:1-iy+cy);
-      if(Number.isFinite(d)){total+=d*w;weight+=w;}
+// Keep the source stone triangles. Trim the hidden end caps and anchor the
+// outer faces to a common mortar plane so the fitted modules can touch.
+function clipMasonryFace(face,distance){
+  const out=[];
+  for(let i=0;i<face.length;i++){
+    const a=face[i],b=face[(i+1)%face.length],da=distance(a),db=distance(b);
+    if(da>=0)out.push(a);
+    if((da>0&&db<0)||(da<0&&db>0)){
+      const t=da/(da-db);
+      out.push(a.map((v,k)=>v+(b[k]-v)*t));
     }
-    const edge=Math.min(extent-Math.abs(x),extent-Math.abs(y));
-    const fade=Math.min(1,edge/.042);
-    return weight?Math.max(0,Math.min(.54,total/weight+.12))*fade:0;
+  }
+  return out;
+}
+function fitMasonry(id,points,indices,size,corner){
+  const positions=[],faces=[],vertices=new Map();
+  const limits=[v=>v[0]+.47,v=>.47-v[0],v=>v[1]+.481,v=>.481-v[1]];
+  const centerDepth=(p,f)=>{
+    const {n,z}=projectWall(p,f),sample=[];
+    for(let y=15;y<n-15;y++)for(let x=15;x<n-15;x++){
+      const value=z[y*n+x];
+      if(Number.isFinite(value))sample.push(value);
+    }
+    sample.sort((a,b)=>a-b);
+    return sample[Math.floor(sample.length*.49)];
   };
-  const put=(x,y,d=depthAt(x,y))=>{
-    const key=[x,y,d].join(',');
-    if(!vertices.has(key)){vertices.set(key,positions.length/3);positions.push(x,y,d);}
+  const zPlane=centerDepth(points,indices);
+  const xPlane=corner?centerDepth(points.flatMap((v,i)=>i%3===0?[-points[i+2],points[i+1],v]:[]),indices):0;
+  const cut=corner?[
+    [...limits.slice(2),v=>v[0]+.47,v=>v[2]+.47,v=>v[2]-zPlane+.16,v=>v[2]-zPlane-v[0]+xPlane],
+    [...limits.slice(2),v=>v[0]+.47,v=>v[2]+.47,v=>v[0]-xPlane+.16,v=>v[0]-xPlane-v[2]+zPlane]
+  ]:[[...limits,v=>v[2]-zPlane+.17]];
+  const ramp=value=>Math.min(1,Math.max(0,value));
+  const surface=(value,plane,edge)=>{
+    const inner=plane-.115;
+    if(value<=inner)return -.5+(value+.47)*(.999-.115*.44)/(inner+.47);
+    return .5+(value-plane)*.44*edge;
+  };
+  const put=([x,y,z])=>{
+    const edgeY=ramp((.481-Math.abs(y))/.013);
+    const fixed=corner
+      ?[surface(x,xPlane,edgeY*ramp((z+.47)/.034)),y/.962,surface(z,zPlane,edgeY*ramp((x+.47)/.034))]
+      :[x/.94,y/.962,(z-zPlane)*ramp((.47-Math.abs(x))/.018)*edgeY];
+    const key=fixed.map(v=>Math.round(v*1e6)).join(',');
+    if(!vertices.has(key)){vertices.set(key,positions.length/3);positions.push(...fixed);}
     return vertices.get(key);
   };
-  const quad=(a,b,c,d)=>faces.push(a,d,b,b,d,c);
-  for(let j=1;j<rows.length;j++)for(let i=1;i<columns.length;i++){
-    const l=columns[i-1],r=columns[i],b=rows[j-1],t=rows[j];
-    if(opening&&l>=opening[0]&&r<=opening[1]&&b>=opening[2]&&t<=opening[3])continue;
-    quad(put(l,b),put(r,b),put(r,t),put(l,t));
-  }
-  if(opening){
-    const [l,r,b,t]=opening,back=-.62;
-    const reveal=(ax,ay,bx,by)=>quad(put(ax,ay),put(bx,by),put(bx,by,back),put(ax,ay,back));
-    const ys=rows.filter(y=>y>=b&&y<=t),xs=columns.filter(x=>x>=l&&x<=r);
-    for(let j=1;j<ys.length;j++){
-      reveal(l,ys[j-1],l,ys[j]);
-      reveal(r,ys[j],r,ys[j-1]);
-    }
-    for(let i=1;i<xs.length;i++){
-      if(b>-.5)reveal(xs[i],b,xs[i-1],b);
-      reveal(xs[i-1],t,xs[i],t);
+  for(let i=0;i<indices.length;i+=3){
+    const original=indices.slice(i,i+3).map(k=>points.slice(k*3,k*3+3));
+    const [a,b,c]=original;
+    const x=b[0]-a[0],y=b[1]-a[1],z=b[2]-a[2],u=c[0]-a[0],v=c[1]-a[1],w=c[2]-a[2];
+    const normal=[y*u-x*v,z*v-y*w];
+    for(const [side,planes] of cut.entries()){
+      if(normal[side]<=0)continue;
+      let face=original;
+      for(const plane of planes){
+        face=clipMasonryFace(face,plane);
+        if(face.length<3)break;
+      }
+      if(face.length<3)continue;
+      const v=face.map(put);
+      for(let k=1;k+1<v.length;k++){
+        if(new Set([v[0],v[k],v[k+1]]).size===3)faces.push(v[0],v[k],v[k+1]);
+      }
     }
   }
   packWall(id,positions,faces,size,wallNormals(positions,faces));
@@ -220,23 +242,34 @@ for(const id of [44,46,47,49]){
     const indices=Array.from({length:indexCount},(_,i)=>compact.readUInt16LE(indexStart+i*2));
     packWall(id+'m',positions,indices,size,wallNormals(positions,indices));
   }
-  if(id===44)continue;
-  const projection=projectWall(verts,faces);
-  if(id===46){
-    wallModels.bakes.panel=encodeProjection(projection,.52);
-    packRelief('stonePanel',projection,size,[-.215,.215,-.20,.205]);
-    packRelief('stoneDoor',projection,size,[-.5,.5,-.5,.23]);
-    packRelief('stoneSolid',projection,size);
-  }else if(id===47){
-    const side=projectWall(verts.flatMap((x,i)=>i%3===0?[-verts[i+2],verts[i+1],x]:[]),faces);
-    wallModels.bakes.cornerFront=encodeProjection(projection,.52);
-    wallModels.bakes.cornerSide=encodeProjection(side,.52);
-    packRelief('cornerFront',projection,size);
-    packRelief('cornerSide',side,size);
-  }else{
-    wallModels.bakes.brick=encodeProjection(projection,.78);
+  if(id===46)wallModels.legacyPanelSize=size;
+  if(id===47)wallModels.legacyCornerSize=size;
+  if(id===49)wallModels.bakes.brick=encodeProjection(projectWall(verts,faces),.78);
+}
+const masonryInput=await readFile('assets/gotham-masonry/fitted-input.bin');
+if(masonryInput.toString('ascii',0,4)!=='GMS1')throw Error('Invalid Gotham masonry kit');
+let stoneOffset=4;
+for(const [id,name,corner] of [[50,'slateCorner',true],[51,'slateWall',false],[52,'basaltCorner',true],[53,'basaltWall',false]]){
+  const count=masonryInput.readUInt32LE(stoneOffset+4),length=masonryInput.readUInt32LE(stoneOffset+8);
+  if(masonryInput.readUInt32LE(stoneOffset)!==id||length%3)throw Error('Invalid masonry part '+id);
+  stoneOffset+=12;
+  const input=Array.from({length:count*3},(_,i)=>masonryInput.readFloatLE(stoneOffset+i*4));
+  stoneOffset+=count*12;
+  const faces=Array.from({length},(_,i)=>masonryInput.readUInt16LE(stoneOffset+i*2));
+  stoneOffset+=length*2;
+  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+  input.forEach((v,i)=>{const k=i%3;min[k]=Math.min(min[k],v);max[k]=Math.max(max[k],v);});
+  const size=max.map((v,k)=>v-min[k]);
+  const points=input.map((v,i)=>{const k=i%3;return (v-(min[k]+max[k])/2)/size[k]*(k===2?-1:1);});
+  fitMasonry(name,points,faces,size,corner);
+  const planar=projectWall(points,faces);
+  wallModels.bakes[name]=encodeProjection(planar,.52);
+  if(corner){
+    const side=points.flatMap((v,i)=>i%3===0?[-points[i+2],points[i+1],v]:[]);
+    wallModels.bakes[name+'Side']=encodeProjection(projectWall(side,faces),.52);
   }
 }
+if(stoneOffset!==masonryInput.length)throw Error('Trailing bytes in Gotham masonry kit');
 const wallKit='window.GothamWallKit='+JSON.stringify(wallModels)+';';
 const gothamBundled = wallKit+'\n'+gotham;
 const gothamPath = digestName('gotham', 'js', gothamBundled);
