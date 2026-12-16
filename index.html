@@ -1279,7 +1279,12 @@ function stepIsland(dt,gp,x,y,movePlayer){
     islandCarCamera.target.set(player.position.x,car.y+1.02,player.position.z);
     updateIslandAction('Exit car',stopIslandDrive,Math.abs(car.speed)>.45?(car.condition<100?'Vehicle condition '+car.condition+'%':'Stop to exit'):'Left stick or WASD to drive');
   }else{
-    movePlayer();
+    const ride=i.ridePosition(dt,y,x);
+    if(ride){
+      player.position.set(i.origin+ride[0],ride[2],ride[1]);
+      jumpTime=0;
+      player.gaitSpeed=0;
+    }else movePlayer();
     const px=player.position.x-i.origin,pz=player.position.z;
     if(i.leavesForTestIsland(px,pz)){
       changeIsland();
@@ -2052,19 +2057,20 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    buildCar(bytes);
  }
  const selected=new URLSearchParams(location.search).get('island');
- if(selected===null||selected==='city'||selected==='1'||selected==='manor'||selected==='arkham'){
+ const pierSpawn=selected==='pier';
+ if(pierSpawn||selected===null||selected==='city'||selected==='1'||selected==='manor'||selected==='arkham'){
    changeIsland(undefined,true);
    if(!onIslandOne||!islandOne)return;
    // Default spawn outside the new Arkham entry gate, facing the asylum.
    // Summit arrival faces the open wrought-iron estate gate.
    const arkhamSpawn=selected==='arkham',manorSpawn=selected===null||selected==='manor';
-   const spawn=arkhamSpawn?{x:-1099,z:-123.4,yaw:-Math.PI/2}:manorSpawn?{x:-596,z:-448.4,yaw:Math.PI}:islandOne.cityArrival;
+   const spawn=pierSpawn?{x:-676,z:295.6,yaw:0}:arkhamSpawn?{x:-1099,z:-123.4,yaw:-Math.PI/2}:manorSpawn?{x:-596,z:-448.4,yaw:Math.PI}:islandOne.cityArrival;
    const {x,z}=spawn;
-   if(arkhamSpawn||manorSpawn){
-     if(arkhamSpawn||manorSpawn){if(firstPerson)setCameraMode(false);cam.radius=islandZoom=islandAppliedZoom=12;cam.beta=1.30;}
+   if(arkhamSpawn||manorSpawn||pierSpawn){
+     if(firstPerson)setCameraMode(false);cam.radius=islandZoom=islandAppliedZoom=12;cam.beta=1.30;
      player.position.set(islandOne.origin+x,islandOne.floorHeight(x,z),z);player.rotation.y=spawn.yaw;
      cam.alpha=-Math.PI/2-player.rotation.y;cam.target.copyFrom(player.position.add(new B.Vector3(0,firstPerson?1:3.15,0)));
-     islandLocation.textContent=arkhamSpawn?'Arkham Island':'Wayne Manor';
+     islandLocation.textContent=pierSpawn?'The Laughing Pier':arkhamSpawn?'Arkham Island':'Wayne Manor';
    }
    window.syncBatmobileIsland();
  }

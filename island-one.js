@@ -1438,5 +1438,5 @@ function createIslandOne(B, scene) {
 
   return { origin, root, setActive, bounds, arrival, cityArrival, lockers, rows, stations, car, canWalk, canDrive, floorHeight,
     inGotham, inGarage:gotham.inGarage, leavesForTestIsland, cityAction:(x,z,y=0)=>inGotham(x,z)?gotham.nearby(x,z,y):null,
-    drive, exitCar, step, nearbyLocker, nearbyStation, track, cameraClearance };
+    ridePosition:gotham.ridePosition, drive, exitCar, step, nearbyLocker, nearbyStation, track, cameraClearance };
 }

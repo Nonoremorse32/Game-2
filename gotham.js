@@ -225,7 +225,10 @@ function createGotham(B, scene, origin) {
     {u:825,v:844,w:17,d:12,drive:true}
   ];
   const ferryBoarding=[{u:924.8,v:791.08,w:6.4,d:1.84,drive:false},{u:930.25,v:788.75,w:5.1,d:4.17,drive:false}];
-  const harborWalkable=[...harborDecks,...ferryBoarding];
+  const laughingPier={u:546,v:942,w:92,d:97,drive:false};
+  const gardenGround={u:524,v:902,w:52,d:40};
+  const signalGround={u:642,v:900,w:43,d:30};
+  const harborWalkable=[...harborDecks,...ferryBoarding,laughingPier];
   const harborDeckAt=(u,v,r=0)=>harborWalkable.find(d=>
     u>=d.u+r&&u<=d.u+d.w-r&&v>=d.v+r&&v<=d.v+d.d-r);
   const ridgeMouths=[
@@ -782,7 +785,7 @@ function createGotham(B, scene, origin) {
     const {u,v,w,d}=lot;
     const footprint=[[u,v],[u+w,v],[u,v+d],[u+w,v+d],[u+w/2,v+d/2]];
     if(footprint.some(([x,z])=>!inside(x,z,main)))return false;
-    if(buildings.some(b=>overlap(lot,b,2.35)))return false;
+    if(buildings.some(b=>overlap(lot,b,2.35))||[gardenGround,signalGround,laughingPier].some(b=>overlap(lot,b,2)))return false;
     if(overlap(lot,{u:698,v:514,w:74,d:2.2},.13))return false;
     if(parks.some(([u,v,w,d])=>overlap(lot,{u,v,w,d},1.6)))return false;
     // Sample the footprint edges and interior so even an oblique road crossing a corner wins.
@@ -4408,6 +4411,7 @@ function createGotham(B, scene, origin) {
   }
   function inPlantRect(x,z,p,pad=0){return x>=p.u-pad&&x<=p.u+p.w+pad&&z>=p.v-pad&&z<=p.v+p.d+pad;}
   function vegetationGround(x,z){
+    if([gardenGround,signalGround,laughingPier].some(p=>inPlantRect(x,z,p,.38)))return false;
     if(harborDeckAt(x,z)||ridgeAt(x,z)?.dist<7.15||onRidgeTerrace(x,z)||
       (x>748&&x<760.5&&z>444.7&&z<475.3)||
       cutThroughs.some(path=>distance(x,z,path.a,path.b)<path.w*.5+.32))return false;
@@ -6689,7 +6693,11 @@ function createGotham(B, scene, origin) {
   const burnsideStairs=[340,414].map(u=>({axis:'v',u,v:309,width:3.1,length:16.9,y:6.315}));
   const stationStair={axis:'u',u:440,v:346.1,width:2.85,length:23,y:8.28};
   const stationDeck={u:402,v:342.62,w:38,d:5.07,y:8.28};
-  const civicStairs=[...burnsideStairs,stationStair];
+  const quayStation={u:580,v:868,w:37,d:5.12,y:8.28};
+  const quayStair={axis:'u',u:617,v:870.5,width:2.8,length:24,y:8.28};
+  const civicStairs=[...burnsideStairs,stationStair,quayStair];
+  const stationsOnRail=[{name:'Burnside Heights',deck:stationDeck,landing:[424,345.7]},
+    {name:'South Quay',deck:quayStation,landing:[602,870.65]}];
   function civicStairAt(u,v,r=0){
     for(const stair of civicStairs){
       const longitudinal=stair.axis==='u'?u-stair.u:v-stair.v;
@@ -6700,8 +6708,7 @@ function createGotham(B, scene, origin) {
     return null;
   }
   function onStationDeck(u,v,r=0){
-    const q=stationDeck;
-    return u>=q.u+r&&u<=q.u+q.w-r&&v>=q.v+r&&v<=q.v+q.d-r;
+    return stationsOnRail.some(({deck:q})=>u>=q.u+r&&u<=q.u+q.w-r&&v>=q.v+r&&v<=q.v+q.d-r);
   }
   function layCivicStair(g,f){
     const {axis,u,v,length,width,y}=f,steps=Math.ceil(y/.165),stride=length/steps;
@@ -6785,36 +6792,107 @@ function createGotham(B, scene, origin) {
     layCivicStair(g,stationStair);
     sign(g,'BURNSIDE STATION',461,2,348.0,4.7,.56,'south','#ffe2b2','post');
   }
-  const railCars=[];
+  const railCars=[],railRoofs=[];
   function createBurnsideTrain(){
     for(let i=0;i<3;i++){
       const g=group('Burnside local train car '+(i+1));
       const u=-86,v=657.4;
       box(g,'subway undercarriage',u,.40,v,2.83,.64,10.55,'metal');
       for(const dz of [-3.7,3.7])box(g,'steel wheel truck',u,.19,v+dz,2.37,.36,1.11,'dark');
-      box(g,'subway painted body',u,1.83,v,2.85,2.63,10.85,'oxidized');
-      box(g,'curved-looking subway silver roof',u,3.19,v,2.66,.35,10.72,'zinc');
+      box(g,'subway wood floor',u,.67,v,2.82,.15,11.53,'timber');
+      railRoofs.push(box(g,'subway silver roof with passenger cutaway',u,3.19,v,2.86,.35,10.88,'zinc',false));
       for(const side of [-1,1]){
-        box(g,'subway cream belt stripe',u+side*1.43,1.59,v,.046,.17,10.73,'cream');
-        for(const dz of [-4.2,-2.91,-1.37,1.37,2.91,4.2])
-          box(g,'lit subway passenger window',u+side*1.44,2.26,v+dz,.046,.79,.95,dz<0?'paneOffice':'paneShop');
-        for(const dz of [-.55,.55])box(g,'subway sliding door panel',u+side*1.437,1.58,v+dz,.060,2.05,1.03,'blueSteel');
+        box(g,'subway painted waist panels',u+side*1.40,1.19,v,.13,.94,10.82,'oxidized');
+        box(g,'subway cream belt stripe',u+side*1.48,1.59,v,.046,.17,10.73,'cream');
+        box(g,'subway painted letterboard',u+side*1.40,2.93,v,.13,.28,10.82,'oxidized');
+        box(g,'continuous subway passenger glazing',u+side*1.40,2.24,v,.047,1.12,10.67,'conservatoryGlass');
+        for(const dz of [-5.37,-3.58,-2.14,-.91,.91,2.14,3.58,5.37])
+          box(g,'subway window mullion',u+side*1.41,2.24,v+dz,.13,1.29,.20,'oxidized');
+        for(const dz of [-3.1,3.1]){
+          box(g,'subway upholstered bench cushion',u+side*1.08,1.10,v+dz,.54,.19,3.40,'estateDark');
+          box(g,'subway upholstered bench back',u+side*1.31,1.43,v+dz,.15,.68,3.40,'estateDark');
+        }
+        box(g,'warm interior lighting strip',u+side*.97,2.94,v,.11,.05,10.1,'windowWarm');
       }
+      if(i===0||i===2)box(g,'subway end windscreen',u,2.25,v+(i===0?5.35:-5.35),2.76,1.30,.14,'conservatoryGlass');
       if(i===0)for(const side of [-1,1])box(g,'leading train headlight',u+side*.85,1.11,v+5.45,.26,.26,.07,'windowWarm');
       if(i===2)for(const side of [-1,1])box(g,'trailing red marker',u+side*.84,1.35,v-5.45,.20,.21,.07,'red');
       finish(g);g.root.setEnabled(false);railCars.push(g.root);
     }
   }
+  const quayRailStop=railLoopDistances[railLoopPoints.findIndex(([u,v])=>u>580&&u<587&&v>875&&v<880)]??railLoopLength*.55;
+  const firstLeg=quayRailStop-burnsideRailStop,railDwell=13;
+  const legTime=length=>length/19+3;
+  let trainDistance=burnsideRailStop,stoppedTrain=0,boardingTransit=null,railClock=0,trainRequested=-1;
   function animateBurnsideTrain(u,v,t){
-    const travel=railLoopLength/18+3,phase=t%(travel+11),departure=Math.max(0,phase-11);
-    const remaining=travel-departure;
-    const distance=burnsideRailStop+(departure<3?3*departure**2:remaining<3?railLoopLength-3*remaining**2:18*(departure-1.5));
+    const first=legTime(firstLeg),second=legTime(railLoopLength-firstLeg);
+    const phase=t%(2*railDwell+first+second);
+    const after=phase>=railDwell+first;
+    const start=after?quayRailStop:burnsideRailStop;
+    const age=phase-(after?railDwell+first:0);
+    const travel=after?second:first,length=after?railLoopLength-firstLeg:firstLeg;
+    stoppedTrain=age<railDwell?(after?1:0):-1;
+    if(stoppedTrain===trainRequested)trainRequested=-1;
+    const d=Math.max(0,age-railDwell),rest=travel-d;
+    trainDistance=start+(d<3?19*d*d/6:rest<3?length-19*rest*rest/6:19*(d-1.5));
     for(let i=0;i<railCars.length;i++){
-      const car=railCars[i],q=railPose(distance-i*11.55,1),[x,z]=toWorld(q.u,q.v);
-      const show=Math.hypot(u-q.u,v-q.v)<255;
+      const car=railCars[i],q=railPose(trainDistance-i*11.55,1),[x,z]=toWorld(q.u,q.v);
+      const show=boardingTransit?.kind==='train'||Math.hypot(u-q.u,v-q.v)<255;
       if(car.isEnabled(false)!==show)car.setEnabled(show);
+      railRoofs[i].setEnabled(boardingTransit?.kind!=='train');
       if(show){car.position.set(x,q.y,z);car.rotation.y=q.yaw;}
     }
+  }
+  function ridePosition(dt=0,input=0,steering=0){
+    if(!boardingTransit)return null;
+    if(boardingTransit.kind==='bumper'){
+      bumperYaw+=dt*steering*2.8;
+      bumperX=ecl(bumperX+Math.sin(bumperYaw)*input*dt*6.4,552,578);
+      bumperZ=ecl(bumperZ-Math.cos(bumperYaw)*input*dt*6.4,972,996);
+      return [...toWorld(bumperX,bumperZ),.97];
+    }
+    if(boardingTransit.kind==='train'){
+      boardingTransit.offset=ecl(boardingTransit.offset+dt*input*3.2,2.2,26.2);
+      const q=railPose(trainDistance-boardingTransit.offset,1),[x,z]=toWorld(q.u,q.v);
+      return [x,z,8.28];
+    }
+    const a=wheelAngle+boardingTransit.slot*Math.PI/6;
+    const [x,z]=toWorld(617+13*Math.cos(a),1020);
+    return [x,z,15.2+13*Math.sin(a)-.48];
+  }
+  function transitAction(){
+    if(boardingTransit.kind==='bumper')return {title:'Exit bumper car · '+bumperHits+' bumps',run(){
+      boardingTransit=null;
+      return {position:[...toWorld(565,968.8),.10],message:'Laughing Pier · '+bumperHits+' bump'+(bumperHits===1?'':'s')};
+    }};
+    if(boardingTransit.kind==='wheel'){
+      if(Math.sin(wheelAngle+boardingTransit.slot*Math.PI/6)>-.985)return null;
+      return {title:'Step off the wheel',run(){
+        boardingTransit=null;
+        return {position:[...toWorld(617,1015.8),.10],message:'Laughing Pier'};
+      }};
+    }
+    if(stoppedTrain<0)return null;
+    const stop=stationsOnRail[stoppedTrain];
+    return {title:'Get off at '+stop.name,run(){
+      boardingTransit=null;
+      return {position:[...toWorld(...stop.landing),8.28],message:stop.name+' Station'};
+    }};
+  }
+  function buildQuayStation(g){
+    const q=quayStation,x=q.u+q.w/2,z=q.v+q.d/2;
+    box(g,'South Quay platform deck',x,q.y-.16,z,q.w,.32,q.d,'stone');
+    box(g,'South Quay canopy',x,11.34,z,q.w-3,.22,3.38,'oxidized');
+    box(g,'South Quay tactile stripe',x,8.293,q.v+q.d-.34,q.w,.023,.36,'yellowPaint');
+    for(const u of [583,592,603,614]){
+      districtBarrier(g,'South Quay canopy pier',u,q.v+.45,.22,.22,8.28,3.05,'metal');
+      box(g,'South Quay platform lantern',u,11.13,z,2,.05,.13,'windowWarm');
+      beam(g,'South Quay deck brace',[u,6.91,875.9],[u,8.0,869.3],.24,.29,'blueSteel');
+    }
+    for(const v of [q.v+.11,q.v+q.d-.1])districtBarrier(g,'South Quay safety rail',x,v,q.w,.13,q.y,1.05,'oxidized');
+    districtBarrier(g,'South Quay platform end rail',580.1,z,.14,q.d,q.y,1.0,'oxidized');
+    layCivicStair(g,quayStair);
+    sign(g,'SOUTH QUAY · LAUGHING PIER',597,10.65,873.02,11.7,.48,'south','#fff0bc');
   }
 
   function buildRailRibbon(g,path,prev=null,next=null){
@@ -7017,7 +7095,376 @@ function createGotham(B, scene, origin) {
       }
     }
   }
+  const attractionControls=[];
+  const pierPower=[false,false,false],pierTargets=[false,false,false];
+  const pierLamps=[],bumperCars=[],wheelCabins=[];
+  let wheelAngle=-Math.PI/2,wheelRotor,prizeDoor,prizeClaimed=false,waterLift,waterRaised=false;
+  let bumperX=563,bumperZ=986,bumperYaw=0,bumperHits=0,bumperContact=0;
+  const signalDials=[0,0,0];
+  let signalScreen,signalHatch;
+  const pierReady=()=>pierPower.every(Boolean);
+
+  function attractionControl(u,v,title,run,r=2.25,y=0){
+    attractionControls.push({u,v,title,run,r,y});
+  }
+  function attractionAction(u,v,y){
+    const actions=attractionControls.filter(a=>Math.abs(y-a.y)<1.6&&Math.hypot(u-a.u,v-a.v)<a.r);
+    actions.sort((a,b)=>Math.hypot(a.u-u,a.v-v)-Math.hypot(b.u-u,b.v-v));
+    for(const a of actions){
+      const title=typeof a.title==='function'?a.title():a.title;
+      if(title)return {title,run:()=>{const result=a.run();return typeof result==='string'?{message:result}:result;}};
+    }
+    return null;
+  }
+  function paintPanel(name,w,h,draw){
+    const tex=new B.DynamicTexture(name,{width:w,height:h},scene,true);
+    const mat=new B.StandardMaterial(name,scene);
+    tex.uScale=-1;tex.vScale=-1;tex.uOffset=1;tex.vOffset=1;
+    mat.diffuseTexture=tex;mat.emissiveTexture=tex;mat.emissiveColor.set(.53,.47,.41);
+    mat.specularColor.set(0,0,0);
+    const ctx=tex.getContext();
+    const paint=()=>{draw(ctx,w,h);tex.update();};
+    paint();
+    return {mat,paint};
+  }
+  function signalDrawing(c,w,h){
+    c.fillStyle='#211e28';c.fillRect(0,0,w,h);
+    const light=c.createRadialGradient(w*.5,h*.49,h*.12,w*.5,h*.49,h*.53);
+    light.addColorStop(0,'#fff1c3');light.addColorStop(.68,'#e5bd6f');light.addColorStop(1,'#211e28');
+    c.fillStyle=light;c.fillRect(0,0,w,h);
+    const correct=signalDials[0]===1&&signalDials[1]===2&&signalDials[2]===1;
+    c.fillStyle='#252331';
+    for(let i=0;i<3;i++){
+      c.save();
+      c.translate(w*(i===0?.45:i===1?.5:.55),h*.48);
+      c.rotate((signalDials[i]-[1,2,1][i])*.62);
+      const wing=[[-100,10],[-67,-29],[-31,-16],[-10,-2],[0,40],[-42,21],[-65,27],[-81,20]];
+      const body=[[-30,-4],[-21,-26],[-12,-13],[11,-13],[21,-26],[29,-4],[22,25],[0,44],[-22,25]];
+      c.beginPath();(i===1?body:wing).forEach(([x,y],j)=>{
+        const a=i===2?-x:x;
+        if(j)c.lineTo(a,y);else c.moveTo(a,y);
+      });c.closePath();c.fill();c.restore();
+    }
+    c.fillStyle='#23212c';c.fillRect(0,h-48,w,48);
+    c.fillStyle=correct?'#bbf0c5':'#ffdf9a';c.font='bold 20px sans-serif';c.textAlign='center';
+    c.fillText(correct?'SIGNAL ALIGNED · LOCKER OPEN':'MATCH THE WINGS AND EARS',w/2,h-17);
+  }
+  function buildSignalYard(g){
+    box(g,'Bat-Signal paved experiment yard',663,.005,915,41,.05,28,'cobbles');
+    const screen=paintPanel('Working Bat-Signal projection',512,256,signalDrawing);
+    signalScreen=screen;
+    box(g,'heavy projection screen housing',663,4.3,902,18,8.4,.54,'blueSteel');
+    box(g,'projected interactive silhouettes',663,4.48,902.30,16.6,7.38,.05,'dark',false).material=screen.mat;
+    const lamp=cylinder(g,'Bat-Signal cast searchlight shell',663,2.73,921,2.0,1.31,'metal');
+    lamp.rotation.x=Math.PI/2.35;
+    const lens=cylinder(g,'Bat-Signal warm searchlight lens',663,3.1,920.35,1.63,.1,'windowWarm');
+    lens.rotation.x=Math.PI/2.35;
+    const rayMat=new B.StandardMaterial('Searchlight airborne haze',scene);
+    rayMat.diffuseColor.set(.94,.76,.43);rayMat.emissiveColor.set(.59,.43,.22);
+    rayMat.alpha=.065;rayMat.disableDepthWrite=true;rayMat.backFaceCulling=false;
+    const source=[...toWorld(663,920.2)],vertices=[source[0],3.05,source[1]],faces=[];
+    for(let i=0;i<20;i++){
+      const a=i*Math.PI/10,[x,z]=toWorld(663+7.6*Math.cos(a),902.48);
+      vertices.push(x,4.34+3.48*Math.sin(a),z);
+      faces.push(0,i+1,(i+1)%20+1);
+    }
+    const ray=organicMesh('Bat-Signal cone through harbor mist',vertices,faces,'metal',g.root);
+    ray.material=rayMat;
+    cylinder(g,'searchlight rotating pedestal',663,1.13,921,1.18,2.26,'oxidized');
+    box(g,'signal console steel plinth',663,.53,923,2.46,1.06,.84,'blueSteel');
+    for(const [i,label] of ['Left wing','Bat ears','Right wing'].entries()){
+      const x=657+i*6;
+      box(g,'three-position silhouette lever station',x,.54,914,.85,1.08,.69,'metal');
+      box(g,'brass silhouette lever',x,1.18,914,.39,.20,.23,'brass');
+      sign(g,label.toUpperCase(),x,1.55,914.37,2.73,.31,'south','#ffe2a0');
+      attractionControl(x,914,'Turn '+label.toLowerCase(),()=>{
+        signalDials[i]=(signalDials[i]+1)%3;signalScreen.paint();
+        const solved=signalDials[0]===1&&signalDials[1]===2&&signalDials[2]===1;
+        signalHatch.rotation.y=solved?.96:0;
+        return solved?'Bat-Signal aligned. The evidence locker is open.':label+' · position '+(signalDials[i]+1);
+      });
+    }
+    box(g,'Bat-Signal evidence locker cabinet',675,1.04,907,2.8,2.08,1.02,'oxidized');
+    signalHatch=box(g,'Bat-Signal hinged evidence panel',675,1.05,907.54,2.54,1.95,.11,'metal',false);
+    attractionControl(675,909,()=>signalDials[0]===1&&signalDials[1]===2&&signalDials[2]===1?'Read the evidence card':null,
+      ()=>'Evidence card · The Laughing Pier was condemned with three circuits still connected.');
+    sign(g,'GOTHAM SIGNAL YARD',663,3.02,928.3,8.2,.56,'south','#ffe2a0','post');
+  }
+
+  function buildConservatory(g){
+    box(g,'conservatory limestone court',550,.014,921,49,.064,36,'cobbles');
+    const half=17,z0=909,z1=935;
+    for(const side of [-1,1]){
+      districtBarrier(g,'conservatory stone side foundation',550+side*half,922,.57,z1-z0,0,.79,'limestone');
+      box(g,'weathered botanical side glazing',550+side*half,3.05,922,.09,4.57,z1-z0,'conservatoryGlass');
+      for(let v=z0;v<=z1;v+=3.25){
+        beam(g,'oxidized iron greenhouse roof rib',[550+side*half,5.4,v],[550,10.1,v],.17,.16,'oxidized');
+        box(g,'conservatory cast iron mullion',550+side*half,3,v,.16,5.5,.18,'oxidized');
+        if(v%2<1.2)for(let k=0;k<5;k++){
+          const x=550+side*(half-.34-.19*k),h=.78+k*.88,z=v+Math.sin(k*.86)*.32;
+          foliage(g,'creeping conservatory ivy cluster',x,h,z,.56,.70,.77,k%2?'leafDark':'leafCool');
+        }
+      }
+      const left=side<0?533:553;
+      for(const v of [z0,z1])districtBarrier(g,'botanical stone end wall',left+6.95,v,13.9,.34,0,3.5,'limestone');
+      const roof=box(g,'sloped botanical roof glazing',550+side*8.5,7.75,922,17.62,.084,26,'conservatoryGlass');
+      roof.rotation.z=side*.27;
+      for(const x of [544,556])for(const v of [914,920,926,932]){
+        if(Math.sign(x-550)!==side)continue;
+        box(g,'raised exotic plant bed',x,.19,v,4.3,.38,3.36,'stone');
+        box(g,'rich soil in botanical bed',x,.40,v,4.04,.075,3.05,'loam');
+        for(let k=0;k<4;k++)shrub(g,x+(k-1.5)*.89,v+.56*Math.cos(k*2),1.15+(k%3)*.28,.46,k%2===0);
+      }
+    }
+    sign(g,'GOTHAM BOTANICAL CONSERVATORY',550,4.97,908.76,15.0,.64,'north','#eeedb1');
+    box(g,'rainwater collection basin',550,.051,923,4.83,.08,5.2,'blueSteel');
+    waterLift=box(g,'floating irrigation walkway',550,-.12,923,2.56,.16,5.35,'timber',false);
+    for(const x of [547.16,552.84])districtBarrier(g,'irrigation basin protective rail',x,923,.12,5.38,.05,.91,'oxidized');
+    attractionControl(560,918,()=>waterRaised?'Drain the orchid pool':'Open orchid irrigation valve',()=>{
+      waterRaised=!waterRaised;return waterRaised?'Water is lifting the floating bridge.':'The orchid bridge is lowering.';
+    });
+    cylinder(g,'greenhouse irrigation valve stand',560,.53,918,.22,1.06,'oxidized');
+    const valve=cylinder(g,'red irrigation handwheel',560,1.17,918,.64,.10,'red');valve.rotation.x=Math.PI/2;
+    sign(g,'ORCHID IRRIGATION',560,1.82,918.32,3.72,.31,'south','#ffe5b5');
+    attractionControl(550,926.6,()=>waterRaised?'Read the orchid plaque':null,
+      ()=>'The Midnight Orchid only unfolds after the glasshouse goes dark.');
+    box(g,'Midnight Orchid display plinth',550,.43,929,1.32,.86,1.21,'limestone');
+    shrub(g,550,929,1.68,.9,true);
+  }
+
+  function buildLaughingPier(g){
+    const {u,v,w,d}=laughingPier,x=u+w/2,z=v+d/2;
+    box(g,'Laughing Pier continuous load-bearing boardwalk',x,-.19,z,w,.58,d,'timber');
+    for(let j=2;j<d;j+=8)for(const side of [-1,1]){
+      box(g,'waterfront pier timber pile',x+side*(w/2-1.4),-1.36,v+j,.73,3.2,.71,'timber');
+      box(g,'pier rubbed iron pile cuff',x+side*(w/2-1.4),-.57,v+j,.78,.19,.78,'metal');
+    }
+    for(const side of [-1,1])districtBarrier(g,'boardwalk perimeter guardrail',x+side*(w/2-.48),z,.27,d-2,.10,.98,'oxidized');
+    districtBarrier(g,'boardwalk end guardrail',x,v+d-.54,w-1,.24,.10,1.02,'oxidized');
+    box(g,'diamond-pattern midway center strip',590,.105,988,13,.018,81,'cobbles');
+    for(let j=0;j<24;j++){
+      const zz=951+j*3.4;
+      const badge=box(g,'purple and green midway diamond',590,.121,zz,.68,.02,.68,j%2?'oxidized':'estateRoof');
+      badge.rotation.y=Math.PI*.25;
+    }
+    for(const side of [-1,1]){
+      districtBarrier(g,'clown entry striped tower',590+side*5.8,948,1.2,1.34,.1,7.4,side>0?'oxidized':'estateRoof');
+      box(g,'carnival entrance stained bulb cluster',590+side*5.8,7.87,948,1.5,.81,1.28,'red');
+    }
+    beam(g,'Laughing Pier marquee frame',[584.2,6.82,948],[595.8,6.82,948],.63,.83,'oxidized');
+    sign(g,'THE LAUGHING PIER',590,6.91,947.54,11.0,.77,'north','#faffbc');
+    sign(g,'FUN FOR THE WHOLE ASYLUM',590,5.88,947.58,9.0,.47,'north','#ffe89e');
+    for(let i=0;i<12;i++){
+      const zz=953+i*7.1;
+      for(const side of [-1,1]){
+        const xx=590+side*7.8;
+        cylinder(g,'midway festival light post',xx,2.21,zz,.14,4.18,'metal');
+        pierLamps.push(box(g,'midway switched marquee bulb',xx,4.28,zz,.36,.35,.36,i%3?'windowWarm':'green',false));
+      }
+    }
+    for(const [i,label,x,z] of [[0,'Midway',594,955],[1,'Rides',585,981],[2,'Funhouse',597,1001]]){
+      box(g,'Joker carnival electrical breaker cabinet',x,1.01,z,.76,1.81,.60,'oxidized');
+      box(g,'painted carnival breaker red handle',x,1.23,z+.34,.27,.55,.14,'red');
+      sign(g,label.toUpperCase(),x,2.13,z+.35,2.48,.35,'south','#fff1a8');
+      attractionControl(x,z+1.13,()=>pierPower[i]?null:'Restore '+label.toLowerCase()+' power',()=>{
+        pierPower[i]=true;
+        return pierReady()?'All three circuits live. The wheel and midway prizes are ready.':label+' circuit restored · '+pierPower.filter(Boolean).length+'/3';
+      });
+    }
+    for(const z of [958,974,991,1011]){
+      for(let i=0;i<12;i++){
+        const point=k=>[582+k*16/12,4.95-Math.sin(k*Math.PI/12)*.90,z];
+        beam(g,'scalloped midway festoon cable',point(i),point(i+1),.035,.033,'metal');
+        const [u,y,v]=point(i);
+        pierLamps.push(cylinder(g,'alternating carnival festoon bulb',u,y-.08,v,.18,.22,i%3===0?'green':i%3===1?'windowWarm':'red'));
+      }
+      for(const side of [-1,1]){
+        const x=590+side*8;
+        beam(g,'midway festoon tension upright',[x,.1,z],[x,4.95,z],.13,.13,'metal');
+        bench(g,x+side*.9,z+1.25,590,z+1.25,.10);
+      }
+    }
+    buildMidwayStalls(g);
+    buildBumperCourt(g);
+    buildFunhouse(g);
+    buildPierWheel(g);
+    for(let i=0;i<3;i++){
+      const xx=610+i*6.1,zz=966;
+      districtBarrier(g,'midway moving target stall countertop',xx,zz,4.65,1.14,.1,1.02,'estateRoof');
+      box(g,'painted joker target stall rear',xx,2.05,zz+2.25,4.8,3.91,.23,'oxidized');
+      box(g,'target gallery overhang',xx,4.15,zz+.91,5.13,.21,3.72,'estateRoof');
+      const target=cylinder(g,'rotating joker-face pop target',xx,2.33,zz+1.11,.86,.11,'red');
+      target.rotation.x=Math.PI/2;target.parent=g.root;
+      pierTargetMeshes.push({target,x:xx});
+      attractionControl(xx,zz-1.28,()=>pierTargets[i]?null:pierPower[0]?'Throw at the target':'Check target gallery',()=>{
+        if(!pierPower[0])return 'The target gallery needs the midway breaker.';
+        if(Math.abs(Math.sin(attractionClock*1.85+i))>.45)return 'Miss! Throw as the target swings through the center.';
+        pierTargets[i]=true;target.setEnabled(false);
+        return pierTargets.every(Boolean)?'All three targets down. The funhouse prize cabinet is unlocked.':'Target down · '+pierTargets.filter(Boolean).length+'/3';
+      });
+    }
+    sign(g,'GRIN AND THROW',616,4.41,964.9,10.1,.5,'north','#ffdb9a');
+  }
+  let strengthSlider,strengthBell,bellTime=-10,bellAward=0;
+  function buildMidwayStalls(g){
+    for(const [x,label] of [[561,'POISON APPLES'],[572,'GRIN & TONIC']]){
+      box(g,'shuttered Laughing Pier confectionery hut',x,1.71,957,8.3,3.22,5.9,'estateRoof');
+      box(g,'green confectionery hut overhang',x,3.43,956,9.35,.29,6.75,'oxidized');
+      box(g,'closed concession window',x,2.13,953.98,4.84,1.47,.071,'zinc');
+      box(g,'concession service ledge',x,1.34,953.78,5.1,.22,.45,'limestone');
+      sign(g,label,x,3.63,952.62,7.4,.43,'north','#ffe995');
+    }
+    const x=574,z=1008;
+    districtBarrier(g,'test your grin steel spine',x,z,.67,.58,.11,5.9,'estateRoof');
+    const bell=cylinder(g,'strength tester brass bell',x,6.21,z,.99,.44,'brass',.66);
+    strengthBell=bell;
+    strengthSlider=box(g,'test-your-grin timing marker',x,1.4,z-.32,.77,.22,.19,'windowWarm',false);
+    box(g,'strength game padded strike plate',x,.29,z-1.24,1.2,.35,1.12,'red');
+    sign(g,'TEST YOUR GRIN',x,4.92,z-.36,3.85,.46,'north','#fff2bc');
+    attractionControl(x,z-2.01,'Hit the strength tester',()=>{
+      if(!pierPower[0])return 'Restore the midway circuit to power the strength tester.';
+      const score=Math.round((.5+.5*Math.sin(attractionClock*3.4))*100);
+      bellAward=score;bellTime=attractionClock;
+      return score>=91?'DING! '+score+'/100 · You rang the bell.':'Strength '+score+'/100 · Swing when the light reaches the top.';
+    });
+  }
+  const pierTargetMeshes=[];
+  let attractionClock=0;
+  function buildBumperCourt(g){
+    box(g,'bumper car dark rubber floor',565,.12,984,28,.038,26,'rubber');
+    for(const x of [550.8,579.2])districtBarrier(g,'bumper court padded side rail',x,984,.42,26,.1,.78,'estateRoof');
+    for(const z of [970.9,997.1])districtBarrier(g,'bumper court padded stop',565,z,28.4,.41,.10,.78,'oxidized');
+    for(const x of [552.0,578.0])for(const z of [973,995]){
+      beam(g,'bumper pavilion iron support',[x,.2,z],[x,5.1,z],.24,.24,'metal');
+    }
+    box(g,'bumper pavilion sheet roof',565,5.16,984,28.8,.19,26.4,'oxidized');
+    sign(g,'HA HA! BUMPER CARS',565,4.76,970.39,10.2,.61,'north','#faffab');
+    for(let i=0;i<5;i++){
+      const car=group('Laughing Pier bumper car '+i,g.root);
+      box(car,'thick rounded bumper base',-86,.35,657.4,1.75,.43,2.65,'rubber');
+      box(car,'painted bumper car shell',-86,.65,657.4,1.40,.42,2.17,i%2?'estateRoof':'oxidized');
+      box(car,'padded bumper seat',-86,.97,657.0,1.17,.45,.27,'estateDark');
+      cylinder(car,'bumper car current collector',-86,2.64,656.7,.044,3.70,'metal');
+      finish(car);bumperCars.push(car.root);
+    }
+    attractionControl(565,968.8,()=>pierPower[1]?'Drive a bumper car':'Check bumper cars',()=>{
+      if(!pierPower[1])return 'Restore the rides circuit at the midway breaker.';
+      bumperX=563;bumperZ=986;bumperYaw=0;bumperHits=0;
+      boardingTransit={kind:'bumper'};
+      return {position:ridePosition(),message:'Steer with the joystick. Bump the other cars.'};
+    });
+  }
+  function buildFunhouse(g){
+    box(g,'funhouse colorful checker floor',614,.12,994.5,31,.05,22.8,'cobbles');
+    for(let i=0;i<11;i++)for(let j=0;j<8;j++)if((i+j)%2===0)
+      box(g,'funhouse contrasting floor square',600+i*2.8,.154,985+j*2.6,2.8,.012,2.6,'estateRoof');
+    for(const x of [598.7,629.3])districtBarrier(g,'funhouse painted outer wall',x,994.5,.30,22.8,.12,4.1,'estateRoof');
+    districtBarrier(g,'funhouse rear painted wall',614,1005.8,30.6,.32,.12,4.1,'oxidized');
+    for(const [x,z,w,d] of [[607,987,10,.26],[621,990,12,.26],[608,995,14,.26],[621,999,10,.26]]){
+      districtBarrier(g,'funhouse zigzag mirror partition',x,z,w,d,.12,3.35,'blueSteel');
+      box(g,'funhouse distorted mirror face',x,1.97,z-.153,w-.38,2.92,.031,'conservatoryGlass');
+    }
+    box(g,'purple funhouse open-gable canopy',614,4.92,993,31.2,.27,23.7,'estateRoof');
+    for(const x of [599.0,605,623,629]){
+      box(g,'funhouse striped facade pilaster',x,2.47,982.84,.83,4.76,.58,'oxidized');
+      for(let n=0;n<7;n++)box(g,'purple inset carnival pilaster stripe',x,.43+n*.62,982.53,.85,.26,.09,'estateRoof');
+    }
+    for(const x of [604,624]){
+      box(g,'oversized playing card facade backing',x,4.98,982.75,3.35,3.48,.20,'cream').rotation.z=x<610?.22:-.2;
+      sign(g,x<610?'JOKER':'WILD',x,5.12,982.60,2.72,.56,'north','#e7de80');
+    }
+    sign(g,'JOKER’S HOUSE OF LAUGHS',614,4.27,982.75,14.6,.67,'north','#eeff9b');
+    const face=paintPanel('Painted clown funhouse face',256,128,(c,w,h)=>{
+      c.fillStyle='#2e2246';c.fillRect(0,0,w,h);
+      c.fillStyle='#82954b';c.beginPath();c.ellipse(w/2,62,102,55,0,0,Math.PI*2);c.fill();
+      c.fillStyle='#e4deba';c.beginPath();c.ellipse(w/2,66,77,41,0,0,Math.PI*2);c.fill();
+      c.fillStyle='#352238';for(const x of [102,154]){c.beginPath();c.ellipse(x,57,12,8,0,0,Math.PI*2);c.fill();}
+      c.strokeStyle='#b23156';c.lineWidth=9;c.beginPath();c.arc(128,63,39,.17,Math.PI-.17);c.stroke();
+    });
+    box(g,'painted funhouse clown entrance panel',614,6.29,982.86,9.1,4.07,.22,'estateRoof',false).material=face.mat;
+    prizeDoor=box(g,'midway prize cabinet illuminated shutter',624,1.08,1004.3,2.95,1.89,.13,'oxidized',false);
+    attractionControl(624,1002.85,()=>pierReady()&&pierTargets.every(Boolean)?'Open Joker’s prize cabinet':'Check the prize cabinet',()=>{
+      if(!pierReady()||!pierTargets.every(Boolean))return 'Restore all three circuits and knock down all three midway targets.';
+      if(prizeClaimed)return 'You already won Joker’s Golden Grin.';
+      prizeClaimed=true;prizeDoor.position.y=2.48;
+      return 'Prize won · Joker’s Golden Grin';
+    });
+  }
+  function buildPierWheel(g){
+    const wheelU=617,wheelV=1020,center=15.2,r=13;
+    for(const side of [-1,1])for(const z of [1018.7,1021.3]){
+      beam(g,'Ferris wheel A-frame iron girder',[wheelU+side*7.0,.14,z],[wheelU,center,z],.49,.49,'oxidized');
+    }
+    beam(g,'Ferris wheel central axle',[wheelU,center,1017.7],[wheelU,center,1022.3],.66,.64,'metal');
+    wheelRotor=group('Laughing Pier wheel rotating ironwork',g.root);
+    for(let i=0;i<36;i++){
+      const a=i*Math.PI/18,b=(i+1)*Math.PI/18;
+      for(const side of [-1,1])beam(wheelRotor,'Ferris wheel lighted outer rim',[-86+r*Math.cos(a),r*Math.sin(a),657.4+side*.72],
+        [-86+r*Math.cos(b),r*Math.sin(b),657.4+side*.72],.135,.15,i%2?'oxidized':'windowWarm');
+      if(i%3===0)beam(wheelRotor,'Ferris wheel spoke',[-86,0,657.4],[-86+r*Math.cos(a),r*Math.sin(a),657.4],.10,.12,'blueSteel');
+    }
+    finish(wheelRotor);
+    wheelRotor.root.position.set(...(()=>{const [x,z]=toWorld(wheelU,wheelV);return [x,center,z];})());
+    for(let i=0;i<12;i++){
+      const cab=group('Upright Ferris wheel passenger gondola '+i,g.root);
+      box(cab,'gondola painted floor',-86,-.57,657.4,2.1,.24,1.58,i%2?'estateRoof':'oxidized');
+      box(cab,'gondola closed rear panel',-86,-.03,658.10,2.10,1.03,.16,'blueSteel');
+      for(const side of [-1,1])box(cab,'gondola safety side',-86+side,0,657.4,.11,.95,1.49,'metal');
+      box(cab,'gondola rain cap',-86,.98,657.4,2.22,.11,1.67,'zinc');
+      finish(cab);wheelCabins.push(cab.root);
+    }
+    sign(g,'THE LAST LAUGH WHEEL',617,3.0,1014.8,8.6,.56,'north','#fff3ad','post');
+    attractionControl(617,1015.8,()=>pierReady()?'Board the Last Laugh Wheel':'Check wheel controls',()=>{
+      if(!pierReady())return 'Restore the three Laughing Pier circuits first.';
+      let slot=0;
+      for(let i=1;i<12;i++)if(Math.sin(wheelAngle+i*Math.PI/6)<Math.sin(wheelAngle+slot*Math.PI/6))slot=i;
+      boardingTransit={kind:'wheel',slot};
+      return {position:ridePosition(),message:'Enjoy the view. Step off when your gondola returns to the bottom.'};
+    });
+  }
+
+  function updateAttractions(dt,u,v){
+    attractionClock+=dt;
+    for(const lamp of pierLamps)lamp.setEnabled(pierPower[0]);
+    if(waterLift&&Math.hypot(u-550,v-923)<140)waterLift.position.y+=((waterRaised?.19:-.12)-waterLift.position.y)*Math.min(1,dt*2.3);
+    if(!boardingTransit&&Math.hypot(u-590,v-990)>235)return;
+    if(pierReady())wheelAngle=(wheelAngle+dt*.26)%(Math.PI*2);
+    if(wheelRotor){
+      wheelRotor.root.rotation.z=-wheelAngle;
+      for(let i=0;i<wheelCabins.length;i++){
+        const a=wheelAngle+i*Math.PI/6,[x,z]=toWorld(617+13*Math.cos(a),1020);
+        wheelCabins[i].position.set(x,15.2+13*Math.sin(a),z);
+      }
+    }
+    for(const [i,o] of pierTargetMeshes.entries()){
+      const [x]=toWorld(o.x+Math.sin(attractionClock*1.85+i)*.66,0);
+      o.target.position.x=x;
+    }
+    if(strengthSlider){
+      const age=attractionClock-bellTime;
+      strengthSlider.position.y=age<1.1?1+.048*bellAward:1+4.8*(.5+.5*Math.sin(attractionClock*3.4));
+      strengthBell.rotation.z=age<1.1&&bellAward>=91?Math.sin(age*32)*(.30-age*.235):0;
+    }
+    bumperContact=Math.max(0,bumperContact-dt);
+    for(let i=0;i<bumperCars.length;i++){
+      const t=attractionClock*(.77+i*.084)+i*1.39;
+      const x=i===0?bumperX:565+(5.5+i*.9)*Math.cos(t),z=i===0?bumperZ:984+(6+i*.61)*Math.sin(t*1.13);
+      const [wx,wz]=toWorld(x,z);
+      bumperCars[i].position.set(wx,.14,wz);
+      bumperCars[i].rotation.y=i===0?bumperYaw:t+1.6;
+      if(i&&boardingTransit?.kind==='bumper'&&bumperContact===0&&Math.hypot(x-bumperX,z-bumperZ)<1.78){
+        bumperHits++;bumperContact=.65;
+        bumperX=ecl(bumperX+(bumperX-x)*.54,552,578);
+        bumperZ=ecl(bumperZ+(bumperZ-z)*.54,972,996);
+      }
+    }
+  }
+
   const developments=[
+    {g:group('South Quay elevated station'),build:buildQuayStation,u:602,v:871,range:290},
+    {g:group('Gotham Bat-Signal yard'),build:buildSignalYard,u:663,v:915,range:235},
+    {g:group('Gotham Botanical Conservatory'),build:buildConservatory,u:550,v:921,range:240},
+    {g:group('The Laughing Pier amusement park'),build:buildLaughingPier,u:590,v:989,range:330},
     {g:group('Burnside Ridge road and terraces'),build:buildRidge,u:375,v:302,range:395},
     {g:group('Burnside gardens and public stairs'),build:buildBurnsideGardens,u:376,v:306,range:220},
     {g:group('Burnside Heights elevated station'),build:buildBurnsideStation,u:427,v:346,range:270},
@@ -7038,7 +7485,10 @@ function createGotham(B, scene, origin) {
   }
   function layout(u,v,y=0) {
     if(u>701&&u<762&&v>442&&v<478)return 'Gotham Central Station';
-    if(y>6.85&&onStationDeck(u,v))return 'Burnside Heights Station';
+    if(harborDeckAt(u,v)===laughingPier)return 'The Laughing Pier';
+    if(u>=524&&u<=576&&v>=902&&v<=942)return 'Gotham Botanical Conservatory';
+    if(u>=642&&u<=685&&v>=900&&v<=930)return 'Gotham Signal Yard';
+    if(y>6.85&&onStationDeck(u,v))return v>800?'South Quay Station':'Burnside Heights Station';
     if(harborDeckAt(u,v))return 'Gotham Port';
     if(ridgeLevel(u,v,y)>2.5)return 'Burnside Ridge';
     if(u < 89)return u< -18?'The Gates':'Storage Causeway';
@@ -7052,6 +7502,7 @@ function createGotham(B, scene, origin) {
     return 'Downtown Gotham';
   }
   function setActive(on){
+    if(!on)boardingTransit=null;
     if(!on){
       for(const b of buildings){
         if(b.detail)unloadShell(b);
@@ -7070,6 +7521,8 @@ function createGotham(B, scene, origin) {
     return Math.abs(transverse)<doorWidth(b)/2-radius&&Math.abs(out)<.63;
   }
   function cityFloor(u,v,y=0){
+    if(Math.abs(u-550)<1.27&&v>920.33&&v<925.67&&waterLift?.position.y>.07)
+      return waterLift.position.y+.08;
     const stair=civicStairAt(u,v);
     if(stair&&Math.abs(stair.level-y)<1.65)return stair.level;
     if(y>6.75&&onStationDeck(u,v))return stationDeck.y;
@@ -7083,7 +7536,7 @@ function createGotham(B, scene, origin) {
   function raisedEdge(u,v,y){
     const stair=civicStairAt(u,v);
     if(stair)return Math.abs(stair.level-y)>1.38;
-    if(y>6.85&&u>398&&u<467&&v>339.7&&v<351)
+    if(y>6.85&&((u>398&&u<467&&v>339.7&&v<351)||(u>575&&u<644&&v>865&&v<876)))
       return !onStationDeck(u,v);
     if(y<1.1)return false;
     if(u>265&&u<488&&v>274&&v<347){
@@ -7095,6 +7548,7 @@ function createGotham(B, scene, origin) {
   function playerCanWalk(x,z,radius=.29,y=0,air=false){
     const [u,v]=toCity(x,z);
     if(estateIsHere(u,v))return estateFree(u,v,radius,false,y,air);
+    if(Math.abs(u-550)<1.23&&v>920.6&&v<925.4&&(!waterLift||waterLift.position.y<.07))return false;
     if(!land(u,v,radius)||parkWalkBlocked(u,v,radius,y,air)||(!air&&raisedEdge(u,v,y)))return false;
     if(!air&&inside(u,v,arkham)&&(arkhamGrade(u,v)>.58||Math.abs(arkhamHeight(u,v)-y)>1.1||(u<1007&&Math.abs(v-arkhamLane(u))>7.50)))return false;
     if(districtObstacles.some(b=>y>=b.bottom-.15&&y<b.top&&overlap(b,{u,v,w:0,d:0},radius)))return false;
@@ -7145,7 +7599,25 @@ function createGotham(B, scene, origin) {
     return !buildings.some(hits)&&!parked.some(p=>hits(parkingBounds(p)))&&
       !alleyCourts.some(c=>hits(c.rect)&&c.blockers.some(hits))&&!residentialCourts.some(c=>hits(c.rect));
   }
-  function nearby(x,z,y=0){const [u,v]=toCity(x,z);if(estateIsHere(u,v)){
+  function nearby(x,z,y=0){const [u,v]=toCity(x,z);
+    if(boardingTransit)return transitAction();
+    if(y>7.7&&onStationDeck(u,v)){
+      const stop=v>800?1:0,station=stationsOnRail[stop];
+      if(Math.hypot(u-station.landing[0],v-station.landing[1])<7){
+        if(stoppedTrain===stop)return {title:'Board elevated train',run(){
+          boardingTransit={kind:'train',offset:12};
+          return {position:ridePosition(),message:'Use forward and back to move along the train'};
+        }};
+        if(trainRequested!==stop)return {title:'Call train to '+station.name,run(){
+          const first=legTime(firstLeg),cycle=2*railDwell+first+legTime(railLoopLength-firstLeg);
+          trainRequested=stop;railClock=(stop===0?cycle:railDwell+first)-9;
+          return {message:'Train approaching · stand by the platform sign'};
+        }};
+      }
+    }
+    const attraction=attractionAction(u,v,y);
+    if(attraction)return attraction;
+    if(estateIsHere(u,v)){
     const from=y>15?upperLift:lowerLift,to=y>15?lowerLift:upperLift;
     if(Math.hypot(u-from.arrivalU,v-from.arrivalV)<2.0&&(y<15||estateDoorOpen&&estateInside(u,v))){return {title:y>15?'Take lift to Batcave':'Take lift to manor',kind:'lift',run(){const [x,z]=toWorld(to.arrivalU,to.arrivalV);if(to===upperLift&&!estateDoorOpen){estateOpenDoor();interiorGroup.root.setEnabled(true);}return {position:[x,z,to.y],elevator:true,message:y>15?'Batcave · Collection Wing':'Wayne Manor · Grand Hall'};}};}
     if(y<15&&Math.hypot(u-531,v-117)<3)return {title:'Rotate Batmobile turntable',kind:'station',run(){return {message:startTurntable()};}};
@@ -7221,12 +7693,14 @@ function createGotham(B, scene, origin) {
   function step(dt,x,z,cutaway,driving=false,y=0){
     const [u,v]=toCity(x,z);
     elapsed+=dt;
-    animateBurnsideTrain(u,v,elapsed);
+    railClock+=dt;
+    animateBurnsideTrain(u,v,railClock);
     harborMotion.root.position.x=Math.sin(elapsed*.084)*24;
     harborMotion.root.position.z=Math.sin(elapsed*.14)*3.7;
     const inGarage=garageArea(u,v);
     interiorGroup.root.setEnabled(estateDoorOpen&&Math.hypot(u-514,v-85)<80);
-    activeRegion=underground?'Batcave':inGarage?
+    updateAttractions(dt,u,v);
+    activeRegion=boardingTransit?.kind==='train'?'Gotham Elevated · On board':underground?'Batcave':inGarage?
       'Finger Avenue Garage · Level '+(1+Math.max(0,Math.round(y/deck))):parkContains(u,v)?'Robinson Park':layout(u,v,y);
     for(const {g,u:cu,v:cv,range} of [...developments,...railDevelopments])
       g.root.setEnabled(!underground&&Math.hypot(u-cu,v-cv)<range);
@@ -7316,7 +7790,7 @@ function createGotham(B, scene, origin) {
   return {
     setActive, playerCanWalk, carCanDrive, floorHeight:(x,z,y=0)=>cityFloor(...toCity(x,z),y),
     inGarage:(x,z)=>garageArea(...toCity(x,z)),
-    nearby, step, camera, isBridge:(x,z)=>onBridge(...toCity(x,z)),
+    nearby, step, camera, ridePosition, isBridge:(x,z)=>onBridge(...toCity(x,z)),
     inWorld:(x,z)=>land(...toCity(x,z)),
     railLoopLength, railPose,
     get underground(){return underground;},
