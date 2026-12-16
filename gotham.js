@@ -2647,20 +2647,35 @@ function createGotham(B, scene, origin) {
       const positions=new Float32Array(buffer,start+posView.byteOffset,meta.accessors[1].count*3);
       const indices=new Uint32Array(buffer,start+idxView.byteOffset,meta.accessors[0].count);
       const p=[],idx=[],colors=[],map=new Map();
+      const [cu,cv]=toCity(candidate.position[0],candidate.position[2]);
+      let planting=null;
+      const clearance=2.15*candidate.scale;
+      for(let radius=0;radius<=18&&!planting;radius+=.5){
+        for(let n=0;n<32;n++){
+          const angle=n*Math.PI/16,u=cu+radius*Math.cos(angle),v=cv+radius*Math.sin(angle);
+          if(!vegetationGround(u,v)||streetEdge(u,v)<3.15+clearance)continue;
+          if(Array.from({length:12},(_,k)=>k*Math.PI/6).every(t=>vegetationGround(u+clearance*Math.cos(t),v+clearance*Math.sin(t)))){planting=[u,v];break;}
+        }
+      }
+      if(!planting)throw Error('No clear grass near trial tree');
       // Upper-left healthy tree: a disconnected component, separated by the measured Y gap and X gap.
       const valid=i=>positions[i*3]<.12&&positions[i*3+1]>.04;
       const vertex=i=>{
         if(map.has(i))return map.get(i);
         const k=p.length/3;map.set(i,k);
         const x=positions[i*3],y=positions[i*3+1],z=positions[i*3+2];
-        p.push((x+.3099)*4.9*candidate.scale,(y-.0853973)*4.9*candidate.scale,(z+.0224)*4.9*candidate.scale);
+        const h0=(y-.0853973)/.8741375;
+        const taper=h0<.13?.23+.77*Math.min(1,h0/.13):1;
+        p.push((x+.3099)*4.9*candidate.scale*taper,(y-.0853973)*4.9*candidate.scale-.045,(z+.0224)*4.9*candidate.scale*taper);
         // Preserve every source vertex; use a soft, shape-aware bark/canopy boundary.
         const h=(y-.0853973)/.8741375, radial=Math.hypot(x+.3099,z+.0224);
         const smooth=(a,b,t)=>{t=Math.max(0,Math.min(1,(t-a)/(b-a)));return t*t*(3-2*t);};
         const leaf=smooth(.37,.58,h+Math.min(.13,radial*.38));
-        const variation=.5+.25*Math.sin(x*23+z*17)+.25*Math.sin(y*31-z*19);
-        const bark=[.38+.07*variation,.25+.045*variation,.15+.035*variation];
-        const green=[.28+.14*variation,.43+.17*variation,.19+.09*variation];
+        const variation=.5+.24*Math.sin(x*24+z*17)+.16*Math.sin(y*31-z*19)+.10*Math.sin(x*83+y*71);
+        const ridge=.5+.5*Math.sin(Math.atan2(z+.0224,x+.3099)*19+y*8);
+        const highlight=smooth(.48,.95,h)*(.55+.45*variation);
+        const bark=[.20+.11*ridge,.145+.075*ridge,.105+.05*ridge];
+        const green=[.12+.11*variation+.14*highlight,.22+.15*variation+.16*highlight,.13+.085*variation+.045*highlight];
         colors.push(...bark.map((v,i)=>v+(green[i]-v)*leaf),1);
         return k;
       };
@@ -2671,7 +2686,12 @@ function createGotham(B, scene, origin) {
       for(let i=0;i<idx.length;i+=3){const t=idx[i+1];idx[i+1]=idx[i+2];idx[i+2]=t;}
       B.VertexData.ComputeNormals(p,idx,normals);data.positions=p;data.indices=idx;data.normals=normals;data.colors=colors;data.applyToMesh(mesh);
       const material=new B.StandardMaterial('Trial tree green and bark',scene);material.diffuseColor=new B.Color3(1,1,1);material.specularColor=new B.Color3(.015,.015,.015);material.emissiveColor=new B.Color3(.045,.055,.035);material.backFaceCulling=true;
-      mesh.material=material;mesh.parent=candidate.parent;mesh.position.set(...candidate.position);mesh.isPickable=false;
+      mesh.material=material;mesh.parent=candidate.parent;const [px,pz]=toWorld(...planting);mesh.position.set(px,.015,pz);mesh.isPickable=false;
+      const roots=group('Trial sculpt exposed roots',candidate.parent);
+      for(let k=0;k<5;k++){
+        const angle=k*2.399,reach=(.46+.12*(k%3))*candidate.scale;
+        beam(roots,'Tapered exposed root',[planting[0],.15*candidate.scale,planting[1]],[planting[0]+Math.cos(angle)*reach,.025,planting[1]+Math.sin(angle)*reach],.085*candidate.scale,.10*candidate.scale,'bark');
+      }
       candidate.old.dispose(false);
     }catch(error){console.warn('Tree trial kept original:',error);}
   }
