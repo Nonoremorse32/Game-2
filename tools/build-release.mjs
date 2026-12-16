@@ -119,6 +119,7 @@ await rm('dist', { recursive: true, force: true });
 await mkdir('dist/assets', { recursive: true });
 await Promise.all([
   writeFile('dist/index.html', html),
+  readFile('hy3d-model (34).glb').then(bytes=>writeFile('dist/assets/tree-sculpt-trial.glb',bytes)),
   readFile('assets/tv-test-wpt-5.mp4').then(bytes=>writeFile('dist/assets/tv-test-wpt-5.mp4',bytes)),
   readFile('assets/tv-test-wpt-1.mp4').then(bytes=>writeFile('dist/assets/tv-test-wpt-1.mp4',bytes)),
   readFile('assets/tv-test-license.txt').then(bytes=>writeFile('dist/tv-test-license.txt',bytes)),
