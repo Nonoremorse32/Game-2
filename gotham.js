@@ -2654,14 +2654,23 @@ function createGotham(B, scene, origin) {
         const k=p.length/3;map.set(i,k);
         const x=positions[i*3],y=positions[i*3+1],z=positions[i*3+2];
         p.push((x+.3099)*4.9*candidate.scale,(y-.0853973)*4.9*candidate.scale,(z+.0224)*4.9*candidate.scale);
-        const leaf=y>.42;colors.push(leaf?.25:.34,leaf?.48:.20,leaf?.16:.10,1);
+        // Preserve every source vertex; use a soft, shape-aware bark/canopy boundary.
+        const h=(y-.0853973)/.8741375, radial=Math.hypot(x+.3099,z+.0224);
+        const smooth=(a,b,t)=>{t=Math.max(0,Math.min(1,(t-a)/(b-a)));return t*t*(3-2*t);};
+        const leaf=smooth(.37,.58,h+Math.min(.13,radial*.38));
+        const variation=.5+.25*Math.sin(x*23+z*17)+.25*Math.sin(y*31-z*19);
+        const bark=[.38+.07*variation,.25+.045*variation,.15+.035*variation];
+        const green=[.28+.14*variation,.43+.17*variation,.19+.09*variation];
+        colors.push(...bark.map((v,i)=>v+(green[i]-v)*leaf),1);
         return k;
       };
       for(let i=0;i<indices.length;i+=3){const a=indices[i],b=indices[i+1],c=indices[i+2];if(valid(a)&&valid(b)&&valid(c))idx.push(vertex(a),vertex(b),vertex(c));}
       if(p.length/3!==7681||!idx.length)throw Error('Unexpected tree component');
       const mesh=new B.Mesh('Imported healthy tree trial',scene),data=new B.VertexData(),normals=[];
+      // Source GLB uses right-handed triangle winding; Babylon's default scene is left-handed.
+      for(let i=0;i<idx.length;i+=3){const t=idx[i+1];idx[i+1]=idx[i+2];idx[i+2]=t;}
       B.VertexData.ComputeNormals(p,idx,normals);data.positions=p;data.indices=idx;data.normals=normals;data.colors=colors;data.applyToMesh(mesh);
-      const material=new B.StandardMaterial('Trial tree green and bark',scene);material.diffuseColor=new B.Color3(1,1,1);material.specularColor=new B.Color3(.03,.03,.03);material.backFaceCulling=false;
+      const material=new B.StandardMaterial('Trial tree green and bark',scene);material.diffuseColor=new B.Color3(1,1,1);material.specularColor=new B.Color3(.015,.015,.015);material.emissiveColor=new B.Color3(.045,.055,.035);material.backFaceCulling=true;
       mesh.material=material;mesh.parent=candidate.parent;mesh.position.set(...candidate.position);mesh.isPickable=false;
       candidate.old.dispose(false);
     }catch(error){console.warn('Tree trial kept original:',error);}
