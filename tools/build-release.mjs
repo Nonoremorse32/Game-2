@@ -106,7 +106,9 @@ characters = replaceMarker(characters,"'assets/swim-draft.glb'", "'"+swimDraftPa
 const characterPath = digestName('characters', 'js', characters);
 const motionPath = digestName('motion', 'js', motion);
 const islandPath = digestName('island-one', 'js', islandOne);
-const gothamPath = digestName('gotham', 'js', gotham);
+const wallKit = await readFile('wall-kit.js','utf8');
+const gothamBundled = wallKit+'\n'+gotham;
+const gothamPath = digestName('gotham', 'js', gothamBundled);
 let html = replaceMarker(htmlSource, 'src="characters.js"', `src="${characterPath}"`);
 html = replaceMarker(html, 'src="gotham.js"', `src="${gothamPath}"`);
 html = replaceMarker(html, 'src="island-one.js"', `src="${islandPath}"`);
@@ -133,7 +135,7 @@ await Promise.all([
   writeFile('dist/' + characterPath, characters),
   writeFile('dist/' + motionPath, motion),
   writeFile('dist/' + islandPath, islandOne),
-  writeFile('dist/' + gothamPath, gotham),
+  writeFile('dist/' + gothamPath, gothamBundled),
   writeFile('dist/' + modelPath, model),
   writeFile('dist/' + harleyV2Path, harleyV2),
   writeFile('dist/' + barbaraHeadPath, barbaraHead),
