@@ -228,6 +228,10 @@ function createGotham(B, scene, origin) {
   const laughingPier={u:546,v:942,w:92,d:97,drive:false};
   const gardenGround={u:524,v:902,w:52,d:40};
   const signalGround={u:642,v:900,w:43,d:30};
+  const waterfrontWalk=[
+    [[641,887],[641,896]],[[641,896],[592,896]],[[592,896],[590,948]],
+    [[592,896],[550,896]],[[550,896],[550,908]],[[641,896],[663,896]],[[663,896],[663,906]]
+  ];
   const harborWalkable=[...harborDecks,...ferryBoarding,laughingPier];
   const harborDeckAt=(u,v,r=0)=>harborWalkable.find(d=>
     u>=d.u+r&&u<=d.u+d.w-r&&v>=d.v+r&&v<=d.v+d.d-r);
@@ -785,6 +789,7 @@ function createGotham(B, scene, origin) {
     const {u,v,w,d}=lot;
     const footprint=[[u,v],[u+w,v],[u,v+d],[u+w,v+d],[u+w/2,v+d/2]];
     if(footprint.some(([x,z])=>!inside(x,z,main)))return false;
+    if(waterfrontWalk.some(([a,b])=>overlap(lot,{u:Math.min(a[0],b[0])-3.6,v:Math.min(a[1],b[1])-3.6,w:Math.abs(a[0]-b[0])+7.2,d:Math.abs(a[1]-b[1])+7.2},.45)))return false;
     if(buildings.some(b=>overlap(lot,b,2.35))||[gardenGround,signalGround,laughingPier].some(b=>overlap(lot,b,2)))return false;
     if(overlap(lot,{u:698,v:514,w:74,d:2.2},.13))return false;
     if(parks.some(([u,v,w,d])=>overlap(lot,{u,v,w,d},1.6)))return false;
@@ -1019,10 +1024,10 @@ function createGotham(B, scene, origin) {
         const slot=Math.floor(d/15),relief=sampleCliffFace(slot%6,slot%3,d/15-slot,1-band);
         const seam=Math.sin(phase*139+j*.54);
         const detail=j<=1?0:(.27*Math.cos(phase*69+j*.83)+.23*seam+.49*relief)*Math.sin(band*Math.PI);
-        const reach=width*scale+detail,widthSafe=crossing(u,v)?Math.min(.7,width*.19):reach;
+        const reach=width*scale+detail,widthSafe=(crossing(u,v)||(u>=546&&u<=638&&v>938))?Math.min(.7,width*.19):reach;
         const [x,z]=toWorld(u+nx*widthSafe,v+nz*widthSafe);
-        const bluff=bank*Math.max(0,1-j/6)**1.3;
-        p.push(x,y+detail+bluff,z);uv.push((i===coast.length?meters:d)/4,(width-y+bluff)/4.7);
+        const bluff=u>=546&&u<=638&&v>938?0:bank*Math.max(0,1-j/6)**1.3;
+        p.push(x,u>=546&&u<=638&&v>938?Math.min(-.08,y+detail):y+detail+bluff,z);uv.push((i===coast.length?meters:d)/4,(width-y+bluff)/4.7);
         const tone=.86-.23*band+.10*relief-.047*(j%2);
         colors.push(tone*.98,tone,tone*1.03,1);
         if(i&&j&&!(port&&previousPort)){
@@ -4411,6 +4416,7 @@ function createGotham(B, scene, origin) {
   }
   function inPlantRect(x,z,p,pad=0){return x>=p.u-pad&&x<=p.u+p.w+pad&&z>=p.v-pad&&z<=p.v+p.d+pad;}
   function vegetationGround(x,z){
+    if(waterfrontPathAt(x,z))return false;
     if([gardenGround,signalGround,laughingPier].some(p=>inPlantRect(x,z,p,.38)))return false;
     if(harborDeckAt(x,z)||ridgeAt(x,z)?.dist<7.15||onRidgeTerrace(x,z)||
       (x>748&&x<760.5&&z>444.7&&z<475.3)||
@@ -7189,6 +7195,7 @@ function createGotham(B, scene, origin) {
     attractionControl(675,909,()=>signalDials[0]===1&&signalDials[1]===2&&signalDials[2]===1?'Read the evidence card':null,
       ()=>'Evidence card · The Laughing Pier was condemned with three circuits still connected.');
     sign(g,'GOTHAM SIGNAL YARD',663,3.02,928.3,8.2,.56,'south','#ffe2a0','post');
+    installWaterfrontScenery(g,'signal');
   }
 
   function buildConservatory(g){
@@ -7230,6 +7237,7 @@ function createGotham(B, scene, origin) {
       ()=>'The Midnight Orchid only unfolds after the glasshouse goes dark.');
     box(g,'Midnight Orchid display plinth',550,.43,929,1.32,.86,1.21,'limestone');
     shrub(g,550,929,1.68,.9,true);
+    installWaterfrontScenery(g,'garden');
   }
 
   function buildLaughingPier(g){
@@ -7247,13 +7255,7 @@ function createGotham(B, scene, origin) {
       const badge=box(g,'purple and green midway diamond',590,.121,zz,.68,.02,.68,j%2?'oxidized':'estateRoof');
       badge.rotation.y=Math.PI*.25;
     }
-    for(const side of [-1,1]){
-      districtBarrier(g,'clown entry striped tower',590+side*5.8,948,1.2,1.34,.1,7.4,side>0?'oxidized':'estateRoof');
-      box(g,'carnival entrance stained bulb cluster',590+side*5.8,7.87,948,1.5,.81,1.28,'red');
-    }
-    beam(g,'Laughing Pier marquee frame',[584.2,6.82,948],[595.8,6.82,948],.63,.83,'oxidized');
-    sign(g,'THE LAUGHING PIER',590,6.91,947.54,11.0,.77,'north','#faffbc');
-    sign(g,'FUN FOR THE WHOLE ASYLUM',590,5.88,947.58,9.0,.47,'north','#ffe89e');
+    carnivalFront(g);
     for(let i=0;i<12;i++){
       const zz=953+i*7.1;
       for(const side of [-1,1]){
@@ -7287,6 +7289,7 @@ function createGotham(B, scene, origin) {
     buildMidwayStalls(g);
     buildBumperCourt(g);
     buildFunhouse(g);
+    buildFunhouseFacade(g);
     buildPierWheel(g);
     for(let i=0;i<3;i++){
       const xx=610+i*6.1,zz=966;
@@ -7376,14 +7379,6 @@ function createGotham(B, scene, origin) {
       sign(g,x<610?'JOKER':'WILD',x,5.12,982.60,2.72,.56,'north','#e7de80');
     }
     sign(g,'JOKER’S HOUSE OF LAUGHS',614,4.27,982.75,14.6,.67,'north','#eeff9b');
-    const face=paintPanel('Painted clown funhouse face',256,128,(c,w,h)=>{
-      c.fillStyle='#2e2246';c.fillRect(0,0,w,h);
-      c.fillStyle='#82954b';c.beginPath();c.ellipse(w/2,62,102,55,0,0,Math.PI*2);c.fill();
-      c.fillStyle='#e4deba';c.beginPath();c.ellipse(w/2,66,77,41,0,0,Math.PI*2);c.fill();
-      c.fillStyle='#352238';for(const x of [102,154]){c.beginPath();c.ellipse(x,57,12,8,0,0,Math.PI*2);c.fill();}
-      c.strokeStyle='#b23156';c.lineWidth=9;c.beginPath();c.arc(128,63,39,.17,Math.PI-.17);c.stroke();
-    });
-    box(g,'painted funhouse clown entrance panel',614,6.29,982.86,9.1,4.07,.22,'estateRoof',false).material=face.mat;
     prizeDoor=box(g,'midway prize cabinet illuminated shutter',624,1.08,1004.3,2.95,1.89,.13,'oxidized',false);
     attractionControl(624,1002.85,()=>pierReady()&&pierTargets.every(Boolean)?'Open Joker’s prize cabinet':'Check the prize cabinet',()=>{
       if(!pierReady()||!pierTargets.every(Boolean))return 'Restore all three circuits and knock down all three midway targets.';
@@ -7431,6 +7426,11 @@ function createGotham(B, scene, origin) {
     for(const lamp of pierLamps)lamp.setEnabled(pierPower[0]||afterHours.lit);
     if(waterLift&&Math.hypot(u-550,v-923)<140)waterLift.position.y+=((waterRaised?.19:-.12)-waterLift.position.y)*Math.min(1,dt*2.3);
     if(!boardingTransit&&Math.hypot(u-590,v-990)>235)return;
+    if(clockworkGrin)clockworkGrin.root.rotation.z=afterHours.lit?.15*Math.sin(attractionClock*2.8):.018*Math.sin(attractionClock*1.05);
+    if(afterHours.lit){
+      const chase=Math.floor(attractionClock*11);
+      for(let i=0;i<midwayBeacons.length;i++)midwayBeacons[i].setEnabled((chase+i)%6!==0);
+    }else for(const beacon of midwayBeacons)if(!beacon.isEnabled(false))beacon.setEnabled(true);
     if(pierReady())wheelAngle=(wheelAngle+dt*.26)%(Math.PI*2);
     if(wheelRotor){
       wheelRotor.root.rotation.z=-wheelAngle;
@@ -7535,6 +7535,7 @@ function createGotham(B, scene, origin) {
     const live=attractionClock<afterHours.until;
     if(live===afterHours.lit)return;
     afterHours.lit=live;
+    for(const [i,lamp] of midwayBeacons.entries())lamp.material=live?jokerColors[(i+1)%2]:materials.windowWarm;
     for(const [i,lamp] of pierLamps.entries())lamp.material=live?jokerColors[i%2]:pierOriginalMaterials[i];
   }
   function buildCrows(){
@@ -7589,7 +7590,202 @@ function createGotham(B, scene, origin) {
     }
   }
 
+  const midwayBeacons=[];
+  let clockworkGrin;
+  function waterfrontPathAt(u,v,width=3.3){
+    return waterfrontWalk.some(([a,b])=>distance(u,v,a,b)<width);
+  }
+  function waterfrontArc(g,name,u,y,v,rx,ry,width,depth,material){
+    for(let i=0;i<20;i++){
+      const a=i*Math.PI/20,b=(i+1)*Math.PI/20;
+      beam(g,name,[u+rx*Math.cos(a),y+ry*Math.sin(a),v],[u+rx*Math.cos(b),y+ry*Math.sin(b),v],
+        width,depth,material);
+    }
+  }
+  function lightBulb(g,name,u,y,v,size,key,dynamic=false){
+    return add(g,B.MeshBuilder.CreateSphere(name,{diameter:size,segments:6},scene),u,y,v,key,!dynamic);
+  }
+  function buildSouthQuayPromenade(g){
+    const p=[],ix=[];
+    for(const [a,b] of waterfrontWalk){
+      const dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz),n=Math.ceil(l/1.5);
+      const at=(j,offset,y)=>[a[0]+dx*j/n-dz*offset/l,y,a[1]+dz*j/n+dx*offset/l];
+      for(let j=0;j<n;j++){
+        const uv=at(j+.5,0,0);
+        if(streetEdge(uv[0],uv[2])<1.9)continue;
+        const h=harborDeckAt(uv[0],uv[2])===laughingPier?.137:.032;
+        const first=p.length/3;
+        for(const [k,off] of [[j,-2.7],[j+1,-2.7],[j+1,2.7],[j,2.7]]){
+          const [u,y,v]=at(k,off,h),[x,z]=toWorld(u,v);
+          p.push(x,y,z);
+        }
+        ix.push(first,first+1,first+2,first,first+2,first+3);
+      }
+    }
+    const trail=organicMesh('South Quay continuous pedestrian promenade',p,ix,'cobbles',g.root);
+    trail.setVerticesData(B.VertexBuffer.UVKind,p.flatMap((x,i)=>i%3===0?[-x/3.8,p[i+2]/3.8]:[]));
+    if(trail.getVerticesData(B.VertexBuffer.NormalKind)[1]<0)trail.flipFaces(true);
+    for(const [u,v,caption,dir] of [[642,889,'SOUTH QUAY PROMENADE','south'],[596,898,'LAUGHING PIER ↓','north'],
+      [555,898,'BOTANICAL CONSERVATORY','north'],[666,898,'GOTHAM SIGNAL YARD','north']]){
+      sign(g,caption,u,2.68,v,5.1,.47,dir,'#f3d99a','post');
+    }
+    for(const [u,v] of [[644.5,893],[615,899.5],[593.3,908],[593.3,925],[585.8,936],[569,896.9]]){
+      if(streetEdge(u,v)<2||buildings.some(b=>overlap(b,{u:u-.7,v:v-.7,w:1.4,d:1.4},0)))continue;
+      cylinder(g,'blackened promenade gaslight column',u,1.74,v,.15,3.42,'metal',.092);
+      lightBulb(g,'amber promenade gaslight',u,3.53,v,.32,'windowWarm');
+      cylinder(g,'iron lantern roof',u,3.76,v,.44,.19,'oxidized',.12);
+      contactShade(g,'promenade lantern pool',u,v,.047,3.6,3.6,.11);
+    }
+    for(let j=0;j<8;j++){
+      const b=box(g,'South Quay pedestrian crossing bar',638.9+j*.63,.024,878.23,.32,.018,11.75,'cream');
+      b.rotation.y=-.014;
+    }
+  }
+  function marqueeCanvas(c,w,h){
+    c.fillStyle='#160f27';c.fillRect(0,0,w,h);
+    c.strokeStyle='#a46699';c.lineWidth=12;c.strokeRect(13,13,w-26,h-26);
+    c.strokeStyle='#e2b976';c.lineWidth=3;c.strokeRect(24,24,w-48,h-48);
+    c.textAlign='center';c.textBaseline='middle';
+    c.font='bold 68px Georgia';c.fillStyle='#321742';c.fillText('THE LAUGHING PIER',w/2+3,81);
+    c.fillStyle='#ffe2a9';c.fillText('THE LAUGHING PIER',w/2,76);
+    c.font='bold 26px Georgia';c.fillStyle='#bbd58b';c.fillText('GOTHAM’S BOARDWALK OF BAD IDEAS',w/2,139);
+  }
+  function carnivalFront(g){
+    const logo=paintPanel('Illuminated hand-lettered Laughing Pier fascia',1024,192,marqueeCanvas);
+    logo.mat.diffuseTexture.uScale=logo.mat.diffuseTexture.vScale=1;
+    logo.mat.diffuseTexture.uOffset=logo.mat.diffuseTexture.vOffset=0;
+    const x=590,v=948;
+    for(const side of [-1,1]){
+      const u=x+side*8.15;
+      districtBarrier(g,'carved carnival tower stone plinth',u,v,2.67,2.22,.10,1.20,'limestone');
+      cylinder(g,'tapered carnival entrance turret',u,4.36,v,2.2,6.83,'estateRoof',1.52);
+      for(let j=0;j<10;j++)cylinder(g,'carnival turret brass course',u,1.19+j*.62,v,2.06-j*.047,.10,'brass');
+      cylinder(g,'faceted jester-tower pepperpot roof',u,8.50,v,2.42,2.39,'oxidized',.11);
+      lightBulb(g,'entrance tower opal globe',u,9.83,v,.52,'windowWarm');
+      box(g,'tourist midway ticket lodge',u+side*3.05,1.47,v+1.25,3.76,2.75,3.39,'brownstone');
+      box(g,'striped ticket lodge fascia',u+side*3.05,2.94,v-.51,3.97,.33,.23,'estateRoof');
+      box(g,'lit ticket window recess',u+side*3.05,1.72,v-.49,2.52,1.02,.09,'paneShop');
+      sign(g,side<0?'MIDWAY':'RIDES',u+side*3.05,2.94,v-.66,3.0,.29,'north','#ffe6bc');
+    }
+    waterfrontArc(g,'curved brass entrance ribs',x,5.72,v,8.08,3.20,.36,.54,'brass');
+    box(g,'arched marquee backing',x,6.37,v,15.7,2.52,.64,'estateRoof');
+    box(g,'illuminated Laughing Pier marquee face',x,6.38,v-.345,15.14,2.10,.064,'metal',false).material=logo.mat;
+    for(let i=0;i<29;i++){
+      const a=i*Math.PI/28;
+      midwayBeacons.push(lightBulb(g,'Joker-controlled marquee chasing globe',x+7.9*Math.cos(a),5.68+3.24*Math.sin(a),v-.49,.18,'windowWarm',true));
+    }
+    for(const side of [-1,1]){
+      for(let j=0;j<5;j++){
+        const z=955+j*13.8,u=x+side*(j===4?4.75:5.5);
+        if(side>0&&j===0)continue; // midway breaker keeps its approach space
+        box(g,'midway curb brass inlaid stripe',u,.135,z,1.6,.02,5.4,'brass');
+      }
+    }
+  }
+  function buildFunhouseFacade(g){
+    const x=614,v=982.74;
+    for(const side of [-1,1]){
+      const u=x+side*13.1;
+      districtBarrier(g,'ribbed Joker funhouse corner turret base',u,v+.5,2.72,2.32,.12,4.49,'estateRoof');
+      cylinder(g,'slender Joker funhouse corner finial',u,5.66,v+.5,2.82,2.64,'oxidized',.31);
+      lightBulb(g,'corner turret amber beacon',u,7.13,v+.5,.40,'windowWarm');
+      for(const h of [1.02,2.19,3.36,4.55])box(g,'brass funhouse turret moulding',u,h,v-.78,2.81,.09,.15,'brass');
+      waterfrontArc(g,'recessed fanlight over funhouse side arcade',x+side*7.62,2.62,v+.14,3.25,1.63,.18,.28,'limestone');
+      for(let j=0;j<5;j++)box(g,'funhouse vertical fanlight mullion',x+side*7.62+(j-2)*.97,3.07,v+.1,.07,.84,.07,'brass');
+    }
+    waterfrontArc(g,'Joker grin entrance iron skeleton',x,2.69,v-.28,5.02,2.57,.43,.63,'estateRoof');
+    waterfrontArc(g,'Grin marquee illuminated lip',x,2.69,v-.59,5.39,2.78,.15,.22,'red');
+    for(let j=0;j<17;j++){
+      const a=j*Math.PI/16;
+      midwayBeacons.push(lightBulb(g,'funhouse grin arch light',x+5.4*Math.cos(a),2.69+2.79*Math.sin(a),v-.74,.27,j%2?'windowWarm':'green',true));
+    }
+    for(const side of [-1,1]){
+      const u=x+side*5.05;
+      box(g,'cast stone funhouse arch foot',u,.46,v-.21,1.00,.72,1.07,'limestone');
+      box(g,'purple funhouse entrance jamb',u,1.57,v-.21,.54,2.18,.57,'estateRoof');
+    }
+    clockworkGrin=group('Clockwork Joker marquee crown',g.root);
+    const [gx,gz]=toWorld(x,981.95);
+    clockworkGrin.root.position.set(gx,7.48,gz);
+    const relief=(name,x,y,z,w,h,d,key)=>{
+      const mesh=B.MeshBuilder.CreateSphere(name,{diameter:1,segments:14},scene);
+      mesh.scaling.set(w,h,d);
+      return add(clockworkGrin,mesh,-86+x,y,657.4+z,key,false);
+    };
+    relief('cast enamel face',0,0,0,6.4,3.95,1.45,'cream');
+    relief('painted pointed chin',0,-1.08,-.22,3.65,2.0,1.42,'cream');
+    relief('scarlet clown nose',0,-.08,-.88,.91,.77,.76,'red');
+    for(const side of [-1,1]){
+      relief('green swept jester hair',side*2.43,.97,-.14,1.46,2.18,1.13,'oxidized').rotation.z=side*.51;
+      relief('deep eye mask',side*1.18,.53,-.63,1.6,.69,.48,'estateRoof').rotation.z=side*.18;
+      relief('glint in the mask',side*1.12,.52,-.87,.58,.28,.18,'windowWarm');
+      beam(clockworkGrin,'jester crown curled spine',[-86+side*.58,1.29,657.4],[-86+side*1.94,2.74,657.4],.63,.49,'oxidized');
+      beam(clockworkGrin,'jester crown rolled tip',[-86+side*1.94,2.74,657.4],[-86+side*2.62,2.21,657.4],.45,.38,'estateRoof');
+      lightBulb(clockworkGrin,'jester cap brass bell',-86+side*2.62,2.08,657.4,.49,'brass',true);
+    }
+    relief('scarlet grin surround',0,-.94,-.77,3.92,1.22,.53,'red');
+    relief('shadow inside grin',0,-.94,-1.02,3.44,.83,.21,'estateDark');
+    for(let i=0;i<9;i++){
+      const u=(i-4)*.34;
+      box(clockworkGrin,'individual grin tooth',-86+u,-.81+.095*u*u,656.27,.286,.31,.09,'cream',false);
+    }
+    finish(clockworkGrin);
+  }
+  function installWaterfrontScenery(g,mode){
+    if(mode==='signal'){
+      for(const u of [652.7,673.3]){
+        districtBarrier(g,'reused harbor brick projection buttress',u,902.9,2.67,2.68,0,8.49,'brownstone');
+        for(const y of [.63,2.68,5.22,8.64])box(g,'limestone buttress band',u,y,902.9,2.78,.23,2.79,'limestone');
+        box(g,'warm brick arch uplight',u,.27,904.55,.63,.52,.55,'windowWarm');
+        beam(g,'riveted diagonal projection gantry strut',[u,2.2,902.69],[663,8.33,902.69],.09,.14,'metal');
+      }
+      box(g,'old watch station corbeled roof',663,8.70,902.92,23.32,.35,2.89,'oxidized');
+      for(const side of [-1,1]){
+        const x=663+side*13.2;
+        for(const z of [909,916,923]){
+          box(g,'raised ivy planter edge around signal court',x,.26,z,2.4,.52,4.6,'stone');
+          box(g,'ivy planter soil',x,.52,z,2.14,.06,4.24,'loam');
+          for(let i=0;i<4;i++)shrub(g,x,z-1.35+i*.87,.72,.54,i===1);
+        }
+        bench(g,x-side*2.2,920,663,918,.05);
+      }
+      for(const z of [922,925,928]){
+        const w=8+(z-922)*1.15;
+        box(g,'signal court stepped granite funnel',663,.035,z,w,.10,1.72,'limestone');
+        box(g,'signal court brass edge',663,.092,z-.80,w,.012,.043,'brass');
+      }
+      return;
+    }
+    for(const v of [909,935]){
+      waterfrontArc(g,'conservatory sculpted end arch',550,5.36,v,16.93,4.70,.26,.28,'oxidized');
+      waterfrontArc(g,'conservatory entry portal arch',550,2.95,v-.19,3.32,2.37,.25,.24,'limestone');
+      for(const x of [546.7,553.3]){
+        districtBarrier(g,'greenhouse entry cast stone pier',x,v-.15,.37,.57,.0,3.12,'limestone');
+        cylinder(g,'entrance stone lantern pedestal',x,v===909?1.04:1.03,v-.88,.34,2.05,'stone',.22);
+        lightBulb(g,'greenhouse bronze lantern opal glass',x,2.21,v-.88,.28,'windowWarm');
+      }
+    }
+    for(const v of [911,920,929,934]){
+      const o=(v===911||v===934)?16.38:16.26;
+      for(const side of [-1,1]){
+        const x=550+side*o;
+        box(g,'raised fern bed terracotta sill',x,.40,v,2.16,.76,4.05,'brownstone');
+        box(g,'fern bed compost',x,.80,v,1.92,.048,3.89,'loam');
+        for(let i=0;i<6;i++){
+          const a=i*2.399;
+          const leaf=foliage(g,'layered shade fern rosette',x+Math.cos(a)*.51,1.01+(i%3)*.16,v+(i-2.5)*.53,1.15,.33,1.37,i%2?'leafCool':'leafDark');
+          leaf.rotation.y=a;
+        }
+      }
+    }
+    for(const u of [535,565]){
+      box(g,'limestone conservatory approach planter',u,.26,905.35,8.3,.52,2.17,'limestone');
+      for(let i=0;i<5;i++)shrub(g,u+(i-2)*1.42,905.35,.97,.55,i%3===0);
+    }
+  }
+
   const developments=[
+    {g:group('South Quay connected promenade'),build:buildSouthQuayPromenade,u:597,v:911,range:285},
     {g:group('South Quay elevated station'),build:buildQuayStation,u:602,v:871,range:290},
     {g:group('Gotham Bat-Signal yard'),build:buildSignalYard,u:663,v:915,range:235},
     {g:group('Gotham Botanical Conservatory'),build:buildConservatory,u:550,v:921,range:240},
