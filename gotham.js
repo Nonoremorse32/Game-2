@@ -627,40 +627,47 @@ function createGotham(B, scene, origin) {
   // Source-derived architectural relief kit. Keep the backing walls and collision,
   // but replace their flat visible faces with a shared sampled sculpt surface.
   const wallKit=window.GothamWallKit||{};
-  function sculptWall(g,name,u,y,v,w,h,d,key){
-    const horizontal=w>d,span=horizontal?w:d,depth=horizontal?d:w;
-    if(span<1.1||h<.55||depth>1.6||span/depth<2.2)return;
-    const ornate=/funhouse|theater|after-hours/i.test(name);
-    const id=ornate?44+Math.abs(Math.round(u+v))%4:(/stone|limestone|garden|botanical/i.test(name+' '+key)?49:48);
-    const kit=wallKit[id];if(!kit)return;
-    const columns=Math.max(1,Math.min(12,Math.round(span/(ornate?h*.85:Math.max(2,h*.76)))));
-    const rows=Math.max(1,Math.min(5,Math.round(h/4)));
-    const sideWidth=span/columns,rowHeight=h/rows;
-    const relief=Math.min(.32,Math.max(.13,depth*.75),sideWidth*.13,rowHeight*.14);
-    const [wx,wz]=toWorld(u,v);
-    const positions=[],indices=[],normals=[],uvs=[];
-    const n=kit.n;
-    for(const side of [-1,1])for(let row=0;row<rows;row++)for(let col=0;col<columns;col++){
-      const base=positions.length/3;
-      for(let iy=0;iy<n;iy++)for(let ix=0;ix<n;ix++){
-        const s=(col+ix/(n-1))*sideWidth-span/2,t=(row+iy/(n-1))*rowHeight-h/2;
-        const edge=Math.min(1,ix,iy,n-1-ix,n-1-iy);
-        const z=depth/2+.008+kit.z[iy*n+ix]/255*relief*edge;
-        positions.push(horizontal?wx+s:wx+side*z,y+t,horizontal?wz+side*z:wz+s);
-        uvs.push(s/2.6,t/2.6);
-      }
-      for(let iy=0;iy<n-1;iy++)for(let ix=0;ix<n-1;ix++){
-        const a=base+iy*n+ix,b=a+1,c=a+n,d=c+1;
-        if(horizontal?side<0:side>0)indices.push(a,c,b,b,c,d);else indices.push(a,b,c,b,d,c);
-      }
-    }
+  const sculptMasters=new Map();
+  function sculptMaster(id,key){
+    const cache=id+':'+key;
+    if(sculptMasters.has(cache))return sculptMasters.get(cache);
+    const source=wallKit[id];if(!source||!source.p||!source.ix)return null;
+    const bytes=Uint8Array.from(atob(source.p),c=>c.charCodeAt(0));
+    const faces=Uint8Array.from(atob(source.ix),c=>c.charCodeAt(0));
+    const positions=new Float32Array(bytes.buffer),indices=new Uint32Array(faces.buffer);
+    const normals=[],uvs=[];
     B.VertexData.ComputeNormals(positions,indices,normals);
-    const m=new B.Mesh('Sculpted architectural facing '+id+' '+name,scene);
-    const data=new B.VertexData();Object.assign(data,{positions,indices,normals,uvs});data.applyToMesh(m);
-    m.parent=g.root;m.material=materials[key];m.isPickable=false;
-    if(!g.by.has(key))g.by.set(key,[]);g.by.get(key).push(m);
+    for(let i=0;i<positions.length;i+=3)uvs.push(positions[i]+.5,positions[i+1]+.5);
+    const mesh=new B.Mesh('Original imported wall '+id+' '+key,scene);
+    const data=new B.VertexData();Object.assign(data,{positions,indices,normals,uvs});data.applyToMesh(mesh);
+    mesh.material=materials[key];mesh.isVisible=false;mesh.isPickable=false;
+    sculptMasters.set(cache,mesh);return mesh;
+  }
+  function sculptWall(g,name,u,y,v,w,h,d,key,corner=false){
+    const horizontal=w>=d,span=horizontal?w:d,depth=horizontal?d:w;
+    if(!corner&&(span<.55||h<.4||depth>1.6||span/depth<1.8))return null;
+    const ornate=/funhouse|theater|after-hours/i.test(name);
+    const id=corner?45:ornate?46:49;
+    const master=sculptMaster(id,key);if(!master)return null;
+    const count=corner?1:Math.max(1,Math.round(span/(h*.67)));
+    const width=span/count,[wx,wz]=toWorld(u,v);
+    let first=null;
+    for(let i=0;i<count;i++){
+      const m=master.createInstance(name+' original GLB '+id+' '+i);
+      m.parent=g.root;m.isPickable=false;m.isVisible=true;
+      const s=-span/2+(i+.5)*width;
+      m.position.set(wx+(horizontal?s:0),y,wz+(horizontal?0:s));
+      m.rotation.y=horizontal?0:Math.PI/2;
+      m.scaling.set(width+.012,h,corner?depth:Math.max(depth,.18));
+      if(!first)first=m;
+    }
+    return first;
   }
   function box(g,name,u,y,v,w,h,d,key,batched=true){
+    if(batched&&v>265&&u<940&&/wall|ground floor masonry|ground-level base course|stone head above shopfront|recessed street facade|street-level frontage/i.test(name)&&!/glass|lamp|light|mirror|sconce|seawall|cap|coping|rail|lining|glazing|clock|asylum|arkham|manor/i.test(name)&&!glazingKeys.includes(key)){
+      const replacement=sculptWall(g,name,u,y,v,w,h,d,key,/corner structural return/.test(name));
+      if(replacement)return replacement;
+    }
     const m=B.MeshBuilder.CreateBox(name,{width:w,height:h,depth:d},scene);
     if(materials[key].diffuseTexture&&!glazingKeys.includes(key)&&
       !['lightPatch','entryWarm','entryCool','entryRose'].includes(key)){
@@ -675,11 +682,7 @@ function createGotham(B, scene, origin) {
       }
       m.setVerticesData(B.VertexBuffer.UVKind,uv);
     }
-    const result=add(g,m,u,y,v,key,batched);
-    if(batched&&v>265&&u<940&&/wall|ground floor masonry|ground-level base course|stone head above shopfront|recessed street facade/i.test(name)&&!/glass|lamp|light|mirror|sconce|seawall|cap|coping|rail|lining|glazing|clock|asylum|arkham|manor/i.test(name)){
-      sculptWall(g,name,u,y,v,w,h,d,key);
-    }
-    return result;
+    return add(g,m,u,y,v,key,batched);
   }
   function contactShade(g,name,u,v,y,w,d,yaw=0){
     const shadow=add(g,B.MeshBuilder.CreateGround(name,{width:w,height:d},scene),u,y+.006,v,'contactShade');
@@ -2680,7 +2683,7 @@ function createGotham(B, scene, origin) {
       const f=b.plan,door=doorWidth(b),width=Math.max(0,(f.span-door)/2);
       if(width>1.2)for(const side of [-1,1]){
         const [u,v]=f.pos(side*(width+door)/2,f.depth/2+.015);
-        sculptWall(shell,'ground floor masonry base',u,.32,v,f.d[0]?.34:width,.64,f.d[0]?width:.34,b.skin);
+        // No overlay: the original ground-floor wall is replaced in box().
       }
     }
     districtSilhouette(b,upper);
