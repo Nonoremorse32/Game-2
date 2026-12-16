@@ -1262,6 +1262,28 @@ islandCarCamera.fov=.72;
 islandCarCamera.maxZ=840;
 let carCameraYaw=0;
 let estateLiftTransit=null;
+let pierAudio=null;
+function armPierAudio(){
+  if(pierAudio||!onIslandOne)return;
+  const Audio=window.AudioContext||window.webkitAudioContext;
+  if(!Audio)return;
+  try{pierAudio=new Audio();pierAudio.resume().catch(()=>{});}catch{}
+}
+window.addEventListener('pointerdown',armPierAudio,{passive:true});
+window.addEventListener('keydown',armPierAudio);
+function playPierTakeover(){
+  if(pierAudio?.state!=='running')return;
+  const origin=pierAudio.currentTime;
+  for(const [i,hz] of [392,311,349,262,247,196].entries()){
+    const start=origin+i*.27,voice=pierAudio.createOscillator(),gain=pierAudio.createGain();
+    voice.type='triangle';voice.frequency.setValueAtTime(hz,start);
+    voice.frequency.exponentialRampToValueAtTime(hz*.947,start+.26);
+    gain.gain.setValueAtTime(.0001,start);gain.gain.exponentialRampToValueAtTime(.045,start+.037);
+    gain.gain.exponentialRampToValueAtTime(.0001,start+.40);
+    voice.connect(gain).connect(pierAudio.destination);
+    voice.start(start);voice.stop(start+.42);voice.onended=()=>{voice.disconnect();gain.disconnect();};
+  }
+}
 function stepIsland(dt,gp,x,y,movePlayer){
   if(estateLiftTransit){const q=estateLiftTransit;q.t+=dt;const opacity=Math.sin(Math.PI*Math.min(1,q.t/1.3));q.cover.style.opacity=String(Math.max(0,opacity));if(q.t>=.65&&!q.arrived){q.arrived=true;const [x,z,y]=q.position;player.position.set(islandOne.origin+x,y,z);cam.target.copyFrom(player.position.add(new B.Vector3(0,1,0)));jumpTime=0;}if(q.t>=1.3){q.cover.remove();estateLiftTransit=null;}return;}
   const i=islandOne,car=i.car;
@@ -1348,6 +1370,12 @@ function stepIsland(dt,gp,x,y,movePlayer){
   islandActionHeld=actionDown;
   const xLocal=player.position.x-i.origin;
   const district=i.step(dt,xLocal,player.position.z,!firstPerson||drivingIslandCar,drivingIslandCar,player.position.y);
+  const broadcast=i.consumePierNotice();
+  if(broadcast){
+    islandNotice=broadcast;
+    islandNoticeUntil=performance.now()+6700;
+    playPierTakeover();
+  }
   islandLocation.textContent=district==='The Gates'?'Island 1 · The Gates':district;
   const wide=i.inGotham(xLocal,player.position.z);
   const cave=typeof district==='string'&&district.startsWith('Batcave');

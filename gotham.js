@@ -7304,6 +7304,7 @@ function createGotham(B, scene, origin) {
       });
     }
     sign(g,'GRIN AND THROW',616,4.41,964.9,10.1,.5,'north','#ffdb9a');
+    buildJokerAnnex(g);
   }
   let strengthSlider,strengthBell,bellTime=-10,bellAward=0;
   function buildMidwayStalls(g){
@@ -7359,7 +7360,8 @@ function createGotham(B, scene, origin) {
     for(let i=0;i<11;i++)for(let j=0;j<8;j++)if((i+j)%2===0)
       box(g,'funhouse contrasting floor square',600+i*2.8,.154,985+j*2.6,2.8,.012,2.6,'estateRoof');
     for(const x of [598.7,629.3])districtBarrier(g,'funhouse painted outer wall',x,994.5,.30,22.8,.12,4.1,'estateRoof');
-    districtBarrier(g,'funhouse rear painted wall',614,1005.8,30.6,.32,.12,4.1,'oxidized');
+    districtBarrier(g,'funhouse rear wall west section',602.45,1005.8,7.3,.32,.12,4.1,'oxidized');
+    districtBarrier(g,'funhouse rear wall east section',618.94,1005.8,20.42,.32,.12,4.1,'oxidized');
     for(const [x,z,w,d] of [[607,987,10,.26],[621,990,12,.26],[608,995,14,.26],[621,999,10,.26]]){
       districtBarrier(g,'funhouse zigzag mirror partition',x,z,w,d,.12,3.35,'blueSteel');
       box(g,'funhouse distorted mirror face',x,1.97,z-.153,w-.38,2.92,.031,'conservatoryGlass');
@@ -7425,7 +7427,8 @@ function createGotham(B, scene, origin) {
 
   function updateAttractions(dt,u,v){
     attractionClock+=dt;
-    for(const lamp of pierLamps)lamp.setEnabled(pierPower[0]);
+    updateJokerTakeover(dt,u,v);
+    for(const lamp of pierLamps)lamp.setEnabled(pierPower[0]||afterHours.lit);
     if(waterLift&&Math.hypot(u-550,v-923)<140)waterLift.position.y+=((waterRaised?.19:-.12)-waterLift.position.y)*Math.min(1,dt*2.3);
     if(!boardingTransit&&Math.hypot(u-590,v-990)>235)return;
     if(pierReady())wheelAngle=(wheelAngle+dt*.26)%(Math.PI*2);
@@ -7460,6 +7463,132 @@ function createGotham(B, scene, origin) {
     }
   }
 
+  const afterHours={presence:0,announcedAt:-1000,until:0,opened:false,claimed:false,notice:null,door:null,lit:false};
+  const jokeSequence=[2,1,3];
+  const jokerButtons=['Heart','Spade','Joker','Diamond'];
+  let jokerProgress=0,jokerColors=null,pierOriginalMaterials=[];
+  const gothamCrows=[];
+  const crowPerches=[
+    [586,951,7.86],[590,1028,1.38],[603,989,5.34],
+    [546,912,9.73],[562,935,6.18],
+    [421,345.8,11.53],[392,342.9,8.04],
+    [874,796,.81],[899,792,4.18],
+    [1055,492,12.8],[1104,572,12.8]
+  ];
+  function setPierTakeover(t){
+    afterHours.opened=true;
+    afterHours.announcedAt=t;
+    afterHours.until=t+34;
+    afterHours.notice='Joker on the loudspeaker · “Why did the clown cross the pier? To get to the punchline.”';
+    afterHours.door.setEnabled(false);
+  }
+  function checkJokerSwitch(i){
+    if(afterHours.claimed)return 'The punchline cabinet is already open.';
+    if(i!==jokeSequence[jokerProgress]){
+      jokerProgress=i===jokeSequence[0]?1:0;
+      return 'Wrong punchline · look at the painted cards on the back wall.';
+    }
+    if(++jokerProgress<jokeSequence.length)return 'Good setup · '+jokerProgress+'/3 cards';
+    afterHours.claimed=true;
+    jokerPrizeLid.position.y=2.46;
+    return 'Prize found · Joker’s Rigged Deck';
+  }
+  let jokerPrizeLid;
+  function buildJokerAnnex(g){
+    const x=607,z=1011;
+    box(g,'after-hours bonus room stage',x,.13,z,15.8,.067,8.9,'cobbles');
+    for(const u of [599.1,614.8])districtBarrier(g,'after-hours room side wall',u,z-.43,.26,9.77,.13,3.7,'estateRoof');
+    districtBarrier(g,'after-hours room back wall',x,1015.38,15.8,.27,.13,3.7,'oxidized');
+    box(g,'after-hours striped room roof',x,4.0,z,16.1,.24,9.1,'estateRoof');
+    afterHours.door=box(g,'secret Joker backstage shutter',607,1.99,1005.81,3.14,3.68,.25,'estateRoof',false);
+    sign(g,'JOKER’S AFTER HOURS',607,3.92,1005.59,6.78,.42,'north','#d4ffa0');
+    sign(g,'THE JOKER STOLE A SPADE AND HID A DIAMOND',607,3.02,1015.18,13.4,.43,'north','#f4cca9');
+    for(const [i,label] of jokerButtons.entries()){
+      const u=602.2+i*3.11;
+      districtBarrier(g,'oversized card switch base',u,1013.22,.85,.82,.12,1.02,'metal');
+      box(g,'card suit illuminated push button',u,1.21,1013.22,.33,.17,.29,i%2?'windowWarm':'green');
+      sign(g,label.toUpperCase(),u,1.66,1013.02,2.4,.33,'north','#deed9f');
+      attractionControl(u,1012.23,()=>afterHours.opened?'Press '+label:null,()=>checkJokerSwitch(i),1.12);
+    }
+    box(g,'Joker deck prize cabinet',607,.75,1008.6,2.48,1.29,.53,'oxidized');
+    jokerPrizeLid=box(g,'Joker deck prize cabinet shutter',607,.83,1008.91,2.31,1.24,.085,'estateRoof',false);
+    attractionControl(594.4,958.1,()=>afterHours.opened?'Replay Joker takeover':null,()=>{
+      setPierTakeover(attractionClock);
+      return 'Joker’s back on the air · the funhouse annex is open.';
+    });
+    sign(g,'AFTER HOURS BROADCAST',594.4,2.14,957.5,3.8,.34,'south','#ffd3a8','post');
+    jokerColors=['#d974ff','#a5fd57'].map((hex,i)=>{
+      const mat=new B.StandardMaterial('Joker takeover bulb '+i,scene);
+      mat.diffuseColor=B.Color3.FromHexString(hex);mat.emissiveColor=mat.diffuseColor.scale(.84);
+      return mat;
+    });
+    pierOriginalMaterials=pierLamps.map(lamp=>lamp.material);
+  }
+  function updateJokerTakeover(dt,u,v){
+    const onPier=harborDeckAt(u,v)===laughingPier;
+    if(onPier){
+      afterHours.presence+=dt;
+      if(afterHours.presence>=16&&attractionClock-afterHours.announcedAt>=135){
+        afterHours.presence=0;setPierTakeover(attractionClock);
+      }
+    }else afterHours.presence=0;
+    const live=attractionClock<afterHours.until;
+    if(live===afterHours.lit)return;
+    afterHours.lit=live;
+    for(const [i,lamp] of pierLamps.entries())lamp.material=live?jokerColors[i%2]:pierOriginalMaterials[i];
+  }
+  function buildCrows(){
+    for(const [i,at] of crowPerches.entries()){
+      const g=group('Gotham crow '+(i+1));
+      const body=add(g,B.MeshBuilder.CreateSphere('crow black feather body',{diameter:1,segments:6},scene),-86,.23,657.4,'dark');
+      body.scaling.set(.28,.27,.46);
+      const head=add(g,B.MeshBuilder.CreateSphere('crow rounded head',{diameter:.20,segments:6},scene),-86,.34,657.58,'metal');
+      head.scaling.z=1.13;
+      const beak=cylinder(g,'crow tapered bill',-86,.33,657.72,.101,.16,'dark',.024);
+      beak.rotation.x=Math.PI/2;
+      box(g,'crow fan tail',-86,.18,657.12,.202,.052,.267,'dark');
+      for(const side of [-1,1]){
+        box(g,'crow perched leg',-86+side*.074,.074,657.42,.025,.15,.034,'metal');
+        box(g,'crow pale eye glint',-86+side*.092,.36,657.60,.018,.023,.027,'silver');
+      }
+      finish(g);
+      const wings=[-1,1].map(side=>{
+        const h=group('crow wing hinge',g.root);
+        h.root.position.y=.27;
+        const p=[0,0,.14, .22*side,.008,.15, .53*side,-.03,.01, .49*side,-.01,-.172,
+          .33*side,0,-.23, .11*side,0,-.16];
+        const wing=organicMesh('crow flight feathers',p,[0,1,2,0,2,3,0,3,4,0,4,5,0,2,1,0,3,2,0,4,3,0,5,4],'dark',h.root);
+        wing.isPickable=false;return h.root;
+      });
+      g.root.setEnabled(false);
+      gothamCrows.push({root:g.root,at,wings,flight:0,away:false,turn:i*2.399});
+    }
+  }
+  function animateCrows(dt,u,v,t){
+    for(const bird of gothamCrows){
+      const [x,z,h]=bird.at,near=Math.hypot(u-x,v-z),show=near<104;
+      if(bird.root.isEnabled(false)!==show)bird.root.setEnabled(show);
+      if(!show){bird.flight=0;bird.away=false;continue;}
+      if(near<6.8&&!bird.away){bird.flight=.001;bird.away=true;}
+      if(near>12&&bird.flight===0)bird.away=false;
+      const f=bird.flight;
+      if(f){
+        const p=f/6,curve=p*Math.PI*2+bird.turn;
+        const radius=8*Math.sin(p*Math.PI)**.75;
+        const [wx,wz]=toWorld(x+Math.cos(curve)*radius,z+Math.sin(curve)*radius);
+        bird.root.position.set(wx,h+4.3*Math.sin(p*Math.PI),wz);
+        bird.root.rotation.y=-curve;
+        bird.wings.forEach((w,i)=>{w.rotation.z=(i===0?-1:1)*Math.sin(f*24)*.80;});
+        bird.flight=f+dt>=6?0:f+dt;
+      }else{
+        const [wx,wz]=toWorld(x,z);
+        bird.root.position.set(wx,h,wz);
+        bird.root.rotation.y=bird.turn+.14*Math.sin(t*1.1+bird.turn);
+        bird.wings.forEach((w,i)=>{w.rotation.z=(i===0?1:-1)*1.23;});
+      }
+    }
+  }
+
   const developments=[
     {g:group('South Quay elevated station'),build:buildQuayStation,u:602,v:871,range:290},
     {g:group('Gotham Bat-Signal yard'),build:buildSignalYard,u:663,v:915,range:235},
@@ -7478,6 +7607,7 @@ function createGotham(B, scene, origin) {
   for(const {g,build} of developments){const before=districtObstacles.length;build(g);finish(g);if(build===arkhamCourtyard||build===arkhamArrival||build===arkhamPerimeter){g.root.position.y=arkhamY;for(const o of districtObstacles.slice(before)){o.bottom+=arkhamY;o.top+=arkhamY;}}}
   buildOuterRail();
   createBurnsideTrain();
+  buildCrows();
 
   const underground=false; // former cave removed; new mountain reserved for cave carving.
   function interiorPoint(u,v,b) {
@@ -7548,6 +7678,7 @@ function createGotham(B, scene, origin) {
   function playerCanWalk(x,z,radius=.29,y=0,air=false){
     const [u,v]=toCity(x,z);
     if(estateIsHere(u,v))return estateFree(u,v,radius,false,y,air);
+    if(!afterHours.opened&&Math.abs(u-607)<1.7+radius&&Math.abs(v-1005.81)<.23+radius)return false;
     if(Math.abs(u-550)<1.23&&v>920.6&&v<925.4&&(!waterLift||waterLift.position.y<.07))return false;
     if(!land(u,v,radius)||parkWalkBlocked(u,v,radius,y,air)||(!air&&raisedEdge(u,v,y)))return false;
     if(!air&&inside(u,v,arkham)&&(arkhamGrade(u,v)>.58||Math.abs(arkhamHeight(u,v)-y)>1.1||(u<1007&&Math.abs(v-arkhamLane(u))>7.50)))return false;
@@ -7700,6 +7831,7 @@ function createGotham(B, scene, origin) {
     const inGarage=garageArea(u,v);
     interiorGroup.root.setEnabled(estateDoorOpen&&Math.hypot(u-514,v-85)<80);
     updateAttractions(dt,u,v);
+    animateCrows(dt,u,v,elapsed);
     activeRegion=boardingTransit?.kind==='train'?'Gotham Elevated · On board':underground?'Batcave':inGarage?
       'Finger Avenue Garage · Level '+(1+Math.max(0,Math.round(y/deck))):parkContains(u,v)?'Robinson Park':layout(u,v,y);
     for(const {g,u:cu,v:cv,range} of [...developments,...railDevelopments])
@@ -7790,7 +7922,8 @@ function createGotham(B, scene, origin) {
   return {
     setActive, playerCanWalk, carCanDrive, floorHeight:(x,z,y=0)=>cityFloor(...toCity(x,z),y),
     inGarage:(x,z)=>garageArea(...toCity(x,z)),
-    nearby, step, camera, ridePosition, isBridge:(x,z)=>onBridge(...toCity(x,z)),
+    nearby, step, camera, ridePosition,
+    consumePierNotice(){const notice=afterHours.notice;afterHours.notice=null;return notice;}, isBridge:(x,z)=>onBridge(...toCity(x,z)),
     inWorld:(x,z)=>land(...toCity(x,z)),
     railLoopLength, railPose,
     get underground(){return underground;},
