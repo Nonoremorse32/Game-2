@@ -61,7 +61,13 @@
   }
 
   const width=1.58,height=1.22,z=4;
-  for(const [x,key,title] of [[-5.25,5000,'Wall 1 · 5k original'],[0,40000,'Wall 2 · 40k original'],[5.25,'fitted','Wall 3 · Island 1 fit']]){
+  const walls=[
+    {key:5000,label:'5k',title:'Wall 1 · 5k original',x:-7.875},
+    {key:40000,label:'40k',title:'Wall 2 · 40k original',x:-2.625},
+    {key:'fitted',label:'40k fit',title:'Wall 3 · 40k Island 1 fit',x:2.625,fitted:true},
+    {key:'fitted5k',label:'5k fit',title:'Wall 4 · 5k Island 1 fit',x:7.875,fitted:true},
+  ];
+  for(const {key,title,x,fitted} of walls){
     const source=models[key];
     const data=new B.VertexData();
     data.positions=new Float32Array(read(source.p));
@@ -77,12 +83,12 @@
       const section=i===0?panel:panel.createInstance(title+' · section '+(i+1));
       section.parent=display;
       section.isPickable=false;
-      section.scaling.set(width,height,key==='fitted'?height:depth);
+      section.scaling.set(width,height,fitted?height:depth);
       section.rotation.y=Math.PI;
-      section.position.set(x+(i-1)*width,height/2,key==='fitted'?z-depth/2:z);
+      section.position.set(x+(i-1)*width,height/2,fitted?z-depth/2:z);
     }
     const perSection=panel.getTotalIndices()/3;
-    const backing=key==='fitted'
+    const backing=fitted
       ?stand('Island 1 mortar backing',{width:3*width,height,depth:.23},x,height/2,z-depth/2+.125,stone)
       :null;
     plaque(x,title,perSection,3*perSection+(backing?backing.getTotalIndices()/3:0));
@@ -103,12 +109,12 @@
     player.rotation.y=0;
     cam.alpha=-Math.PI/2;
     cam.beta=overview?1.22:1.43;
-    cam.fov=overview?.64:.60;
-    cam.upperRadiusLimit=50;
-    cam.radius=overview?(innerWidth<innerHeight?48:20):12.5;
+    cam.fov=overview?.76:.60;
+    cam.upperRadiusLimit=58;
+    cam.radius=overview?(innerWidth<innerHeight?56:24):12.5;
     cam.target.copyFrom(player.position.add(new B.Vector3(0,1,0)));
   };
-  for(const [label,x,overview] of [['All walls',0,true],['5k',-5.25,false],['40k',0,false],['Island 1 fit',5.25,false]]){
+  for(const {label,x,overview=false} of [{label:'All walls',x:0,overview:true},...walls]){
     const button=document.createElement('button');
     button.type='button';
     button.textContent=label;

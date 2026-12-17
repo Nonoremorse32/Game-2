@@ -289,7 +289,11 @@ for(const count of [5000,40000]){
   if(faces.length!==count*3)throw Error('Unexpected test wall triangle count for '+count);
   packWall('comparison',verts,faces,size,wallNormals(verts,faces));
   wallComparison[count]=wallModels.comparison;
-  if(count===40000){
+  if(count===5000){
+    // This export already meets the donor budget. Only apply the Island 1 fit.
+    fitMasonry('comparison',verts,faces,size,false);
+    wallComparison.fitted5k=wallModels.comparison;
+  }else{
     // Use the same close-up front-face fit as Island 1, with a simplified 5k donor.
     const donor=await readFile('assets/test-walls/fitted-input.bin');
     const pointCount=donor.readUInt32LE(0)*3,indexCount=donor.readUInt32LE(4);
