@@ -62,11 +62,13 @@
 
   const width=1.58,height=1.22,z=4;
   const walls=[
-    {key:5000,label:'5k',title:'Wall 1 · 5k original',x:-7.875},
-    {key:40000,label:'40k',title:'Wall 2 · 40k original',x:-2.625},
-    {key:'fitted',label:'40k fit',title:'Wall 3 · 40k Island 1 fit',x:2.625,fitted:true},
-    {key:'fitted5k',label:'5k fit',title:'Wall 4 · 5k Island 1 fit',x:7.875,fitted:true},
+    {key:5000,label:'5k',title:'Wall 1 · 5k original',x:-10.5},
+    {key:40000,label:'40k',title:'Wall 2 · 40k original',x:-5.25},
+    {key:'fitted',label:'40k fit',title:'Wall 3 · 40k Island 1 fit',x:0,fitted:true},
+    {key:'fitted5k',label:'5k fit',title:'Wall 4 · 5k Island 1 fit',x:5.25,fitted:true},
+    {key:'straightCut',label:'Straight cut',title:'Wall 5 · 5k straight cut',x:10.5},
   ];
+  const {depth:backingDepth,offset:backingOffset}=models.backing;
   for(const {key,title,x,fitted} of walls){
     const source=models[key];
     const data=new B.VertexData();
@@ -89,14 +91,14 @@
     }
     const perSection=panel.getTotalIndices()/3;
     const backing=fitted
-      ?stand('Island 1 mortar backing',{width:3*width,height,depth:.23},x,height/2,z-depth/2+.125,stone)
+      ?stand('Island 1 mortar backing',{width:3*width,height,depth:backingDepth},x,height/2,z-depth/2+backingOffset,stone)
       :null;
     plaque(x,title,perSection,3*perSection+(backing?backing.getTotalIndices()/3:0));
   }
 
   const views=document.createElement('nav');
   views.setAttribute('aria-label','Wall comparison views');
-  views.style.cssText='position:fixed;top:68px;left:10px;display:flex;gap:5px;z-index:5';
+  views.style.cssText='position:fixed;top:68px;left:10px;display:flex;flex-wrap:wrap;gap:5px;max-width:calc(100vw - 20px);z-index:5';
   let closeView=false;
   const propButton=document.getElementById('tv-prop-button');
   const setupView=(x,overview)=>{
@@ -109,9 +111,9 @@
     player.rotation.y=0;
     cam.alpha=-Math.PI/2;
     cam.beta=overview?1.22:1.43;
-    cam.fov=overview?.76:.60;
-    cam.upperRadiusLimit=58;
-    cam.radius=overview?(innerWidth<innerHeight?56:24):12.5;
+    cam.fov=overview?.82:.60;
+    cam.upperRadiusLimit=68;
+    cam.radius=overview?(innerWidth<innerHeight?65:27):12.5;
     cam.target.copyFrom(player.position.add(new B.Vector3(0,1,0)));
   };
   for(const {label,x,overview=false} of [{label:'All walls',x:0,overview:true},...walls]){

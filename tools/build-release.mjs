@@ -283,16 +283,58 @@ for(const [path,parts] of [
   if(offset!==input.length)throw Error('Trailing bytes in Gotham masonry kit '+path);
 }
 const wallKit='window.GothamWallKit='+JSON.stringify(wallModels)+';';
-const wallComparison={};
+const wallComparison={backing:{depth:.23,offset:.125}};
+function cutWallBack(verts,faces,size,normals){
+  const fitted=Buffer.from(wallComparison.fitted5k.p,'base64');
+  const {depth,offset}=wallComparison.backing;
+  const sectionHeight=1.22;
+  let front=-Infinity,rear=-(offset+depth/2)/sectionHeight;
+  for(let i=8;i<fitted.length;i+=12){
+    const z=fitted.readFloatLE(i);
+    front=Math.max(front,z);
+    rear=Math.min(rear,z);
+  }
+  // Depth on the fitted wall is measured in section heights. Convert to the
+  // original mesh's depth units and cut from its existing front-most point.
+  const cut=.5-(front-rear)*size[1]/size[2];
+  const positions=[],indices=[],lighting=[],vertices=new Map();
+  const append=point=>{
+    const key=point.slice(0,3).map(x=>Math.round(x*1e8)).join(',');
+    if(!vertices.has(key)){
+      vertices.set(key,positions.length/3);
+      positions.push(...point.slice(0,3));
+      const n=point.slice(3);
+      const length=Math.hypot(...n)||1;
+      lighting.push(...n.map(x=>x/length));
+    }
+    return vertices.get(key);
+  };
+  for(let i=0;i<faces.length;i+=3){
+    const triangle=faces.slice(i,i+3).map(vertex=>{
+      const start=3*vertex;
+      return [...verts.slice(start,start+3),...normals.slice(start,start+3)];
+    });
+    const clipped=clipMasonryFace(triangle,point=>point[2]-cut);
+    const corners=clipped.map(append);
+    for(let j=1;j+1<corners.length;j++){
+      if(new Set([corners[0],corners[j],corners[j+1]]).size===3)indices.push(corners[0],corners[j],corners[j+1]);
+    }
+  }
+  if(!indices.length||indices.length>=faces.length)throw Error('Unexpected straight-cut test wall');
+  packWall('comparison',positions,indices,size,lighting);
+  wallComparison.straightCut=wallModels.comparison;
+}
 for(const count of [5000,40000]){
   const {verts,faces,size,center}=await readWallSculpt('assets/test-walls/source-'+count/1000+'k.glb');
   if(faces.length!==count*3)throw Error('Unexpected test wall triangle count for '+count);
-  packWall('comparison',verts,faces,size,wallNormals(verts,faces));
+  const normals=wallNormals(verts,faces);
+  packWall('comparison',verts,faces,size,normals);
   wallComparison[count]=wallModels.comparison;
   if(count===5000){
     // This export already meets the donor budget. Only apply the Island 1 fit.
     fitMasonry('comparison',verts,faces,size,false);
     wallComparison.fitted5k=wallModels.comparison;
+    cutWallBack(verts,faces,size,normals);
   }else{
     // Use the same close-up front-face fit as Island 1, with a simplified 5k donor.
     const donor=await readFile('assets/test-walls/fitted-input.bin');
