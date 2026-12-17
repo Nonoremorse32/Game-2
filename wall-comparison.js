@@ -91,16 +91,21 @@
   const views=document.createElement('nav');
   views.setAttribute('aria-label','Wall comparison views');
   views.style.cssText='position:fixed;top:68px;left:10px;display:flex;gap:5px;z-index:5';
+  let closeView=false;
+  const propButton=document.getElementById('tv-prop-button');
   const setupView=(x,overview)=>{
     if(onIslandOne)return;
     if(firstPerson)setCameraMode(false);
+    closeView=!overview;
+    player.setEnabled(overview);
+    if(propButton)propButton.style.visibility=overview?'':'hidden';
     player.position.set(x,0,overview?-2:-.65);
     player.rotation.y=0;
     cam.alpha=-Math.PI/2;
     cam.beta=overview?1.22:1.43;
     cam.fov=overview?.64:.60;
     cam.upperRadiusLimit=50;
-    cam.radius=overview?(innerWidth<innerHeight?48:20):8;
+    cam.radius=overview?(innerWidth<innerHeight?48:20):12.5;
     cam.target.copyFrom(player.position.add(new B.Vector3(0,1,0)));
   };
   for(const [label,x,overview] of [['All walls',0,true],['5k',-5.25,false],['40k',0,false],['Island 1 fit',5.25,false]]){
@@ -115,6 +120,11 @@
   s.onBeforeRenderObservable.add(()=>{
     const display=onIslandOne?'none':'flex';
     if(views.style.display!==display)views.style.display=display;
+    if(onIslandOne&&closeView){
+      closeView=false;
+      player.setEnabled(true);
+      if(propButton)propButton.style.visibility='';
+    }
   });
   setupView(0,true);
 })().catch(error=>console.error('Wall comparison could not start',error));
