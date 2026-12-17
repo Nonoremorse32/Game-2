@@ -798,19 +798,141 @@ function createGotham(B, scene, origin) {
     });
     return b.sculptPlan={u,v,skin,masonry,stoneWidth,ground,storey,floors,stoneFloors,upperStone,sides};
   }
+  const streetOpeningStyles={
+    retailDoor:{frame:'#5b7a74',panel:'#3e5654',pane:'#668086',door:true},
+    homeDoor:{frame:'#9b8879',panel:'#603b35',pane:'#624638',door:true},
+    retailWindow:{frame:'#6e827a',pane:'#829ba4'},
+    retailWindowAlt:{frame:'#8d7e67',pane:'#769299'},
+    retailBay:{frame:'#78816a',pane:'#829da0'},
+    homeWindow:{frame:'#a09280',pane:'#a08367'}
+  };
+  const openingMasters=new Map();
+  function streetOpeningMaster(id){
+    if(openingMasters.has(id))return openingMasters.get(id);
+    const source=wallKit[id],style=streetOpeningStyles[id];
+    const decode=text=>Uint8Array.from(atob(text),char=>char.charCodeAt(0)).buffer;
+    const positions=new Float32Array(decode(source.p)),indices=new Uint16Array(decode(source.ix));
+    const normals=new Float32Array(decode(source.normals));
+    const frame=B.Color3.FromHexString(style.frame),pane=B.Color3.FromHexString(style.pane);
+    const leaf=style.door?B.Color3.FromHexString(style.panel):frame;
+    const colors=[];
+    for(let i=0;i<positions.length;i+=3){
+      const x=Math.abs(positions[i]),y=positions[i+1],z=positions[i+2];
+      const mullion=x<.038;
+      let glass=false,painted=false;
+      if(id==='homeDoor'){
+        painted=x<.29&&y>-.44&&y<.22&&z>-.36;
+      }else if(id==='retailDoor'){
+        painted=x<.29&&y>-.44&&y<.20&&z>-.36;
+        glass=painted&&x<.211&&!mullion&&y>-.245&&y<.071||
+          x<.34&&!mullion&&y>.29&&y<.423-x*.19;
+      }else if(id==='homeWindow'){
+        glass=x<.32&&!mullion&&y>-.335&&y<.43-x*x*1.68&&Math.abs(y-.155)>.025&&Math.abs(y+.086)>.018;
+      }else if(id==='retailBay'){
+        glass=y>-.325&&y<.326&&x>.041&&(x<.228||x>.296&&x<.465)&&Math.abs(y-.100)>.017&&Math.abs(y+.076)>.017;
+      }else{
+        glass=x<.337&&!mullion&&y>-.332&&y<.39-.25*x&&Math.abs(y-.109)>.035&&Math.abs(y+.19)>.022;
+      }
+      glass=glass&&z>-.49&&normals[i+2]>.30;
+      if(glass){
+        // Keep each recessed glass pane visually continuous under street lighting.
+        const side=id==='retailBay'&&x>.257?Math.sign(positions[i])*.65:0;
+        normals[i]=side;
+        normals[i+1]=0;
+        normals[i+2]=Math.sqrt(1-side*side);
+      }
+      const shade=z<-.47?.72:glass?.91+.15*(y+.5):1;
+      const c=(glass?pane:painted?leaf:frame).scale(shade);
+      colors.push(c.r,c.g,c.b,1);
+    }
+    const material=new B.StandardMaterial('Street opening finish '+id,scene);
+    material.diffuseColor.set(1,1,1);
+    material.emissiveColor.set(.074,.070,.065);
+    material.specularColor.set(.11,.12,.12);
+    material.specularPower=36;
+    const surface=new B.VertexData();
+    Object.assign(surface,{positions,indices,normals,colors});
+    const mesh=new B.Mesh('Source street opening '+id,scene);
+    surface.applyToMesh(mesh);
+    mesh.material=material;mesh.isVisible=false;mesh.isPickable=false;
+    mesh.scaling.z=1.001;mesh.computeWorldMatrix(true);
+    // Use one shared geometry and finish per sculpt for every streamed lot.
+    openingMasters.set(id,mesh);
+    return mesh;
+  }
+  function streetOpenings(b,span,corner,height){
+    const home=b.kind==='home'||b.style==='townhouse';
+    const retail=b.kind==='infill'&&b.style==='midrise';
+    if(!wallKit.homeDoor||!home&&!retail)return [];
+    const limit=span/2-corner;
+    const width=Math.min(home?1.65:2.07,limit*.78);
+    const door={id:home?'homeDoor':'retailDoor',at:0,width,bottom:.07,height:Math.min(3.03,height-.30),depth:.21,door:true};
+    const result=[door];
+    const inset=width/2+.33;
+    const available=limit-inset-.23;
+    if(available<(home?1.26:1.58))return result;
+    const rows=available>(home?4.4:5.8)?2:1;
+    const variant=Number(b.id.split('-').at(-1))||0;
+    for(const side of [-1,1])for(let i=0;i<rows;i++){
+      const bay=retail&&span>=14&&i===rows-1&&variant%3==0&&side===(variant%2===0?1:-1);
+      const id=home?'homeWindow':bay?'retailBay':(variant+i+(side>0?1:0))%2?'retailWindow':'retailWindowAlt';
+      result.push({id,at:side*(inset+(i+.5)*available/rows),width:Math.min(home?1.68:bay?2.5:2.28,available/rows-.25),
+        bottom:home?.89:.47,height:Math.min(home?2.07:2.58,height-.97),depth:home?.20:bay?.71:.23});
+    }
+    return result.sort((a,c)=>a.at-c.at);
+  }
   function masonryRing(b,g,plan,base,h){
     const {u,v,sides,stoneWidth,masonry:{wall,corner,skin}}=plan;
     const countFor=span=>Math.max(1,Math.round((span-2*stoneWidth)/(h*wallKit[wall].size[0]/wallKit[wall].size[1])));
     for(const {du,dv,point,angle,span} of sides){
-      const count=countFor(span),width=(span-2*stoneWidth)/count;
-      for(let i=0;i<count;i++){
-        const [x,z]=point(-span/2+stoneWidth+(i+.5)*width);
-        wallPart(g,wall,skin,x,base+h/2,z,width,h,.72,angle);
+      const front=base===0&&du===b.plan.d[0]&&dv===b.plan.d[1];
+      const openings=front?streetOpenings(b,span,stoneWidth,h):[];
+      const end=span/2-stoneWidth;
+      const masonry=(left,right,bottom,height)=>{
+        if(right-left<.021||height<.021)return;
+        const columns=Math.max(1,Math.round((right-left)/(h*wallKit[wall].size[0]/wallKit[wall].size[1]))),width=(right-left)/columns;
+        for(let i=0;i<columns;i++){
+          const [x,z]=point(left+(i+.5)*width);
+          wallPart(g,wall,skin,x,base+bottom+height/2,z,width,height,.72,angle);
+        }
+        const [x,z]=point((left+right)/2,.145);
+        box(g,'Continuous masonry bed',x,base+bottom+height/2,z,du?.18:right-left,height,du?right-left:.18,skin);
+      };
+      if(!openings.length){
+        const count=countFor(span),width=(span-2*stoneWidth)/count;
+        for(let i=0;i<count;i++){
+          const [x,z]=point(-end+(i+.5)*width);
+          wallPart(g,wall,skin,x,base+h/2,z,width,h,.72,angle);
+        }
+        const [x,z]=point(0,.145);
+        box(g,'Continuous masonry bed',x,base+h/2,z,du?.18:span-.11,h,du?span-.11:.18,skin);
+        continue;
       }
-      // The recessed mortar bed runs straight behind the pieces and around
-      // the corner. It also fills the small interior flaws in the donor mesh.
-      const [x,z]=point(0,.145);
-      box(g,'Continuous masonry bed',x,base+h/2,z,du?.18:span-.11,h,du?span-.11:.18,skin);
+      let left=-end;
+      for(const feature of openings){
+        const {id,at,width,bottom,height,depth,door}=feature;
+        const aperture=width*(door?.79:.83),low=door?0:bottom+.11;
+        const top=bottom+height*(door?.73:id==='homeWindow'?.74:.87);
+        const lo=at-aperture/2,hi=at+aperture/2;
+        masonry(left,lo,0,h);
+        masonry(lo,hi,0,low);
+        masonry(lo,hi,top,h-top);
+        const [rx,rz]=point(at,.215);
+        box(g,'Recess behind the sculpted opening',rx,(top+low)/2,rz,du?.075:aperture,top-low,du?aperture:.075,'dark');
+        const [x,z]=point(at,.025-depth/2);
+        const [wx,wz]=toWorld(x,z);
+        const mesh=streetOpeningMaster(id).createInstance('Street sculpt '+id);
+        mesh.parent=g.root;mesh.isPickable=false;mesh.isVisible=true;
+        mesh.position.set(wx,bottom+height/2,wz);
+        mesh.scaling.set(width,height,depth);
+        mesh.rotation.y=angle;
+        if(door){
+          const [tx,tz]=point(at,-.18);
+          box(g,'Street entrance threshold',tx,.035,tz,du?.39:width+.04,.07,du?width+.04:.39,skin);
+        }
+        left=hi;
+      }
+      masonry(left,end,0,h);
     }
     for(const sx of [-1,1])for(const sz of [-1,1]){
       const angle=sx===-1?(sz===1?0:Math.PI/2):(sz===1?-Math.PI/2:Math.PI);

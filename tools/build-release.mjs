@@ -282,6 +282,29 @@ for(const [path,parts] of [
   }
   if(offset!==input.length)throw Error('Trailing bytes in Gotham masonry kit '+path);
 }
+// The opening pack contains the original front relief, with the rear trimmed
+// to the mounting plane. Styles and assignments are chosen by the city.
+const openings=await readFile('assets/gotham-openings/storefronts.bin');
+if(openings.toString('ascii',0,4)!=='GOP1')throw Error('Invalid Gotham opening kit');
+let openingOffset=4;
+for(const [id,name] of [[56,'retailDoor'],[57,'retailWindow'],[59,'homeWindow'],
+  [60,'retailBay'],[62,'retailWindowAlt'],[63,'homeDoor']]){
+  const number=openings.readUInt32LE(openingOffset);
+  const vertexCount=openings.readUInt32LE(openingOffset+4);
+  const indexCount=openings.readUInt32LE(openingOffset+8);
+  const size=[12,16,20].map(i=>openings.readFloatLE(openingOffset+i));
+  openingOffset+=24;
+  if(number!==id||indexCount%3||!vertexCount||size.some(v=>!Number.isFinite(v)||v<=0)||
+     openingOffset+vertexCount*12+indexCount*2>openings.length)throw Error('Invalid opening '+name);
+  const points=Array.from({length:vertexCount*3},(_,i)=>openings.readFloatLE(openingOffset+i*4));
+  openingOffset+=vertexCount*12;
+  const faces=Array.from({length:indexCount},(_,i)=>openings.readUInt16LE(openingOffset+i*2));
+  openingOffset+=indexCount*2;
+  if(faces.some(i=>i>=vertexCount))throw Error('Invalid opening index '+name);
+  const normals=wallNormals(points,faces);
+  packWall(name,points,faces,size,normals);
+}
+if(openingOffset!==openings.length)throw Error('Unexpected bytes in Gotham opening kit');
 const wallKit='window.GothamWallKit='+JSON.stringify(wallModels)+';';
 const wallComparison={backing:{depth:.23,offset:.125}};
 function cutWallBack(verts,faces,size,normals){
