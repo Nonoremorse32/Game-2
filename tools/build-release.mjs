@@ -217,9 +217,8 @@ function encodeProjection(projection,strength=1){
   return {n,pixels:Buffer.from(pixels).toString('base64')};
 }
 
-wallModels.bakes={};
-for(const id of [44,46,47,48,49]){
-  const bytes=await readFile('hy3d-model ('+id+').glb');
+async function readWallSculpt(path){
+  const bytes=await readFile(path);
   const jsonLength=bytes.readUInt32LE(12),doc=JSON.parse(bytes.subarray(20,20+jsonLength).toString('utf8'));
   const bin=28+jsonLength,prim=doc.meshes[0].primitives[0],pa=doc.accessors[prim.attributes.POSITION],ia=doc.accessors[prim.indices];
   const pv=doc.bufferViews[pa.bufferView],iv=doc.bufferViews[ia.bufferView],verts=[],faces=[];
@@ -229,6 +228,12 @@ for(const id of [44,46,47,48,49]){
     verts.push((x-(pa.max[k]+pa.min[k])/2)/size[k]*(k===2?-1:1));
   }
   for(let i=0;i<ia.count;i++){const offset=bin+(iv.byteOffset||0)+(ia.byteOffset||0)+i*(ia.componentType===5125?4:2);faces.push(ia.componentType===5125?bytes.readUInt32LE(offset):bytes.readUInt16LE(offset));}
+  return {verts,faces,size,center:pa.max.map((x,k)=>(x+pa.min[k])/2)};
+}
+
+wallModels.bakes={};
+for(const id of [44,46,47,48,49]){
+  const {verts,faces,size,center}=await readWallSculpt('hy3d-model ('+id+').glb');
   // Custom structures still use the original compact mesh instances.
   if(id===44||id===46){
     const compact=await readFile('assets/gotham-wall-'+id+'.bin');
@@ -236,8 +241,8 @@ for(const id of [44,46,47,48,49]){
     const indexStart=8+vertexCount*12;
     if(compact.length!==indexStart+indexCount*2||indexCount%3)throw Error('Invalid Gotham wall mesh '+id);
     const positions=Array.from({length:vertexCount*3},(_,i)=>{
-      const axis=i%3,center=(pa.max[axis]+pa.min[axis])/2;
-      return (compact.readFloatLE(8+i*4)-center)/size[axis]*(axis===2?-1:1);
+      const axis=i%3;
+      return (compact.readFloatLE(8+i*4)-center[axis])/size[axis]*(axis===2?-1:1);
     });
     const indices=Array.from({length:indexCount},(_,i)=>compact.readUInt16LE(indexStart+i*2));
     packWall(id+'m',positions,indices,size,wallNormals(positions,indices));
@@ -278,12 +283,40 @@ for(const [path,parts] of [
   if(offset!==input.length)throw Error('Trailing bytes in Gotham masonry kit '+path);
 }
 const wallKit='window.GothamWallKit='+JSON.stringify(wallModels)+';';
+const wallComparison={};
+for(const count of [5000,40000]){
+  const {verts,faces,size,center}=await readWallSculpt('assets/test-walls/source-'+count/1000+'k.glb');
+  if(faces.length!==count*3)throw Error('Unexpected test wall triangle count for '+count);
+  packWall('comparison',verts,faces,size,wallNormals(verts,faces));
+  wallComparison[count]=wallModels.comparison;
+  if(count===40000){
+    // Use the same close-up front-face fit as Island 1, with a simplified 5k donor.
+    const donor=await readFile('assets/test-walls/fitted-input.bin');
+    const pointCount=donor.readUInt32LE(0)*3,indexCount=donor.readUInt32LE(4);
+    const indexStart=8+pointCount*4;
+    if(donor.length!==indexStart+indexCount*2||indexCount!==15000)throw Error('Invalid fitted test wall donor');
+    const points=Array.from({length:pointCount},(_,i)=>{
+      const axis=i%3;
+      return (donor.readFloatLE(8+i*4)-center[axis])/size[axis]*(axis===2?-1:1);
+    });
+    const faces=Array.from({length:indexCount},(_,i)=>donor.readUInt16LE(indexStart+i*2));
+    fitMasonry('comparison',points,faces,size,false);
+    wallComparison.fitted=wallModels.comparison;
+  }
+}
+delete wallModels.comparison;
+const comparisonData=JSON.stringify(wallComparison);
+const comparisonDataPath='assets/'+digestName('wall-comparison','json',comparisonData);
+const comparisonScript=replaceMarker(await readFile('wall-comparison.js','utf8'),
+  "'assets/wall-comparison.json'", "'"+comparisonDataPath+"'");
+const comparisonPath=digestName('wall-comparison','js',comparisonScript);
 const gothamBundled = wallKit+'\n'+gotham;
 const gothamPath = digestName('gotham', 'js', gothamBundled);
 let html = replaceMarker(htmlSource, 'src="characters.js"', `src="${characterPath}"`);
 html = replaceMarker(html, 'src="gotham.js"', `src="${gothamPath}"`);
 html = replaceMarker(html, 'src="island-one.js"', `src="${islandPath}"`);
 html = replaceMarker(html, 'src="motion.js"', `src="${motionPath}"`);
+html = replaceMarker(html, 'src="wall-comparison.js"', `src="${comparisonPath}"`);
 html = replaceMarker(html, '<button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button>',
   `<button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud" data-commit="${commit}" data-model="${digest(model)}" data-barbara="${digest(barbaraHead)}">${version}</button>`);
 
@@ -292,6 +325,8 @@ await rm('dist', { recursive: true, force: true });
 await mkdir('dist/assets', { recursive: true });
 await Promise.all([
   writeFile('dist/index.html', html),
+  writeFile('dist/'+comparisonDataPath,comparisonData),
+  writeFile('dist/'+comparisonPath,comparisonScript),
   readFile('assets/waterfront-sculpts-v1.bin.gz').then(bytes=>writeFile('dist/assets/waterfront-sculpts-v1.bin.gz',bytes)),
   readFile('hy3d-model (34).glb').then(bytes=>writeFile('dist/assets/tree-sculpt-trial.glb',bytes)),
   readFile('assets/tv-test-wpt-5.mp4').then(bytes=>writeFile('dist/assets/tv-test-wpt-5.mp4',bytes)),
