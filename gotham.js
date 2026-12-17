@@ -941,11 +941,26 @@ function createGotham(B, scene, origin) {
       putFace(leaf,inner);
       for(const poly of rim)putFace(outer,poly);
     }
-    // The original front sculpt is shared by the static casing and moving insert.
-    // Both surfaces need to render when viewed from the house interior.
-    source.material.backFaceCulling=false;
-    const frame=bufferedMesh('Sculpted '+id+' casing master',outer,null,source.material);
-    const panel=bufferedMesh('Sculpted '+id+' hinged master',leaf,null,source.material);
+    // Assign finish after splitting the sculpt so interpolation stops at the join.
+    const frameFinish=source.material.clone(id+' limestone casing');
+    frameFinish.diffuseColor=B.Color3.FromHexString('#aaa79b');
+    frameFinish.backFaceCulling=false;
+    outer.colors.length=0;
+    const insertFinish=source.material.clone(id+' inner finish');
+    insertFinish.backFaceCulling=false;
+    if(id==='homeDoor'){
+      insertFinish.diffuseColor=B.Color3.FromHexString('#754b39');
+      leaf.colors.length=0;
+    }else{
+      const trim=B.Color3.FromHexString('#687988'),glass=B.Color3.FromHexString('#5d88aa');
+      for(let i=0;i<leaf.colors.length;i+=4){
+        const mix=Math.max(0,Math.min(1,(leaf.colors[i+2]-leaf.colors[i]+.034)/.20));
+        const paint=B.Color3.Lerp(trim,glass,mix);
+        leaf.colors[i]=paint.r;leaf.colors[i+1]=paint.g;leaf.colors[i+2]=paint.b;
+      }
+    }
+    const frame=bufferedMesh('Sculpted '+id+' casing master',outer,null,frameFinish);
+    const panel=bufferedMesh('Sculpted '+id+' hinged master',leaf,null,insertFinish);
     for(const m of [frame,panel]){m.isVisible=false;m.scaling.z=1.001;m.computeWorldMatrix(true);}
     const result={frame,panel};
     splitOpenings.set(id,result);return result;
@@ -967,15 +982,74 @@ function createGotham(B, scene, origin) {
     fixedStoneProfiles.set(id,result);return result;
   }
   function testOpenings(b,side,floor){
-    const door=side.du===b.plan.d[0]&&side.dv===b.plan.d[1]&&floor===0;
-    const entries=[-side.span*.25,side.span*.25]
-      .map(s=>({type:'homeWindow',at:s,width:1.76,height:2.15,bottom:1.02,depth:.285}));
+    const front=side.du===b.plan.d[0]&&side.dv===b.plan.d[1],door=front&&floor===0;
+    const positions=front?[-.33,-.159,...(door?[]:[0]),.159,.33]:[-.25,.25];
+    const entries=positions.map(s=>({type:'homeWindow',at:s*side.span,width:1.76,height:2.15,
+      bottom:floor===2?.725:1.02,depth:.285}));
     if(door)entries.push({type:'homeDoor',at:0,width:cutoutDoorWidth,height:3.18,bottom:.07,depth:.285});
     return entries.map(({type,at,width,height,bottom,depth},i)=>{
       const y=bottom+height/2;
       const outline=sashOutlines[type].map(([s,t])=>[at+s*width,y+t*height]);
       return {key:floor+':'+side.du+':'+side.dv+':'+i,type,at,width,height,depth,y,outline};
     });
+  }
+  function openingCutter(openings){
+    const holes=openings.map(o=>({outline:o.outline,left:o.at-o.width/2,right:o.at+o.width/2,
+      bottom:Math.min(...o.outline.map(p=>p[1])),top:Math.max(...o.outline.map(p=>p[1]))}));
+    return (target,poly)=>{
+      if(poly.length<3)return;
+      const x=poly.map(p=>p[0]),y=poly.map(p=>p[1]);
+      let pieces=[poly];
+      for(const hole of holes){
+        if(Math.max(...x)<hole.left||Math.min(...x)>hole.right||Math.max(...y)<hole.bottom||Math.min(...y)>hole.top)continue;
+        pieces=pieces.flatMap(p=>splitOutline(p,hole.outline)[1]);
+      }
+      for(const p of pieces)putFace(target,p);
+    };
+  }
+  function mountHouseOpenings(b,facade,openings,floor,leaves,material){
+    const {x,z}=facade.position,angle=facade.rotation.y;
+    for(const feature of openings){
+      const {key,type,at,width,height,depth,y,outline}=feature;
+      const {frame,panel}=hingedMaster(type);
+      const staticFrame=frame.createInstance('Fixed '+type+' casing');
+      staticFrame.parent=facade;staticFrame.isVisible=true;staticFrame.isPickable=false;
+      staticFrame.position.set(at,y,.066);
+      staticFrame.scaling.set(width,height,depth);
+      const sash=panel.createInstance((leaves?'Moving ':'Fixed ')+type+' sash');
+      sash.isVisible=true;sash.isPickable=false;sash.scaling.set(width,height,depth);
+      if(leaves){
+        const pivot=-sashOutlines[type][0][0]*width;
+        const hinge=node('Hinge '+key,facade);
+        hinge.position.set(at-pivot,y,.066);
+        hinge.rotation.y=b.cutoutOpen.has(key)?-1.27:0;
+        sash.parent=hinge;sash.position.x=pivot;
+        leaves.push({key,type,hinge,floor,u:-86-(x+at*Math.cos(angle)),v:657.4+z-at*Math.sin(angle)});
+      }else{
+        sash.parent=facade;sash.position.set(at,y,.066);
+      }
+      const reveal=faceBuffer();
+      for(let i=0;i<outline.length;i++){
+        const [a,c]=outline[i],[x,z]=outline[(i+1)%outline.length],d=Math.hypot(x-a,z-c);
+        const jamb=(s,t,depth,along)=>[s,t,depth,(z-c)/d,(a-x)/d,0,along,depth+.23];
+        putFace(reveal,[jamb(a,c,-.23,0),jamb(x,z,-.23,d),jamb(x,z,.057,d),jamb(a,c,.057,0)]);
+      }
+      bufferedMesh('Masonry return inside '+type+' opening',reveal,facade,material);
+    }
+  }
+  function cutoutBrickFront(b,g,plan,height){
+    const side=plan.sides.find(({du,dv})=>du===b.plan.d[0]&&dv===b.plan.d[1]);
+    const {point,angle,span}=side,[x,z]=toWorld(...point(0));
+    const facade=node('Brick street front with five matching openings',g.root);
+    facade.position.set(x,2*cutoutFloorHeight,z);facade.rotation.y=angle;
+    const openings=testOpenings(b,side,2),face=faceBuffer();
+    const brick=bakedArchitectureMaterial(plan.skin,'brickWall');
+    const edge=span/2;
+    const v=(x,y)=>[x,y,0,0,0,1,x/6,y/6];
+    openingCutter(openings)(face,[v(-edge,0),v(-edge,height),v(edge,height),v(edge,0)]);
+    bufferedMesh('Brick cutouts with continuous courses',face,facade,brick);
+    mountHouseOpenings(b,facade,openings,2,null,sculptMaster(plan.masonry.wall,plan.masonry.skin).material);
+    bakedFacade(g,plan,2*cutoutFloorHeight,height,1,true,side);
   }
   function cutoutStoneBand(b,g,plan,floor,leaves){
     const {u,v,sides,stoneWidth,masonry:{wall,corner,skin}}=plan;
@@ -989,18 +1063,7 @@ function createGotham(B, scene, origin) {
       const facade=node('Full-scale cut stone '+floor+' '+du+':'+dv,g.root);
       facade.position.set(wx,base,wz);facade.rotation.y=angle;
       const face=faceBuffer(),lining=faceBuffer();
-      const holes=openings.map(o=>({outline:o.outline,left:o.at-o.width/2,right:o.at+o.width/2,
-        bottom:Math.min(...o.outline.map(p=>p[1])),top:Math.max(...o.outline.map(p=>p[1]))}));
-      function cutFace(target,poly){
-        if(poly.length<3)return;
-        const x=poly.map(p=>p[0]),y=poly.map(p=>p[1]);
-        let pieces=[poly];
-        for(const hole of holes){
-          if(Math.max(...x)<hole.left||Math.min(...x)>hole.right||Math.max(...y)<hole.bottom||Math.min(...y)>hole.top)continue;
-          pieces=pieces.flatMap(p=>splitOutline(p,hole.outline)[1]);
-        }
-        for(const p of pieces)putFace(target,p);
-      }
+      const cutFace=openingCutter(openings);
       const count=Math.ceil(2*end/width),start=-count*width/2+width/2;
       for(let tile=0;tile<count;tile++){
         const mid=start+tile*width;
@@ -1016,30 +1079,7 @@ function createGotham(B, scene, origin) {
       cutFace(lining,[line(-span/2,0),line(-span/2,cutoutFloorHeight),line(span/2,cutoutFloorHeight),line(span/2,0)]);
       bufferedMesh('Unstretched stone with actual apertures',face,facade,material);
       bufferedMesh('Interior masonry with matching apertures',lining,facade,material);
-      for(const feature of openings){
-        const {key,type,at,width,height,depth,y,outline}=feature;
-        const {frame,panel}=hingedMaster(type);
-        const staticFrame=frame.createInstance('Fixed '+type+' casing');
-        staticFrame.parent=facade;staticFrame.isVisible=true;staticFrame.isPickable=false;
-        staticFrame.position.set(at,y,.066);
-        staticFrame.scaling.set(width,height,depth);
-        const hinge=node('Hinge '+key,facade);
-        const pivot=-sashOutlines[type][0][0]*width;
-        hinge.position.set(at-pivot,y,.066);
-        const sash=panel.createInstance('Moving '+type+' sash');
-        sash.parent=hinge;sash.isVisible=true;sash.isPickable=false;
-        sash.position.x=pivot;sash.scaling.set(width,height,depth);
-        hinge.rotation.y=b.cutoutOpen.has(key)?-1.27:0;
-        const [x,z]=toWorld(fu,fv);
-        leaves.push({key,type,hinge,floor,u:-86-(x+at*Math.cos(angle)),v:657.4+z-at*Math.sin(angle)});
-        const reveal=faceBuffer();
-        for(let i=0;i<outline.length;i++){
-          const [a,c]=outline[i],[x,z]=outline[(i+1)%outline.length],d=Math.hypot(x-a,z-c);
-          const jamb=(s,t,depth,along)=>[s,t,depth,(z-c)/d,(a-x)/d,0,along,depth+.23];
-          putFace(reveal,[jamb(a,c,-.23,0),jamb(x,z,-.23,d),jamb(x,z,.057,d),jamb(a,c,.057,0)]);
-        }
-        bufferedMesh('Masonry return inside '+type+' opening',reveal,facade,material);
-      }
+      mountHouseOpenings(b,facade,openings,floor,leaves,material);
     }
     for(const sx of [-1,1])for(const sz of [-1,1]){
       const angle=sx===-1?(sz===1?0:Math.PI/2):(sz===1?-Math.PI/2:Math.PI);
@@ -1125,10 +1165,12 @@ function createGotham(B, scene, origin) {
     }
   }
   // Both distance tiers keep the same storey heights and corner positions.
-  function bakedFacade(g,plan,bottom,height,rows,upper=false){
+  function bakedFacade(g,plan,bottom,height,rows,upper=false,skip=null){
     const brick=upper&&!plan.upperStone;
     const buffers=new Map();
-    for(const {du,dv,span,point,limit,runs} of plan.sides){
+    for(const side of plan.sides){
+      if(side===skip)continue;
+      const {du,dv,span,point,limit,runs}=side;
       const part=brick?'brickWall':plan.masonry.corner+(du?'Side':'');
       const windowPart=brick?'brickWindow':plan.masonry.wall+(upper?'Window':'');
       const end=brick?limit:span/2-plan.stoneWidth;
@@ -3211,7 +3253,7 @@ function createGotham(B, scene, origin) {
       cutoutStoneBand(b,upper,plan,1,cutoutLeaves);
       cutoutInterior(b,shell);
       const brickHeight=b.h-2*cutoutFloorHeight;
-      if(brickHeight>.1)bakedFacade(upper,plan,2*cutoutFloorHeight,brickHeight,Math.max(1,Math.round(brickHeight/3.55)),true);
+      if(brickHeight>.1)cutoutBrickFront(b,upper,plan,brickHeight);
       box(upper,'Roof over the two stone storeys',plan.u,b.h+.12,plan.v,b.w+.2,.24,b.d+.2,'roof');
       for(const sign of [-1,1]){
         const roof=box(upper,'Burnside pitched slate roof',plan.u,b.h+.96,plan.v+sign*b.d/4,b.w+.28,.16,Math.hypot(b.d/2,1.65)+.19,'roof');
