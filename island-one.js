@@ -6,7 +6,9 @@ function createIslandOne(B, scene) {
   const walls = [], lockers = [], roofs = [], stations = [], movingDoors = [];
   const arrival = { x: -73, z: -10.4, yaw: Math.PI/2 };
   // The east sidewalk at the Gotham end of Manor Bridge, facing the estate.
-  const cityArrival={x:-604.9,z:-373.0,yaw:Math.PI};
+  const cityArrival=new URLSearchParams(location.search).get('facade')==='1'
+    ?{x:-504,z:-361.25,yaw:Math.PI}
+    :{x:-604.9,z:-373.0,yaw:Math.PI};
   const avenue = -10.4;
   const dock = { west:-58.5, east:-51.5, rampEnd:-46.65, south:1.0, north:15.7,
     rampSouth:11.7, rampNorth:14.4, height:.78 };

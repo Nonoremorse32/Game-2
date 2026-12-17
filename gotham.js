@@ -800,11 +800,11 @@ function createGotham(B, scene, origin) {
   }
   const streetOpeningStyles={
     retailDoor:{frame:'#5b7a74',panel:'#3e5654',pane:'#668086',door:true},
-    homeDoor:{frame:'#9b8879',panel:'#603b35',pane:'#624638',door:true},
+    homeDoor:{frame:'#b1a291',panel:'#775347',pane:'#775347',door:true},
     retailWindow:{frame:'#6e827a',pane:'#829ba4'},
     retailWindowAlt:{frame:'#8d7e67',pane:'#769299'},
     retailBay:{frame:'#78816a',pane:'#829da0'},
-    homeWindow:{frame:'#a09280',pane:'#a08367'}
+    homeWindow:{frame:'#a8aaa1',pane:'#567b8f'}
   };
   const openingMasters=new Map();
   function streetOpeningMaster(id){
@@ -860,79 +860,264 @@ function createGotham(B, scene, origin) {
     openingMasters.set(id,mesh);
     return mesh;
   }
-  function streetOpenings(b,span,corner,height){
-    const home=b.kind==='home'||b.style==='townhouse';
-    const retail=b.kind==='infill'&&b.style==='midrise';
-    if(!wallKit.homeDoor||!home&&!retail)return [];
-    const limit=span/2-corner;
-    const width=Math.min(home?1.65:2.07,limit*.78);
-    const door={id:home?'homeDoor':'retailDoor',at:0,width,bottom:.07,height:Math.min(3.03,height-.30),depth:.21,door:true};
-    const result=[door];
-    const inset=width/2+.33;
-    const available=limit-inset-.23;
-    if(available<(home?1.26:1.58))return result;
-    const rows=available>(home?4.4:5.8)?2:1;
-    const variant=Number(b.id.split('-').at(-1))||0;
-    for(const side of [-1,1])for(let i=0;i<rows;i++){
-      const bay=retail&&span>=14&&i===rows-1&&variant%3==0&&side===(variant%2===0?1:-1);
-      const id=home?'homeWindow':bay?'retailBay':(variant+i+(side>0?1:0))%2?'retailWindow':'retailWindowAlt';
-      result.push({id,at:side*(inset+(i+.5)*available/rows),width:Math.min(home?1.68:bay?2.5:2.28,available/rows-.25),
-        bottom:home?.89:.47,height:Math.min(home?2.07:2.58,height-.97),depth:home?.20:bay?.71:.23});
+  const cutoutHouseId='ridge-6';
+  const cutoutFloorHeight=4.15;
+  const cutoutHouse=b=>b.id===cutoutHouseId&&Boolean(wallKit.homeDoor&&wallKit.homeWindow);
+  const cutoutDoorWidth=2.16;
+  function archOpening(half,bottom,shoulder,crown){
+    return [[-half,bottom],[half,bottom],...Array.from({length:11},(_,i)=>{
+      const a=Math.PI*i/10;
+      return [half*Math.cos(a),shoulder+(crown-shoulder)*Math.sin(a)];
+    })];
+  }
+  const sashOutlines={
+    homeDoor:archOpening(.305,-.477,.194,.319),
+    homeWindow:archOpening(.331,-.355,.184,.374)
+  };
+  function splitFace(poly,distance){
+    const kept=[],removed=[];
+    for(let i=0;i<poly.length;i++){
+      const a=poly[i],b=poly[(i+1)%poly.length],da=distance(a),db=distance(b);
+      (da>=-1e-7?kept:removed).push(a);
+      if(da>1e-7&&db< -1e-7||da< -1e-7&&db>1e-7){
+        const fraction=da/(da-db),point=a.map((v,k)=>v+(b[k]-v)*fraction);
+        kept.push(point);removed.push(point);
+      }else if(Math.abs(da)<=1e-7&&db< -1e-7){
+        removed.push(a);
+      }else if(da< -1e-7&&Math.abs(db)<=1e-7){
+        removed.push(b);
+      }
     }
-    return result.sort((a,c)=>a.at-c.at);
+    return [kept,removed];
+  }
+  function splitOutline(poly,outline){
+    const outside=[];
+    let inside=poly;
+    for(let i=0;i<outline.length&&inside.length>=3;i++){
+      const [x,y]=outline[i],[a,b]=outline[(i+1)%outline.length];
+      const halves=splitFace(inside,p=>(a-x)*(p[1]-y)-(b-y)*(p[0]-x));
+      inside=halves[0];
+      if(halves[1].length>=3)outside.push(halves[1]);
+    }
+    return [inside,outside];
+  }
+  const faceBuffer=()=>({positions:[],normals:[],uvs:[],indices:[],colors:[]});
+  function putFace(out,poly){
+    for(let i=1;i+1<poly.length;i++){
+      const a=poly[0],b=poly[i],c=poly[i+1];
+      const ab=b.slice(0,3).map((x,j)=>x-a[j]),ac=c.slice(0,3).map((x,j)=>x-a[j]);
+      if(Math.hypot(ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0])<1e-9)continue;
+      const base=out.positions.length/3;
+      for(const p of [a,b,c]){
+        out.positions.push(...p.slice(0,3));out.normals.push(...p.slice(3,6));out.uvs.push(p[6],p[7]);
+        if(p.length===12)out.colors.push(...p.slice(8));
+      }
+      out.indices.push(base,base+1,base+2);
+    }
+  }
+  function bufferedMesh(name,buffer,parent,material){
+    const data=new B.VertexData();
+    const {positions,normals,uvs,indices,colors}=buffer;
+    Object.assign(data,{positions,normals,uvs,indices});
+    if(colors.length)data.colors=colors;
+    const mesh=new B.Mesh(name,scene);
+    data.applyToMesh(mesh);
+    mesh.parent=parent;mesh.material=material;mesh.isPickable=false;
+    return mesh;
+  }
+  const splitOpenings=new Map();
+  function hingedMaster(id){
+    if(splitOpenings.has(id))return splitOpenings.get(id);
+    const source=streetOpeningMaster(id),outline=sashOutlines[id],outer=faceBuffer(),leaf=faceBuffer();
+    const positions=source.getVerticesData(B.VertexBuffer.PositionKind);
+    const normals=source.getVerticesData(B.VertexBuffer.NormalKind);
+    const colors=source.getVerticesData(B.VertexBuffer.ColorKind);
+    const points=Array.from({length:positions.length/3},(_,i)=>[
+      ...positions.slice(3*i,3*i+3),...normals.slice(3*i,3*i+3),positions[3*i]+.5,positions[3*i+1]+.5,...colors.slice(4*i,4*i+4)
+    ]);
+    const indices=source.getIndices();
+    for(let i=0;i<indices.length;i+=3){
+      const [inner,rim]=splitOutline([points[indices[i]],points[indices[i+1]],points[indices[i+2]]],outline);
+      putFace(leaf,inner);
+      for(const poly of rim)putFace(outer,poly);
+    }
+    // The original front sculpt is shared by the static casing and moving insert.
+    // Both surfaces need to render when viewed from the house interior.
+    source.material.backFaceCulling=false;
+    const frame=bufferedMesh('Sculpted '+id+' casing master',outer,null,source.material);
+    const panel=bufferedMesh('Sculpted '+id+' hinged master',leaf,null,source.material);
+    for(const m of [frame,panel]){m.isVisible=false;m.scaling.z=1.001;m.computeWorldMatrix(true);}
+    const result={frame,panel};
+    splitOpenings.set(id,result);return result;
+  }
+  const fixedStoneProfiles=new Map();
+  function fixedStoneProfile(id){
+    if(fixedStoneProfiles.has(id))return fixedStoneProfiles.get(id);
+    const master=sculptMaster(id,'cutout profile');
+    const positions=master.getVerticesData(B.VertexBuffer.PositionKind),normals=master.getVerticesData(B.VertexBuffer.NormalKind);
+    const width=cutoutFloorHeight*wallKit[id].size[0]/wallKit[id].size[1];
+    const depth=.72;
+    const vertices=Array.from({length:positions.length/3},(_,i)=>{
+      const k=i*3,nx=normals[k]/width,ny=normals[k+1]/cutoutFloorHeight,nz=normals[k+2]/depth;
+      const length=Math.hypot(nx,ny,nz)||1;
+      return [positions[k]*width,(positions[k+1]+.5)*cutoutFloorHeight,positions[k+2]*depth,
+        nx/length,ny/length,nz/length,positions[k]+.5,positions[k+1]+.5];
+    });
+    const result={width,vertices,indices:master.getIndices()};
+    fixedStoneProfiles.set(id,result);return result;
+  }
+  function testOpenings(b,side,floor){
+    const door=side.du===b.plan.d[0]&&side.dv===b.plan.d[1]&&floor===0;
+    const entries=[-side.span*.25,side.span*.25]
+      .map(s=>({type:'homeWindow',at:s,width:1.76,height:2.15,bottom:1.02,depth:.285}));
+    if(door)entries.push({type:'homeDoor',at:0,width:cutoutDoorWidth,height:3.18,bottom:.07,depth:.285});
+    return entries.map(({type,at,width,height,bottom,depth},i)=>{
+      const y=bottom+height/2;
+      const outline=sashOutlines[type].map(([s,t])=>[at+s*width,y+t*height]);
+      return {key:floor+':'+side.du+':'+side.dv+':'+i,type,at,width,height,depth,y,outline};
+    });
+  }
+  function cutoutStoneBand(b,g,plan,floor,leaves){
+    const {u,v,sides,stoneWidth,masonry:{wall,corner,skin}}=plan;
+    const {width,vertices,indices}=fixedStoneProfile(wall);
+    const base=floor*cutoutFloorHeight;
+    const material=sculptMaster(wall,skin).material;
+    for(const side of sides){
+      const {du,dv,point,angle,span}=side,end=span/2-stoneWidth;
+      const openings=testOpenings(b,side,floor);
+      const [fu,fv]=point(0),[wx,wz]=toWorld(fu,fv);
+      const facade=node('Full-scale cut stone '+floor+' '+du+':'+dv,g.root);
+      facade.position.set(wx,base,wz);facade.rotation.y=angle;
+      const face=faceBuffer(),lining=faceBuffer();
+      const holes=openings.map(o=>({outline:o.outline,left:o.at-o.width/2,right:o.at+o.width/2,
+        bottom:Math.min(...o.outline.map(p=>p[1])),top:Math.max(...o.outline.map(p=>p[1]))}));
+      function cutFace(target,poly){
+        if(poly.length<3)return;
+        const x=poly.map(p=>p[0]),y=poly.map(p=>p[1]);
+        let pieces=[poly];
+        for(const hole of holes){
+          if(Math.max(...x)<hole.left||Math.min(...x)>hole.right||Math.max(...y)<hole.bottom||Math.min(...y)>hole.top)continue;
+          pieces=pieces.flatMap(p=>splitOutline(p,hole.outline)[1]);
+        }
+        for(const p of pieces)putFace(target,p);
+      }
+      const count=Math.ceil(2*end/width),start=-count*width/2+width/2;
+      for(let tile=0;tile<count;tile++){
+        const mid=start+tile*width;
+        const points=vertices.map(p=>[p[0]+mid,...p.slice(1)]);
+        for(let i=0;i<indices.length;i+=3){
+          const triangle=[points[indices[i]],points[indices[i+1]],points[indices[i+2]]];
+          const [left]=splitFace(triangle,p=>p[0]+end);
+          const [inside]=splitFace(left,p=>end-p[0]);
+          cutFace(face,inside);
+        }
+      }
+      const line=(x,y)=>[x,y,-.23,0,0,1,x/width,y/cutoutFloorHeight];
+      cutFace(lining,[line(-span/2,0),line(-span/2,cutoutFloorHeight),line(span/2,cutoutFloorHeight),line(span/2,0)]);
+      bufferedMesh('Unstretched stone with actual apertures',face,facade,material);
+      bufferedMesh('Interior masonry with matching apertures',lining,facade,material);
+      for(const feature of openings){
+        const {key,type,at,width,height,depth,y,outline}=feature;
+        const {frame,panel}=hingedMaster(type);
+        const staticFrame=frame.createInstance('Fixed '+type+' casing');
+        staticFrame.parent=facade;staticFrame.isVisible=true;staticFrame.isPickable=false;
+        staticFrame.position.set(at,y,.066);
+        staticFrame.scaling.set(width,height,depth);
+        const hinge=node('Hinge '+key,facade);
+        const pivot=-sashOutlines[type][0][0]*width;
+        hinge.position.set(at-pivot,y,.066);
+        const sash=panel.createInstance('Moving '+type+' sash');
+        sash.parent=hinge;sash.isVisible=true;sash.isPickable=false;
+        sash.position.x=pivot;sash.scaling.set(width,height,depth);
+        hinge.rotation.y=b.cutoutOpen.has(key)?-1.27:0;
+        const [x,z]=toWorld(fu,fv);
+        leaves.push({key,type,hinge,floor,u:-86-(x+at*Math.cos(angle)),v:657.4+z-at*Math.sin(angle)});
+        const reveal=faceBuffer();
+        for(let i=0;i<outline.length;i++){
+          const [a,c]=outline[i],[x,z]=outline[(i+1)%outline.length],d=Math.hypot(x-a,z-c);
+          const jamb=(s,t,depth,along)=>[s,t,depth,(z-c)/d,(a-x)/d,0,along,depth+.23];
+          putFace(reveal,[jamb(a,c,-.23,0),jamb(x,z,-.23,d),jamb(x,z,.057,d),jamb(a,c,.057,0)]);
+        }
+        bufferedMesh('Masonry return inside '+type+' opening',reveal,facade,material);
+      }
+    }
+    for(const sx of [-1,1])for(const sz of [-1,1]){
+      const angle=sx===-1?(sz===1?0:Math.PI/2):(sz===1?-Math.PI/2:Math.PI);
+      wallPart(g,corner,skin,u+sx*(b.w-stoneWidth)/2,base+cutoutFloorHeight/2,
+        v+sz*(b.d-stoneWidth)/2,stoneWidth,cutoutFloorHeight,stoneWidth,angle);
+    }
+  }
+  function cutoutStair(b){
+    const {span,depth}=b.plan;
+    return {side:-span*.29,half:.92,start:-depth/2+2.56,end:depth/2-2.80};
+  }
+  function cutoutInterior(b,g){
+    const {d,span,depth,pos}=b.plan,{side,half,start,end}=cutoutStair(b);
+    const put=(name,s,y,t,w,h,l,key)=>{
+      const [u,v]=pos(s,t);
+      return box(g,name,u,y,v,d[0]?l:w,h,d[0]?w:l,key);
+    };
+    put('Oak entry floor',0,.008,0,span-.49,.06,depth-.49,'timber');
+    const h=cutoutFloorHeight;
+    for(const [a,c] of [[-span/2+.24,side-half],[side+half,span/2-.24]]){
+      put('Oak upstairs landing',(a+c)/2,h-.075,0,c-a,.15,depth-.48,'timber');
+    }
+    for(const [a,c] of [[-depth/2+.24,start],[end,depth/2-.24]]){
+      put('Oak landing across the stairwell',side,h-.075,(a+c)/2,half*2,.15,c-a,'timber');
+    }
+    const steps=25,run=(end-start)/steps;
+    for(let i=0;i<steps;i++){
+      const step=(i+1)*h/steps;
+      put('Oak staircase tread',side,step-.10,start+(i+.5)*run,half*2,.20,run+.012,'timber');
+    }
+    for(const floor of [0,1]){
+      put('Warm landing light',0,floor*h+3.72,1.80,1.35,.12,.38,'windowWarm');
+      put('Oak window seat',span*.23,floor*h+.36,-depth*.29,1.85,.64,.57,'timber');
+    }
+  }
+  function cutoutFloor(b,u,v,y){
+    const {mid,side,d}=b.plan,dx=u-mid[0],dz=v-mid[1],level=b.level||0;
+    const s=dx*side[0]+dz*side[1],t=dx*d[0]+dz*d[1];
+    const flight=cutoutStair(b);
+    if(Math.abs(s-flight.side)<flight.half&&t>=flight.start&&t<=flight.end){
+      const step=Math.min(25,1+Math.floor(25*(t-flight.start)/(flight.end-flight.start)));
+      return level+step*cutoutFloorHeight/25;
+    }
+    return level+(y>level+cutoutFloorHeight-.55?cutoutFloorHeight:.038);
+  }
+  function cutoutAction(b,u,v,y){
+    if(y<(b.level||0)-.7||Math.hypot(u-b.plan.mid[0],v-b.plan.mid[1])>Math.max(b.w,b.d)*.81)return null;
+    if(!b.detail?.full){
+      if(b.detail)unloadShell(b);
+      loadShell(b);
+    }
+    const level=b.level||0;
+    const candidates=b.detail.cutoutLeaves.filter(leaf=>Math.abs(y-level-leaf.floor*cutoutFloorHeight)<.85)
+      .map(leaf=>[leaf,Math.hypot(u-leaf.u,v-leaf.v)])
+      .filter(([,distance])=>distance<2.45).sort((a,c)=>a[1]-c[1]);
+    if(!candidates.length)return null;
+    const [{key,type}]=candidates[0];
+    const door=type==='homeDoor',open=b.cutoutOpen.has(key),name=door?'door':'window';
+    return {title:(open?'Close ':'Open ')+name,kind:'door',run(){
+      if(door&&open&&nearEntrance(u,v,b,0))return {message:'Step clear of the doorway'};
+      if(open)b.cutoutOpen.delete(key);else b.cutoutOpen.add(key);
+      if(door)b.open=!open;
+      return {message:(door?'Door':'Window')+(open?' closed':' open')};
+    }};
   }
   function masonryRing(b,g,plan,base,h){
     const {u,v,sides,stoneWidth,masonry:{wall,corner,skin}}=plan;
     const countFor=span=>Math.max(1,Math.round((span-2*stoneWidth)/(h*wallKit[wall].size[0]/wallKit[wall].size[1])));
     for(const {du,dv,point,angle,span} of sides){
-      const front=base===0&&du===b.plan.d[0]&&dv===b.plan.d[1];
-      const openings=front?streetOpenings(b,span,stoneWidth,h):[];
-      const end=span/2-stoneWidth;
-      const masonry=(left,right,bottom,height)=>{
-        if(right-left<.021||height<.021)return;
-        const columns=Math.max(1,Math.round((right-left)/(h*wallKit[wall].size[0]/wallKit[wall].size[1]))),width=(right-left)/columns;
-        for(let i=0;i<columns;i++){
-          const [x,z]=point(left+(i+.5)*width);
-          wallPart(g,wall,skin,x,base+bottom+height/2,z,width,height,.72,angle);
-        }
-        const [x,z]=point((left+right)/2,.145);
-        box(g,'Continuous masonry bed',x,base+bottom+height/2,z,du?.18:right-left,height,du?right-left:.18,skin);
-      };
-      if(!openings.length){
-        const count=countFor(span),width=(span-2*stoneWidth)/count;
-        for(let i=0;i<count;i++){
-          const [x,z]=point(-end+(i+.5)*width);
-          wallPart(g,wall,skin,x,base+h/2,z,width,h,.72,angle);
-        }
-        const [x,z]=point(0,.145);
-        box(g,'Continuous masonry bed',x,base+h/2,z,du?.18:span-.11,h,du?span-.11:.18,skin);
-        continue;
+      const count=countFor(span),width=(span-2*stoneWidth)/count;
+      for(let i=0;i<count;i++){
+        const [x,z]=point(-span/2+stoneWidth+(i+.5)*width);
+        wallPart(g,wall,skin,x,base+h/2,z,width,h,.72,angle);
       }
-      let left=-end;
-      for(const feature of openings){
-        const {id,at,width,bottom,height,depth,door}=feature;
-        const aperture=width*(door?.79:.83),low=door?0:bottom+.11;
-        const top=bottom+height*(door?.73:id==='homeWindow'?.74:.87);
-        const lo=at-aperture/2,hi=at+aperture/2;
-        masonry(left,lo,0,h);
-        masonry(lo,hi,0,low);
-        masonry(lo,hi,top,h-top);
-        const [rx,rz]=point(at,.215);
-        box(g,'Recess behind the sculpted opening',rx,(top+low)/2,rz,du?.075:aperture,top-low,du?aperture:.075,'dark');
-        const [x,z]=point(at,.025-depth/2);
-        const [wx,wz]=toWorld(x,z);
-        const mesh=streetOpeningMaster(id).createInstance('Street sculpt '+id);
-        mesh.parent=g.root;mesh.isPickable=false;mesh.isVisible=true;
-        mesh.position.set(wx,bottom+height/2,wz);
-        mesh.scaling.set(width,height,depth);
-        mesh.rotation.y=angle;
-        if(door){
-          const [tx,tz]=point(at,-.18);
-          box(g,'Street entrance threshold',tx,.035,tz,du?.39:width+.04,.07,du?width+.04:.39,skin);
-        }
-        left=hi;
-      }
-      masonry(left,end,0,h);
+      // The recessed mortar bed runs straight behind the pieces and around
+      // the corner. It also fills the small interior flaws in the donor mesh.
+      const [x,z]=point(0,.145);
+      box(g,'Continuous masonry bed',x,base+h/2,z,du?.18:span-.11,h,du?span-.11:.18,skin);
     }
     for(const sx of [-1,1])for(const sz of [-1,1]){
       const angle=sx===-1?(sz===1?0:Math.PI/2):(sz===1?-Math.PI/2:Math.PI);
@@ -3016,9 +3201,23 @@ function createGotham(B, scene, origin) {
     if(b.kind==='asylum'){const shell=group('New Arkham street level'),upper=group('New Arkham upper and roof',shell.root);const {door,rearDoor}=arkhamArchitecture(b,shell,upper);finish(shell);finish(upper);shell.root.position.y=arkhamY;return {shell,upper,door,rearDoor,marquee:[],full};}
     const shell=group(b.name+' street level');
     const upper=group(b.name+' upper facade',shell.root);
-    const modular=usesSculptFacade(b);
+    const modular=usesSculptFacade(b),testHouse=cutoutHouse(b);
+    const cutoutLeaves=[];
     let door=null;
-    if(modular)modularBuilding(b,shell,upper,full);
+    if(testHouse&&full){
+      b.cutoutOpen??=new Set();
+      const plan=modularFacadePlan(b);
+      cutoutStoneBand(b,shell,plan,0,cutoutLeaves);
+      cutoutStoneBand(b,upper,plan,1,cutoutLeaves);
+      cutoutInterior(b,shell);
+      const brickHeight=b.h-2*cutoutFloorHeight;
+      if(brickHeight>.1)bakedFacade(upper,plan,2*cutoutFloorHeight,brickHeight,Math.max(1,Math.round(brickHeight/3.55)),true);
+      box(upper,'Roof over the two stone storeys',plan.u,b.h+.12,plan.v,b.w+.2,.24,b.d+.2,'roof');
+      for(const sign of [-1,1]){
+        const roof=box(upper,'Burnside pitched slate roof',plan.u,b.h+.96,plan.v+sign*b.d/4,b.w+.28,.16,Math.hypot(b.d/2,1.65)+.19,'roof');
+        roof.rotation.x=sign*Math.atan2(1.65,b.d/2);
+      }
+    }else if(modular)modularBuilding(b,shell,upper,full);
     else door=b.style?infillFront(b,shell,upper,full):facade(b,shell,upper);
     if(b.kind==='station')terminalFacade(b,shell,upper);
     if(b.level){
@@ -3046,7 +3245,7 @@ function createGotham(B, scene, origin) {
     if(!modular)facadeCharacter(b,shell,full);
     if(full)fireEscape(b,upper);
     [shell,upper].forEach(finish);
-    return {shell,upper,door,marquee,full};
+    return {shell,upper,door,marquee,full,cutoutLeaves};
   }
 
   function loadInterior(b){
@@ -7104,14 +7303,17 @@ function createGotham(B, scene, origin) {
       g.by.get(key).push(mesh);
     }
     strip('Burnside Ridge graded two-lane asphalt',-ridgeDeckHalf,ridgeDeckHalf,.042,'asphalt');
+    const house=buildings.find(cutoutHouse);
     for(const side of [-1,1]){
+      const gaps=side===1?burnsideStairs:house?[{u:house.plan.door[0],width:2.85}]:[];
+      const inGap=u=>gaps.some(s=>Math.abs(s.u-u)<s.width/2+.22);
       const [lo,hi]=[ridgeDeckHalf*side,ridgeWalkHalf*side].sort((a,b)=>a-b);
       strip('Burnside raised pedestrian sidewalk',lo,hi,.115,'walk');
       strip('Burnside continuous granite curb',side*5.2-.09,side*5.2+.09,.132,'stone');
       for(let i=0;i<ridgePath.length-1;i++){
         function railBetween(name,d,y,w,h,key){
           const a=offset(i,side*d,y),b=offset(i+1,side*d,y),parts=[0,1];
-          if(side===1&&Math.abs(b[0]-a[0])>.1)for(const {u,width} of burnsideStairs){
+          if(Math.abs(b[0]-a[0])>.1)for(const {u,width} of gaps){
             for(const x of [u-width/2-.22,u+width/2+.22]){
               const t=(x-a[0])/(b[0]-a[0]);if(t>0&&t<1)parts.push(t);
             }
@@ -7120,7 +7322,7 @@ function createGotham(B, scene, origin) {
           const at=t=>a.map((n,k)=>n+(b[k]-n)*t);
           for(let k=1;k<parts.length;k++){
             const [u]=at((parts[k-1]+parts[k])/2);
-            if(side===1&&burnsideStairs.some(s=>Math.abs(s.u-u)<s.width/2+.22))continue;
+            if(inGap(u))continue;
             beam(g,name,at(parts[k-1]),at(parts[k]),w,h,key);
           }
         }
@@ -7129,7 +7331,7 @@ function createGotham(B, scene, origin) {
         for(let t=2;t<seg.length;t+=2.5){
           const u=seg.a[0]+seg.ux*t-seg.uz*side*6.93,v=seg.a[1]+seg.uz*t+seg.ux*side*6.93;
           const y=seg.a[2]+(seg.b[2]-seg.a[2])*t/seg.length;
-          if(y<.85||(side===1&&burnsideStairs.some(s=>Math.abs(s.u-u)<s.width/2+.22)))continue;
+          if(y<.85||inGap(u))continue;
           cylinder(g,'iron ridge railing picket',u,y+.69,v,.08,.94,'metal',.062);
         }
         if(i>0&&i<ridgePath.length-2)
@@ -9127,9 +9329,11 @@ function createGotham(B, scene, origin) {
     const p=b.plan;
     const transverse=(u-p.door[0])*p.side[0]+(v-p.door[1])*p.side[1];
     const out=(u-p.door[0])*p.d[0]+(v-p.door[1])*p.d[1];
-    return Math.abs(transverse)<doorWidth(b)/2-radius&&Math.abs(out)<.63;
+    return Math.abs(transverse)<(cutoutHouse(b)?cutoutDoorWidth*.305:doorWidth(b)/2)-radius&&Math.abs(out)<.63;
   }
   function cityFloor(u,v,y=0){
+    const house=buildings.find(b=>cutoutHouse(b)&&interiorPoint(u,v,b));
+    if(house)return cutoutFloor(house,u,v,y);
     if(u>643.8&&u<682.2&&v>=905.78&&v<928.5)return signalDeck;
     if(Math.abs(u-663)<5.6&&v>900.78&&v<905.79)return signalDeck*ecl((v-900.78)/5.0,0,1);
     if(u>558.15&&u<560.25&&v>921.9&&v<934.4)
@@ -9169,7 +9373,8 @@ function createGotham(B, scene, origin) {
     if(!afterHours.opened&&Math.abs(u-607)<1.7+radius&&Math.abs(v-1005.81)<.23+radius)return false;
     if(Math.abs(u-550)>1.27&&Math.hypot((u-550)*.91,v-922.5)<3.96)return false;
     if(Math.abs(u-550)<1.23&&v>920.6&&v<925.4&&(!waterLift||waterLift.position.y<.07))return false;
-    if(!land(u,v,radius)||parkWalkBlocked(u,v,radius,y,air)||(!air&&raisedEdge(u,v,y)))return false;
+    const insideTestHouse=buildings.some(b=>cutoutHouse(b)&&interiorPoint(u,v,b));
+    if(!land(u,v,radius)||parkWalkBlocked(u,v,radius,y,air)||(!air&&!insideTestHouse&&raisedEdge(u,v,y)))return false;
     if(!air&&inside(u,v,arkham)&&(arkhamGrade(u,v)>.58||Math.abs(arkhamHeight(u,v)-y)>1.1||(u<1007&&Math.abs(v-arkhamLane(u))>7.50)))return false;
     if(districtObstacles.some(b=>y>=b.bottom-.15&&y<b.top&&overlap(b,{u,v,w:0,d:0},radius)))return false;
     for(const court of [...alleyCourts,...residentialCourts]){
@@ -9246,6 +9451,10 @@ function createGotham(B, scene, origin) {
     return null;
   }
     for(const b of buildings){
+      if(cutoutHouse(b)){
+        const action=cutoutAction(b,u,v,y);
+        if(action)return action;
+      }
       if(b.kind==='asylum'&&!b.rearOpen&&Math.hypot(u-b.u-b.w,v-534)<2.8){
         return {title:'Open courtyard gate',kind:'door',run(){
           if(b.detail&&!b.detail.full)unloadShell(b);
@@ -9345,7 +9554,7 @@ function createGotham(B, scene, origin) {
     if(dog?.root)positionActorShadow(dogShadow,dog.root.position.x-origin,dog.root.position.y,dog.root.position.z,
       !driving&&dog.ready&&dog.root.isEnabled());
     else dogShadow.setEnabled(false);
-    const current=driving?null:buildings.find(b=>!usesSculptFacade(b)&&interiorPoint(u,v,b));
+    const current=driving?null:buildings.find(b=>(cutoutHouse(b)||!usesSculptFacade(b))&&interiorPoint(u,v,b));
     if(estateIsHere(u,v))return activeRegion; // estate is self-contained; never stream city street tiles at waterfall or beach
     if(!current&&!inside(u,v,arkham))updateVegetation(u,v,elapsed);
     updateCityMotion(dt,u,v,!!current);
@@ -9367,7 +9576,7 @@ function createGotham(B, scene, origin) {
       const shellSlots=b.detail?35:32;
       const urgent=d<34;
       const modular=usesSculptFacade(b);
-      const desired=modular
+      const desired=cutoutHouse(b)?local||d<78:modular
         ?rank<5&&d<(b.detail?.full?36:29)
         :local||urgent||b.open&&distanceToDoor<18||rank<fullSlots&&d<fullRange+(b.detail?.full?27:0);
       const exterior=local||d<64||rank<shellSlots&&d<mediumRange+(b.detail?30:0);
@@ -9390,7 +9599,11 @@ function createGotham(B, scene, origin) {
       if(!modular&&(local||(!current&&!driving&&distanceToDoor<interiorRange&&interiorBudget>0))){
         loadInterior(b);interiorBudget--;
       }else unloadInterior(b);
-      b.detail.upper.root.setEnabled(!local||!cutaway);
+      b.detail.upper.root.setEnabled(cutoutHouse(b)||!local||!cutaway);
+      for(const leaf of b.detail.cutoutLeaves||[]){
+        const angle=b.cutoutOpen.has(leaf.key)?-1.27:0;
+        leaf.hinge.rotation.y=B.Scalar.Lerp(leaf.hinge.rotation.y,angle,Math.min(1,dt*9));
+      }
       if(b.room)b.room.group.root.setEnabled(local||b.open);
       for(let k=0;k<b.detail.marquee.length;k++){
         b.detail.marquee[k].visibility=((Math.floor(elapsed*7)+k)%7)<5?1:.32;
