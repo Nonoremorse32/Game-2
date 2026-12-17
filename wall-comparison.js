@@ -60,13 +60,15 @@
     }
   }
 
-  const width=1.58,height=1.22,z=4;
+  const width=1.44,height=1.22,z=4;
   const walls=[
-    {key:5000,label:'5k',title:'Wall 1 · 5k original',x:-10.5},
-    {key:40000,label:'40k',title:'Wall 2 · 40k original',x:-5.25},
-    {key:'fitted',label:'40k fit',title:'Wall 3 · 40k Island 1 fit',x:0,fitted:true},
-    {key:'fitted5k',label:'5k fit',title:'Wall 4 · 5k Island 1 fit',x:5.25,fitted:true},
-    {key:'straightCut',label:'Straight cut',title:'Wall 5 · 5k straight cut',x:10.5},
+    {key:5000,label:'5k',title:'Wall 1 · 5k original',x:-13.65},
+    {key:40000,label:'40k',title:'Wall 2 · 40k original',x:-9.1},
+    {key:'fitted',label:'40k fit',title:'Wall 3 · 40k Island 1 fit',x:-4.55,fitted:true},
+    {key:'fitted5k',label:'5k fit',title:'Wall 4 · 5k Island 1 fit',x:0,fitted:true},
+    {key:'straightCut',label:'Straight cut',title:'Wall 5 · 5k straight cut',x:4.55},
+    {key:'slice1623',label:'1,623 slice',title:'Wall 6 · Reduced straight cut',x:9.1},
+    {key:'slice1000',label:'1,000 slice',title:'Wall 7 · Reduced straight cut',x:13.65},
   ];
   const {depth:backingDepth,offset:backingOffset}=models.backing;
   for(const {key,title,x,fitted} of walls){
@@ -111,9 +113,9 @@
     player.rotation.y=0;
     cam.alpha=-Math.PI/2;
     cam.beta=overview?1.22:1.43;
-    cam.fov=overview?.82:.60;
-    cam.upperRadiusLimit=68;
-    cam.radius=overview?(innerWidth<innerHeight?65:27):12.5;
+    cam.fov=overview?.92:.60;
+    cam.upperRadiusLimit=72;
+    cam.radius=overview?(innerWidth<innerHeight?70:30):12.5;
     cam.target.copyFrom(player.position.add(new B.Vector3(0,1,0)));
   };
   for(const {label,x,overview=false} of [{label:'All walls',x:0,overview:true},...walls]){

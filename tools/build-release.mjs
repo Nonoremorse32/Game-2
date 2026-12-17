@@ -350,6 +350,18 @@ for(const count of [5000,40000]){
     wallComparison.fitted=wallModels.comparison;
   }
 }
+// These two mesh copies were simplified from the same open-backed straight cut.
+for(const count of [1623,1000]){
+  const mesh=await readFile('assets/test-walls/sliced-'+count+'.bin');
+  const vertexCount=mesh.readUInt32LE(0),indexCount=mesh.readUInt32LE(4);
+  const indexStart=8+vertexCount*12;
+  if(indexCount!==count*3||mesh.length!==indexStart+indexCount*2)throw Error('Invalid reduced slice '+count);
+  const points=Array.from({length:vertexCount*3},(_,i)=>mesh.readFloatLE(8+i*4));
+  const faces=Array.from({length:indexCount},(_,i)=>mesh.readUInt16LE(indexStart+i*2));
+  if(faces.some(i=>i>=vertexCount))throw Error('Out-of-range index in reduced slice '+count);
+  packWall('comparison',points,faces,wallComparison.straightCut.size,wallNormals(points,faces));
+  wallComparison['slice'+count]=wallModels.comparison;
+}
 delete wallModels.comparison;
 const comparisonData=JSON.stringify(wallComparison);
 const comparisonDataPath='assets/'+digestName('wall-comparison','json',comparisonData);
