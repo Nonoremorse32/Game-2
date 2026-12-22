@@ -164,7 +164,10 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
         if(!conversion.rotationQuaternion)conversion.rotation.copyFrom(gltfRoot.rotation);
         prop.parent=conversion;
         const meshes=prop.getChildMeshes().filter(mesh=>mesh.getTotalVertices()>0);
-        meshes.forEach(mesh=>mesh.isPickable=false);
+        for(const mesh of meshes){
+          mesh.isPickable=false;
+          mesh.metadata={...mesh.metadata,interactiveCollectible:true};
+        }
         const joints=prop.getChildTransformNodes().filter(node=>node.name.startsWith('joint.')).map(node=>({
           node,rest:node.rotationQuaternion?.clone()??B.Quaternion.FromEulerVector(node.rotation),
           angleX:0,angleZ:0,speedX:0,speedZ:0,
