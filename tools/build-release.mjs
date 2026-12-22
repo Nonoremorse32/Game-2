@@ -106,6 +106,8 @@ characters = replaceMarker(characters,"'assets/swim-draft.glb'", "'"+swimDraftPa
 const characterPath = digestName('characters', 'js', characters);
 const motionPath = digestName('motion', 'js', motion);
 const islandPath = digestName('island-one', 'js', islandOne);
+const lockerLoot = await readFile('locker-loot.js');
+const lockerLootPath = digestName('locker-loot', 'js', lockerLoot);
 // Preserve the original sculpture proportions. Only the temporary window and door
 // openings are cut from the original panel; distant versions share reduced geometry.
 const wallModels={};
@@ -395,6 +397,7 @@ const gothamBundled = wallKit+'\n'+gotham;
 const gothamPath = digestName('gotham', 'js', gothamBundled);
 let html = replaceMarker(htmlSource, 'src="characters.js"', `src="${characterPath}"`);
 html = replaceMarker(html, 'src="gotham.js"', `src="${gothamPath}"`);
+html = replaceMarker(html, 'src="locker-loot.js"', `src="${lockerLootPath}"`);
 html = replaceMarker(html, 'src="island-one.js"', `src="${islandPath}"`);
 html = replaceMarker(html, 'src="motion.js"', `src="${motionPath}"`);
 html = replaceMarker(html, 'src="wall-comparison.js"', `src="${comparisonPath}"`);
@@ -422,6 +425,7 @@ await Promise.all([
   writeFile('dist/' + characterPath, characters),
   writeFile('dist/' + motionPath, motion),
   writeFile('dist/' + islandPath, islandOne),
+  writeFile('dist/' + lockerLootPath, lockerLoot),
   writeFile('dist/' + gothamPath, gothamBundled),
   writeFile('dist/' + modelPath, model),
   writeFile('dist/' + harleyV2Path, harleyV2),

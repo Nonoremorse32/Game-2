@@ -4,6 +4,7 @@ function createIslandOne(B, scene) {
   const root = new B.TransformNode('Island 1', scene);
   root.position.x = origin;
   const walls = [], lockers = [], roofs = [], stations = [], movingDoors = [];
+  let lockerProps;
   const arrival = { x: -73, z: -10.4, yaw: Math.PI/2 };
   // The east sidewalk at the Gotham end of Manor Bridge, facing the estate.
   const cityArrival=new URLSearchParams(location.search).get('facade')==='1'
@@ -386,6 +387,7 @@ function createIslandOne(B, scene) {
     return (Math.abs(x)>=bounds.x||Math.abs(z)>=bounds.z)&&!inGotham(x,z);
   }
   function setActive(active){
+    if(!active)lockerProps?.clearAll();
     gotham.setActive(active);
     root.setEnabled(active);
     sky.setEnabled(active);
@@ -1223,6 +1225,7 @@ function createIslandOne(B, scene) {
     if(inGotham(x,z) && !gotham.playerCanWalk(x,z,radius,y,air))return false;
     if(!inGotham(x,z) && walls.some(w=>!w.driveOnly && solidWall(w) && (!air||!Number.isFinite(w.height)||y<w.height+.06) &&
       Math.hypot(Math.max(0, Math.abs(x-w.x)-w.w), Math.max(0, Math.abs(z-w.z)-w.d)) < radius)) return false;
+    if(lockerProps.blocked(x,z,radius,y))return false;
     if(includeCar&&!gotham.underground&&window.testBatmobileBlocked?.(origin+x,z,radius))return false;
     if (!includeCar || gotham.underground || Math.abs(y-car.y)>1.4) return true;
     const dx = x-car.x, dz = z-car.z, cos = Math.cos(car.yaw), sin = Math.sin(car.yaw);
@@ -1241,6 +1244,11 @@ function createIslandOne(B, scene) {
     if(external&&Math.abs(y-car.y)<1.4&&Math.hypot(x-car.x,z-car.z)<Math.min(hw+hd,3.2))return false;
     if((x < -72.5 && gotham.isBridge(x,z)) || x < -78)return gotham.carCanDrive(x,z,yaw,hw,hd,y);
     const xReach = hw*c+hd*s, zReach = hw*s+hd*c;
+    if(lockerProps.blocked(x,z,Math.min(hw,hd),y))return false;
+    for(const side of [-1,1]){
+      const offset=side*Math.max(0,hd-hw*.5);
+      if(lockerProps.blocked(x+offset*sin,z+offset*cos,hw*.72,y))return false;
+    }
     const returnLane=external&&x<-70&&x>-77.8&&Math.abs(z+16)<2.55;
     if ((!returnLane&&Math.abs(x)+xReach >= bounds.x-1) || Math.abs(z)+zReach >= bounds.z-1) return false;
     return !walls.some(w => {
@@ -1290,6 +1298,7 @@ function createIslandOne(B, scene) {
       harborMaterial.setVector3('viewer',harborViewer);
     }
     harborMaterial.setFloat('elapsed',harborTime);
+    lockerProps.step(x,z);
     for (const locker of lockers) {
       // Block closing over either the car or the player before moving the shutter.
       if (!locker.open && locker.lift > 0 &&
@@ -1316,6 +1325,31 @@ function createIslandOne(B, scene) {
     for (const { roof, contains } of roofs) roof.setEnabled(!revealRoof || !contains(x,z));
     return gotham.step(dt,x,z,revealRoof,driving,y);
   }
+  let storage;
+  try { storage=window.localStorage; } catch {}
+  const lockerLoot=GatesLoot.start(lockers,storage);
+  lockerProps=createGatesLootProps(B,scene,root,lockers,lockerLoot);
+
+  function insideLocker(x,z){
+    return lockers.find(locker=>Math.abs(x-locker.x)<locker.width/2&&
+      (locker.z-z)*locker.face>.47&&(locker.z-z)*locker.face<locker.depth);
+  }
+
+  function toggleLocker(locker){
+    if(locker.open){ locker.open=false; return; }
+    if(!lockerLoot.open(locker))return;
+    lockerProps.show(locker);
+    locker.open=true;
+  }
+
+  function nextLockerDay(){
+    for(const locker of lockers){
+      locker.open=false;
+    }
+    lockerLoot.nextDay();
+    lockerProps.clearAll();
+  }
+
   function nearbyLocker(x, z) {
     return lockers.find(l => Math.abs(x-l.x)<l.width/2 &&
       Math.abs(z-l.z)<2.75 && (z-l.z)*l.face>-.5);
@@ -1447,6 +1481,7 @@ function createIslandOne(B, scene) {
   }
 
   return { origin, root, setActive, bounds, arrival, cityArrival, lockers, rows, stations, car, canWalk, canDrive, floorHeight,
+    lockerLoot, insideLocker, toggleLocker, nextLockerDay, refreshLocker:lockerProps.refresh,
     inGotham, inGarage:gotham.inGarage, leavesForTestIsland, cityAction:(x,z,y=0)=>inGotham(x,z)?gotham.nearby(x,z,y):null,
     consumePierNotice:gotham.consumePierNotice, ridePosition:gotham.ridePosition, drive, exitCar, step, nearbyLocker, nearbyStation, track, cameraClearance };
 }

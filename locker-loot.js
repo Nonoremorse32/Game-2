@@ -1,0 +1,502 @@
+/* The Gates locker test. Catalog entries share low-poly prop families. */
+const GatesLoot = (() => {
+  const groups = [
+    ['junk', 'scrap', 2, 'Gotham Sanitation', 'Torn tarp|Bent hubcap|Snapped rake|Cracked bucket|Flattened carton|Broken blind|Frayed rope|Chipped tile|Split hose|Worn doormat'],
+    ['household', 'soft', 9, 'Wayne Foundation', 'Laundry bundle|Moving blanket|Bedspread|Bath towels|Raincoat|Work boots|Winter quilt|Canvas duffel|Throw pillow|Camping roll'],
+    ['seating', 'seat', 38, 'Wayne Manor', 'Club chair|Ottoman|Wingback chair|Folding chair|Dining chair|Accent bench|Vanity stool|Rocking chair|Loveseat|Recliner'],
+    ['tables', 'table', 42, 'Wayne Manor', 'Coffee table|Writing desk|End table|Console table|Kitchen island|Dining table|Work bench|Card table|Tea trolley|Plant stand'],
+    ['furniture', 'cabinet', 55, 'Wayne Manor', 'Three-drawer dresser|Nightstand|Filing cabinet|Record cabinet|Tool chest|Buffet cabinet|Linen cupboard|Vanity|Apothecary chest|Library cabinet'],
+    ['containers', 'case', 15, 'Wayne Enterprises', 'Moving carton|Storage tote|Footlocker|Road case|Steamer trunk|Suitcase|Cash box|Wall safe|Desk safe|Jewelry box'],
+    ['decor', 'decor', 24, 'Gotham Exhibition', 'Floor lamp|Framed print|Mantel clock|Ceramic vase|Wall mirror|Globe|Picture frame|Decorative bust|Table lamp|Bookends'],
+    ['collectibles', 'display', 26, 'Batman', 'Trading card set|Comic book|Model coupe|Enamel pin set|Collector plate|Vinyl figure|Commemorative coin|Diorama kit|Convention badge|Collector album'],
+    ['jewelry', 'jewel', 37, 'Gotham Jewelers', 'Signet ring|Pocket watch|Pendant|Charm bracelet|Cuff links|Brooch|Tie clip|Stud earrings|Wedding band|Locket'],
+    ['electronics', 'device', 34, 'WayneTech', 'Game console|Portable radio|Film camera|Cassette player|Desktop printer|Handheld scanner|CD player|CRT monitor|Bench multimeter|Projector'],
+    ['garage', 'tool', 30, 'Gotham City Garage', 'Socket set|Hand drill|Floor jack|Power sander|Bench vise|Shop vacuum|Paint sprayer|Ratchet set|Air compressor|Car battery'],
+    ['hobby', 'display', 28, 'Bat-Signal', 'Vinyl record|Board game|Train set|Model plane|Action figure|Puzzle box|Baseball card binder|Dice set|Handheld game|Toy robot'],
+  ];
+  const editions = [
+    ['Everyday', ['#a88663', '#85725d', '#b87557']],
+    ['Workshop', ['#556a69', '#657f83', '#646c83']],
+  ];
+  const finishes = ['', 'Deluxe', 'Collector Grade'];
+  const rarityNames = ['Common', 'Rare', 'Exceptional'];
+  const shapes = {
+    scrap:[.44,.18,.33], soft:[.52,.31,.42], seat:[.92,.91,.81], table:[1.05,.72,.63],
+    cabinet:[.90,1.00,.48], case:[.65,.47,.48], decor:[.42,.58,.30], display:[.31,.21,.25],
+    jewel:[.085,.052,.08], device:[.46,.31,.35], tool:[.48,.32,.38],
+  };
+  const catalog = groups.flatMap(([category, shape, base, theme, names]) =>
+    names.split('|').flatMap((family, index) => {
+      const size = shapes[shape].map(length => length * (.82 + index % 5 * .09));
+      if (/safe/i.test(family)) size.splice(0,3,.57,.64,.50);
+      if (family==='Jewelry box') size.splice(0,3,.24,.15,.18);
+      if (/lamp|globe|vase/i.test(family)) size[1] *= family==='Floor lamp'?2.3:1.26;
+      if (/loveseat|recliner|dining table/i.test(family)) size[0] *= 1.4;
+      const series = [...editions, [theme, ['#323742','#52486e','#263d60']]];
+      return series.flatMap(([edition, colors], seriesIndex) => finishes.map((finish, tier) => ({
+        id: category+'-'+index+'-'+seriesIndex+'-'+tier,
+        category, shape, size, family, tier, themed: seriesIndex===2,
+        name: [edition, family, finish].filter(Boolean).join(' · '),
+        color: colors[tier],
+        price: category==='junk' ? (index<6?0:1+tier) :
+          Math.round((base+index*2)*[1,2.35,4.8][tier]*(seriesIndex===2?1.2:1)),
+        compartments: shape==='cabinet'?['Top drawer','Middle drawer','Bottom drawer']:
+          shape==='case'?[family]:[],
+      })));
+    }));
+  const pools = Array.from({length:3}, (_, tier) => {
+    const items = catalog.filter(item=>item.tier===tier);
+    return {
+      junk:items.filter(item=>item.category==='junk'),
+      outer:items.filter(item=>item.category!=='junk'),
+      furniture:items.filter(item=>item.shape==='cabinet'),
+      bulky:items.filter(item=>['seat','cabinet','table','case'].includes(item.shape)),
+      boxes:items.filter(item=>item.shape==='case'&&item.family!=='Jewelry box'),
+      byCategory:Object.fromEntries(groups.map(([category])=>[category,items.filter(item=>item.category===category)])),
+    };
+  });
+  const moods = [
+    ['household','seating','tables','furniture','decor','containers'],
+    ['garage','electronics','containers','furniture'],
+    ['collectibles','hobby','jewelry','electronics','decor'],
+    ['seating','furniture','tables','decor','household'],
+  ];
+  const key='game2-gates-locker-test-v1';
+  const int=(next,min,max)=>min+Math.floor(next()*(max-min+1));
+  const choose=(list,next)=>list[int(next,0,list.length-1)];
+
+  function randomFrom(seed, salt) {
+    let state=seed|0;
+    for (const character of salt) state=Math.imul(state^character.charCodeAt(0),16777619);
+    return () => {
+      state=(state+0x6d2b79f5)|0;
+      let value=Math.imul(state^(state>>>15),1|state);
+      value^=value+Math.imul(value^(value>>>7),61|value);
+      return ((value^(value>>>14))>>>0)/4294967296;
+    };
+  }
+
+  function buildUnit(locker, seed) {
+    const next=randomFrom(seed,locker.label);
+    const mood=choose(moods,next);
+    const cleaner=next()<.09;
+    const junkChance=cleaner?.11:.53+next()*.21;
+    const density=next();
+    const count=density<.24?int(next,4,8):density<.76?int(next,10,17):int(next,20,32);
+    const placed=[];
+    const makeItem=(definition,id,depth)=>{
+      const condition=next()<.21?'Damaged':next()<.48?'Used':'Good';
+      const item={id,definition,condition,price:Math.round(definition.price*({Damaged:.38,Used:.73,Good:1}[condition])),sections:[]};
+      if(depth>=2)return item;
+      item.sections=definition.compartments.map((label,index)=>{
+        const tiny=definition.family==='Jewelry box';
+        const inside=catalog.filter(entry=>entry.size[0]<(tiny?.14:definition.size[0]*.78)&&
+          entry.size[1]<(tiny?.10:definition.shape==='cabinet'?.23:definition.size[1]*.74)&&
+          entry.size[2]<(tiny?.13:definition.size[2]*.76)&&
+          (depth===0||!entry.compartments.length));
+        const tier=next()<.022?2:next()<.14?1:0;
+        const candidates=inside.filter(entry=>entry.tier===tier);
+        const total=int(next,0,tiny?2:3);
+        const children=candidates.length?Array.from({length:total},(_,i)=>
+          makeItem(choose(candidates,next),id+'/'+index+'/'+i,depth+1)):[];
+        return {id:id+'/'+index,label,children};
+      });
+      return item;
+    };
+
+    for(let index=0;index<count;index++){
+      const luck=next();
+      const pool=pools[luck<.018?2:luck<.105?1:0];
+      const choices=index===0?(next()<.48?pool.furniture:pool.boxes):
+        density>.76&&index%5===1?pool.bulky:
+        next()<junkChance?pool.junk:next()<.76?pool.byCategory[choose(mood,next)]:pool.outer;
+      const definition=choose(choices,next);
+      const [width,,length]=definition.size;
+      const padding=.048;
+      const halfW=width/2+padding, halfL=length/2+padding;
+      for(let attempt=0;attempt<90;attempt++){
+        const offset=halfW+next()*Math.max(0,locker.width/2-.22-.55-2*halfW);
+        const x=(next()<.5?-1:1)*(.55+offset);
+        const depthMin=1.20+halfL, depthMax=locker.depth-.25-halfL;
+        const z=depthMin+(depthMax-depthMin)*(1-next()*next());
+        if(Math.abs(x)+halfW>locker.width/2-.13)continue;
+        if(placed.some(other=>Math.abs(x-other.x)<halfW+other.halfW&&Math.abs(z-other.z)<halfL+other.halfL))continue;
+        placed.push({...makeItem(definition,String(index),0),x,z,halfW,halfL});
+        break;
+      }
+    }
+    if(density>.76){
+      const stackable=placed.filter(item=>['case','table'].includes(item.definition.shape)).slice(0,6);
+      for(const [index,base] of stackable.entries()){
+        const pile=pools[0].byCategory.household.filter(entry=>entry.size[0]<base.definition.size[0]&&
+          entry.size[2]<base.definition.size[2]);
+        if(pile.length){
+          placed.push({...makeItem(choose(pile,next),'stack-'+index,0),x:base.x,z:base.z,
+            y:base.definition.size[1],support:base.id});
+        }
+      }
+    }
+    return placed;
+  }
+
+  function start(lockers, storage) {
+    const labels=lockers.map(locker=>locker.label);
+    let saved;
+    try { saved=JSON.parse(storage?.getItem(key)); } catch {}
+    function newDay(day) {
+      const seed=Math.floor(Math.random()*4294967296);
+      const next=randomFrom(seed,'schedule');
+      const remaining=[...labels], selected=[];
+      const count=int(next,2,5);
+      while(selected.length<count) selected.push(remaining.splice(int(next,0,remaining.length-1),1)[0]);
+      return {day,seed,selected,units:{},totals:{items:0,value:0}};
+    }
+    let state=saved?.selected?.length&&saved.selected.every(label=>labels.includes(label))?saved:newDay(1);
+    const cache=new Map();
+    function persist(){ try { storage?.setItem(key,JSON.stringify(state)); } catch {} }
+    persist();
+    function available(locker){ return state.selected.includes(locker.label); }
+    function data(locker){
+      if(!state.units[locker.label])return null;
+      if(!cache.has(locker.label))cache.set(locker.label,buildUnit(locker,state.seed));
+      return cache.get(locker.label);
+    }
+    function open(locker){
+      if(!available(locker))return null;
+      if(!state.units[locker.label]){
+        state.units[locker.label]={searched:[],taken:[]};
+        persist();
+      }
+      return data(locker);
+    }
+    function taken(locker,id){ return state.units[locker.label]?.taken.includes(id)??false; }
+    function searched(locker,id){ return state.units[locker.label]?.searched.includes(id)??false; }
+    function search(locker,section){
+      const unit=state.units[locker.label];
+      if(!unit||searched(locker,section.id))return;
+      unit.searched.push(section.id);
+      persist();
+    }
+    function collect(locker,item){
+      const unit=state.units[locker.label];
+      if(!unit||taken(locker,item.id)||data(locker).some(other=>other.support===item.id&&!taken(locker,other.id))||item.sections.some(section=>
+        !searched(locker,section.id)||section.children.some(child=>!taken(locker,child.id))))return false;
+      unit.taken.push(item.id);
+      state.totals.items++;
+      state.totals.value+=item.price;
+      persist();
+      return true;
+    }
+    function nextDay(){
+      const totals=state.totals;
+      state={...newDay(state.day+1),totals};
+      cache.clear();
+      persist();
+    }
+    return {available,data,open,taken,searched,search,collect,nextDay,
+      get day(){return state.day;},get count(){return state.selected.length;},get totals(){return state.totals;}};
+  }
+
+  return {catalog, rarityNames, start};
+})();
+
+function createGatesLootProps(B, scene, root, lockers, loot) {
+  const units=new Map(), paints=new Map();
+  const dark='#262631', brass='#ceaa61', tape='#c5b797', screen='#477c84';
+  function paint(hex){
+    if(!paints.has(hex)){
+      const material=new B.StandardMaterial('locker prop '+hex,scene);
+      material.diffuseColor=B.Color3.FromHexString(hex);
+      material.specularColor.set(.095,.095,.095);
+      paints.set(hex,material);
+    }
+    return paints.get(hex);
+  }
+  function prop(item,parent){
+    const {shape,family,size,color,themed,tier}=item.definition;
+    const [w,h,d]=size;
+    const node=new B.TransformNode(item.definition.name,scene);
+    node.parent=parent;
+    const openings=[];
+    function place(mesh, x,y,z,hex){
+      mesh.parent=node;
+      mesh.position.set(x*w,y*h,z*d);
+      mesh.material=paint(hex);
+      mesh.isPickable=false;
+      return mesh;
+    }
+    function box(x,y,z,a,b,c,hex=color){
+      return place(B.MeshBuilder.CreateBox(shape,{width:a*w,height:b*h,depth:c*d},scene),x,y,z,hex);
+    }
+    function round(x,y,z,a,b,hex=color,top=a){
+      return place(B.MeshBuilder.CreateCylinder(shape,{diameterBottom:a*w,diameterTop:top*w,height:b*h,tessellation:8},scene),x,y,z,hex);
+    }
+    function legs(height){
+      for(const x of [-.38,.38])for(const z of [-.36,.36])box(x,height/2,z,.13,height,.15,dark);
+    }
+    if(shape==='cabinet'){
+      box(0,.48,0,1,.92,1);
+      box(0,.96,0,1.04,.08,1.04,tier?brass:dark);
+      for(let index=0;index<3;index++){
+        const y=.76-index*.27;
+        const front=box(0,y,.50,.87,.23,.06);
+        const handle=box(0,y,.55,.21,.047,.045,brass);
+        openings.push(open=>{front.position.z=d*(open?.83:.50);handle.position.z=d*(open?.88:.55);});
+      }
+    }else if(shape==='case'){
+      const safe=/safe/i.test(family), carton=family==='Moving carton';
+      const trim=carton?tape:dark;
+      if(safe){
+        box(-.45,.5,0,.10,1,1);box(.45,.5,0,.10,1,1);
+        box(0,.06,0,.83,.12,1);box(0,.94,0,.83,.12,1);box(0,.5,-.44,.84,.80,.12);
+        const door=box(0,.5,.49,.81,.78,.12,color), knob=box(.22,.51,.57,.12,.13,.10,brass);
+        openings.push(open=>{
+          door.rotation.y=open?-1.32:0;
+          door.position.x=open?-.33*w:0;
+          door.position.z=(open?.88:.49)*d;
+          knob.position.x=(open?-.38:.22)*w;
+          knob.position.z=(open?1.18:.57)*d;
+        });
+      }else{
+        box(0,.08,0,1,.16,1);box(0,.46,-.45,1,.74,.10);box(0,.46,.45,1,.74,.10);
+        box(-.45,.46,0,.10,.74,.80);box(.45,.46,0,.10,.74,.80);
+        const lid=box(0,.88,0,1.04,.11,1.05,carton?color:trim);
+        openings.push(open=>{
+          lid.rotation.x=open?-1.02:0;
+          lid.position.y=(open?1.23:.88)*h;
+          lid.position.z=(open?-.23:0)*d;
+        });
+        box(0,.74,.51,carton?.65:.20,.13,.035,carton?tape:brass);
+      }
+    }else if(shape==='seat'){
+      const back=!/ottoman|stool/i.test(family);
+      legs(.24);
+      box(0,.36,.04,.94,.27,.86);
+      if(back){
+        box(0,.66,-.35,1,.68,.24);
+        if(!/dining|folding/i.test(family))for(const x of [-.43,.43])box(x,.52,0,.14,.23,.77);
+      }
+      box(0,.49,.055,.79,.09,.72,tier?brass:color);
+    }else if(shape==='table'){
+      legs(.88);box(0,.95,0,1,.10,1);
+      if(/bench|island|trolley/i.test(family))box(0,.34,0,.85,.12,.86,dark);
+    }else if(shape==='decor'){
+      if(/lamp|globe|vase|bust/i.test(family)){
+        round(0,.06,0,.68,.11,dark);
+        if(/lamp/i.test(family)){round(0,.50,0,.11,.87,brass);round(0,.81,0,1,.34,color,.61);}
+        else round(0,.44,0,.72,.69,color,/vase/i.test(family)?.48:.68);
+      }else{
+        box(0,.50,0,w>h?1:.88,.95,.35,dark);
+        box(0,.52,.22,.74,.72,.10,/mirror/i.test(family)?screen:color);
+      }
+    }else if(shape==='jewel'){
+      const ring=place(B.MeshBuilder.CreateTorus('jewelry',{diameter:w*.70,thickness:w*.14,tessellation:12},scene),
+        0,.29,0,tier?brass:tape);
+      ring.rotation.x=.25;
+      box(0,.6,.10,.32,.35,.30,color);
+    }else if(shape==='device'){
+      if(/camera|projector/i.test(family)){
+        box(0,.42,0,.86,.70,.72);
+        box(-.27,.83,-.09,.26,.18,.28,dark);
+        const lens=round(.12,.45,.42,.51,.24,dark,.57);
+        lens.rotation.x=Math.PI/2;
+        const glass=round(.12,.45,.57,.33,.05,screen);
+        glass.rotation.x=Math.PI/2;
+      }else{
+        box(0,.42,0,1,.70,1);
+        box(0,.52,.49,.78,.44,.06,dark);
+        box(-.02,.57,.54,.46,.25,.025,screen);
+        box(.31,.49,.54,.07,.09,.025,brass);
+      }
+    }else if(shape==='display'){
+      box(0,.15,0,1,.30,.90,dark);
+      if(/figure|robot|diorama|plane|coupe/i.test(family)){
+        round(0,.46,0,.58,.45,color,.48);
+        box(0,.78,0,.42,.42,.39,color);
+      }else{
+        box(0,.42,0,.94,.39,.80,color);
+        box(0,.47,.42,.66,.16,.04,tier?brass:tape);
+      }
+    }else if(shape==='tool'){
+      box(0,.32,0,.95,.58,.88,color);
+      box(0,.68,0,.78,.17,.66,dark);
+      box(0,.82,0,.37,.12,.19,brass);
+    }else if(shape==='soft'){
+      round(0,.34,0, Math.min(.90,d/w),.65,color);
+      box(0,.65,0,.64,.23,.66,color);
+      box(0,.58,.30,.42,.24,.14,tape);
+    }else if(/bucket|hubcap|hose/i.test(family)){
+      round(0,.06,0,.75,.12,dark);
+      round(0,.40,0,.70,.64,color,.95);
+      round(0,.74,0,.98,.06,tape);
+      round(0,.79,0,.71,.05,dark);
+    }else if(/tarp|carton|tile|doormat/i.test(family)){
+      box(-.05,.14,0,.96,.25,.92,color).rotation.y=.16;
+      box(.14,.24,-.09,.61,.15,.64,tape).rotation.y=-.27;
+    }else{
+      const debris=box(-.13,.24,0,.65,.40,.81,color);
+      debris.rotation.y=.28;
+      box(.26,.35,.04,.36,.55,.58,dark).rotation.z=.38;
+    }
+    if(themed&&shape!=='jewel'&&shape!=='table'){
+      const crest=round(0,.74,.52,.25,.032,brass);
+      crest.rotation.x=Math.PI/2;
+      const mark=box(0,.74,.56,.19,.075,.026,dark);
+      mark.rotation.z=.13;
+      for(const x of [-.063,.063])box(x,.77,.57,.058,.107,.021,dark).rotation.z=x<0?-.42:.42;
+    }
+    return {node,openings};
+  }
+  function clear(locker){
+    const unit=units.get(locker);
+    if(!unit)return;
+    unit.node.dispose();
+    units.delete(locker);
+  }
+  function refresh(locker){
+    const unit=units.get(locker);
+    if(!unit)return;
+    for(const {item,visual,revealed} of unit.props){
+      visual.node.setEnabled(!loot.taken(locker,item.id));
+      const [w,h,d]=item.definition.size;
+      item.sections.forEach((section,index)=>{
+        const open=loot.searched(locker,section.id);
+        visual.openings[index]?.(open);
+        if(!open)return;
+        section.children.forEach((child,position)=>{
+          const existing=revealed.get(child.id);
+          if(loot.taken(locker,child.id)){
+            existing?.dispose();
+            revealed.delete(child.id);
+            return;
+          }
+          if(existing)return;
+          const display=prop(child,visual.node).node;
+          const [width,height,depth]=child.definition.size;
+          const scale=Math.min(1,w*.28/width,h*.26/height,d*.42/depth);
+          display.scaling.setAll(scale);
+          const drawer=item.definition.shape==='cabinet';
+          display.position.set((position-1)*w*.27,drawer?h*(.65-index*.27):h*.16,drawer?d*.62:0);
+          revealed.set(child.id,display);
+        });
+      });
+    }
+  }
+  function show(locker){
+    if(units.has(locker))return;
+    const contents=loot.data(locker);
+    if(!contents)return;
+    const node=new B.TransformNode('contents of '+locker.label,scene);
+    node.parent=root;
+    node.position.set(locker.x,.027,locker.z);
+    const props=contents.map(item=>{
+      const visual=prop(item,node);
+      visual.node.position.set(item.x,item.y??0,-locker.face*item.z);
+      visual.node.rotation.y=locker.face===1?0:Math.PI;
+      return {item,visual,revealed:new Map()};
+    });
+    units.set(locker,{node,props});
+    refresh(locker);
+  }
+  function step(x,z){
+    for(const locker of lockers){
+      const closeEnough=Math.hypot(x-locker.x,z-locker.z)<24;
+      if(closeEnough&&(locker.open||locker.lift>.025))show(locker);
+      else clear(locker);
+    }
+  }
+  function blocked(x,z,radius,y){
+    for(const [locker,{props}] of units){
+      const dx=x-locker.x, dz=(locker.z-z)*locker.face;
+      if(Math.abs(dx)>locker.width/2+radius||dz<0||dz>locker.depth+radius)continue;
+      if(props.some(({item})=>!loot.taken(locker,item.id)&&(item.y??0)===0&&item.definition.size[1]>y+.09&&
+        Math.hypot(Math.max(0,Math.abs(dx-item.x)-item.halfW),Math.max(0,Math.abs(dz-item.z)-item.halfL))<radius))return true;
+    }
+    return false;
+  }
+  return {show,step,refresh,blocked,clearAll:()=>{for(const locker of units.keys())clear(locker);}};
+}
+
+function createGatesLootDialog() {
+  const dialog=document.createElement('dialog');
+  dialog.id='gates-loot';
+  dialog.setAttribute('aria-labelledby','gates-loot-title');
+  dialog.innerHTML='<header><h2 id="gates-loot-title"></h2><form method="dialog"><button>Close</button></form></header><p aria-live="polite"></p><section></section>';
+  document.body.append(dialog);
+  const title=dialog.querySelector('h2'), status=dialog.querySelector('p'), list=dialog.querySelector('section');
+  const dollars=value=>'$'+value.toLocaleString('en-US');
+  function button(name,detail,run,disabled=false){
+    const action=document.createElement('button');
+    action.type='button';
+    action.textContent=name;
+    if(detail){
+      const description=document.createElement('small');
+      description.textContent=detail;
+      action.append(description);
+    }
+    action.disabled=disabled;
+    action.onclick=run;
+    list.append(action);
+    return action;
+  }
+
+  function show(island,locker){
+    const loot=island.lockerLoot;
+    const inventory=loot.data(locker);
+    if(!inventory)return;
+    const root=()=>listItems(inventory,locker.label,null,'Locker floor');
+    let announcement='';
+    function setTitle(label){
+      title.textContent=label;
+      const totals=loot.totals;
+      status.textContent=[announcement,'Taken '+totals.items+' · Estimated resale '+dollars(totals.value)].filter(Boolean).join(' · ');
+      announcement='';
+      list.replaceChildren();
+      list.scrollTop=0;
+    }
+    function listItems(items,label,back,emptyLabel){
+      setTitle(label);
+      if(back)button('Back',null,back);
+      const present=items.filter(item=>!loot.taken(locker,item.id));
+      for(const item of present){
+        const detail=item.definition.compartments.length?'Searchable':item.condition;
+        button(item.definition.name,detail,()=>inspect(item,()=>listItems(items,label,back,emptyLabel)));
+      }
+      if(!present.length){
+        const message=document.createElement('div');
+        message.textContent=emptyLabel==='Locker floor'?'The locker is empty.':'Nothing inside.';
+        list.append(message);
+      }
+      if(back&&present.length)list.children[1].focus({preventScroll:true});
+    }
+    function inspect(item,back){
+      setTitle(item.definition.name);
+      const stacked=inventory.some(other=>other.support===item.id&&!loot.taken(locker,other.id));
+      const hasContents=item.sections.some(section=>!loot.searched(locker,section.id)||
+        section.children.some(child=>!loot.taken(locker,child.id)));
+      button('Back',null,back);
+      const label=item.definition.shape==='cabinet'?'Search ':'Open ';
+      for(const section of item.sections){
+        const searched=loot.searched(locker,section.id);
+        button(searched?'Look inside '+section.label:label+section.label,searched?'Already opened':null,()=>{
+          loot.search(locker,section);
+          island.refreshLocker(locker);
+          listItems(section.children,section.label,()=>inspect(item,back),'Container');
+        });
+      }
+      const price=dollars(item.price);
+      const detail=[item.condition,GatesLoot.rarityNames[item.definition.tier],price].join(' · ');
+      button(stacked?'Clear items stacked on top':hasContents?'Empty this item first':'Take item',detail,()=>{
+        if(!loot.collect(locker,item))return;
+        island.refreshLocker(locker);
+        announcement='Took '+item.definition.family;
+        back();
+      },stacked||hasContents);
+      (list.children[1]?.disabled?list.children[0]:list.children[1])?.focus({preventScroll:true});
+    }
+    root();
+    dialog.showModal();
+    list.querySelector('button')?.focus({preventScroll:true});
+  }
+  return {dialog,show};
+}

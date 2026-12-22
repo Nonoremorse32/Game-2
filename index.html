@@ -25,13 +25,26 @@ body.tv-watching #hud,body.tv-watching #pad,body.tv-watching #run,body.tv-watchi
 #gates-directory h2{margin:0;font:700 24px Georgia,serif}#gates-directory p{margin:8px 0 15px;color:#bdbfca}#gates-directory button{margin:0;background:#394961;touch-action:manipulation}
 #gates-directory section{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}#gates-directory section button{text-align:left;min-height:42px}#gates-directory section button[aria-pressed=true]{background:#79592c}
 #gates-directory small{display:block;color:#ebe2cc}
+#gates-directory footer{margin-top:10px;display:flex;justify-content:flex-end}
+#gates-directory button:disabled,#gates-loot button:disabled{opacity:.52}
+#gates-loot{width:min(93vw,510px);max-height:min(75dvh,580px);padding:16px;overflow:hidden;touch-action:pan-y;border:1px solid #bc9860;border-radius:17px;color:#f1e7d7;background:#18243a;box-shadow:0 14px 60px #020815b8}
+#gates-loot::backdrop{background:#070b1594}
+#gates-loot header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+#gates-loot h2{margin:0;font:700 21px Georgia,serif}
+#gates-loot p{color:#e6cc9c;margin:8px 0;font-size:13px}
+#gates-loot section{max-height:min(46dvh,365px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y;display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:2px}
+#gates-loot button{margin:0;min-height:42px;text-align:left;background:#394961;touch-action:manipulation}
+#gates-loot small{display:block;color:#e6cc9c;margin-top:3px}
+#gates-loot button:focus-visible,#gates-directory button:focus-visible{outline:2px solid #ffd58c;outline-offset:1px}
+#gates-test-directory{position:absolute;z-index:9;top:max(70px,calc(env(safe-area-inset-top) + 57px));left:12px;touch-action:manipulation}
+#gates-test-directory[hidden]{display:none}
 #island-action[hidden],#island-hint[hidden]{display:none}
 body.island-one :is(#greet,#drag,#hug,#embrace,#bathroom-emote,#playtap,#tv-prop-button){display:none}
 body.island-driving :is(#jump,#dance,#run){display:none}
 body.tv-watching :is(#island-location,#island-hint,#island-action){display:none}
 #bathroom-emote{position:absolute;left:24px;bottom:172px;z-index:7;padding:12px;touch-action:manipulation}body.tv-watching #bathroom-emote{visibility:hidden}#bathroom-emote:disabled{opacity:.45}#bathroom-status[hidden]{display:none!important}#bathroom-status{position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:15;pointer-events:none;padding:7px 12px;border-radius:9px;background:#14251ddb;color:#fff;font:13px system-ui;text-align:center}#bathroom-status progress{display:block;width:120px;height:6px;accent-color:#a8c9b2;margin-top:5px}body.bathroom-active>button,body.bathroom-active #hud,body.bathroom-active #pad{pointer-events:none;opacity:.45}
 body.island-driving #slide,body.tv-watching #slide,body:has(#pause-overlay:not([hidden])) #slide{display:none} #slide:disabled{opacity:.4}
-</style></head><body><canvas id="view"></canvas><button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button><script>document.getElementById("release").addEventListener("click",function(){ /* Version badge never opens an overlay. */ });</script><div id="hud" hidden><b>GAME 2 · Character Lab · Bruce natural movement</b><div id="status">Loading character…</div><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import Chloe head GLB<input type="file" id="file" accept=".glb"></label><small id="victoria-import-status" style="display:block;color:#c4dacc">Chloe: select the supplied head model once.</small><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="bathroom-emote" type="button" title="Bathroom emote (U); clothing stays on">Bathroom</button><div id="bathroom-status" hidden role="status"><span id="bathroom-count">10 seconds</span><progress id="bathroom-progress" max="10" value="0" aria-label="Bathroom break progress"></progress></div><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="embrace" title="Friendly 10-second shoulder embrace (J)" disabled hidden>Embrace</button><button id="playtap" disabled>Slap</button><script src="gotham.js"></script><script src="island-one.js"></script><script>
+</style></head><body><canvas id="view"></canvas><button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button><script>document.getElementById("release").addEventListener("click",function(){ /* Version badge never opens an overlay. */ });</script><div id="hud" hidden><b>GAME 2 · Character Lab · Bruce natural movement</b><div id="status">Loading character…</div><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import Chloe head GLB<input type="file" id="file" accept=".glb"></label><small id="victoria-import-status" style="display:block;color:#c4dacc">Chloe: select the supplied head model once.</small><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="bathroom-emote" type="button" title="Bathroom emote (U); clothing stays on">Bathroom</button><div id="bathroom-status" hidden role="status"><span id="bathroom-count">10 seconds</span><progress id="bathroom-progress" max="10" value="0" aria-label="Bathroom break progress"></progress></div><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="embrace" title="Friendly 10-second shoulder embrace (J)" disabled hidden>Embrace</button><button id="playtap" disabled>Slap</button><script src="gotham.js"></script><script src="locker-loot.js"></script><script src="island-one.js"></script><script>
 const B=BABYLON, canvas=document.getElementById('view'),engine=new B.Engine(canvas,true,{adaptToDeviceRatio:false});let densityLimit = 1.75;
 let sampleSeconds = 0, sampleFrames = 0, fastWindows = 0;
 function resizeGame() {
@@ -1102,37 +1115,82 @@ let trackedLocker=null, islandNotice='', islandNoticeUntil=0;
 const directory=document.createElement('dialog');
 directory.id='gates-directory';
 directory.setAttribute('aria-labelledby','directory-title');
-directory.innerHTML='<header><h2 id="directory-title">Locker directory</h2><form method="dialog"><button>Close</button></form></header><p>Choose a locker to mark it in the yard.</p><section aria-label="Locker inventory"></section>';
+directory.innerHTML='<header><h2 id="directory-title">Locker directory</h2><form method="dialog"><button>Close</button></form></header><p></p><section aria-label="Today’s test lockers"></section><footer><button type="button">Next day</button></footer>';
 document.body.append(directory);
 
-function openLockerDirectory(){
-  const items=directory.querySelector('section');
-  items.replaceChildren();
-  for(const locker of islandOne.lockers){
-    const choice=document.createElement('button');
-    choice.type='button';
-    const size=document.createElement('small');
-    size.textContent=(locker.label[0]==='S'?'Small':locker.label[0]==='M'?'Medium':'Large');
-    choice.append(locker.label,size);
-    choice.setAttribute('aria-pressed',String(trackedLocker===locker));
-    choice.onclick=()=>{
-      trackedLocker=trackedLocker===locker?null:locker;
-      islandOne.track(trackedLocker);
-      directory.close();
-    };
-    items.append(choice);
-  }
+const lootDialog=createGatesLootDialog();
+lootDialog.dialog.addEventListener('close',()=>{keys={};});
+const gatesTestMode=new URLSearchParams(location.search).get('island')==='storage';
+const testDirectoryButton=document.createElement('button');
+testDirectoryButton.type='button';
+testDirectoryButton.id='gates-test-directory';
+testDirectoryButton.textContent='Test lockers';
+testDirectoryButton.hidden=true;
+testDirectoryButton.onclick=()=>{if(!paused&&islandOne&&!directory.open)openLockerDirectory();};
+if(gatesTestMode)document.body.append(testDirectoryButton);
+
+function clearLockerInput(){
   keys={};
   joy.x=joy.y=0;
   running=false;
   knob.style.transform='';
+}
+function openLockerDirectory(){
+  renderLockerDirectory();
+  clearLockerInput();
   directory.showModal();
+}
+function renderLockerDirectory(){
+  const loot=islandOne.lockerLoot;
+  const items=directory.querySelector('section');
+  directory.querySelector('p').textContent='Day '+loot.day+' · '+loot.count+' test lockers · Choose one to mark in the yard.';
+  items.replaceChildren();
+  for(const locker of islandOne.lockers.filter(loot.available)){
+    const choice=document.createElement('button');
+    choice.type='button';
+    const size=document.createElement('small');
+    const kind=locker.label[0]==='S'?'Small':locker.label[0]==='M'?'Medium':'Large';
+    size.textContent=kind+(loot.data(locker)?' · Opened':'');
+    choice.append(locker.label,size);
+    choice.setAttribute('aria-pressed',String(trackedLocker===locker));
+    choice.onclick=()=>{
+      trackedLocker=locker;
+      islandOne.track(locker);
+      directory.close();
+    };
+    items.append(choice);
+  }
+  const next=directory.querySelector('footer button');
+  const localX=player.position.x-islandOne.origin;
+  next.disabled=!!islandOne.insideLocker(localX,player.position.z);
+  next.title=next.disabled?'Step out of the locker first':'';
+  next.onclick=()=>{
+    islandOne.nextLockerDay();
+    trackedLocker=null;
+    islandOne.track(null);
+    renderLockerDirectory();
+  };
 }
 directory.addEventListener('close',()=>{keys={};});
 islandAction.onclick=()=>islandActionHandler?.();
 addEventListener('keydown',event=>{
+  if(directory.open||lootDialog.dialog.open)return;
   if(event.code==='KeyR'&&!event.repeat&&(onIslandOne||window.testBatmobileActionAvailable?.())) islandActionHandler?.();
 });
+let lockerMenuHeld=false;
+function handleLockerMenuPad(gamepad,dialog){
+  const buttons=gamepad?.buttons;
+  const action=[0,1,12,13,14,15].find(index=>buttons?.[index]?.pressed);
+  if(action===undefined){lockerMenuHeld=false;return;}
+  if(lockerMenuHeld)return;
+  lockerMenuHeld=true;
+  if(action===1){dialog.close();return;}
+  if(action===0){if(dialog.contains(document.activeElement))document.activeElement.click();return;}
+  const choices=[...dialog.querySelectorAll('button:not([disabled])')];
+  const index=choices.indexOf(document.activeElement);
+  const step=action===12||action===14?-1:1;
+  choices[(Math.max(0,index)+step+choices.length)%choices.length]?.focus();
+}
 
 const testGateMaterial=mat('crossing brass','#d6a852');
 const testGateStone=mat('crossing stone','#485465');
@@ -1185,6 +1243,7 @@ function changeIsland(side={axis:'z',sign:1},startInCity=false){
     player.position.set(from.axis==='x'?from.sign*11.4:0,0,from.axis==='z'?from.sign*11.4:0);
     player.rotation.y=from.axis==='x'?-from.sign*Math.PI/2:from.sign>0?Math.PI:0;
   }
+  if(!onIslandOne)testDirectoryButton.hidden=true;
   testIslandRoot.setEnabled(!onIslandOne);
   window.syncBatmobileIsland?.();
   islandOne.setActive(onIslandOne);
@@ -1314,6 +1373,7 @@ function stepIsland(dt,gp,x,y,movePlayer){
       return;
     }
     const locker=i.nearbyLocker(px,pz);
+    const lockerInside=i.insideLocker(px,pz);
     const station=i.nearbyStation(px,pz);
     const city=i.cityAction(px,pz,player.position.y);
     if(window.testBatmobileActionAvailable?.()){
@@ -1352,10 +1412,16 @@ function stepIsland(dt,gp,x,y,movePlayer){
         carCameraYaw=car.yaw;
         startIslandDrive();
       },'R or left-stick click');
-    }else if(locker){
+    }else if(lockerInside?.open){
+      updateIslandAction('Search '+lockerInside.label,()=>{
+        if(paused||lootDialog.dialog.open)return;
+        clearLockerInput();
+        lootDialog.show(i,lockerInside);
+      },'Inspect items, drawers and containers');
+    }else if(locker&&(locker.open||i.lockerLoot.available(locker))){
       updateIslandAction((locker.open?'Close ':'Open ')+locker.label,()=>{
-        if(!paused)locker.open=!locker.open;
-      },'R or left-stick click');
+        if(!paused)i.toggleLocker(locker);
+      },locker.open?'Step inside to search':'Available in today’s locker test');
     }else{
       const nearEdge=Math.abs(px)>i.bounds.x-5||Math.abs(pz)>i.bounds.z-5;
       const target=trackedLocker;
@@ -1376,6 +1442,7 @@ function stepIsland(dt,gp,x,y,movePlayer){
     islandNoticeUntil=performance.now()+6700;
     playPierTakeover();
   }
+  if(gatesTestMode)testDirectoryButton.hidden=district!=='The Gates'||drivingIslandCar;
   islandLocation.textContent=district==='The Gates'?'Island 1 · The Gates':district;
   const wide=i.inGotham(xLocal,player.position.z);
   const cave=typeof district==='string'&&district.startsWith('Batcave');
@@ -1435,7 +1502,7 @@ function walkPlayer(gp,dt,x,y){
   walk(player,visuals[0],right.x*x-forward.x*y,right.z*x-forward.z*y,
     sprinting?8.4:4.2,dt,sprinting);
 }
-engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;if(bathroomActive){stepBathroom(performance.now(),Math.min(.05,frameSeconds));return;}trackRenderTime(frameSeconds);let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);const pausePressed=!!gp?.buttons[8]?.pressed;if(pausePressed&&!pauseHeld)setPaused(!paused);pauseHeld=pausePressed;if(paused||directory.open)return;bathroomButton.disabled=!bathroomAvailable();let dt=Math.min(.05,frameSeconds);time+=dt;
+engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;if(bathroomActive){stepBathroom(performance.now(),Math.min(.05,frameSeconds));return;}trackRenderTime(frameSeconds);let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);const pausePressed=!!gp?.buttons[8]?.pressed;if(pausePressed&&!pauseHeld)setPaused(!paused);pauseHeld=pausePressed;if(paused)return;if(directory.open||lootDialog.dialog.open){handleLockerMenuPad(gp,directory.open?directory:lootDialog.dialog);return;}lockerMenuHeld=false;bathroomButton.disabled=!bathroomAvailable();let dt=Math.min(.05,frameSeconds);time+=dt;
 if(window.stepTestBatmobile?.(dt,gp)){s.render();return;}
 if(onIslandOne){
   if(gp&&!drivingIslandCar){
@@ -2086,9 +2153,19 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
  }
  const selected=new URLSearchParams(location.search).get('island');
  const pierSpawn=selected==='pier';
- if(pierSpawn||selected===null||selected==='city'||selected==='1'||selected==='manor'||selected==='arkham'){
-   changeIsland(undefined,true);
+ if(gatesTestMode||pierSpawn||selected===null||selected==='city'||selected==='1'||selected==='manor'||selected==='arkham'){
+   changeIsland(undefined,!gatesTestMode);
    if(!onIslandOne||!islandOne)return;
+   if(gatesTestMode){
+     const locker=islandOne.lockers.find(islandOne.lockerLoot.available);
+     player.position.set(islandOne.origin+locker.x,0,locker.z+locker.face*2.25);
+     player.rotation.y=locker.face===1?Math.PI:0;
+     cam.alpha=-Math.PI/2-player.rotation.y;
+     cam.target.copyFrom(player.position.add(new B.Vector3(0,1.55,0)));
+     trackedLocker=locker;
+     islandOne.track(locker);
+     islandLocation.textContent='Island 1 · The Gates';
+   }
    // Default spawn outside the new Arkham entry gate, facing the asylum.
    // Summit arrival faces the open wrought-iron estate gate.
    const arkhamSpawn=selected==='arkham',manorSpawn=selected===null||selected==='manor'||selected==='city';
