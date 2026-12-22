@@ -30,7 +30,7 @@ SHIRTS=[
 ]
 PANTS=[
 ('Burnside Coal Denim','343d4d','af8658','straight','denim'),
-('Foundry Double-Knee Cargo','565c43','c4aa75','cargo','pocket'),
+('Foundry Double-Knee Jeans','565c43','c4aa75','cargo','pocket'),
 ('Gotham Midnight Trousers','2c3241','7d8e9d','slim','pin'),
 ('Bristol Pleated Slacks','63544e','c7a27d','straight','pin'),
 ('East End Tapered Joggers','44404a','9e7b83','slim','stripe'),
@@ -66,14 +66,14 @@ COSTUMES=[
 ('Black Cat Masquerade','40384e','af99b9','cat','rib'),
 ('Clocktower Stage Magician','504561','bd9478','magician','pin'),
 ]
-UNDERLAYERS=[
-('Burnside Moonberry Cami and Shorts','745268','eac3d0','cami','dot'),
-('Clocktower Ivory Rib Set','b9a38d','71556e','thermal','rib'),
-('Harbor Bluebell Lounge Set','51697c','d4c5e1','scoop','stripe'),
-('Monarch Rosewood Cami and Shorts','7d4254','e7ad9f','sweetheart','dot'),
-('Robinson Park Clover Lounge Set','506951','dce5a8','crew','pocket'),
+BIKINIS=[
+('Laughing Pier Boardwalk Halter','813c6f','eab99d','boardwalk','dot'),
+('Clocktower Moonrise Bandeau','314c76','a8c9dc','moonrise','stripe'),
+('Robinson Park Clover Crossback','50775f','e2d184','clover','pocket'),
+('Monarch Cherry Ruffle','8b3c52','f6b6a6','cherry','dot'),
+('Harbor Sunburst Sport Bikini','b36b45','f4d27f','sunburst','stripe'),
 ]
-PALETTES=[('shirt',SHIRTS),('pants',PANTS),('dress',DRESSES),('shoes',SHOES),('costume',COSTUMES),('underlayers',UNDERLAYERS)]
+PALETTES=[('shirt',SHIRTS),('pants',PANTS),('dress',DRESSES),('shoes',SHOES),('costume',COSTUMES),('swimwear',BIKINIS)]
 
 def empty(p,name):
     o=bpy.data.objects.new(name,None)
@@ -196,14 +196,26 @@ def piece(parent,kind,profile,cloth,detail,lining,pattern,index,loose):
             for sign in (-1,1):
                 stitch('Split magician lapel',[(0,-.037,.106),(sign*.042,.032,.117),(sign*.107,.107,.082)],.010)
             box('Satin bow tie',(0,.053,.116),(.084,.029,.018),detail,.007)
-    elif kind=='underlayers':
-        fabric('Folded lounge shorts',.068,-.059,.012,.216,.198,.039,lining,.21 if loose else 0)
-        fabric('Folded matching cami',-.034,.043,.024,.205,.226,.047,cloth,-.22 if loose else -.052)
-        stitch('Scalloped neckline',[(-.115,.117,.060),(-.088,.080,.072),(-.054,.064,.077),(-.010,.071,.075),(.041,.110,.058)],.006)
-        for x in (-.107,.039):
-            stitch('Cami strap',[(x,.102,.064),(x,.164,.042)],.0065)
-        stitch('Lounge shorts waistband',[(.024,-.098,.048),(.082,-.073,.062),(.168,-.057,.039)],.006)
-        box('Waist bow',(.096,-.079,.070),(.031,.015,.011),detail,.005)
+    elif kind=='swimwear':
+        # Two easily identifiable pieces, with loose ties only in the tossed pose.
+        shift=.028 if loose else 0
+        if profile=='moonrise':
+            fabric('Folded bandeau top',-.057,.068,.021,.216,.099,.045,cloth,-.19+shift)
+            stitch('Bandeau center knot',[(-.092,.055,.067),(-.055,.079,.072),(-.030,.062,.069)],.009)
+        else:
+            for side in (-1,1):
+                x=-.054+side*.056
+                fabric('Structured swim top panel',x,.074,.026,.106,.127,.042,cloth,side*(.26+shift))
+                stitch('Bound top edge',[(x-.045,.050,.052),(x,.039,.066),(x+.045,.049,.052)],.0045)
+                far=.198 if loose else .159
+                stitch('Swim top strap',[(x,.106,.069),(x+side*.026,.147,.056),(x+side*.059,far,.032)],.006 if profile=='sunburst' else .0045)
+            stitch('Joined swim top band',[(-.151,.039,.049),(-.057,.028,.061),(.048,.039,.049)],.007)
+        fabric('Folded swim bottoms',.067,-.073,.023,.184,.155,.037,cloth,.30 if loose else 0)
+        stitch('Swim waist binding',[(-.015,-.040,.047),(.067,-.031,.065),(.154,-.039,.048)],.006)
+        if profile=='cherry':
+            stitch('Scalloped swim ruffle',[(x,-.001+.009*math.cos(i*math.pi*.65),.050) for i,x in enumerate([-.151+i*.021 for i in range(10)])],.006)
+        if profile=='clover':
+            stitch('Crossback strap',[(-.132,.095,.057),(-.050,.128,.063),(.045,.152,.045)],.004)
     else:
         dress=kind=='dress'
         w=.331 if not dress else .304
@@ -216,6 +228,9 @@ def piece(parent,kind,profile,cloth,detail,lining,pattern,index,loose):
         else:
             for side in (-1,1):
                 fabric('Folded sleeve',side*(.102 if loose else .075),-.006,.039,.146,.192,.032,cloth,side*(.65 if loose else .32))
+        if profile=='jacket':
+            for x in [-.10,-.07,-.04,.04,.07,.10]:
+                stitch('Folded bomber waistband rib',[(x,-.129,.049),(x,-.107,.057)],.004)
         collar=.087 if dress else .082
         if profile in ('hood','rain'):
             fabric('Folded hood',0,.071,.060,.214,.172,.072,cloth,.16 if loose else 0)
@@ -247,7 +262,7 @@ def run():
     for i in range(5):
         mixed.append(pool[i*2:i*2+2]+pool[10+i*2:12+i*2]+pool[20+i:21+i]+pool[25+i*2:27+i*2]+pool[35+i:36+i])
     mixed.append(pool[40:45])
-    labels=['Burnside','Clocktower','Foundry','Harbor','Midnight gala','Camis and lounge sets']
+    labels=['Burnside','Clocktower','Foundry','Harbor','Midnight gala','Gotham swimwear']
     for number,items in enumerate(mixed,1):
         bpy.ops.object.select_all(action='SELECT')
         bpy.ops.object.delete(use_global=False)

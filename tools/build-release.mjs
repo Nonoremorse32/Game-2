@@ -144,7 +144,15 @@ const playroomModels=await Promise.all(playroomSources.map(async (source,index)=
 for(const model of playroomModels)playroomCatalog=replaceMarker(playroomCatalog,model.source,model.path);
 const playroomCatalogPath=digestName('playroom-catalog','js',playroomCatalog);
 let wardrobeCatalog=await readFile('wardrobe-catalog.js','utf8');
-const wardrobeLogic=await readFile('gotham-wardrobe.js');
+let wardrobeLogic=await readFile('gotham-wardrobe.js','utf8');
+const tailoringPacks=await Promise.all(['signature','dresses','swim'].map(async group=>{
+  const source='assets/wardrobe/fit-'+group+'.json.gz';
+  const bytes=gunzipSync(await readFile(source));
+  const recipe=JSON.parse(bytes);
+  if(!recipe.joints?.length||!Object.keys(recipe.fits??{}).length)throw Error('Empty tailored wardrobe pack '+group);
+  return {source,bytes,path:'assets/'+digestName('wardrobe-fit-'+group,'json',bytes),sha256:digest(bytes)};
+}));
+for(const pack of tailoringPacks)wardrobeLogic=replaceMarker(wardrobeLogic,pack.source,pack.path);
 const wardrobePath=digestName('gotham-wardrobe','js',wardrobeLogic);
 const wardrobeSources=[...wardrobeCatalog.matchAll(/"(assets\/wardrobe\/rack-[1-6]\.glb\.gz)"/g)].map(match=>match[1]);
 if(wardrobeSources.length!==6||new Set(wardrobeSources).size!==6)throw Error('Expected six Gotham wardrobe racks');
@@ -458,7 +466,7 @@ html = replaceMarker(html, 'src="wall-comparison.js"', `src="${comparisonPath}"`
 html = replaceMarker(html, '<button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button>',
   `<button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud" data-commit="${commit}" data-model="${digest(model)}" data-barbara="${digest(barbaraHead)}">${version}</button>`);
 
-const release = { version, commit, wardrobe:wardrobeModels.map(({path,sha256})=>({path,sha256})), playroom:playroomModels.map(({path,sha256})=>({path,sha256})), interactiveLoot:interactiveModels.map(({path,sha256})=>({path,sha256})), lootShowcase:showcaseModels.map(({name,path,sha256})=>({name,path,sha256})), chloeBlenderPath, chloeBlenderSha256: digest(chloeBlender), barbaraHeadPath, barbaraHeadSha256: digest(barbaraHead), modelPath, modelSha256: digest(model), harleyV2Path, harleyV2Sha256: digest(harleyV2), ...(ivyPath ? {ivyPath,ivySha256:digest(ivy)} : {}), ...(victoriaHeadPath ? {victoriaHeadPath,victoriaHeadSha256:digest(victoriaHead)} : {}) };
+const release = { version, commit, tailoring:tailoringPacks.map(({path,sha256})=>({path,sha256})), wardrobe:wardrobeModels.map(({path,sha256})=>({path,sha256})), playroom:playroomModels.map(({path,sha256})=>({path,sha256})), interactiveLoot:interactiveModels.map(({path,sha256})=>({path,sha256})), lootShowcase:showcaseModels.map(({name,path,sha256})=>({name,path,sha256})), chloeBlenderPath, chloeBlenderSha256: digest(chloeBlender), barbaraHeadPath, barbaraHeadSha256: digest(barbaraHead), modelPath, modelSha256: digest(model), harleyV2Path, harleyV2Sha256: digest(harleyV2), ...(ivyPath ? {ivyPath,ivySha256:digest(ivy)} : {}), ...(victoriaHeadPath ? {victoriaHeadPath,victoriaHeadSha256:digest(victoriaHead)} : {}) };
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist/assets', { recursive: true });
 await Promise.all([
@@ -483,6 +491,7 @@ await Promise.all([
   writeFile('dist/' + showcasePath,lootShowcase),
   writeFile('dist/' + interactivePath,interactiveSource),
   writeFile('dist/' + wardrobePath,wardrobeLogic),
+  ...tailoringPacks.map(pack=>writeFile('dist/'+pack.path,pack.bytes)),
   writeFile('dist/' + wardrobeCatalogPath,wardrobeCatalog),
   ...wardrobeModels.map(model=>writeFile('dist/'+model.path,model.bytes)),
   writeFile('dist/' + playroomCatalogPath,playroomCatalog),

@@ -192,6 +192,8 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     for(const [i,place] of places.entries())place.stand.setEnabled(i<set.items.length);
     let result;
     try {
+      if(index>=10)await loadGothamFits(set.items);
+      if(serial!==loadSerial)return;
       const split=set.path.lastIndexOf('/')+1;
       result=await B.SceneLoader.ImportMeshAsync('',set.path.slice(0,split),set.path.slice(split),scene);
       const imported=[...new Set([...result.transformNodes,...result.meshes])];
@@ -314,8 +316,12 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   function updateUnderlayers(){
     const full=fits.has('dress')||fits.has('costume');
     const upper=!full&&!fits.has('shirt'), lower=!full&&!fits.has('pants');
-    fits.get('underlayers')?.showLayers(upper,lower);
-    getCharacter()?.showGothamBaseShorts?.(!fits.has('pants')&&!fits.has('costume')&&!(lower&&fits.has('underlayers')));
+    const swim=fits.get('swimwear');
+    swim?.showLayers(upper,lower);
+    const tailoredTop=fits.get('dress')?.tailored||fits.get('shirt')?.tailored||fits.get('costume')?.tailored;
+    const showTop=!tailoredTop&&!(upper&&swim);
+    const showShorts=!fits.has('pants')&&!fits.has('costume')&&!fits.get('dress')?.tailored&&!(lower&&swim);
+    getCharacter()?.showGothamCoverage?.(showTop,showShorts);
   }
 
   function wearClothing(item){
@@ -327,7 +333,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       return;
     }
     const conflicts=item.slot==='dress'||item.slot==='costume'?['shirt','pants','dress','costume']:
-      ['shoes','underlayers'].includes(item.slot)?[item.slot]:[item.slot,'dress','costume'];
+      ['shoes','swimwear'].includes(item.slot)?[item.slot]:[item.slot,'dress','costume'];
     for(const slot of conflicts)if(worn.has(slot))unequip(slot);
     held=null;
     item.state='worn';

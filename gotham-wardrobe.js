@@ -1,9 +1,136 @@
+const GOTHAM_TAILORED_PACKS={
+  signature:'assets/wardrobe/fit-signature.json.gz',
+  dresses:'assets/wardrobe/fit-dresses.json.gz',
+  swim:'assets/wardrobe/fit-swim.json.gz',
+};
+const GOTHAM_SIGNATURE=new Set(['clothing-shirt-1','clothing-pants-2','clothing-costume-2']);
+const gothamFitPacks=new Map();
+const gothamFitData=new Map();
+
+function gothamFitGroup(item){
+  if(GOTHAM_SIGNATURE.has(item.id))return 'signature';
+  if(item.slot==='dress')return 'dresses';
+  if(item.slot==='swimwear')return 'swim';
+  return null;
+}
+
+async function loadGothamFits(items){
+  const groups=new Set(items.map(gothamFitGroup).filter(Boolean));
+  await Promise.all([...groups].map(group=>{
+    if(!gothamFitPacks.has(group)){
+      const promise=fetch(GOTHAM_TAILORED_PACKS[group]).then(response=>{
+        if(!response.ok)throw Error('Could not load tailored '+group);
+        return response.json();
+      }).then(({joints,fits})=>{
+        for(const [key,parts] of Object.entries(fits))gothamFitData.set(key,{joints,parts});
+      }).catch(error=>{
+        gothamFitPacks.delete(group);
+        throw error;
+      });
+      gothamFitPacks.set(group,promise);
+    }
+    return gothamFitPacks.get(group);
+  }));
+}
+
+function buildTailoredGotham(B,scene,mount,item){
+  const key=GOTHAM_SIGNATURE.has(item.id)?item.id:item.shape;
+  const recipe=gothamFitData.get(key);
+  const source=mount.getChildMeshes().find(mesh=>mesh.skeleton&&mesh.material?.name==='Fitted body skin');
+  if(!recipe||!source)return null;
+  const boneIds=new Map(source.skeleton.bones.map((bone,i)=>[
+    bone.name.replace(/^player-/,''),bone.getIndex?.()>=0?bone.getIndex():i,
+  ]));
+  if(recipe.joints.some(joint=>!boneIds.has(joint)))return null;
+  function decode(encoded,Type){
+    return new Type(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)).buffer);
+  }
+  const gray=new URLSearchParams(location.search).get('fabric')==='gray';
+  const cloth=new B.PBRMaterial('Tailored fabric '+item.name,scene);
+  cloth.albedoColor=B.Color3.White();
+  cloth.metallic=0;
+  cloth.roughness=item.slot==='swimwear'?.64:.82;
+  cloth.backFaceCulling=false;
+  const meshes=[];
+  for(const [layer,part] of Object.entries(recipe.parts)){
+    const positions=Float32Array.from(decode(part.p,Int16Array),p=>p*.0001);
+    const normals=Float32Array.from(decode(part.n,Int16Array),n=>n*.0001);
+    const raw=decode(part.c,Uint8Array), colors=new Float32Array(raw.length/3*4);
+    for(let i=0;i<raw.length/3;i++){
+      for(let k=0;k<3;k++)colors[i*4+k]=gray?.46:raw[i*3+k]/255;
+      colors[i*4+3]=1;
+    }
+    const indices=decode(part.i,Uint16Array);
+    const joints=Float32Array.from(decode(part.j,Uint8Array),i=>boneIds.get(recipe.joints[i]));
+    const weights=Float32Array.from(decode(part.w,Uint16Array),w=>w/65535);
+    const object=new B.Mesh('Tailored '+item.name+' '+layer,scene);
+    object.parent=source.parent;
+    object.position.copyFrom(source.position);
+    object.scaling.copyFrom(source.scaling);
+    if(source.rotationQuaternion)object.rotationQuaternion=source.rotationQuaternion.clone();
+    else object.rotation.copyFrom(source.rotation);
+    const data=new B.VertexData();
+    data.positions=positions;
+    data.normals=normals;
+    data.colors=colors;
+    data.indices=indices;
+    data.matricesIndices=joints;
+    data.matricesWeights=weights;
+    data.applyToMesh(object);
+    object.skeleton=source.skeleton;
+    object.numBoneInfluencers=4;
+    object.material=cloth;
+    object.isPickable=false;
+    object.alwaysSelectAsActiveMesh=true;
+    object.metadata={gothamWear:true,tailored:true,slot:item.slot,layer};
+    meshes.push(object);
+  }
+  const dressHem={gown:-.71,swing:-.46,pinafore:-.36,velvet:-.56,sheath:-.53}[item.shape];
+  let bodyIndices=null;
+  function update(){
+    if(dressHem===undefined||bodyIndices)return;
+    const VK=B.VertexBuffer;
+    const positions=source.getVerticesData(VK.PositionKind);
+    const weights=source.getVerticesData(VK.MatricesWeightsKind);
+    const joints=source.getVerticesData(VK.MatricesIndicesKind);
+    const armIndices=new Set(source.skeleton.bones.filter(b=>/Arm|Hand|Finger|Index|Middle|Ring|Little|Thumb/.test(b.name)).map(b=>b.getIndex()));
+    function concealed(i){
+      const y=positions[i*3+1];
+      if(y>.080||y<dressHem+.125)return false;
+      let arm=0;
+      for(let k=0;k<4;k++)if(armIndices.has(joints[i*4+k]))arm+=weights[i*4+k];
+      return arm<.16;
+    }
+    bodyIndices=source.getIndices();
+    const visible=[];
+    for(let i=0;i<bodyIndices.length;i+=3){
+      const a=bodyIndices[i],b=bodyIndices[i+1],c=bodyIndices[i+2];
+      if(!concealed(a)||!concealed(b)||!concealed(c))visible.push(a,b,c);
+    }
+    source.makeGeometryUnique();
+    source.setIndices(visible);
+  }
+  return {
+    count:meshes.length,tailored:true,update,
+    showLayers(top,bottom){for(const mesh of meshes)mesh.setEnabled(mesh.metadata.layer==='upper'?top:bottom);},
+    dispose(){
+      if(bodyIndices&&!source.isDisposed())source.setIndices(bodyIndices);
+      for(const mesh of meshes)mesh.dispose();
+      cloth.dispose();
+    },
+  };
+}
+
 /* Fit layered garments to the current animated character. Source skin weights
    ride the existing rig. Skirts and capes follow its hips and shoulders. */
 function buildGothamFit(B,scene,mount,actor,stature,item){
+  if(gothamFitGroup(item)){
+    const tailored=buildTailoredGotham(B,scene,mount,item);
+    if(tailored||item.slot==='swimwear')return tailored;
+  }
   const VK=B.VertexBuffer, height=1.8*stature;
   const isSuit=item.slot==='costume', isDress=item.slot==='dress';
-  const baseLayer=item.slot==='underlayers';
+  const baseLayer=item.slot==='swimwear';
   const shirt=item.slot==='shirt'||isDress||isSuit||baseLayer;
   const pants=item.slot==='pants'||isSuit||baseLayer;
   const shoes=item.slot==='shoes';

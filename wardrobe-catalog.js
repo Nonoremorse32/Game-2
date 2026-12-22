@@ -38,7 +38,7 @@ const GOTHAM_WARDROBE = [
       },
       {
         "id": "clothing-pants-2",
-        "name": "Foundry Double-Knee Cargo",
+        "name": "Foundry Double-Knee Jeans",
         "kind": "clothing",
         "slot": "pants",
         "shape": "cargo",
@@ -470,62 +470,62 @@ const GOTHAM_WARDROBE = [
     ]
   },
   {
-    "title": "Camis and lounge sets",
+    "title": "Gotham swimwear",
     "path": "assets/wardrobe/rack-6.glb.gz",
     "items": [
       {
-        "id": "clothing-underlayers-1",
-        "name": "Burnside Moonberry Cami and Shorts",
+        "id": "clothing-swimwear-1",
+        "name": "Laughing Pier Boardwalk Halter",
         "kind": "clothing",
-        "slot": "underlayers",
-        "shape": "cami",
+        "slot": "swimwear",
+        "shape": "boardwalk",
         "pattern": "dot",
-        "color": "#745268",
-        "accent": "#eac3d0",
+        "color": "#813c6f",
+        "accent": "#eab99d",
         "messy": false
       },
       {
-        "id": "clothing-underlayers-2",
-        "name": "Clocktower Ivory Rib Set",
+        "id": "clothing-swimwear-2",
+        "name": "Clocktower Moonrise Bandeau",
         "kind": "clothing",
-        "slot": "underlayers",
-        "shape": "thermal",
-        "pattern": "rib",
-        "color": "#b9a38d",
-        "accent": "#71556e",
+        "slot": "swimwear",
+        "shape": "moonrise",
+        "pattern": "stripe",
+        "color": "#314c76",
+        "accent": "#a8c9dc",
         "messy": true
       },
       {
-        "id": "clothing-underlayers-3",
-        "name": "Harbor Bluebell Lounge Set",
+        "id": "clothing-swimwear-3",
+        "name": "Robinson Park Clover Crossback",
         "kind": "clothing",
-        "slot": "underlayers",
-        "shape": "scoop",
-        "pattern": "stripe",
-        "color": "#51697c",
-        "accent": "#d4c5e1",
-        "messy": false
-      },
-      {
-        "id": "clothing-underlayers-4",
-        "name": "Monarch Rosewood Cami and Shorts",
-        "kind": "clothing",
-        "slot": "underlayers",
-        "shape": "sweetheart",
-        "pattern": "dot",
-        "color": "#7d4254",
-        "accent": "#e7ad9f",
-        "messy": false
-      },
-      {
-        "id": "clothing-underlayers-5",
-        "name": "Robinson Park Clover Lounge Set",
-        "kind": "clothing",
-        "slot": "underlayers",
-        "shape": "crew",
+        "slot": "swimwear",
+        "shape": "clover",
         "pattern": "pocket",
-        "color": "#506951",
-        "accent": "#dce5a8",
+        "color": "#50775f",
+        "accent": "#e2d184",
+        "messy": false
+      },
+      {
+        "id": "clothing-swimwear-4",
+        "name": "Monarch Cherry Ruffle",
+        "kind": "clothing",
+        "slot": "swimwear",
+        "shape": "cherry",
+        "pattern": "dot",
+        "color": "#8b3c52",
+        "accent": "#f6b6a6",
+        "messy": false
+      },
+      {
+        "id": "clothing-swimwear-5",
+        "name": "Harbor Sunburst Sport Bikini",
+        "kind": "clothing",
+        "slot": "swimwear",
+        "shape": "sunburst",
+        "pattern": "stripe",
+        "color": "#b36b45",
+        "accent": "#f4d27f",
         "messy": true
       }
     ]
