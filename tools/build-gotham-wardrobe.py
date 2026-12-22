@@ -24,7 +24,7 @@ SHIRTS=[
 ('Monarch Satin Blouse','566182','c6b3c1','blouse','pin'),
 ('East End Screen-Print Tee','353743','d99a67','short','badge'),
 ('Foundry Washed Hoodie','455661','a6b3a8','hood','zip'),
-('Harbor Rain Shell','39584f','d0a44f','jacket','stripe'),
+('Harbor Rain Shell','39584f','d0a44f','rain','stripe'),
 ('Wayne Gala Waistcoat','563743','c5a272','vest','pocket'),
 ('Robinson Park Crewneck','77634f','dfcda4','long','rib'),
 ]
@@ -66,7 +66,14 @@ COSTUMES=[
 ('Black Cat Masquerade','40384e','af99b9','cat','rib'),
 ('Clocktower Stage Magician','504561','bd9478','magician','pin'),
 ]
-PALETTES=[('shirt',SHIRTS),('pants',PANTS),('dress',DRESSES),('shoes',SHOES),('costume',COSTUMES)]
+UNDERLAYERS=[
+('Burnside Moonberry Cami and Shorts','745268','eac3d0','cami','dot'),
+('Clocktower Ivory Rib Set','b9a38d','71556e','thermal','rib'),
+('Harbor Bluebell Lounge Set','51697c','d4c5e1','scoop','stripe'),
+('Monarch Rosewood Cami and Shorts','7d4254','e7ad9f','sweetheart','dot'),
+('Robinson Park Clover Lounge Set','506951','dce5a8','crew','pocket'),
+]
+PALETTES=[('shirt',SHIRTS),('pants',PANTS),('dress',DRESSES),('shoes',SHOES),('costume',COSTUMES),('underlayers',UNDERLAYERS)]
 
 def empty(p,name):
     o=bpy.data.objects.new(name,None)
@@ -139,30 +146,93 @@ def piece(parent,kind,profile,cloth,detail,lining,pattern,index,loose):
                 for o in set(bpy.context.scene.objects)-old:
                     o.parent=parent
         return
-    w={'shirt':.35,'pants':.29,'dress':.39,'costume':.415}[kind]
-    d={'shirt':.29,'pants':.34,'dress':.348,'costume':.37}[kind]
-    h=.037 if kind=='shirt' else .049
-    if loose:
-        panel('Dense fabric fold',(0,0,.012),w*1.16,d*1.08,h*1.52,cloth,index*.43,True)
-        panel('Twisted overlapping cloth',(.032,.032,.031),w*.79,d*.81,h*1.80,cloth,index*.71+1,True)
-        panel('Visible loose lining',(-.075,-.052,.028),w*.57,d*.57,h*.81,lining,index*.62+2,True)
-        ribbon('Bent hem and exposed stitch',[(-w*.46,-d*.35,.043),(-w*.23,-d*.44,.050),(w*.08,-d*.38,.072),(w*.34,-d*.25,.045)],detail,.0055)
-    else:
-        panel('Turned lower edge',(0,.006,.012),w,d,h*.43,lining,1,False)
-        panel('Fitted folded face',(0,-.005,.027),w*.98,d*.97,h*.92,cloth,index*.52,False)
-        panel('Sleeve or folded cuff',(-w*.257,.007,.04),w*.39,d*.89,h*.49,cloth,2,False)
-        panel('Sleeve or folded cuff',(w*.257,.007,.04),w*.39,d*.89,h*.49,cloth,3,False)
-        if kind in ('shirt','dress','costume'):
-            ribbon('Turned neck binding',[(-w*.275,.10,.054),(-w*.16,.058,.065),(0,.021,.069),(w*.16,.058,.065),(w*.275,.10,.054)],detail,.008)
+    def fabric(name,x,y,z,w,d,h,m=cloth,angle=0):
+        obj=panel(name,(0,0,0),w,d,h,m,index*.47,loose)
+        obj.location=(x,y,z)
+        obj.rotation_euler.z=angle
+        return obj
+
+    def stitch(name,points,width=.004):
+        ribbon(name,points,detail,width)
+
+    if kind=='pants':
+        # Waistband, angled hip pockets, and two offset cuff ends from a lengthwise fold.
+        offset=.038 if loose else 0
+        fabric('Long folded legs',-.034,-.045,.013,.174,.397,.039,cloth,-offset*6)
+        fabric('Visible second leg',.022,-.016,.020,.156,.379,.043,cloth,offset*7+.052)
+        fabric('Waist and seat yoke',-.006,.100,.036,.235,.179,.049,cloth,-offset*4)
+        fabric('Offset turned cuff',.021,-.198,.031,.142,.066,.017,lining,offset*7+.052)
+        stitch('Waistband',[(-.112,.150,.054),(-.054,.162,.063),(.062,.162,.063),(.111,.149,.053)],.006)
+        for x in (-.080,.058):
+            stitch('Belt loop',[(x,.116,.075),(x+.009,.151,.065)],.005)
+        stitch('Curved pocket mouth',[(-.096,.132,.061),(-.071,.097,.080),(-.027,.075,.081)])
+        stitch('Double-stitched leg seam',[(.058,.042,.066),(.060,-.084,.059),(.068,-.179,.043)])
+        box('Waist button',(.012,.146,.071),(.021,.018,.012),detail,.006)
+        if profile=='cargo':
+            fabric('Cargo patch pocket',-.032,-.060,.059,.104,.104,.020)
+            stitch('Cargo flap',[(-.081,-.022,.074),(-.031,-.015,.084),(.018,-.022,.073)])
+    elif kind=='costume':
+        # A wardrobe bundle displays the suit and a signature accessory on top.
+        fabric('Box-folded costume',0,0,.010,.35,.338,.062,cloth,.10 if loose else 0)
+        fabric('Contrasting costume lining',.032,-.010,.029,.294,.307,.049,lining,-.17 if loose else 0)
+        fabric('Folded shoulder or cape',-.012,.048,.054,.278,.208,.055,cloth,.14)
+        stitch('Costume waist closure',[(-.149,-.064,.046),(-.082,-.071,.088),(.080,-.070,.097),(.146,-.066,.052)],.010)
+        if profile=='patrol':
+            for sign in (-1,1):
+                stitch('Scalloped patrol cape',[(0,.017,.111),(sign*.054,.039,.109),(sign*.106,.022,.092),(sign*.128,.077,.084)],.006)
+            box('Brass patrol buckle',(0,-.068,.100),(.079,.045,.028),detail,.012)
+        elif profile=='harlequin':
+            for x,y in ((-.066,.051),(.025,.053),(.088,.049)):
+                stitch('Raised embroidered diamond',[(x-.029,y,.086),(x,y+.030,.097),(x+.027,y,.088),(x,y-.032,.106),(x-.029,y,.086)],.008)
+        elif profile=='diver':
+            for x in (-.078,.072):
+                stitch('Braided harness strap',[(x,-.104,.072),(x,-.004,.105),(x,.107,.085)],.010)
+                art.ring('Brass harness ring',(x,.026,.111),.028,.006,detail,False,major=20)
+        elif profile=='cat':
+            for x in (-.049,.049):
+                art.ring('Raised masquerade eye loop',(x,.034,.110),.042,.009,detail,False,(1,.66,1),major=22)
+            stitch('Mask bridge',[(-.016,.031,.110),(0,.039,.116),(.016,.031,.110)],.007)
         else:
-            ribbon('Folded waistband',[(-w*.42,.068,.054),(0,.075,.074),(w*.42,.071,.054)],detail,.008)
-        if pattern in ('zip','pin','rib','denim'):
-            ribbon('Tailored center seam',[(0,-d*.379,.049),(0,-.018,.066),(0,.063,.057)],detail,.0055)
-        elif pattern in ('badge','diamond'):
-            ribbon('Folded embroidered mark',[(-.035,-.044,.056),(0,-.013,.063),(.035,-.044,.060),(0,-.069,.057),(-.035,-.044,.056)],detail,.0048)
-        elif pattern in ('stripe','pocket'):
-            for x in (-w*.21,w*.21):
-                ribbon('Angled pocket trim',[(x-.038,-.075,.058),(x,-.052,.067),(x+.035,-.031,.060)],detail,.005)
+            for sign in (-1,1):
+                stitch('Split magician lapel',[(0,-.037,.106),(sign*.042,.032,.117),(sign*.107,.107,.082)],.010)
+            box('Satin bow tie',(0,.053,.116),(.084,.029,.018),detail,.007)
+    elif kind=='underlayers':
+        fabric('Folded lounge shorts',.068,-.059,.012,.216,.198,.039,lining,.21 if loose else 0)
+        fabric('Folded matching cami',-.034,.043,.024,.205,.226,.047,cloth,-.22 if loose else -.052)
+        stitch('Scalloped neckline',[(-.115,.117,.060),(-.088,.080,.072),(-.054,.064,.077),(-.010,.071,.075),(.041,.110,.058)],.006)
+        for x in (-.107,.039):
+            stitch('Cami strap',[(x,.102,.064),(x,.164,.042)],.0065)
+        stitch('Lounge shorts waistband',[(.024,-.098,.048),(.082,-.073,.062),(.168,-.057,.039)],.006)
+        box('Waist bow',(.096,-.079,.070),(.031,.015,.011),detail,.005)
+    else:
+        dress=kind=='dress'
+        w=.331 if not dress else .304
+        d=.285 if not dress else .363
+        fabric('Turned fabric base',0,0,.013,w,d,.037,lining,-.13 if loose else 0)
+        fabric('Folded face',0,-.014,.026,w*.97,d*.93,.051,cloth,.19 if loose else 0)
+        if dress:
+            fabric('Turned skirt pleat',.045,-.071,.043,.252,.202,.035,cloth,-.12 if loose else 0)
+            stitch('Sewn dress waist',[(-.124,-.024,.052),(-.041,-.031,.085),(.059,-.031,.096),(.130,-.030,.058)],.007)
+        else:
+            for side in (-1,1):
+                fabric('Folded sleeve',side*(.102 if loose else .075),-.006,.039,.146,.192,.032,cloth,side*(.65 if loose else .32))
+        collar=.087 if dress else .082
+        if profile in ('hood','rain'):
+            fabric('Folded hood',0,.071,.060,.214,.172,.072,cloth,.16 if loose else 0)
+            stitch('Bound hood opening',[(-.092,.091,.098),(-.056,.035,.121),(0,.020,.126),(.063,.038,.117),(.091,.091,.097)],.007)
+        elif profile in ('jacket','short','vest'):
+            for side in (-1,1):
+                stitch('Turned collar point',[(side*.114,collar,.065),(side*.065,.027,.095),(side*.018,.057,.085)],.008)
+        else:
+            stitch('Bound neckline',[(-.101,collar,.063),(-.054,.043,.084),(0,.030,.093),(.056,.043,.084),(.101,collar,.063)],.006)
+        if pattern in ('zip','pocket'):
+            stitch('Center closure',[(0,-.115,.055),(0,-.033,.082),(0,.027,.090)],.005)
+            box('Closure pull',(0,-.010,.092),(.015,.026,.012),detail,.005)
+        if pattern in ('pocket','badge'):
+            stitch('Inset pocket or patch',[(.036,-.025,.078),(.073,-.029,.080),(.085,-.061,.073),(.047,-.062,.073),(.036,-.025,.078)],.0045)
+        if pattern in ('pin','rib','stripe'):
+            for y in (-.089,-.065):
+                stitch('Woven stripe',[(-.136,y,.050),(-.054,y,.078),(.055,y,.078),(.135,y,.050)],.0038)
     for o in set(bpy.context.scene.objects)-before:
         if o.type=='MESH':o.parent=parent
 
@@ -176,7 +246,8 @@ def run():
     # Space each category across the selectable racks.
     for i in range(5):
         mixed.append(pool[i*2:i*2+2]+pool[10+i*2:12+i*2]+pool[20+i:21+i]+pool[25+i*2:27+i*2]+pool[35+i:36+i])
-    labels=['Burnside','Clocktower','Foundry','Harbor','Midnight gala']
+    mixed.append(pool[40:45])
+    labels=['Burnside','Clocktower','Foundry','Harbor','Midnight gala','Camis and lounge sets']
     for number,items in enumerate(mixed,1):
         bpy.ops.object.select_all(action='SELECT')
         bpy.ops.object.delete(use_global=False)

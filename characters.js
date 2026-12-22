@@ -791,7 +791,8 @@ function addHarlequinPickupUI(){
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',addHarlequinPickupUI,{once:true});else addHarlequinPickupUI();
 function fixedBaseClothing(mount,actor,prefix,stature,fittedPartner=false){
   if(prefix==='third-'||prefix==='barbara-'||(prefix==='npc-'&&fittedPartner))return makeHarleyCostume(mount,prefix);
-  const overlays=[],playerSwim=[];
+  const overlays=[],playerSwim=[],lowerCoverage=[];
+  let hideShorts=false;
   const victoria=prefix==='player-'&&actor.metadata?.victoria===true;
   const playerOutfit=prefix==='player-';
   let fabric=null,swimFabric=null;
@@ -826,7 +827,7 @@ function fixedBaseClothing(mount,actor,prefix,stature,fittedPartner=false){
           for(let k=0;k<4;k++){const j=ji[i*4+k],w=jw[i*4+k];if(upperBones.has(j))upper[i]+=w;if(lowerBones.has(j))lower[i]+=w;}
         }
       }
-      const cut=[],swimCut=[];
+      const cut=[],topCut=[],swimCut=[];
       for(let t=0;t<indices.length;t+=3){
         const a=indices[t],b=indices[t+1],d=indices[t+2];
         const xx=(x[a]+x[b]+x[d])/3,yy=(y[a]+y[b]+y[d])/3;
@@ -844,6 +845,7 @@ function fixedBaseClothing(mount,actor,prefix,stature,fittedPartner=false){
         const shorts=lowerCut&&(harley||!ji||!jw||!lowerBones.size||hips>.22);
         const top=upperCut&&(harley||!ji||!jw||!upperBones.size||torso>.25);
         if(shorts||top)cut.push(a,b,d);
+        if(top)topCut.push(a,b,d);
         // Fit a two-piece recreational swimsuit to the player rig, without relying on
         // the different bind-space proportions of the imported Harley model.
         if(playerOutfit){
@@ -862,6 +864,7 @@ function fixedBaseClothing(mount,actor,prefix,stature,fittedPartner=false){
       const layer=source.clone(prefix+'fixed-base-'+overlays.length,source.parent,true);
       if(!layer)continue;
       overlays.push(layer);
+      if(playerOutfit)lowerCoverage.push({layer,all:cut,top:topCut,vertices:x.length});
       layer.makeGeometryUnique();
       const padded=Float32Array.from(pos);
       const offset=Math.max(.0015,source.getBoundingInfo().boundingBox.extendSize.y*(harley?.008:.005));
@@ -932,7 +935,18 @@ function fixedBaseClothing(mount,actor,prefix,stature,fittedPartner=false){
     for(const layer of playerSwim)layer.setEnabled(bikiniOn);
   }
   applyOutfit();
-  return {set:applyOutfit,setModelTest:applyOutfit,dispose(){for(const layer of [...overlays,...playerSwim])layer.dispose();fabric?.dispose();swimFabric?.dispose();},count:overlays.length+playerSwim.length};
+  function showBaseShorts(visible){
+    if(hideShorts===!visible)return;
+    hideShorts=!visible;
+    for(const {layer,all,top,vertices} of lowerCoverage){
+      if(layer.isDisposed()||!top.length)continue;
+      const selected=hideShorts?top:all;
+      layer.setIndices(selected,vertices);
+      layer.releaseSubMeshes();
+      new B.SubMesh(0,0,vertices,0,selected.length,layer);
+    }
+  }
+  return {set:applyOutfit,setModelTest:applyOutfit,showBaseShorts,dispose(){for(const layer of [...overlays,...playerSwim])layer.dispose();fabric?.dispose();swimFabric?.dispose();},count:overlays.length+playerSwim.length};
 }
 
 
@@ -1371,6 +1385,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     get maskWorn(){return maskWorn;},
     get glassesCount(){return barbaraGlasses.length;},
     coverageCount:coverage.count,
+    showGothamBaseShorts(visible) { coverage.showBaseShorts?.(visible); },
     fitGotham(item) { return buildGothamFit(B,s,mount,actor,stature,item); },
     get hairCollisionContacts(){return hairCollision?.contacts||0;},
     walkSpeed: naturalWalkSpeed ?? (custom ? 1.17 : 0.66),

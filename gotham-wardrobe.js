@@ -3,8 +3,9 @@
 function buildGothamFit(B,scene,mount,actor,stature,item){
   const VK=B.VertexBuffer, height=1.8*stature;
   const isSuit=item.slot==='costume', isDress=item.slot==='dress';
-  const shirt=item.slot==='shirt'||isDress||isSuit;
-  const pants=item.slot==='pants'||isSuit;
+  const baseLayer=item.slot==='underlayers';
+  const shirt=item.slot==='shirt'||isDress||isSuit||baseLayer;
+  const pants=item.slot==='pants'||isSuit||baseLayer;
   const shoes=item.slot==='shoes';
   const bare=actor.computeWorldMatrix(true).clone().invert();
   const cloth=new B.PBRMaterial('Gotham cloth '+item.id,scene);
@@ -15,23 +16,39 @@ function buildGothamFit(B,scene,mount,actor,stature,item){
   const base=B.Color3.FromHexString(item.color).toLinearSpace();
   const edge=B.Color3.FromHexString(item.accent).toLinearSpace();
   const meshes=[];
-  const avg=(a,b,c)=>(a+b+c)/3;
+  const line=(d,w)=>1-B.Scalar.SmoothStep(0,1,B.Scalar.Clamp((Math.abs(d)-w*.65)/(w*.45),0,1));
   function tint(x,y,z,detail=false){
-    const u=Math.abs(x);
-    const grain=1+.11*Math.sin(165*x+115*y)*Math.sin(151*z-102*y)+.095*Math.sin(x*38+y*26+z*41);
-    let trim=detail?.40:0;
+    const u=Math.abs(x), front=z>.024;
+    const fabric=1+.025*Math.sin(x*125+y*87)*Math.sin(z*109-y*102);
+    let trim=detail?.34:0;
     switch(item.pattern){
-      case 'rib':trim=(Math.sin(390*x)+1)*.084;break;
-      case 'pin':trim=Math.max(trim,Math.abs(Math.sin(141*x))<.17?.51:.015);break;
-      case 'zip':trim=Math.max(trim,z>.05&&u<.011?.87:u>.145&&Math.abs(y-.62)<.018?.42:0);break;
-      case 'stripe':trim=Math.max(trim,(y>.62&&y<.65)||(y>.27&&y<.30)||u>.151?.57:.035);break;
-      case 'pocket':trim=Math.max(trim,z>.035&&u>.055&&u<.123&&Math.abs(y-(shirt?.69:.47))<.023?.61:0);break;
-      case 'denim':trim=Math.max(trim,u>.124&&Math.abs(Math.sin(y*88))>.34?.36:.038);break;
-      case 'badge':trim=Math.max(trim,z>.025&&Math.abs(u-.066)+Math.abs(y-.72)*1.3<.036?.92:0);break;
-      case 'diamond':trim=Math.max(trim,Math.abs(Math.sin(74*x+40*y)*Math.sin(74*x-40*y))>.64?.71:.01);break;
+      case 'rib':trim=Math.max(trim,(1+Math.cos(x*330))*.067);break;
+      case 'pin':trim=Math.max(trim,line(Math.sin(106*x),.32)*.27);break;
+      case 'zip':trim=Math.max(trim,front?line(x,.007)*.84:0);break;
+      case 'stripe':trim=Math.max(trim,line(y-.667,.019)*.60,line(y-.632,.007)*.36);break;
+      case 'pocket':trim=Math.max(trim,front&&u>.043&&u<.110?line(y-(shirt?.666:.468),.006)*.54:0);break;
+      case 'denim':trim=Math.max(trim,line(u-.135,.014)*.16);break;
+      case 'badge': {
+        const dx=(x-.061)/.025,dy=(y-.698)/.034;
+        if(front&&dx*dx+dy*dy<1)trim=Math.max(trim,.80);
+        break;
+      }
+      case 'diamond': {
+        const dx=(u-.077)/.024,dy=(y-.677)/.044;
+        if(front&&Math.abs(dx)+Math.abs(dy)<1)trim=Math.max(trim,.76);
+        break;
+      }
+      case 'dot':trim=Math.max(trim,Math.pow(.5+.5*Math.cos(x*147),6)*Math.pow(.5+.5*Math.cos(y*142),6)*.50);break;
     }
-    if(item.shape==='harlequin'&&x<-.024)trim=Math.max(trim,.38);
-    return B.Color3.Lerp(base,edge,Math.min(1,trim)).scale(grain);
+    if(item.shape==='harlequin'&&x<-.004)return B.Color3.Lerp(base.scale(.26),edge,trim).scale(fabric);
+    if(item.shape==='patrol'&&y>.728)trim=Math.max(trim,line(y-.758,.027)*.19);
+    if(item.shape==='diver')trim=Math.max(trim,line(y-.614,.010)*.76,line(y-.641,.004)*.52);
+    if(item.shape==='magician'&&front&&y>.60){
+      const lapel=.025+(y-.60)*.53;
+      trim=Math.max(trim,line(u-lapel,.010)*.64);
+    }
+    if(item.shape==='cat')trim=Math.max(trim,line(y-.561,.014)*.63);
+    return B.Color3.Lerp(base,edge,Math.min(1,trim)).scale(fabric);
   }
   const pieces=mount.getChildMeshes().filter(m=>m.skeleton&&m.getTotalVertices()>0&&
     !m.metadata?.gothamWear&&/body|skin|victoria.*suit/i.test(m.material?.name??'')&&
@@ -54,75 +71,137 @@ function buildGothamFit(B,scene,mount,actor,stature,item){
       for(let i=0;i<4;i++)if(region.test(names.get(ji[vertex*4+i])??''))amount+=jw[vertex*4+i];
       return amount;
     }
-    const cut=[], remap=new Map();
-    const topEnd=['long','hood','jacket','patrol','harlequin','diver','magician'].includes(item.shape)?.488:.59;
+    const long=['long','hood','jacket','rain','patrol','harlequin','diver','magician','cat'].includes(item.shape);
+    const sleeveless=['vest','gown','pinafore','sheath'].includes(item.shape)||baseLayer;
+    const topEnd=long?.497:item.shape==='blouse'?.632:isDress?.735:item.name.includes('Polo')?.696:.666;
     const bottomEnd=item.shape==='wide'?.087:item.shape==='slim'?.102:.075;
     const shoeEnd=['trail','engineer','deck','high','chelsea'].includes(item.shape)?.139:.086;
-    function assign(index){
-      if(!remap.has(index))remap.set(index,remap.size);
-      cut.push(remap.get(index));
-    }
-    for(let j=0;j<ids.length;j+=3){
-      const a=ids[j],b=ids[j+1],c=ids[j+2];
-      const x=avg(coords[a*3],coords[b*3],coords[c*3]);
-      const y=avg(coords[a*3+1],coords[b*3+1],coords[c*3+1]);
-      const z=avg(coords[a*3+2],coords[b*3+2],coords[c*3+2]);
-      const arm=inRegion(a,/Arm|Hand/)+inRegion(b,/Arm|Hand/)+inRegion(c,/Arm|Hand/)>1.58;
-      const leg=inRegion(a,/Thigh|Shin|Foot|Toe|Pelvis/)+inRegion(b,/Thigh|Shin|Foot|Toe|Pelvis/)+inRegion(c,/Thigh|Shin|Foot|Toe|Pelvis/)>1.36;
-      const sleeveless=['vest','gown','pinafore'].includes(item.shape);
-      const collar=item.shape==='vest'||item.shape==='gown'?(.775-.072*Math.max(0,z)): .815;
-      const waist=isDress?.533:item.shape==='vest'?.55:.523;
-      const torso=y>=waist&&y<=collar&&Math.abs(x)<(sleeveless?.132:.193)&&(!arm||y>.716);
-      const sleeve=arm&&y>=topEnd&&y<=.813&&!sleeveless;
-      if(shirt&&(torso||sleeve)||pants&&y>=bottomEnd&&y<=.565&&leg||shoes&&y<=shoeEnd&&leg){
-        assign(a);assign(b);assign(c);
-      }
-    }
-    if(!cut.length)continue;
-    const P=[],N=[],C=[],I=[],W=[],extraIndices=[],extraWeights=[];
     const sourceExtraI=source.getVerticesData(VK.MatricesIndicesExtraKind),sourceExtraW=source.getVerticesData(VK.MatricesWeightsExtraKind);
-    for(const index of remap.keys()){
-      const off=index*3, x=coords[off],y=coords[off+1],z=coords[off+2];
-      const hem=Math.abs(y-.528)<.018||Math.abs(y-topEnd)<.012||pants&&Math.abs(y-bottomEnd)<.014;
-      const swell=(shoes?.015:isDress?.018:pants?.014:.019)
-        +(['wide','flare','jacket','hood','diver'].includes(item.shape)?.013:0)
-        +.003*Math.sin(y*63+x*24)*Math.cos(z*52);
-      p.set(pos[off]+normals[off]*swell,pos[off+1]+normals[off+1]*swell,pos[off+2]+normals[off+2]*swell);
-      const flare=item.shape==='flare'?Math.max(0,.34-y)*.118:0;
-      B.Vector3.TransformNormalFromFloatsToRef(Math.sign(x)*flare*height,
-        shoes&&y<.046?-.010:0,shoes&&z>.03?.012:0,inverse,scratch);
-      p.addInPlace(scratch);
-      P.push(p.x,p.y,p.z);N.push(normals[off],normals[off+1],normals[off+2]);
-      const c=tint(x,y,z,hem||shoes&&y<.043);
-      C.push(c.r,c.g,c.b,1);
-      for(let k=0;k<4;k++){
-        I.push(ji[index*4+k]);W.push(jw[index*4+k]);
-        if(sourceExtraI&&sourceExtraW){extraIndices.push(sourceExtraI[index*4+k]);extraWeights.push(sourceExtraW[index*4+k]);}
+    const armWeights=new Float32Array(pos.length/3), legWeights=new Float32Array(pos.length/3);
+    for(let i=0;i<armWeights.length;i++){
+      armWeights[i]=inRegion(i,/Arm|Hand|Finger|Index|Middle|Ring|Little|Thumb/i);
+      legWeights[i]=inRegion(i,/Thigh|Shin|Foot|Toe|Hip/i);
+    }
+    const parts=baseLayer?['upper','lower']:[item.slot];
+    for(const layer of parts){
+      const field=new Float32Array(armWeights.length);
+      const baseHem=item.shape==='thermal'?.259:item.shape==='crew'?.269:.278;
+      const hemY=baseLayer?baseHem:bottomEnd;
+      for(let i=0;i<field.length;i++){
+        const x=coords[i*3],y=coords[i*3+1],z=coords[i*3+2], arm=armWeights[i];
+        const centerFront=z>.025?1-B.Scalar.Clamp(Math.abs(x)/.096,0,1):0;
+        const collar=item.shape==='vest'?.805-centerFront*.083:
+          item.shape==='gown'?.801-centerFront*.030:
+          item.shape==='blouse'?.811-centerFront*.039:
+          item.shape==='cami'?.811-centerFront*.052:
+          item.shape==='sweetheart'?.813-centerFront*.046:
+          item.shape==='scoop'?.813-centerFront*.041:
+          (item.shape==='short'&&item.pattern==='badge')?.816-centerFront*.023:.820;
+        const waist=baseLayer?.550:isDress?.501:item.shape==='vest'?.540:
+          item.shape==='rain'?.472:item.shape==='hood'?.492:item.shape==='blouse'?.535:.518;
+        const torso=Math.min(y-waist,collar-y,(sleeveless?.149:.206)-Math.abs(x),(sleeveless?.235:.67)-arm);
+        const sleeve=sleeveless?-1:Math.min(arm-.26,y-topEnd,.826-y);
+        // The pelvis and glute deformation bones must stay inside the pants.
+        const lowerGate=B.Scalar.Clamp((y-.402)/.082,0,1);
+        const leg=Math.min(.155-arm, B.Scalar.Lerp(legWeights[i]-.38,.215-Math.abs(x),lowerGate));
+        const trouser=Math.min(y-hemY,(baseLayer?.575:.586)-y,leg);
+        const coverage=shoes?Math.min(shoeEnd-y,leg):Math.max(
+          shirt&&layer!=='lower'?Math.max(torso,sleeve):-1,
+          pants&&layer!=='upper'?trouser:-1,
+        );
+        field[i]=coverage;
       }
+      const cut=[], remap=new Map(), samples=[];
+      function sample(a,b=a){
+        const key=a===b?a:Math.min(a,b)+':'+Math.max(a,b);
+        if(!remap.has(key)){
+          remap.set(key,samples.length);
+          samples.push({a,b,t:a===b?0:field[a]/(field[a]-field[b])});
+        }
+        return remap.get(key);
+      }
+      for(let j=0;j<ids.length;j+=3){
+        const triangle=[ids[j],ids[j+1],ids[j+2]];
+        const poly=[];
+        for(let k=0;k<3;k++){
+          const a=triangle[k],b=triangle[(k+1)%3];
+          if(field[a]>=0)poly.push(sample(a));
+          if((field[a]>=0)!==(field[b]>=0))poly.push(sample(a,b));
+        }
+        for(let k=2;k<poly.length;k++)cut.push(poly[0],poly[k-1],poly[k]);
+      }
+      if(!cut.length)continue;
+      const P=[],N=[],C=[],I=[],W=[],extraIndices=[],extraWeights=[];
+      for(const {a,b,t} of samples){
+        const v=(attribute,k)=>B.Scalar.Lerp(attribute[a*3+k],attribute[b*3+k],t);
+        const x=v(coords,0),y=v(coords,1),z=v(coords,2);
+        const hem=Math.abs(y-.528)<.007||Math.abs(y-topEnd)<.007||pants&&Math.abs(y-hemY)<.009;
+        const hips=pants&&y>.35&&y<.59&&Math.abs(x)<.215;
+        const shoulder=y>.725&&y<.804;
+        const volume=item.shape==='hood'?.010:item.shape==='jacket'?.013:item.shape==='rain'?.021:
+          item.shape==='diver'?.020:item.shape==='patrol'&&shoulder?.023:
+          ['blouse','harlequin'].includes(item.shape)&&y>.65&&Math.abs(x)>.11?.017:0;
+        const swell=(shoes?.015:baseLayer?.023:hips?.026:isDress?.024:.022)+volume;
+        const nx=v(normals,0),ny=v(normals,1),nz=v(normals,2);
+        p.set(v(pos,0)+nx*swell,v(pos,1)+ny*swell,v(pos,2)+nz*swell);
+        const flare=item.shape==='flare'?Math.max(0,.34-y)*.118:item.shape==='wide'&&y<.45?.012:0;
+        const seat=hips&&!baseLayer?.020*Math.max(0,1-Math.abs(y-.484)/.120):0;
+        B.Vector3.TransformNormalFromFloatsToRef(Math.sign(x)*flare*height,
+          shoes&&y<.046?-.010:0,(shoes&&z>.03?.012:0)+(z<0?-seat:seat*.57),inverse,scratch);
+        p.addInPlace(scratch);
+        P.push(p.x,p.y,p.z);N.push(nx,ny,nz);
+        const c=tint(x,y,z,hem||shoes&&y<.043);
+        C.push(c.r,c.g,c.b,1);
+        if(a===b){
+          for(let k=0;k<4;k++){
+            I.push(ji[a*4+k]);W.push(jw[a*4+k]);
+            if(sourceExtraI&&sourceExtraW){extraIndices.push(sourceExtraI[a*4+k]);extraWeights.push(sourceExtraW[a*4+k]);}
+          }
+        }else{
+          const weights=new Map();
+          for(const [index,weight] of [[a,1-t],[b,t]]){
+            for(let k=0;k<4;k++){
+              const joint=ji[index*4+k], amount=jw[index*4+k]*weight;
+              if(amount)weights.set(joint,(weights.get(joint)??0)+amount);
+              if(sourceExtraI&&sourceExtraW){
+                const joint2=sourceExtraI[index*4+k], amount2=sourceExtraW[index*4+k]*weight;
+                if(amount2)weights.set(joint2,(weights.get(joint2)??0)+amount2);
+              }
+            }
+          }
+          const count=sourceExtraI&&sourceExtraW?8:4;
+          const ranked=[...weights].sort((a,b)=>b[1]-a[1]).slice(0,count);
+          const sum=ranked.reduce((total,[,amount])=>total+amount,0)||1;
+          for(let k=0;k<count;k++){
+            (k<4?I:extraIndices).push(ranked[k]?.[0]??0);
+            (k<4?W:extraWeights).push((ranked[k]?.[1]??0)/sum);
+          }
+        }
+      }
+      const mesh=new B.Mesh('Worn '+item.name,scene);
+      mesh.parent=source.parent;
+      mesh.position.copyFrom(source.position);
+      mesh.scaling.copyFrom(source.scaling);
+      mesh.rotation.copyFrom(source.rotation);
+      mesh.rotationQuaternion=source.rotationQuaternion?.clone()??null;
+      mesh.setVerticesData(VK.PositionKind,P,false,3);
+      mesh.setVerticesData(VK.NormalKind,N,false,3);
+      mesh.setVerticesData(VK.ColorKind,C,false,4);
+      mesh.setVerticesData(VK.MatricesIndicesKind,I,false,4);
+      mesh.setVerticesData(VK.MatricesWeightsKind,W,false,4);
+      if(extraWeights.length){
+        mesh.setVerticesData(VK.MatricesIndicesExtraKind,extraIndices,false,4);
+        mesh.setVerticesData(VK.MatricesWeightsExtraKind,extraWeights,false,4);
+      }
+      mesh.setIndices(cut);
+      mesh.skeleton=source.skeleton;
+      mesh.numBoneInfluencers=source.numBoneInfluencers;
+      mesh.alwaysSelectAsActiveMesh=true;
+      mesh.material=cloth;
+      mesh.isPickable=false;
+      mesh.metadata={gothamWear:true,slot:item.slot,layer};
+      meshes.push(mesh);
     }
-    const mesh=new B.Mesh('Worn '+item.name,scene);
-    mesh.parent=source.parent;
-    mesh.position.copyFrom(source.position);
-    mesh.scaling.copyFrom(source.scaling);
-    mesh.rotation.copyFrom(source.rotation);
-    mesh.rotationQuaternion=source.rotationQuaternion?.clone()??null;
-    mesh.setVerticesData(VK.PositionKind,P,false,3);
-    mesh.setVerticesData(VK.NormalKind,N,false,3);
-    mesh.setVerticesData(VK.ColorKind,C,false,4);
-    mesh.setVerticesData(VK.MatricesIndicesKind,I,false,4);
-    mesh.setVerticesData(VK.MatricesWeightsKind,W,false,4);
-    if(extraWeights.length){
-      mesh.setVerticesData(VK.MatricesIndicesExtraKind,extraIndices,false,4);
-      mesh.setVerticesData(VK.MatricesWeightsExtraKind,extraWeights,false,4);
-    }
-    mesh.setIndices(cut);
-    mesh.skeleton=source.skeleton;
-    mesh.numBoneInfluencers=source.numBoneInfluencers;
-    mesh.alwaysSelectAsActiveMesh=true;
-    mesh.material=cloth;
-    mesh.isPickable=false;
-    mesh.metadata={gothamWear:true,slot:item.slot};
-    meshes.push(mesh);
   }
 
   const components=[];
@@ -131,7 +210,7 @@ function buildGothamFit(B,scene,mount,actor,stature,item){
     const pos=new Float32Array(rows*sides*3),norm=new Float32Array(pos.length), colors=[],indexes=[];
     for(let row=0;row<rows;row++){
       for(let side=0;side<sides;side++){
-        const c=tint((side/sides-.5)*.27,(1-row/rows)*.32+.26,.2,row===0||row===rows-1);
+        const c=B.Color3.Lerp(base,edge,row===0?.30:row===rows-1?.17:0);
         colors.push(c.r,c.g,c.b,1);
         if(row===rows-1||!loop&&side===sides-1)continue;
         const a=row*sides+side,b=row*sides+(side+1)%sides;
@@ -171,7 +250,7 @@ function buildGothamFit(B,scene,mount,actor,stature,item){
     }
     const hip=point('Pelvis'),l=point('Shin.L'),r=point('Shin.R');
     const chest=point('Neck');
-    pose.hip=hip?B.Scalar.Clamp(hip.y+.045*height,height*.47,height*.58):height*.535;
+    pose.hip=hip?B.Scalar.Clamp(hip.y+.083*height,height*.533,height*.593):height*.564;
     pose.hipZ=hip?hip.z:0;
     pose.left=l?l.z-pose.hipZ:0;
     pose.right=r?r.z-pose.hipZ:0;
@@ -186,20 +265,28 @@ function buildGothamFit(B,scene,mount,actor,stature,item){
       const a=u*Math.PI*2;
       const stride=(Math.cos(a)>0?pose.left:pose.right)*t*t*.70;
       const ripples=(.007+t*.015)*Math.cos(a*9);
-      const radii=.146+t*flare+ripples;
+      const hipEase=Math.sin(Math.min(1,t*3.4)*Math.PI*.5)*.025;
+      const radii=.127+hipEase+t*flare+ripples;
       return [Math.cos(a)*radii*height,pose.hip-t*height*length,
-        pose.hipZ+Math.sin(a)*(.098+flare*t*.70+ripples+.022)*height+stride];
+        pose.hipZ+Math.sin(a)*(.106+hipEase+flare*t*.70+ripples)*height+stride];
     });
   }
-  if(isSuit&&['patrol','magician','cat'].includes(item.shape)){
-    const long=item.shape==='patrol'?.48:item.shape==='magician'?.41:.29;
+  if((isSuit&&['patrol','magician','cat'].includes(item.shape))||item.shape==='rain'){
+    const long=item.shape==='patrol'?.48:item.shape==='magician'?.41:item.shape==='rain'?.19:.26;
     flexible('Worn '+item.name+' cape',12,25,false,(t,u)=>{
       const a=(u-.5)*2;
-      const fold=
-        Math.cos(a*14)*.018*t+Math.sin(t*7+pose.left*5)*.024*t*t;
-      return [a*(.120+.093*t)*height,pose.shoulder-t*height*long+Math.abs(a)*.020,
+      const fold=Math.cos(a*14)*.018*t+Math.sin(t*7+pose.left*5)*.024*t*t;
+      const scallop=item.shape==='patrol'?.04*Math.cos(a*18)*t*t*t:0;
+      const tails=item.shape==='magician'?.15*(1-Math.abs(a))*t*t:0;
+      return [a*(.120+.093*t)*height,pose.shoulder-t*height*long+Math.abs(a)*.020+scallop+tails,
         pose.shoulderZ-height*(.093+.099*t+fold+(.018*pose.right*t))];
     });
   }
-  return {count:meshes.length,update,dispose(){for(const mesh of meshes)mesh.dispose();cloth.dispose();}};
+  return {
+    count:meshes.length,update,
+    showLayers(top,bottom){
+      if(baseLayer)for(const mesh of meshes)mesh.setEnabled(mesh.metadata.layer==='upper'?top:bottom);
+    },
+    dispose(){for(const mesh of meshes)mesh.dispose();cloth.dispose();},
+  };
 }

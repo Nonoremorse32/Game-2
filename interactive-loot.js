@@ -305,9 +305,17 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       clothingForm(item,false);
     }
     if(items.includes(item))display(item);
-    else item.anchor.dispose();
+    else disposeItems([item]);
+    updateUnderlayers();
     updateLights();
     controls();
+  }
+
+  function updateUnderlayers(){
+    const full=fits.has('dress')||fits.has('costume');
+    const upper=!full&&!fits.has('shirt'), lower=!full&&!fits.has('pants');
+    fits.get('underlayers')?.showLayers(upper,lower);
+    getCharacter()?.showGothamBaseShorts?.(!fits.has('pants')&&!fits.has('costume')&&!(lower&&fits.has('underlayers')));
   }
 
   function wearClothing(item){
@@ -319,7 +327,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       return;
     }
     const conflicts=item.slot==='dress'||item.slot==='costume'?['shirt','pants','dress','costume']:
-      item.slot==='shoes'?['shoes']:[item.slot,'dress','costume'];
+      ['shoes','underlayers'].includes(item.slot)?[item.slot]:[item.slot,'dress','costume'];
     for(const slot of conflicts)if(worn.has(slot))unequip(slot);
     held=null;
     item.state='worn';
@@ -329,6 +337,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     fits.set(item.slot,fit);
     fittedCharacter=character;
     fit.update(character);
+    updateUnderlayers();
     updateLights();
     controls();
   }
@@ -341,8 +350,10 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       fittedCharacter=character;
       for(const [slot,item] of worn)if(item.kind==='clothing'){
         const fit=character?.fitGotham?.(item);
-        if(fit)fits.set(slot,fit);
+        if(fit?.count)fits.set(slot,fit);
+        else fit?.dispose();
       }
+      updateUnderlayers();
     }
     for(const [slot,item] of worn){
       if(item.kind==='clothing'){

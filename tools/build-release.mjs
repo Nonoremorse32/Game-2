@@ -146,8 +146,8 @@ const playroomCatalogPath=digestName('playroom-catalog','js',playroomCatalog);
 let wardrobeCatalog=await readFile('wardrobe-catalog.js','utf8');
 const wardrobeLogic=await readFile('gotham-wardrobe.js');
 const wardrobePath=digestName('gotham-wardrobe','js',wardrobeLogic);
-const wardrobeSources=[...wardrobeCatalog.matchAll(/"(assets\/wardrobe\/rack-[1-5]\.glb\.gz)"/g)].map(match=>match[1]);
-if(wardrobeSources.length!==5||new Set(wardrobeSources).size!==5)throw Error('Expected five Gotham wardrobe racks');
+const wardrobeSources=[...wardrobeCatalog.matchAll(/"(assets\/wardrobe\/rack-[1-6]\.glb\.gz)"/g)].map(match=>match[1]);
+if(wardrobeSources.length!==6||new Set(wardrobeSources).size!==6)throw Error('Expected six Gotham wardrobe racks');
 const wardrobeModels=await Promise.all(wardrobeSources.map(async (source,index)=>{
   const bytes=gunzipSync(await readFile(source));
   if(bytes.readUInt32LE(0)!==0x46546c67)throw new Error('Invalid wardrobe GLB '+source);

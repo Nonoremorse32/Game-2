@@ -301,7 +301,7 @@ const GOTHAM_WARDROBE = [
         "name": "Harbor Rain Shell",
         "kind": "clothing",
         "slot": "shirt",
-        "shape": "jacket",
+        "shape": "rain",
         "pattern": "stripe",
         "color": "#39584f",
         "accent": "#d0a44f",
@@ -466,6 +466,67 @@ const GOTHAM_WARDROBE = [
         "color": "#504561",
         "accent": "#bd9478",
         "messy": false
+      }
+    ]
+  },
+  {
+    "title": "Camis and lounge sets",
+    "path": "assets/wardrobe/rack-6.glb.gz",
+    "items": [
+      {
+        "id": "clothing-underlayers-1",
+        "name": "Burnside Moonberry Cami and Shorts",
+        "kind": "clothing",
+        "slot": "underlayers",
+        "shape": "cami",
+        "pattern": "dot",
+        "color": "#745268",
+        "accent": "#eac3d0",
+        "messy": false
+      },
+      {
+        "id": "clothing-underlayers-2",
+        "name": "Clocktower Ivory Rib Set",
+        "kind": "clothing",
+        "slot": "underlayers",
+        "shape": "thermal",
+        "pattern": "rib",
+        "color": "#b9a38d",
+        "accent": "#71556e",
+        "messy": true
+      },
+      {
+        "id": "clothing-underlayers-3",
+        "name": "Harbor Bluebell Lounge Set",
+        "kind": "clothing",
+        "slot": "underlayers",
+        "shape": "scoop",
+        "pattern": "stripe",
+        "color": "#51697c",
+        "accent": "#d4c5e1",
+        "messy": false
+      },
+      {
+        "id": "clothing-underlayers-4",
+        "name": "Monarch Rosewood Cami and Shorts",
+        "kind": "clothing",
+        "slot": "underlayers",
+        "shape": "sweetheart",
+        "pattern": "dot",
+        "color": "#7d4254",
+        "accent": "#e7ad9f",
+        "messy": false
+      },
+      {
+        "id": "clothing-underlayers-5",
+        "name": "Robinson Park Clover Lounge Set",
+        "kind": "clothing",
+        "slot": "underlayers",
+        "shape": "crew",
+        "pattern": "pocket",
+        "color": "#506951",
+        "accent": "#dce5a8",
+        "messy": true
       }
     ]
   }
