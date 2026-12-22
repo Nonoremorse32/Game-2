@@ -1,0 +1,351 @@
+/* Mechanical, optical and movement behaviors for the Test Island playroom. */
+function createPlayroomToys(B, scene, island, player, places, useWaterToy) {
+  const active=new Set(), particles=[];
+  const root=new B.TransformNode('Playroom effects',scene);
+  root.parent=island;
+  const V=(x,y,z)=>new B.Vector3(x,y,z);
+  const direction=()=>V(Math.sin(player.rotation.y),0,Math.cos(player.rotation.y));
+  const sounds={
+    waddle:[125,142,121], spin:[350,410], yo:[265,494,265], pop:[96,660],
+    music:[392,494,587,784,659,587], snow:[610,980], wind:[730,860,920], gyro:[175,265],
+    color:[440,523,660], coin:[1020,1650,880], bubbles:[710,960,1330],
+    radio:[361,481,542,301,453], drum:[155,90], wheel:[262,330,392,330],
+    signal:[248,496], chirp:[1050,1480,1240,1690], spring:[196,520,260],
+    twist:[340,275], umbrella:[580,710], frost:[440,880,1320], decode:[510,742],
+    carousel:[392,523,659,784,659,523], chatter:[165,204,168,215,190,246],
+  };
+  const actions={
+    bounce:'Pick up',push:'Push',water:'Pick up',waddle:'Wind up',spin:'Spin',
+    yo:'Try',pop:'Crank',music:'Play',snow:'Shake',wind:'Spin',gyro:'Spin',
+    color:'Turn',coin:'Feed',bubbles:'Blow bubbles with',radio:'Tune',
+    drum:'Tap',wheel:'Crank',signal:'Switch on',chirp:'Wind up',spring:'Tap',
+    twist:'Turn',umbrella:'Spin',frost:'Shake',decode:'Align',carousel:'Wind up',
+    chatter:'Wind up',
+  };
+  const colorSet=['#f0b37b','#a5d8e4','#c7a5f5','#81bba5','#eb79a4'];
+  function material(name,hex,alpha=1){
+    const mat=new B.StandardMaterial(name,scene);
+    mat.diffuseColor=B.Color3.FromHexString(hex);
+    mat.emissiveColor=mat.diffuseColor.scale(.26);
+    mat.specularColor.set(.2,.2,.2);
+    mat.alpha=alpha;
+    return mat;
+  }
+  const snow=material('Toy snow','#e6f8ff',.90);
+  const bubbles=colorSet.map((hex,i)=>material('Bubble sheen '+i,hex,.32));
+  const frost=material('Toy frost','#8cefff',.80);
+  const projection=new B.StandardMaterial('Bat-Signal projection',scene);
+  const batTexture=new B.DynamicTexture('Bat-Signal stencil',{width:128,height:128},scene,false);
+  const ink=batTexture.getContext();
+  ink.clearRect(0,0,128,128);
+  ink.fillStyle='#ffcc70';ink.beginPath();ink.ellipse(64,64,58,47,0,0,Math.PI*2);ink.fill();
+  ink.fillStyle='#292938';ink.beginPath();
+  for(const [i,[x,y]] of [[12,55],[34,58],[50,48],[54,37],[62,48],[68,48],[75,37],[77,48],[94,57],[116,55],[103,73],[91,85],[76,73],[64,90],[50,73],[35,85],[23,73]].entries()){
+    if(i===0)ink.moveTo(x,y);else ink.lineTo(x,y);
+  }
+  ink.closePath();ink.fill();
+  batTexture.hasAlpha=true;
+  batTexture.update();
+  projection.diffuseTexture=batTexture;
+  projection.opacityTexture=batTexture;
+  projection.emissiveTexture=batTexture;
+  projection.emissiveColor.set(1,1,1);
+  projection.backFaceCulling=false;
+  projection.disableLighting=true;
+  let audio=null, serial=0;
+  function tones(action){
+    const notes=sounds[action];
+    if(!notes)return;
+    try{
+      const Audio=window.AudioContext||window.webkitAudioContext;
+      if(!Audio)return;
+      audio??=new Audio();
+      if(audio.state==='suspended')audio.resume().catch(()=>{});
+      const when=audio.currentTime;
+      for(const [i,note] of notes.entries()){
+        const time=when+i*(action==='music'||action==='carousel'?.21:.073);
+        const voice=audio.createOscillator(),amp=audio.createGain();
+        voice.type=['music','carousel','snow','frost','chirp','bubbles'].includes(action)?'sine':'triangle';
+        voice.frequency.setValueAtTime(note,time);
+        voice.frequency.exponentialRampToValueAtTime(note*(action==='drum'?.30:action==='chirp'?1.4:.9),time+.105);
+        amp.gain.setValueAtTime(.001,time);
+        amp.gain.exponentialRampToValueAtTime(action==='drum'?.15:.057,time+.018);
+        amp.gain.exponentialRampToValueAtTime(.001,time+.16);
+        voice.connect(amp);
+        amp.connect(audio.destination);
+        voice.onended=()=>amp.disconnect();
+        voice.start(time);
+        voice.stop(time+.17);
+      }
+    }catch{}
+  }
+
+  function prepare(item){
+    if(item.kind!=='toy'||!item.prop)return;
+    const nodes=item.prop.getChildTransformNodes().filter(node=>node.name.startsWith('toy-'));
+    item.toyNodes=nodes.map(node=>({
+      node,base:node.position.clone(),rest:node.rotationQuaternion?.clone()??B.Quaternion.FromEulerVector(node.rotation),
+    }));
+    item.toyPose=0;
+  }
+  function reset(item){
+    for(const part of item.toyNodes??[]){
+      part.node.position.copyFrom(part.base);
+      part.node.rotationQuaternion=part.rest.clone();
+    }
+    item.toyPose=0;
+  }
+  function turn(part,x,y,z){
+    if(part)part.node.rotationQuaternion=part.rest.multiply(B.Quaternion.FromEulerAngles(x,y,z));
+  }
+  function part(item,key){
+    return item.toyNodes?.find(entry=>entry.node.name.startsWith(key));
+  }
+  function placePosition(item){
+    return item.anchor.computeWorldMatrix(true).getTranslation();
+  }
+  function spawn(item,style){
+    const point=placePosition(item);
+    const ring=style==='bubble', icy=style==='frost', shine=style==='signal';
+    const count=shine?1:ring?16:22;
+    for(let index=0;index<count;index++){
+      if(particles.length>=88)break;
+      const r=ring?.027+(index%4)*.011:shine?.17:.010+(index%3)*.004;
+      const mesh=shine?B.MeshBuilder.CreatePlane('Bat-Signal projection',{size:.65},scene):
+        B.MeshBuilder.CreateSphere('Playroom '+style,{diameter:r*2,segments:5},scene);
+      mesh.parent=root;
+      mesh.isPickable=false;
+      mesh.material=ring?bubbles[index%bubbles.length]:icy?frost:shine?projection:snow;
+      const phase=index*2.399;
+      const distance=ring?.05:shine?0:.025+(index%6)*.021;
+      mesh.position.copyFrom(point).addInPlace(V(Math.cos(phase)*distance,shine?.31:.15+(index%7)*.024,Math.sin(phase)*distance));
+      if(shine){
+        mesh.position.copyFrom(point).addInPlace(V(0,.82,.14));
+      }
+      const velocity=V(Math.cos(phase)*(ring?.12:.037),ring?.13+(index%3)*.05:icy?.045:.036,Math.sin(phase)*(ring?.15:.045));
+      if(shine)velocity.setAll(0);
+      particles.push({mesh,velocity,age:0,lifetime:shine?2.7:ring?1.8+(index%5)*.17:1.75,
+        style,center:point,phase});
+    }
+  }
+  function push(item){
+    if(item.toyMotion)return;
+    const heading=direction();
+    item.anchor.setParent(root);
+    item.anchor.scaling.setAll(1);
+    item.anchor.rotationQuaternion=null;
+    item.anchor.rotation.set(0,player.rotation.y,0);
+    const position=player.position.add(heading.scale(.75));
+    // Pull the car beside the player if the direction points directly into its stand.
+    if(places.some(place=>Math.hypot(place.stand.position.x-position.x,place.stand.position.z-position.z)<.68)){
+      position.x=player.position.x+heading.z*.73;
+      position.z=player.position.z-heading.x*.73;
+    }
+    position.y=.014;
+    item.anchor.position.copyFrom(position);
+    item.velocity.copyFrom(heading.scale(item.tuning));
+    item.state='moving';
+    item.toyMotion='car';
+    item.toyPose=0;
+    active.add(item);
+  }
+  function launch(item, mode){
+    item.anchor.setParent(root);
+    item.anchor.rotationQuaternion=null;
+    item.anchor.rotation.set(0,0,0);
+    item.anchor.scaling.setAll(1);
+    item.velocity.copyFrom(direction().scale(mode==='throw'?4.9:.48));
+    item.velocity.y=mode==='throw'?2.35:-.18;
+    item.state='moving';
+    item.toyMotion='ball';
+    item.toyPose=0;
+    item.toyAge=0;
+    active.add(item);
+  }
+  function interact(item){
+    const action=item.action;
+    if(action==='water'){useWaterToy();return;}
+    if(action==='push'){tones('twist');push(item);return;}
+    tones(action);
+    item.toyTime=0;
+    item.toyMotion='effect';
+    item.activation=(item.activation??0)+1;
+    if(action==='snow'||action==='frost'||action==='bubbles'||action==='signal')
+      spawn(item,action==='bubbles'?'bubble':action);
+    active.add(item);
+  }
+  function boundary(item,dt,restitution) {
+    const p=item.anchor.position,vel=item.velocity;
+    p.addInPlace(vel.scale(dt));
+    for(const key of ['x','z']){
+      if(Math.abs(p[key])>13.45){
+        p[key]=Math.sign(p[key])*13.45;
+        vel[key]*=-restitution;
+      }
+    }
+    for(const place of places){
+      if(!place.stand.isEnabled()||p.y>place.y)continue;
+      const x=p.x-place.stand.position.x,z=p.z-place.stand.position.z,d=Math.hypot(x,z);
+      if(d>=.61||d<.001)continue;
+      const radial=(vel.x*x+vel.z*z)/d;
+      if(radial>=0)continue;
+      p.x=place.stand.position.x+x/d*.614;
+      p.z=place.stand.position.z+z/d*.614;
+      vel.x-=radial*x/d*(1+restitution);
+      vel.z-=radial*z/d*(1+restitution);
+    }
+  }
+  function stepMotion(item,dt){
+    const vel=item.velocity,p=item.anchor.position;
+    if(item.toyMotion==='ball'){
+      item.toyAge+=dt;
+      const n=Math.max(1,Math.ceil(dt/.013));
+      for(let i=0;i<n;i++){
+        const slice=dt/n;
+        vel.y-=9.81*slice;
+        boundary(item,slice,.55);
+        if(p.y<=.018&&vel.y<0){
+          p.y=.018;
+          vel.y= Math.abs(vel.y)>.23?Math.abs(vel.y)*item.tuning:0;
+          const drag=Math.exp(-(vel.y>.1?.64:4.0)*slice);
+          vel.x*=drag;
+          vel.z*=drag;
+        }
+      }
+      item.toyPose+=Math.hypot(vel.x,vel.z)*dt*5.1;
+      turn(part(item,'toy-spin'),item.toyPose,0,item.toyPose*.23);
+      if((vel.lengthSquared()<.007&&p.y<=.02)||item.toyAge>13){
+        item.state='floor';
+        item.toyMotion=null;
+        p.y=.018;
+      }
+    }else{
+      boundary(item,dt,.25);
+      vel.scaleInPlace(Math.exp(-(item.shape==='batcar'?.64:1.08)*dt));
+      const speed=Math.hypot(vel.x,vel.z);
+      // Meshes point toward +Z after glTF import. Rotate them around their local axles.
+      if(speed>.08)item.anchor.rotation.y=Math.atan2(vel.x,vel.z);
+      item.toyPose+=speed*dt/.078;
+      for(const wheel of item.toyNodes)turn(wheel,item.toyPose,0,0);
+      if(speed<.09){
+        item.state='floor';
+        item.toyMotion=null;
+      }
+    }
+  }
+  function stepEffect(item,dt){
+    const t=item.toyTime+=dt, action=item.action;
+    const rotor=part(item,'toy-spin'), moving=part(item,'toy-action'), animal=part(item,'toy-animal');
+    const decay=Math.max(0,1-t/3.4);
+    let end=3.4;
+    switch(action){
+      case 'spin': turn(rotor,Math.sin(t*8)*.08*decay,t*19-t*t*2.6,0);break;
+      case 'yo':
+        end=1.65;
+        if(rotor){rotor.node.position.y=rotor.base.y-Math.sin(Math.PI*Math.min(1,t/end))*.29;turn(rotor,t*15,0,0);}
+        break;
+      case 'wind': turn(rotor,0,0,t*15-t*t*1.8);break;
+      case 'gyro': turn(rotor,Math.sin(t*4.4)*.54,t*13,t*5);break;
+      case 'wheel': turn(rotor,0,0,t*3.3);break;
+      case 'umbrella': turn(rotor,Math.sin(t*3.4)*.18,t*13,0);break;
+      case 'carousel': end=4.6;turn(rotor,0,t*2.6,0);break;
+      case 'waddle':
+      case 'chirp':
+      case 'spring':
+        end=action==='spring'?2.1:2.8;
+        if(animal){
+          const speed=action==='chirp'?10:action==='spring'?15:8;
+          const phase=t*speed;
+          const amount=action==='spring'?.37:.20;
+          turn(animal,Math.sin(phase)*amount*decay,Math.sin(phase*.72)*.12,Math.cos(phase)*amount*decay);
+          animal.node.position.y=animal.base.y+Math.abs(Math.sin(phase))*(action==='chirp'?.076:.041)*decay;
+          animal.node.position.x=animal.base.x+Math.sin(phase*.51)*.083*decay;
+        }
+        break;
+      case 'pop':
+        end=1.9;
+        if(moving){
+          const lift=Math.sin(Math.PI*Math.min(1,t/end));
+          moving.node.position.y=moving.base.y+Math.pow(lift,.72)*.18;
+          turn(moving,-.9*lift,Math.sin(t*17)*.13*lift,0);
+        }
+        break;
+      case 'chatter':
+        end=2.2;
+        if(moving){turn(moving,Math.abs(Math.sin(t*23))*.58*decay,0,0);moving.node.position.y=moving.base.y+.06*Math.abs(Math.sin(t*23))*decay;}
+        break;
+      case 'music': end=3.2;turn(moving,0,t*2.9,0);break;
+      case 'radio': end=.65;turn(moving,0,0,t*4);break;
+      case 'coin':
+        end=.9;
+        if(moving)moving.node.position.y=moving.base.y+Math.max(-.082,.15-t*t*.9);
+        break;
+      case 'twist': {
+        end=.55;
+        const upper=part(item,'toy-layer-2');
+        const progress=B.Scalar.Clamp(t/end,0,1);
+        turn(upper,0,(item.activation-1+progress*progress*(3-2*progress))*Math.PI/2,0);
+        break;
+      }
+      case 'decode':
+        end=.72;
+        turn(rotor,0,(item.activation-1+B.Scalar.Clamp(t/end,0,1))*Math.PI/3,0);
+        break;
+      case 'color': {
+        end=1.30;
+        turn(rotor,0,0,t*4.4);
+        const tint=B.Color3.FromHexString(colorSet[item.activation%colorSet.length]);
+        const lenses=item.meshes.filter(m=>/glass|scope/i.test(m.material?.name??''));
+        for(const lens of lenses)if(lens.material?.emissiveColor)lens.material.emissiveColor.copyFrom(tint.scale(.52));
+        break;
+      }
+      case 'signal': end=2.7;turn(moving,0,Math.sin(t*3)*.35,0);break;
+      case 'snow':
+      case 'frost': end=1.8;turn(moving,0,0,Math.sin(t*18)*.115*decay);break;
+      case 'drum':
+        end=.48;
+        item.anchor.rotation.z=Math.sin(t*52)*.036*Math.max(0,1-t/end);
+        break;
+      case 'bubbles': end=1.65;break;
+    }
+    if(t>=end){
+      if(!['twist','decode','color'].includes(action))reset(item);
+      item.toyMotion=null;
+    }
+  }
+  function step(dt){
+    for(const item of active){
+      if(item.toyMotion==='effect')stepEffect(item,dt);
+      else if(item.toyMotion)stepMotion(item,dt);
+      if(!item.toyMotion)active.delete(item);
+    }
+    for(let i=particles.length-1;i>=0;i--){
+      const p=particles[i];
+      p.age+=dt;
+      if(p.age>p.lifetime){
+        p.mesh.dispose();
+        particles.splice(i,1);
+        continue;
+      }
+      p.mesh.position.addInPlace(p.velocity.scale(dt));
+      if(p.style==='bubble')p.mesh.position.x+=Math.sin(p.phase+p.age*4)*dt*.09;
+      if(p.style==='snow'||p.style==='frost'){
+        p.velocity.y-=.16*dt;
+        p.mesh.position.y=Math.max(p.center.y+.119,p.mesh.position.y);
+      }
+      const scale=Math.min(1,(p.lifetime-p.age)*4);
+      if(p.style!=='signal')p.mesh.scaling.setAll(scale);
+    }
+  }
+  return {
+    prepare,reset,launch,interact,step,
+    label:item=>(actions[item.action]??'Try')+' '+item.name,
+    remove(item){active.delete(item);item.toyMotion=null;},
+    clear(){
+      for(const item of active)item.toyMotion=null;
+      active.clear();
+      for(const particle of particles)particle.mesh.dispose();
+      particles.length=0;
+    },
+  };
+}
