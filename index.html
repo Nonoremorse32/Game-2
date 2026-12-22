@@ -44,7 +44,14 @@ body.island-driving :is(#jump,#dance,#run){display:none}
 body.tv-watching :is(#island-location,#island-hint,#island-action){display:none}
 #bathroom-emote{position:absolute;left:24px;bottom:172px;z-index:7;padding:12px;touch-action:manipulation}body.tv-watching #bathroom-emote{visibility:hidden}#bathroom-emote:disabled{opacity:.45}#bathroom-status[hidden]{display:none!important}#bathroom-status{position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:15;pointer-events:none;padding:7px 12px;border-radius:9px;background:#14251ddb;color:#fff;font:13px system-ui;text-align:center}#bathroom-status progress{display:block;width:120px;height:6px;accent-color:#a8c9b2;margin-top:5px}body.bathroom-active>button,body.bathroom-active #hud,body.bathroom-active #pad{pointer-events:none;opacity:.45}
 body.island-driving #slide,body.tv-watching #slide,body:has(#pause-overlay:not([hidden])) #slide{display:none} #slide:disabled{opacity:.4}
-</style></head><body><canvas id="view"></canvas><button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button><script>document.getElementById("release").addEventListener("click",function(){ /* Version badge never opens an overlay. */ });</script><div id="hud" hidden><b>GAME 2 · Character Lab · Bruce natural movement</b><div id="status">Loading character…</div><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import Chloe head GLB<input type="file" id="file" accept=".glb"></label><small id="victoria-import-status" style="display:block;color:#c4dacc">Chloe: select the supplied head model once.</small><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="bathroom-emote" type="button" title="Bathroom emote (U); clothing stays on">Bathroom</button><div id="bathroom-status" hidden role="status"><span id="bathroom-count">10 seconds</span><progress id="bathroom-progress" max="10" value="0" aria-label="Bathroom break progress"></progress></div><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="embrace" title="Friendly 10-second shoulder embrace (J)" disabled hidden>Embrace</button><button id="playtap" disabled>Slap</button><script src="gotham.js"></script><script src="locker-loot.js"></script><script src="island-one.js"></script><script src="loot-showcase.js"></script><script>
+#collectible-tools{position:absolute;z-index:9;left:10px;top:max(70px,calc(env(safe-area-inset-top) + 55px));display:grid;gap:4px;max-width:44vw;color:#fff}
+#collectible-tools[hidden],#collectible-tools [hidden],body:has(#pause-menu-button[aria-expanded="true"]) #collectible-tools{display:none!important}
+#collectible-tools label,#collectible-tools select,#collectible-tools button{font:13px system-ui;border-radius:7px;margin:0;padding:7px;color:#fff;background:#253a42;touch-action:manipulation}
+#collectible-tools label{display:flex;gap:5px;align-items:center;padding:3px 5px}
+#collectible-tools select{min-width:0;border:1px solid #73867e}
+#collectible-tools button{margin:0 4px 3px 0;min-height:37px}
+#collectible-tools small{font-size:12px;color:#fff2cf;text-shadow:0 1px 3px #101718}
+</style></head><body><canvas id="view"></canvas><button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button><script>document.getElementById("release").addEventListener("click",function(){ /* Version badge never opens an overlay. */ });</script><div id="hud" hidden><b>GAME 2 · Character Lab · Bruce natural movement</b><div id="status">Loading character…</div><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import Chloe head GLB<input type="file" id="file" accept=".glb"></label><small id="victoria-import-status" style="display:block;color:#c4dacc">Chloe: select the supplied head model once.</small><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="bathroom-emote" type="button" title="Bathroom emote (U); clothing stays on">Bathroom</button><div id="bathroom-status" hidden role="status"><span id="bathroom-count">10 seconds</span><progress id="bathroom-progress" max="10" value="0" aria-label="Bathroom break progress"></progress></div><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="embrace" title="Friendly 10-second shoulder embrace (J)" disabled hidden>Embrace</button><button id="playtap" disabled>Slap</button><script src="gotham.js"></script><script src="locker-loot.js"></script><script src="island-one.js"></script><script src="loot-showcase.js"></script><script src="interactive-loot-catalog.js"></script><script src="interactive-loot.js"></script><script>
 const B=BABYLON, canvas=document.getElementById('view'),engine=new B.Engine(canvas,true,{adaptToDeviceRatio:false});let densityLimit = 1.75;
 let sampleSeconds = 0, sampleFrames = 0, fastWindows = 0;
 function resizeGame() {
@@ -78,7 +85,19 @@ function mat(n,c){let m=new B.StandardMaterial(n,s);m.diffuseColor=B.Color3.From
 const testIslandRoot=new B.TransformNode('Test Island',s);
 let lootShowcase;
 function showTestIslandCollectibles(){
-  lootShowcase??=createLootShowcase(B,s,testIslandRoot);
+  lootShowcase??=createInteractiveLoot(B,s,testIslandRoot,player,()=>visuals[0]?.character,()=>{
+    const character=visuals[0]?.character;
+    const upper=character?.joint('UpperArm.R'),elbow=character?.joint('Forearm.R'),hand=character?.joint('Hand.R');
+    if(!upper||!elbow||!hand)return null;
+    const fighter=fighters[0];
+    if(fighter.gun)dropGun(fighter);
+    const target=jointPoint(upper).add(waterForward(player).scale(.21)).add(waterRight(player).scale(.06));
+    target.y-=.43;
+    aimArm(upper,elbow,hand,target,.90,player);
+    const finger=character.joint('Middle1.R');
+    character.closeHand?.('R',.82);
+    return finger?B.Vector3.Lerp(jointPoint(hand),jointPoint(finger),.38):jointPoint(hand);
+  });
   lootShowcase.setActive(true);
 }
 let islandOne=null,onIslandOne=false,drivingIslandCar=false;
@@ -1180,7 +1199,7 @@ directory.addEventListener('close',()=>{keys={};});
 islandAction.onclick=()=>islandActionHandler?.();
 addEventListener('keydown',event=>{
   if(directory.open||lootDialog.dialog.open)return;
-  if(event.code==='KeyR'&&!event.repeat&&(onIslandOne||window.testBatmobileActionAvailable?.())) islandActionHandler?.();
+  if(event.code==='KeyR'&&!event.repeat&&!paused&&document.activeElement?.tagName!=='SELECT') islandActionHandler?.();
 });
 let lockerMenuHeld=false;
 function handleLockerMenuPad(gamepad,dialog){
@@ -1512,6 +1531,7 @@ function walkPlayer(gp,dt,x,y){
 engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;if(bathroomActive){stepBathroom(performance.now(),Math.min(.05,frameSeconds));return;}trackRenderTime(frameSeconds);let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);const pausePressed=!!gp?.buttons[8]?.pressed;if(pausePressed&&!pauseHeld)setPaused(!paused);pauseHeld=pausePressed;if(paused)return;if(directory.open||lootDialog.dialog.open){handleLockerMenuPad(gp,directory.open?directory:lootDialog.dialog);return;}lockerMenuHeld=false;bathroomButton.disabled=!bathroomAvailable();let dt=Math.min(.05,frameSeconds);time+=dt;
 if(window.stepTestBatmobile?.(dt,gp)){s.render();return;}
 if(onIslandOne){
+  lootShowcase?.step(dt,gp);
   if(gp&&!drivingIslandCar){
     cam.alpha-=(Math.abs(gp.axes[2])>.15?gp.axes[2]:0)*2.5*dt;
     cam.beta=B.Scalar.Clamp(cam.beta+(Math.abs(gp.axes[3])>.15?gp.axes[3]:0)*1.8*dt,firstPerson?.28:.35,firstPerson?2.85:1.54);
@@ -1581,8 +1601,12 @@ if(Math.abs(px)>=14||Math.abs(pz)>=14){
   s.render();
   return;
 }
-updateIslandAction('',null,Math.max(Math.abs(px),Math.abs(pz))>11.5?'Walk to the edge to visit Island 1':'');
-window.testBatmobilePrompt?.(gp);
+const collectible=lootShowcase?.step(dt,gp);
+if(collectible)updateIslandAction(collectible.label,collectible.run,'R or left-stick click');
+else{
+  updateIslandAction('',null,Math.max(Math.abs(px),Math.abs(pz))>11.5?'Walk to the edge to visit Island 1':'');
+  window.testBatmobilePrompt?.(gp);
+}
 for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i-1)*2.6;let tx=5*Math.cos(time*.17+phase),tz=5*Math.sin(time*.17+phase);if(!rival.gun&&!rival.angry&&guns[i]?.owner===null){tx=guns[i].root.position.x+1.05*Math.cos(time*.45+phase);tz=guns[i].root.position.z+1.05*Math.sin(time*.45+phase)}else if(rival.angry&&!rival.gun){const free=guns.filter(g=>g.owner===null&&g.reserved===null).sort((a,b)=>B.Vector3.DistanceSquared(a.root.position,root.position)-B.Vector3.DistanceSquared(b.root.position,root.position))[0];if(free){tx=free.root.position.x;tz=free.root.position.z}}walk(root,visuals[i],tx-root.position.x,tz-root.position.z,1.1,dt);}updateGameCamera();drawProp(dt);s.render()});addEventListener('resize',resizeGame);
 </script><script>
 (function(){

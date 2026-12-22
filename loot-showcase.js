@@ -11,7 +11,7 @@ const LOOT_SHOWCASE = [
   ['Fox Courier', 'assets/loot-showcase/fox-courier.glb', 1.9],
 ];
 
-function createLootShowcase(B, scene, island) {
+function createLootShowcase(B, scene, island, sculpturesOnly=false) {
   const group = new B.TransformNode('Test Island collectible gallery', scene);
   group.parent = island;
   const materials = Object.fromEntries(Object.entries({
@@ -39,7 +39,7 @@ function createLootShowcase(B, scene, island) {
     return mesh;
   }
 
-  const displays = LOOT_SHOWCASE.map(([name, url, scale], index) => {
+  const displays = (sculpturesOnly?LOOT_SHOWCASE.slice(6):LOOT_SHOWCASE).map(([name, url, scale], index) => {
     const row = Math.floor(index/3), column = index%3;
     const marker = new B.TransformNode(name+' stand', scene);
     marker.parent = group;
@@ -85,5 +85,5 @@ function createLootShowcase(B, scene, island) {
     for(let index=start;index<displays.length;index+=3)await importDisplay(displays[index]);
   }
   const loaded=Promise.all([0,1,2].map(loadChunk));
-  return { stands,loaded,setActive(active){fill.setEnabled(active&&fill.includedOnlyMeshes.length>0);} };
+  return { stands,loaded,setActive(active){group.setEnabled(active);fill.setEnabled(active&&fill.includedOnlyMeshes.length>0);} };
 }
