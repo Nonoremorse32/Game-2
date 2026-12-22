@@ -96,7 +96,8 @@ function showTestIslandCollectibles(){
     aimArm(upper,elbow,hand,target,.90,player);
     const finger=character.joint('Middle1.R');
     character.closeHand?.('R',.82);
-    return finger?B.Vector3.Lerp(jointPoint(hand),jointPoint(finger),.38):jointPoint(hand);
+    const palm=finger?B.Vector3.Lerp(jointPoint(hand),jointPoint(finger),.38):jointPoint(hand);
+    return {hand,palm};
   });
   lootShowcase.setActive(true);
 }

@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 root = Path(__file__).resolve().parents[1]
 reference = Path(__file__).with_name('sculpt-loot-showcase.py')
@@ -129,6 +129,19 @@ def badge(key,x,y,z,size,palette):
     else:
         mark(key,(x,y,z),size,palette)
 
+def linked_chain(name, curve, count, radius, wire, alloy):
+    """Set neighboring links in perpendicular planes on the chain tangent."""
+    for i in range(count):
+        angle=math.tau*i/count
+        center=Vector(curve(angle))
+        tangent=(Vector(curve(angle+.01))-Vector(curve(angle-.01))).normalized()
+        across=Vector((0,0,1))
+        across=(across-tangent*tangent.dot(across)).normalized()
+        if i%2==0:
+            across=tangent.cross(across)
+        loop=art.ring(name,center,radius,wire,alloy,False,(1.22,.73,1),major=12)
+        loop.rotation_euler=Matrix((tangent,across,tangent.cross(across))).transposed().to_euler()
+
 def jewelry(parent, entry):
     name,kind,metal,stone,motif=entry
     alloy=material(name+' metal',metal,.27,.68)
@@ -137,16 +150,11 @@ def jewelry(parent, entry):
     theta=[n*math.tau/10 for n in range(10)]
     if kind=='necklace':
         def form():
-            # A closed necklace, with a shallow back curve and a longer front drape.
-            for i in range(30):
-                t=math.tau*i/30
-                x=.146*math.sin(t)
-                y=-.105*math.cos(t)
-                z=.175-.076*math.cos(t)
-                link=art.ring('Cast chain link',(x*5,y*5,z*5),.063,.012,alloy,
-                    False,(1.20,.70,1),major=12)
-                link.rotation_euler.z=-t
-                link.rotation_euler.y=(i%2)*math.pi/2
+            def drape(angle):
+                return (.73*math.sin(angle),-.525*math.cos(angle),.875-.38*math.cos(angle))
+            linked_chain('Interlocked necklace link',drape,48,.077,.014,alloy)
+            art.ring('Pendant jump ring',(0,-.555,.46),.069,.022,alloy,True,major=16)
+            rod('Pendant bail',(0,-.556,.464),(0,-.555,.375),.028,alloy)
             if motif=='ribbon':
                 art.path('Velvet collar ribbon',[(.72*math.sin(i*math.tau/16),-.53*math.cos(i*math.tau/16),
                     .88-.37*math.cos(i*math.tau/16)) for i in range(16)],.052,accent,loop=True)
@@ -166,7 +174,8 @@ def jewelry(parent, entry):
                 if motif=='hoop':
                     art.ring('Hammered open hoop',(0,0,.21),.217,.033,alloy,True,(.82,1,1),major=24)
                 else:
-                    art.ring('Earring finding',(0,0,.49),.085,.018,alloy,True,major=16)
+                    art.ring('Earring finding',(0,0,.49),.085,.021,alloy,True,major=16)
+                    rod('Joined pendant mount',(0,-.022,.302),(0,-.040,.230),.029,alloy)
                     rod('Earring stem',(0,0,.43),(0,0,.30),.023,alloy)
                 if motif=='orb':
                     sphere('Pearl drop',(0,-.018,.19),(.102,.080,.112),accent)
@@ -180,16 +189,14 @@ def jewelry(parent, entry):
                     else:
                         mark(motif,(0,-.063,.235),.127,accent)
                 else:
-                    art.gem('Onyx mounting',(0,-.09,.14),.067,.079,theta,accent,light)
+                    sphere('Soldered onyx setting',(0,-.036,.100),(.074,.057,.076),alloy)
+                    art.gem('Onyx mounting',(0,-.066,.125),.067,.079,theta,accent,light)
             parts(anchor,(0,0,0),earring)
     else:
         def bracelet():
             if motif=='link':
-                for i in range(14):
-                    a=i*math.tau/14
-                    link=art.ring('Oval bracelet link',(.35*math.sin(a),.29*math.cos(a),.12),
-                        .102,.028,alloy,False,(1.38,.70,1),major=16)
-                    link.rotation_euler=(i%2*math.pi/2,0,-a)
+                linked_chain('Interlocked bracelet link',lambda a:(.35*math.sin(a),.29*math.cos(a),.12),
+                    16,.105,.030,alloy)
             else:
                 for z in (.075,.175):
                     art.ring('Forged wrist band',(0,0,z),.315,.027,alloy,False,(1,.87,1),major=28)
@@ -198,7 +205,8 @@ def jewelry(parent, entry):
                     a=i*math.tau/11
                     o=sphere('Cast bead',(.319*math.sin(a),.28*math.cos(a),.125),(.025,.027,.034),alloy)
                     o.rotation_euler.z=-a
-            bezel=(0,-.282,.133)
+            box('Soldered bracelet mount',(0,-.268,.133),(.192,.090,.155),alloy,.024)
+            bezel=(0,-.301,.133)
             badge(motif,*bezel,.149,alloy)
             if motif not in ('robin','card'):
                 art.gem('Inset bracelet stone',(0,-.32,.133),.105,.091,theta,accent,light)
@@ -218,13 +226,24 @@ def toy(parent, entry, plush):
     width={'wide':.294,'tall':.171,'round':.222}[shape_key]
     h=.27 if plush else .252
 
+    # The grip sits inside the shoulder seam, where the fingers actually close.
+    attach(parent,(-width*.61,-.045,.735 if plush else .793),'grip')
     def body():
         if plush:
             sph=[sphere('Stuffed trunk',(0,.005,body_height),(width,.172,h),None),
                  sphere('Connected lower body',(0,.004,.47),(width*.90,.154,.139),None)]
             art.sculpt('Continuous stuffed trunk',sph,primary,.022,1500)
             sphere('Sewn belly panel',(0,-.144,body_height-.025),(width*.56,.052,h*.68),secondary)
-            art.stitches('Belly stitching',art.ellipse(width*.46,h*.55,0,-.194,body_height-.025),.004,.051,detail)
+            patch_coords=[]
+            for i in range(17):
+                a=i*math.tau/16
+                x=width*.49*math.cos(a)
+                dz=h*.59*math.sin(a)
+                # Follow the visible ellipsoid patch instead of a flat loop in front of it.
+                depth=.052*math.sqrt(max(0,1-(x/(width*.56))**2-(dz/(h*.68))**2))
+                patch_coords.append((x,-.144-depth-.001,body_height-.025+dz))
+            art.stitches('Seated embroidery',patch_coords,.004,.043,detail)
+            art.beam('Continuous neck seam',(0,.006,.809),(0,-.011,.887),.111,.122,primary)
         elif key in ('diver','robot','guard','rescue'):
             box('Beveled armored torso',(0,0,body_height),(width*2,.28,.41),primary,.062)
             box('Inset chest panel',(0,-.15,body_height+.02),(width*1.31,.036,.24),secondary,.017)
@@ -242,6 +261,7 @@ def toy(parent, entry, plush):
             rod('Shoulder strap',(-.14,-.12,.82),(.115,-.15,.55),.028,detail)
             box('Satchel pocket',(.16,-.042,.52),(.127,.155,.15),secondary,.029)
         if key in ('diver','tech','rescue'):
+            box('Tank harness against back',(0,.124,.66),(.225,.111,.225),art.ink,.024)
             for side in (-1,1):
                 art.beam('Rounded back canister',(side*.087,.155,.55),(side*.087,.155,.82),.057,.057,secondary)
         if not plush:
@@ -250,11 +270,12 @@ def toy(parent, entry, plush):
             art.ring('Shaped costume collar',(0,-.008,.860),.094,.021,secondary,False,major=20)
         if cape:
             poly=[(-.10,.84),(-.23,.68),(-.39,.36),(-.26,.41),(-.15,.33),(0,.38),(.19,.31),(.29,.40),(.39,.36),(.19,.68),(.10,.84)]
-            patch('Scalloped cape',poly,.175,secondary)
+            patch('Scalloped cape',poly,.151,secondary)
+            art.beam('Attached cape yoke',(-.12,.120,.837),(.12,.120,.837),.046,.047,secondary)
             for side in (-1,1):
-                art.path('Cape fold',[(side*.07,.199,.80),(side*.13,.197,.61),(side*.22,.196,.39)],.016,detail)
+                art.path('Cape fold',[(side*.07,.166,.80),(side*.13,.167,.61),(side*.22,.166,.39)],.016,detail)
         if key in ('raccoon','ferret','fox','cat','hyena','dragon'):
-            art.path('Curled sewn tail',[(0,.146,.46),(.2,.24,.44),(.31,.31,.55),(.34,.29,.67)],.079,primary)
+            art.path('Curled sewn tail',[(0,.105,.48),(.2,.223,.443),(.31,.31,.55),(.34,.29,.67)],.079,primary)
             sphere('Colored tail tip',(.335,.289,.663),(.082,.071,.091),secondary,.6)
     parts(parent,(0,0,0),body)
 
@@ -327,11 +348,13 @@ def toy(parent, entry, plush):
         forearm=attach(arm,Vector(elbow)-Vector(shoulder),'joint.forearm.'+suffix)
         def upper():
             if plush:
+                sphere('Round shoulder seam',shoulder,(.091,.092,.088),primary)
                 art.beam('Rounded fabric upper limb',shoulder,elbow,.078,.086,primary)
             else:
                 art.beam('Upper sleeve',shoulder,elbow,.064,.068,primary)
                 sphere('Action figure hinge cap',elbow,(.058,.052,.058),secondary)
         def lower():
+            sphere('Continuous elbow joint',elbow,(.071,.067,.067),primary if plush else secondary)
             art.beam('Padded lower limb' if plush else 'Articulated forearm',elbow,hand,.066,.071,secondary)
             sphere('Stuffed paw' if plush else 'Molded glove',hand,(.074,.066,.076),detail if plush else art.ink)
             if not plush and key=='robin' and side==1:
@@ -350,6 +373,7 @@ def toy(parent, entry, plush):
             if not plush:
                 sphere('Molded knee hinge',knee,(.066,.064,.061),secondary)
         def feet():
+            sphere('Continuous knee joint',knee,(.072,.071,.071),primary if plush else secondary)
             art.beam('Stuffed lower leg' if plush else 'Articulated shin',knee,foot,.067,.073,primary)
             sphere('Weighted paw' if plush else 'Molded boot',(foot[0],foot[1]-.019,.080),(.092,.110,.068),detail if plush else art.ink)
             if key=='skater':

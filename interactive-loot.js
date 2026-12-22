@@ -170,8 +170,10 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
           angleX:0,angleZ:0,speedX:0,speedZ:0,
         }));
         const earParts=definition.slot==='earrings'?prop.getChildTransformNodes().filter(node=>node.name.startsWith('ear.')).map(node=>({node,rest:node.position.clone()})):null;
-        const item={...definition,anchor,prop,meshes,place,joints,earParts,state:'display',
-          velocity:B.Vector3.Zero(),spin:B.Vector3.Zero(),yaw:0,tilt:0,roll:0,age:0,bounces:0};
+        const grip=prop.getChildTransformNodes().find(node=>/^grip(?:\.\d+)?$/.test(node.name));
+        const item={...definition,anchor,prop,meshes,place,joints,earParts,grip,state:'display',
+          velocity:B.Vector3.Zero(),spin:B.Vector3.Zero(),bodyCenter:new B.Vector3(0,definition.kind==='plush'?.177:.138,0),
+          yaw:0,tilt:0,roll:0,age:0,bounces:0,settle:null};
         anchor.metadata={collectible:item.id,kind:item.kind};
         display(item);
         items.push(item);
@@ -209,7 +211,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     if(worn.has(item.slot))unequip(item.slot);
     item.state='worn';
     item.anchor.parent=carriedProps;
-    item.anchor.scaling.setAll(1);
+    item.anchor.scaling.setAll(item.slot==='bracelet'?1.16:item.slot==='earrings'?1.37:1);
     worn.set(item.slot,item);
     controls();
     updateLights();
@@ -237,14 +239,16 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
         const up=B.Vector3.Up(), dot=B.Scalar.Clamp(B.Vector3.Dot(up,arm),-1,1);
         const axis=B.Vector3.Cross(up,arm);
         const rotation=B.Quaternion.RotationAxis(axis.lengthSquared()>.0001?axis.normalize():B.Vector3.Right(),Math.acos(dot));
-        item.anchor.position.copyFrom(hand.subtract(arm.scale(.062)));
+        const ringCenter=.125*item.prop.scaling.y*item.anchor.scaling.y;
+        item.anchor.position.copyFrom(hand.subtract(arm.scale(.013+ringCenter)));
         item.anchor.rotationQuaternion=rotation;
       }else if(head){
         item.anchor.rotationQuaternion=null;
         item.anchor.rotation.set(0,actor.rotation.y,0);
         if(slot==='earrings'){
-          for(const part of item.earParts)part.node.position.x=Math.sign(part.rest.x)*1.50;
-          item.anchor.position.copyFrom(head.add(new B.Vector3(0,.045,0)).add(forward.scale(.025)));
+          // The finding sits at the lobe. Its forward offset keeps the drop clear of the pigtails.
+          for(const part of item.earParts)part.node.position.x=Math.sign(part.rest.x)*1.41;
+          item.anchor.position.copyFrom(head.add(new B.Vector3(0,.036,0)).add(forward.scale(.077)));
         }else{
           const collar=neck??head;
           item.anchor.position.copyFrom(collar.add(new B.Vector3(0,-.184,0)).add(forward.scale(.025)));
@@ -263,11 +267,57 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     held.yaw=actor.rotation.y;
     held.tilt=0;
     held.roll=0;
-    held.anchor.position.copyFrom(actor.position.add(direction().scale(.42)));
+    held.anchor.rotationQuaternion=null;
+    held.anchor.position.copyFrom(actor.position);
+    alignGrip(held,.21,.11);
     previousActor.copyFrom(actor.position);
     previousMotion.setAll(0);
     controls();
   }
+  function alignGrip(item,tilt,roll){
+    const binding=getCarryGrip();
+    if(!binding)return;
+    const {hand,palm}=binding;
+    const world=hand.computeWorldMatrix(true);
+    const inverse=world.clone().invert();
+    const handSize=new B.Vector3(), handTurn=B.Quaternion.Identity();
+    world.decompose(handSize,handTurn);
+    if(item.anchor.parent!==hand)item.anchor.setParent(hand);
+    item.anchor.scaling.set(1/handSize.x,1/handSize.y,1/handSize.z);
+    const upright=B.Quaternion.FromEulerAngles(tilt,actor.rotation.y,roll);
+    item.anchor.rotationQuaternion=handTurn.conjugate().multiply(upright);
+    item.anchor.computeWorldMatrix(true);
+    const localPalm=B.Vector3.TransformCoordinates(palm,inverse);
+    const localGrip=item.grip?
+      B.Vector3.TransformCoordinates(item.grip.computeWorldMatrix(true).getTranslation(),inverse):item.anchor.position;
+    item.anchor.position.addInPlace(localPalm.subtract(localGrip));
+    item.anchor.computeWorldMatrix(true);
+  }
+
+  function groundOffset(item,exact=false){
+    let low=Infinity;
+    for(const mesh of item.meshes){
+      const matrix=mesh.computeWorldMatrix(true);
+      if(!exact){
+        low=Math.min(low,mesh.getBoundingInfo().boundingBox.minimumWorld.y);
+        continue;
+      }
+      const vertices=mesh.getVerticesData(B.VertexBuffer.PositionKind);
+      if(!vertices)continue;
+      // Transform only the height component when finding the natural floor contact.
+      const m=matrix.m;
+      for(let i=0;i<vertices.length;i+=3)low=Math.min(low,m[1]*vertices[i]+m[5]*vertices[i+1]+m[9]*vertices[i+2]+m[13]);
+    }
+    return Number.isFinite(low)?low:item.anchor.position.y;
+  }
+
+  function rotateAroundBody(item,tilt,yaw,roll){
+    const center=B.Vector3.TransformCoordinates(item.bodyCenter,item.anchor.computeWorldMatrix(true));
+    item.anchor.rotation.set(tilt,yaw,roll);
+    const next=B.Vector3.TransformCoordinates(item.bodyCenter,item.anchor.computeWorldMatrix(true));
+    item.anchor.position.addInPlace(center.subtract(next));
+  }
+
   function playImpact(item, force){
     if(sound?.state!=='running'||force<17)return;
     const start=sound.currentTime;
@@ -287,12 +337,19 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     if(!held)return;
     const item=held;
     held=null;
+    item.anchor.setParent(carriedProps);
+    if(item.anchor.rotationQuaternion){
+      item.anchor.rotation.copyFrom(item.anchor.rotationQuaternion.toEulerAngles());
+      item.anchor.rotationQuaternion=null;
+    }
+    item.anchor.scaling.setAll(1);
     item.yaw=actor.rotation.y;
     if(mode==='place'){
       item.state='floor';
       item.anchor.position.copyFrom(groundedPoint());
       item.anchor.rotation.set(0,item.yaw,0);
       resetPose(item);
+      item.anchor.position.y+=.012-groundOffset(item,true);
     }else{
       try{
         const Audio=window.AudioContext||window.webkitAudioContext;
@@ -300,13 +357,14 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       }catch{}
       item.state='flying';
       item.age=item.bounces=0;
+      item.settle=null;
+      item.tilt=item.anchor.rotation.x;
+      item.roll=item.anchor.rotation.z;
       const forward=direction();
-      const strength=mode==='throw'?5.0:1.0;
-      item.anchor.position.copyFrom(groundedPoint());
-      item.anchor.position.y=actor.position.y+.92;
+      const strength=mode==='throw'?5.0:.68;
       item.velocity.copyFrom(forward.scale(strength));
-      item.velocity.y=mode==='throw'?2.3:-.24;
-      item.spin.set(mode==='throw'?5.4:1.4,mode==='throw'?3.8:.4,-1.4);
+      item.velocity.y=mode==='throw'?2.3:-.31;
+      item.spin.set(mode==='throw'?5.4:2.3,mode==='throw'?3.8:.44,mode==='throw'?-1.4:-.74);
       flying.add(item);
     }
     controls();
@@ -325,7 +383,45 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       joint.node.rotationQuaternion=joint.rest.multiply(B.Quaternion.FromEulerAngles(joint.angleX,0,joint.angleZ));
     }
   }
+  function startSettle(item){
+    const turn=Math.sin(item.tilt)||1;
+    item.settle={elapsed:0,tilt:item.tilt,roll:item.roll,
+      flat:Math.atan2(turn,Math.cos(item.tilt))>0?Math.PI/2:-Math.PI/2,
+      joints:item.joints.map((joint,index)=>[joint.angleX,joint.angleZ,index%2===0?1:-1])};
+    item.velocity.setAll(0);
+    item.spin.setAll(0);
+  }
+
+  function settleBody(item,dt){
+    const pose=item.settle;
+    pose.elapsed+=dt;
+    const progress=Math.min(1,pose.elapsed/.24);
+    const smooth=progress*progress*(3-2*progress);
+    const wrappedTilt=Math.atan2(Math.sin(pose.tilt),Math.cos(pose.tilt));
+    const wrappedRoll=Math.atan2(Math.sin(pose.roll),Math.cos(pose.roll));
+    rotateAroundBody(item,B.Scalar.Lerp(wrappedTilt,pose.flat,smooth),item.yaw,
+      B.Scalar.Lerp(wrappedRoll,Math.sign(wrappedRoll||1)*.10,smooth));
+    const plush=item.kind==='plush';
+    for(const [index,joint] of item.joints.entries()){
+      const [x,z,side]=pose.joints[index];
+      const bend=joint.node.name.includes('forearm')||joint.node.name.includes('shin');
+      const looseX=(bend?.55:.28)*(plush?1.0:.70)*side;
+      const looseZ=(index%3===0?-.24:.30)*side;
+      joint.angleX=B.Scalar.Lerp(x,Math.abs(x)>.24?x*.64:looseX,smooth);
+      joint.angleZ=B.Scalar.Lerp(z,Math.abs(z)>.23?z*.57:looseZ,smooth);
+      joint.node.rotationQuaternion=joint.rest.multiply(B.Quaternion.FromEulerAngles(joint.angleX,0,joint.angleZ));
+      joint.speedX=joint.speedZ=0;
+    }
+    item.anchor.position.y+=.009-groundOffset(item,progress===1);
+    if(progress===1){
+      item.state='floor';
+      item.settle=null;
+      flying.delete(item);
+    }
+  }
+
   function stepBody(item,dt){
+    if(item.settle){settleBody(item,dt);return;}
     item.age+=dt;
     item.velocity.y-=9.81*dt;
     item.anchor.position.addInPlace(item.velocity.scale(dt));
@@ -350,29 +446,23 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       item.velocity.subtractInPlace(away.scale(approach*1.40));
       impact=Math.max(impact,Math.min(-approach*13,48));
     }
-    if(position.y<.025){
-      impact=Math.min(Math.abs(item.velocity.y)*17,70);
-      item.bounces++;
-      if(item.bounces===1)playImpact(item,impact);
-      position.y=.025;
-      item.velocity.y=Math.abs(item.velocity.y)*(item.kind==='figure'?.23:.13);
-      item.velocity.x*=.35;
-      item.velocity.z*=.35;
-      item.spin.scaleInPlace(.49);
-    }
     item.yaw+=item.spin.y*dt;
     item.tilt+=item.spin.x*dt;
     item.roll+=item.spin.z*dt;
-    const upright=Math.min(1,Math.max(0,item.age-1)*6);
-    item.anchor.rotation.set(item.tilt*(1-upright),item.yaw,item.roll*(1-upright));
-    articulation(item,dt,new B.Vector3(item.spin.x*7+item.velocity.y*3,0,item.spin.z*9),impact);
-    if(item.bounces>2||item.age>2.1){
-      item.state='floor';
-      position.y=.015;
-      item.anchor.rotation.set(0,item.yaw,0);
-      resetPose(item);
-      flying.delete(item);
+    rotateAroundBody(item,item.tilt,item.yaw,item.roll);
+    const bottom=position.y<.65?groundOffset(item):position.y;
+    if(bottom<.014&&item.velocity.y<=0){
+      impact=Math.max(impact,Math.min(Math.abs(item.velocity.y)*17,70));
+      item.bounces++;
+      if(item.bounces===1)playImpact(item,impact);
+      position.y+=.014-bottom;
+      item.velocity.y=Math.abs(item.velocity.y)*(item.kind==='figure'?.24:.16);
+      item.velocity.x*=.44;
+      item.velocity.z*=.44;
+      item.spin.scaleInPlace(.52);
     }
+    articulation(item,dt,new B.Vector3(item.spin.x*7+item.velocity.y*3,0,item.spin.z*9),impact);
+    if(item.bounces>2||item.age>2.1)startSettle(item);
   }
 
   function step(dt,gp){
@@ -380,14 +470,10 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     if(!active)return null;
     const delta=Math.min(dt,.045);
     if(held){
-      const facing=direction();
-      const grip=getCarryGrip()??actor.position.add(facing.scale(.40)).add(new B.Vector3(.17,1.11,0));
       const movement=actor.position.subtract(previousActor).scale(1/Math.max(delta,.008));
       const acceleration=movement.subtract(previousMotion);
       const wobble=held.kind==='plush'?1.0:.65;
-      held.anchor.position.copyFrom(grip);
-      held.anchor.position.y-=held.kind==='plush'?.31:.19;
-      held.anchor.rotation.set(.29+.11*movement.length(),actor.rotation.y,.19+acceleration.x*.040);
+      alignGrip(held,.21+.075*movement.length(),.11+acceleration.x*.029);
       articulation(held,delta,new B.Vector3((movement.length()*13+acceleration.z*8)*wobble,0,
         (Math.sin(performance.now()*.013)*movement.length()*10+acceleration.x*9)*wobble));
       previousMotion.copyFrom(movement);
