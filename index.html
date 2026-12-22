@@ -44,7 +44,7 @@ body.island-driving :is(#jump,#dance,#run){display:none}
 body.tv-watching :is(#island-location,#island-hint,#island-action){display:none}
 #bathroom-emote{position:absolute;left:24px;bottom:172px;z-index:7;padding:12px;touch-action:manipulation}body.tv-watching #bathroom-emote{visibility:hidden}#bathroom-emote:disabled{opacity:.45}#bathroom-status[hidden]{display:none!important}#bathroom-status{position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:15;pointer-events:none;padding:7px 12px;border-radius:9px;background:#14251ddb;color:#fff;font:13px system-ui;text-align:center}#bathroom-status progress{display:block;width:120px;height:6px;accent-color:#a8c9b2;margin-top:5px}body.bathroom-active>button,body.bathroom-active #hud,body.bathroom-active #pad{pointer-events:none;opacity:.45}
 body.island-driving #slide,body.tv-watching #slide,body:has(#pause-overlay:not([hidden])) #slide{display:none} #slide:disabled{opacity:.4}
-</style></head><body><canvas id="view"></canvas><button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button><script>document.getElementById("release").addEventListener("click",function(){ /* Version badge never opens an overlay. */ });</script><div id="hud" hidden><b>GAME 2 · Character Lab · Bruce natural movement</b><div id="status">Loading character…</div><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import Chloe head GLB<input type="file" id="file" accept=".glb"></label><small id="victoria-import-status" style="display:block;color:#c4dacc">Chloe: select the supplied head model once.</small><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="bathroom-emote" type="button" title="Bathroom emote (U); clothing stays on">Bathroom</button><div id="bathroom-status" hidden role="status"><span id="bathroom-count">10 seconds</span><progress id="bathroom-progress" max="10" value="0" aria-label="Bathroom break progress"></progress></div><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="embrace" title="Friendly 10-second shoulder embrace (J)" disabled hidden>Embrace</button><button id="playtap" disabled>Slap</button><script src="gotham.js"></script><script src="locker-loot.js"></script><script src="island-one.js"></script><script>
+</style></head><body><canvas id="view"></canvas><button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button><script>document.getElementById("release").addEventListener("click",function(){ /* Version badge never opens an overlay. */ });</script><div id="hud" hidden><b>GAME 2 · Character Lab · Bruce natural movement</b><div id="status">Loading character…</div><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import Chloe head GLB<input type="file" id="file" accept=".glb"></label><small id="victoria-import-status" style="display:block;color:#c4dacc">Chloe: select the supplied head model once.</small><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="bathroom-emote" type="button" title="Bathroom emote (U); clothing stays on">Bathroom</button><div id="bathroom-status" hidden role="status"><span id="bathroom-count">10 seconds</span><progress id="bathroom-progress" max="10" value="0" aria-label="Bathroom break progress"></progress></div><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="embrace" title="Friendly 10-second shoulder embrace (J)" disabled hidden>Embrace</button><button id="playtap" disabled>Slap</button><script src="gotham.js"></script><script src="locker-loot.js"></script><script src="island-one.js"></script><script src="loot-showcase.js"></script><script>
 const B=BABYLON, canvas=document.getElementById('view'),engine=new B.Engine(canvas,true,{adaptToDeviceRatio:false});let densityLimit = 1.75;
 let sampleSeconds = 0, sampleFrames = 0, fastWindows = 0;
 function resizeGame() {
@@ -76,6 +76,11 @@ function trackRenderTime(seconds) {
 const s=new B.Scene(engine);s.clearColor=new B.Color4(.57,.72,.81,1);const cam=new B.ArcRotateCamera('camera',Math.PI*.43,1.32,5.3,new B.Vector3(0,1,0),s);cam.fov=.60;cam.lowerRadiusLimit=4;cam.upperRadiusLimit=12;cam.attachControl(canvas,true);const light=new B.HemisphericLight('sky',new B.Vector3(.2,1,.3),s);light.intensity=.9;const sun=new B.DirectionalLight('sun',new B.Vector3(-.6,-1,.5),s);sun.intensity=1.1;
 function mat(n,c){let m=new B.StandardMaterial(n,s);m.diffuseColor=B.Color3.FromHexString(c);m.specularColor=new B.Color3(.12,.12,.12);return m}
 const testIslandRoot=new B.TransformNode('Test Island',s);
+let lootShowcase;
+function showTestIslandCollectibles(){
+  lootShowcase??=createLootShowcase(B,s,testIslandRoot);
+  lootShowcase.setActive(true);
+}
 let islandOne=null,onIslandOne=false,drivingIslandCar=false;
 const grass=mat('grass',GAME_GRASS_COLOR),wood=mat('wood','#79513c'),leaf=mat('leaf','#355f3b'),stone=mat('stone','#b1a994');let g=B.MeshBuilder.CreateGround('ground',{width:32,height:32},s);g.material=grass;g.parent=testIslandRoot;for(let i=0;i<18;i++){let a=i*2.399,r=10+i%4;let x=Math.cos(a)*r,z=Math.sin(a)*r;if((Math.abs(x)>8&&Math.abs(z)<3.1)||(Math.abs(z)>8&&Math.abs(x)<3.1))continue;let t=B.MeshBuilder.CreateCylinder('trunk',{height:2.6,diameter:.32,tessellation:8},s);t.position.set(x,1.3,z);t.material=wood;t.parent=testIslandRoot;let f=B.MeshBuilder.CreateSphere('crown',{diameter:2.6,segments:8},s);f.position.set(x,3,z);f.scaling.y=1.2;f.material=leaf;f.parent=testIslandRoot}for(let i=0;i<9;i++){let p=B.MeshBuilder.CreateCylinder('path',{height:.035,diameter:1.4,tessellation:8},s);p.position.set(0,.018,i*1.5-6);p.material=stone;p.parent=testIslandRoot}
 const player=new B.TransformNode('player',s),ivyRoot=new B.TransformNode('npc',s),thirdRoot=new B.TransformNode('third',s);let npc=ivyRoot;npc.position.set(2.1,0,2.4);thirdRoot.position.set(-2.1,0,2.4);thirdRoot.practicePartner=true;thirdRoot.setEnabled(false);let actors=[player,npc],visuals=[],keys={},joy={x:0,y:0},running=false;
@@ -1245,6 +1250,8 @@ function changeIsland(side={axis:'z',sign:1},startInCity=false){
   }
   if(!onIslandOne)testDirectoryButton.hidden=true;
   testIslandRoot.setEnabled(!onIslandOne);
+  if(onIslandOne)lootShowcase?.setActive(false);
+  else showTestIslandCollectibles();
   window.syncBatmobileIsland?.();
   islandOne.setActive(onIslandOne);
   // Both islands stay separated in world space. Test actors and activities resume on return.
@@ -2153,7 +2160,7 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
  }
  const selected=new URLSearchParams(location.search).get('island');
  const pierSpawn=selected==='pier';
- if(gatesTestMode||pierSpawn||selected===null||selected==='city'||selected==='1'||selected==='manor'||selected==='arkham'){
+ if(gatesTestMode||pierSpawn||selected==='city'||selected==='1'||selected==='manor'||selected==='arkham'){
    changeIsland(undefined,!gatesTestMode);
    if(!onIslandOne||!islandOne)return;
    if(gatesTestMode){
@@ -2167,9 +2174,7 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
      islandOne.track(locker);
      islandLocation.textContent='Island 1 · The Gates';
    }
-   // Default spawn outside the new Arkham entry gate, facing the asylum.
-   // Summit arrival faces the open wrought-iron estate gate.
-   const arkhamSpawn=selected==='arkham',manorSpawn=selected===null||selected==='manor'||selected==='city';
+   const arkhamSpawn=selected==='arkham',manorSpawn=selected==='manor'||selected==='city';
    const spawn=pierSpawn?{x:-676,z:278.6,yaw:0}:arkhamSpawn?{x:-1099,z:-123.4,yaw:-Math.PI/2}:manorSpawn?{x:-600,z:-545.4,yaw:Math.PI}:islandOne.cityArrival;
    const {x,z}=spawn;
    if(arkhamSpawn||manorSpawn||pierSpawn){
@@ -2181,9 +2186,10 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    window.syncBatmobileIsland();
  }
  else{
-   player.position.set(4.2,0,.35);player.rotation.y=Math.PI;
+   player.position.set(4.60,0,.55);player.rotation.y=Math.PI;
+   showTestIslandCollectibles();
    window.syncBatmobileIsland();
-   cam.alpha=Math.PI/2;cam.radius=7.4;cam.beta=1.30;cam.target.copyFrom(player.position.add(new B.Vector3(0,1,0)));
+   cam.alpha=Math.PI/2;cam.radius=5.5;cam.beta=1.29;cam.target.copyFrom(player.position.add(new B.Vector3(0,1,0)));
    islandLocation.textContent='Test Island';
  }
  install().catch(e=>console.error('Batmobile setup failed',e));

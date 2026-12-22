@@ -108,6 +108,17 @@ const motionPath = digestName('motion', 'js', motion);
 const islandPath = digestName('island-one', 'js', islandOne);
 const lockerLoot = await readFile('locker-loot.js');
 const lockerLootPath = digestName('locker-loot', 'js', lockerLoot);
+let lootShowcase = await readFile('loot-showcase.js','utf8');
+const showcaseSources = [...lootShowcase.matchAll(/'((?:assets\/loot-showcase\/)[a-z-]+\.glb)'/g)].map(match => match[1]);
+if (showcaseSources.length!==9 || new Set(showcaseSources).size!==9) throw new Error('Expected nine distinct gallery models');
+const showcaseModels = await Promise.all(showcaseSources.map(async source=>{
+  const bytes=await readFile(source);
+  if(bytes.readUInt32LE(0)!==0x46546c67)throw new Error('Invalid gallery model: '+source);
+  const name=source.split('/').at(-1).slice(0,-4);
+  return {name,source,bytes,path:'assets/'+digestName(name,'glb',bytes),sha256:digest(bytes)};
+}));
+for(const model of showcaseModels)lootShowcase=replaceMarker(lootShowcase,model.source,model.path);
+const showcasePath=digestName('loot-showcase','js',lootShowcase);
 // Preserve the original sculpture proportions. Only the temporary window and door
 // openings are cut from the original panel; distant versions share reduced geometry.
 const wallModels={};
@@ -398,13 +409,14 @@ const gothamPath = digestName('gotham', 'js', gothamBundled);
 let html = replaceMarker(htmlSource, 'src="characters.js"', `src="${characterPath}"`);
 html = replaceMarker(html, 'src="gotham.js"', `src="${gothamPath}"`);
 html = replaceMarker(html, 'src="locker-loot.js"', `src="${lockerLootPath}"`);
+html = replaceMarker(html, 'src="loot-showcase.js"', `src="${showcasePath}"`);
 html = replaceMarker(html, 'src="island-one.js"', `src="${islandPath}"`);
 html = replaceMarker(html, 'src="motion.js"', `src="${motionPath}"`);
 html = replaceMarker(html, 'src="wall-comparison.js"', `src="${comparisonPath}"`);
 html = replaceMarker(html, '<button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button>',
   `<button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud" data-commit="${commit}" data-model="${digest(model)}" data-barbara="${digest(barbaraHead)}">${version}</button>`);
 
-const release = { version, commit, chloeBlenderPath, chloeBlenderSha256: digest(chloeBlender), barbaraHeadPath, barbaraHeadSha256: digest(barbaraHead), modelPath, modelSha256: digest(model), harleyV2Path, harleyV2Sha256: digest(harleyV2), ...(ivyPath ? {ivyPath,ivySha256:digest(ivy)} : {}), ...(victoriaHeadPath ? {victoriaHeadPath,victoriaHeadSha256:digest(victoriaHead)} : {}) };
+const release = { version, commit, lootShowcase:showcaseModels.map(({name,path,sha256})=>({name,path,sha256})), chloeBlenderPath, chloeBlenderSha256: digest(chloeBlender), barbaraHeadPath, barbaraHeadSha256: digest(barbaraHead), modelPath, modelSha256: digest(model), harleyV2Path, harleyV2Sha256: digest(harleyV2), ...(ivyPath ? {ivyPath,ivySha256:digest(ivy)} : {}), ...(victoriaHeadPath ? {victoriaHeadPath,victoriaHeadSha256:digest(victoriaHead)} : {}) };
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist/assets', { recursive: true });
 await Promise.all([
@@ -426,6 +438,8 @@ await Promise.all([
   writeFile('dist/' + motionPath, motion),
   writeFile('dist/' + islandPath, islandOne),
   writeFile('dist/' + lockerLootPath, lockerLoot),
+  writeFile('dist/' + showcasePath,lootShowcase),
+  ...showcaseModels.map(model=>writeFile('dist/'+model.path,model.bytes)),
   writeFile('dist/' + gothamPath, gothamBundled),
   writeFile('dist/' + modelPath, model),
   writeFile('dist/' + harleyV2Path, harleyV2),

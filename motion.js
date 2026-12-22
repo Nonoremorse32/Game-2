@@ -663,6 +663,7 @@ function moveOnGround(root, dx, dz) {
     z = center.z + radius * oz / distance;
   }
   for (const tree of obstacles) slide(tree, .41);
+  for (const stand of lootShowcase?.stands??[]) slide(stand,.72);
   for(const other of actors)if(other!==root)slide(other.position,.52);
   if(typeof window.tvResolveGround==='function'){const resolved=window.tvResolveGround(x,z,previousX,previousZ);x=resolved.x;z=resolved.z;}
   if(typeof window.testBatmobileResolve==='function'){const resolved=window.testBatmobileResolve(x,z,previousX,previousZ);x=resolved.x;z=resolved.z;}
