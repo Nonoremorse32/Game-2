@@ -154,7 +154,7 @@ def jewelry(parent, entry):
                 return (.73*math.sin(angle),-.525*math.cos(angle),.875-.38*math.cos(angle))
             linked_chain('Interlocked necklace link',drape,48,.077,.014,alloy)
             art.ring('Pendant jump ring',(0,-.555,.46),.069,.022,alloy,True,major=16)
-            rod('Pendant bail',(0,-.556,.464),(0,-.555,.375),.028,alloy)
+            rod('Pendant bail',(0,-.556,.464),(0,-.555,.343),.028,alloy)
             if motif=='ribbon':
                 art.path('Velvet collar ribbon',[(.72*math.sin(i*math.tau/16),-.53*math.cos(i*math.tau/16),
                     .88-.37*math.cos(i*math.tau/16)) for i in range(16)],.052,accent,loop=True)
@@ -329,10 +329,12 @@ def toy(parent, entry, plush):
             sphere('Painted fox muzzle',(0,-.144,z_head-.064),(.083,.058,.046),art.bone)
             sphere('Muzzle tip',(0,-.197,z_head-.054),(.027,.021,.021),art.ink)
         for x in (-big*.46,big*.46):
-            if key in ('raccoon','hyena','owl'):
+            patched=key in ('raccoon','hyena','owl')
+            eye_depth=-.197 if patched else -.171
+            if patched:
                 sphere('Contrast eye patch',(x,-.149,z_head+.038),(.070,.043,.070),secondary)
-            sphere('Glossy fitted eye',(x,-.171,z_head+.026),(.028,.019,.030),art.ink)
-            sphere('Eye catchlight',(x-.007,-.188,z_head+.038),(.008,.005,.008),art.thread)
+            sphere('Glossy fitted eye',(x,eye_depth,z_head+.026),(.028,.019,.030),art.ink)
+            sphere('Eye catchlight',(x-.007,eye_depth-.017,z_head+.038),(.008,.005,.008),art.thread)
         if key=='joker':
             art.path('Painted red grin',[(-.081,-.153,z_head-.052),(0,-.167,z_head-.093),(.085,-.153,z_head-.047)],.012,art.brick)
         elif not is_bird:
