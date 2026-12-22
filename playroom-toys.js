@@ -23,7 +23,7 @@ function createPlayroomToys(B, scene, island, player, places) {
     chatter:'Wind up',
   };
   const handOnly=new Set(['bounce','water','wind','yo','color','bubbles']);
-  const surfaceOnly=new Set(['push','spin','wheel','gyro','music','pop','carousel']);
+  const surfaceOnly=new Set(['push','spin','wheel','gyro','music','pop','carousel','snow','frost']);
   const colorSet=['#f0b37b','#a5d8e4','#c7a5f5','#81bba5','#eb79a4'];
   function material(name,hex,alpha=1){
     const mat=new B.StandardMaterial(name,scene);
@@ -36,6 +36,10 @@ function createPlayroomToys(B, scene, island, player, places) {
   const snow=material('Toy snow','#e6f8ff',.90);
   const bubbles=colorSet.map((hex,i)=>material('Bubble sheen '+i,hex,.32));
   const frost=material('Toy frost','#8cefff',.80);
+  const springSteel=new B.PBRMaterial('Flexible spring steel',scene);
+  springSteel.albedoColor=B.Color3.FromHexString('#bd9e69');
+  springSteel.metallic=.68;
+  springSteel.roughness=.35;
   const projection=new B.StandardMaterial('Bat-Signal projection',scene);
   const batTexture=new B.DynamicTexture('Bat-Signal stencil',{width:128,height:128},scene,false);
   const ink=batTexture.getContext();
@@ -90,6 +94,7 @@ function createPlayroomToys(B, scene, island, player, places) {
       node,base:node.position.clone(),rest:node.rotationQuaternion?.clone()??B.Quaternion.FromEulerVector(node.rotation),
     }));
     item.toyPose=0;
+    if(item.action==='spring')updateSpring(item);
     if(item.action==='pop')part(item,'toy-action')?.node.setEnabled(false);
   }
   function reset(item){
@@ -98,6 +103,7 @@ function createPlayroomToys(B, scene, island, player, places) {
       part.node.rotationQuaternion=part.rest.clone();
     }
     item.toyPose=0;
+    if(item.action==='spring')updateSpring(item);
     if(item.action==='pop')part(item,'toy-action')?.node.setEnabled(false);
   }
   function turn(part,x,y,z){
@@ -109,9 +115,49 @@ function createPlayroomToys(B, scene, island, player, places) {
   function placePosition(item){
     return item.anchor.computeWorldMatrix(true).getTranslation();
   }
+  function updateSpring(item){
+    const cat=part(item,'toy-animal')?.node;
+    if(!cat)return;
+    const matrix=item.prop.computeWorldMatrix(true).clone().invert();
+    const cap=B.Vector3.TransformCoordinates(V(0,.116,0),cat.computeWorldMatrix(true));
+    const end=B.Vector3.TransformCoordinates(cap,matrix);
+    const start=V(0,.103,0);
+    const extent=end.subtract(start);
+    const heading=B.Vector3.TransformNormal(V(0,1,0),cat.getWorldMatrix());
+    const topAxis=B.Vector3.TransformNormal(heading,matrix).normalize();
+    const bottomTangent=V(0,extent.length()*.92,0);
+    const topTangent=topAxis.scale(extent.length()*.86);
+    const path=[];
+    for(let i=0;i<=56;i++){
+      const t=i/56, angle=t*Math.PI*2*5.5;
+      const radius=.062*(.82+.18*Math.sin(t*Math.PI));
+      const center=B.Vector3.Hermite(start,bottomTangent,end,topTangent,t);
+      const axis=B.Vector3.Hermite1stDerivative(start,bottomTangent,end,topTangent,t).normalize();
+      const side=B.Vector3.Cross(axis,V(0,0,1)).normalize();
+      const front=B.Vector3.Cross(side,axis).normalize();
+      path.push(center.addInPlace(side.scale(Math.cos(angle)*radius))
+        .addInPlace(front.scale(Math.sin(angle)*radius)));
+    }
+    if(item.springMesh)B.MeshBuilder.CreateTube('Bending cat spring',{path,instance:item.springMesh},scene);
+    else{
+      item.springMesh=B.MeshBuilder.CreateTube('Bending cat spring',{path,radius:.009,tessellation:8,updatable:true},scene);
+      item.springMesh.parent=item.prop;
+      item.springMesh.material=springSteel;
+      item.springMesh.isPickable=false;
+      item.springMesh.metadata={interactiveCollectible:true};
+      item.meshes.push(item.springMesh);
+    }
+  }
   function spawn(item,style){
     const point=placePosition(item);
     const ring=style==='bubble', icy=style==='frost', shine=style==='signal';
+    const inGlobe=style==='snow'||icy;
+    const itemScale=Math.abs(item.anchor.absoluteScaling.x*(item.prop?.scaling.x??1));
+    if(inGlobe)point.y+=.30*itemScale;
+    if(ring){
+      const nozzle=part(item,'toy-nozzle')?.node;
+      if(nozzle)point.copyFrom(nozzle.computeWorldMatrix(true).getTranslation());
+    }
     const count=shine?1:ring?16:22;
     for(let index=0;index<count;index++){
       if(particles.length>=88)break;
@@ -123,15 +169,17 @@ function createPlayroomToys(B, scene, island, player, places) {
       mesh.isPickable=false;
       mesh.material=ring?bubbles[index%bubbles.length]:icy?frost:shine?projection:snow;
       const phase=index*2.399;
-      const distance=ring?.05:shine?0:(.015+(index%6)*.010)*scale;
-      mesh.position.copyFrom(point).addInPlace(V(Math.cos(phase)*distance,shine?.31:ring?.35:(.11+(index%7)*.017)*scale,Math.sin(phase)*distance));
+      const distance=ring?.023:shine?0:(.023+(index%5)*.013)*itemScale;
+      mesh.position.copyFrom(point).addInPlace(V(Math.cos(phase)*distance,
+        ring?.012*Math.sin(phase):shine?.31:(index%7-3)*.019*itemScale,Math.sin(phase)*distance));
       if(shine){
         mesh.position.copyFrom(point).addInPlace(V(0,.82,.14));
       }
       const velocity=V(Math.cos(phase)*(ring?.12:.037),ring?.13+(index%3)*.05:icy?.045:.036,Math.sin(phase)*(ring?.15:.045));
       if(shine)velocity.setAll(0);
+      if(ring)velocity.addInPlace(direction().scale(.26+(index%4)*.029));
       particles.push({mesh,velocity,age:0,lifetime:shine?2.7:ring?1.8+(index%5)*.17:1.75,
-        style,center:point,phase});
+        style,center:point.clone(),phase,item,radius:.163*itemScale-r,globeBottom:.105*itemScale});
     }
   }
   function push(item){
@@ -176,8 +224,8 @@ function createPlayroomToys(B, scene, island, player, places) {
     item.toyTime=0;
     item.toyMotion='effect';
     item.activation=(item.activation??0)+1;
-    if(action==='snow'||action==='frost'||action==='bubbles'||action==='signal')
-      spawn(item,action==='bubbles'?'bubble':action);
+    if(action==='snow'||action==='frost'||action==='signal')spawn(item,action);
+    if(action==='bubbles')item.bubblesSent=0;
     active.add(item);
   }
   function boundary(item,dt,restitution) {
@@ -284,6 +332,7 @@ function createPlayroomToys(B, scene, island, player, places) {
           turn(animal,Math.sin(phase)*amount*decay,Math.sin(phase*.72)*.12,Math.cos(phase)*amount*decay);
           animal.node.position.y=animal.base.y+Math.abs(Math.sin(phase))*(action==='chirp'?.076:.041)*decay;
           animal.node.position.x=animal.base.x+Math.sin(phase*.51)*.083*decay;
+          if(action==='spring')updateSpring(item);
         }
         break;
       case 'pop':
@@ -328,12 +377,18 @@ function createPlayroomToys(B, scene, island, player, places) {
       }
       case 'signal': end=2.7;turn(moving,0,Math.sin(t*3)*.35,0);break;
       case 'snow':
-      case 'frost': end=1.8;turn(moving,0,0,Math.sin(t*18)*.115*decay);break;
+      case 'frost': end=1.8;break;
       case 'drum':
         end=.48;
         item.anchor.rotation.z=Math.sin(t*52)*.036*Math.max(0,1-t/end);
         break;
-      case 'bubbles': end=1.65;break;
+      case 'bubbles':
+        end=1.58;
+        if(item.bubblesSent<2&&t>.37+item.bubblesSent*.28&&item.state==='held'){
+          spawn(item,'bubble');
+          item.bubblesSent++;
+        }
+        break;
     }
     if(t>=end){
       if(action==='yo')yoString?.setEnabled(false);
@@ -359,7 +414,14 @@ function createPlayroomToys(B, scene, island, player, places) {
       if(p.style==='bubble')p.mesh.position.x+=Math.sin(p.phase+p.age*4)*dt*.09;
       if(p.style==='snow'||p.style==='frost'){
         p.velocity.y-=.16*dt;
-        p.mesh.position.y=Math.max(p.center.y+.119,p.mesh.position.y);
+        const local=p.mesh.position.subtract(p.center),distance=local.length();
+        if(distance>p.radius){
+          const normal=local.scale(1/distance);
+          p.mesh.position.copyFrom(p.center).addInPlace(normal.scale(p.radius));
+          const outward=B.Vector3.Dot(p.velocity,normal);
+          if(outward>0)p.velocity.subtractInPlace(normal.scale(outward*1.35));
+        }
+        p.mesh.position.y=Math.max(p.center.y-p.globeBottom,p.mesh.position.y);
       }
       const scale=Math.min(1,(p.lifetime-p.age)*4);
       if(p.style!=='signal')p.mesh.scaling.setAll(scale);
@@ -367,6 +429,7 @@ function createPlayroomToys(B, scene, island, player, places) {
   }
   return {
     prepare,reset,launch,interact,step,
+    blowing:item=>item.toyMotion==='effect'&&item.action==='bubbles',
     label:item=>(actions[item.action]??'Try')+' '+item.name,
     canUse(item,holding){
       return holding?!surfaceOnly.has(item.action):!handOnly.has(item.action);
@@ -374,6 +437,10 @@ function createPlayroomToys(B, scene, island, player, places) {
     remove(item){
       if(item.action==='yo')yoString?.setEnabled(false);
       active.delete(item);
+      for(let i=particles.length-1;i>=0;i--)if(particles[i].item===item){
+        particles[i].mesh.dispose();
+        particles.splice(i,1);
+      }
       item.toyMotion=null;
       reset(item);
     },

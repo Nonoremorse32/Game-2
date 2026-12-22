@@ -234,8 +234,6 @@ def model(parent,shape,main,trim,action,param):
         if shape in ('wheel','gyro'):
             for x in (-.14,.14):
                 beam('Riveted stand leg',(x,.04,.096),(0,.042,.411),.028,main)
-        if shape=='cat':
-            curve('Steel pedestal spring',[(.071*math.cos(t*.9),.071*math.sin(t*.9),.105+t*.005) for t in range(36)],.013,metal)
         if shape=='drum':
             cyl('Painted drum shell',(0,0,.136),.194,.234,main)
             for z in (.036,.249):
@@ -248,11 +246,20 @@ def model(parent,shape,main,trim,action,param):
             cyl('Molded pinwheel foot',(0,0,.025),.099,.05,main)
             beam('Painted dowel',(0,0,.05),(0,0,.416),.019,trim)
         if shape=='bubble':
-            cyl('Bubble solution reservoir',(0,0,.135),.106,.26,main)
-            cyl('Threaded cap rim',(0,0,.263),.108,.046,trim)
-            beam('Wand handle',(0,0,.256),(0,0,.425),.019,trim)
-            art.ring('Bubble wand hoop',(0,0,.481),.066,.013,trim,True,major=24)
+            cyl('Art Deco purple reservoir',(0,0,.126),.091,.241,main,n=20)
+            cyl('Knurled antique brass bottle cap',(0,0,.250),.097,.044,trim,n=20)
+            for dz in (.028,.193):
+                art.ring('Inset brass fillet',(0,0,dz),.088,.008,trim,False,major=22)
+            for side in (-1,1):
+                curve('Pier chrome grip rib',[(side*.054,-.069,.067),(side*.064,-.069,.118),(side*.054,-.069,.185)],.007,trim)
+            beam('Twisted copper wand shaft',(0,0,.254),(0,0,.411),.021,trim)
+            art.ring('Scalloped outer bubble hoop',(0,0,.475),.074,.011,trim,True,major=30)
+            art.ring('Midnight enamel bubble hoop',(0,-.002,.475),.060,.007,main,True,major=28)
+            for t in range(8):
+                a=t*TAU/8
+                sphere('Small lamp-like brass bead',(.074*math.cos(a),-.008,.475+.074*math.sin(a)),(.012,.009,.011),trim,12)
     make(parent,None,(0,0,0),base)
+    if shape=='bubble':empty('toy-nozzle',parent,(0,-.013,.475))
 
     if shape in ('penguin','bird','cat'):
         pivot=(0,0,.14 if shape=='cat' else .04)

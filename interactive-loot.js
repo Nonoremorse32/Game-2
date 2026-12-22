@@ -16,7 +16,8 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   fill.groundColor.set(.31,.28,.22);
   fill.includedOnlyMeshes=[];
   fill.setEnabled(false);
-  const stands=[], flying=new Set(), worn=new Map();
+  const stands=[], flying=new Set(), worn=new Map(), fits=new Map();
+  let fittedCharacter=null;
   let items=[], held=null, active=true, original=null, page=-1, loadSerial=0;
   let previousActor=actor.position.clone(), previousMotion=B.Vector3.Zero();
   let menuHeld=false, dropHeld=false, throwHeld=false, useHeld=false, sound, usable=null;
@@ -29,7 +30,10 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   const toys=document.createElement('optgroup');
   toys.label='Playroom toys';
   for(const [i,set] of PLAYROOM_CATALOG.entries())toys.append(new Option(set.title,String(6+i)));
-  selector.prepend(toys);
+  const wardrobe=document.createElement('optgroup');
+  wardrobe.label='Gotham wardrobe';
+  for(const [i,set] of GOTHAM_WARDROBE.entries())wardrobe.append(new Option(set.title,String(10+i)));
+  selector.prepend(wardrobe,toys);
   const carryControls=toolbar.querySelector('[data-carry]');
   const toyUse=toolbar.querySelector('[data-toy-use]');
   const toyThrow=toolbar.querySelector('[data-throw]');
@@ -40,7 +44,12 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   toolbar.querySelector('[data-throw]').onclick=()=>release('throw');
   function useToy(){
     const item=usable;
-    if(!active||paused||!item||!playroom.canUse(item,item===held))return;
+    if(!active||paused||!item)return;
+    if(item.kind==='clothing'){
+      if(item===held)wearClothing(item);
+      return;
+    }
+    if(!playroom.canUse(item,item===held))return;
     if(item.action==='bounce')release('throw');
     else if(item.shape==='water')waterToy('use');
     else playroom.interact(item);
@@ -102,13 +111,20 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     }
   }
 
+  function clothingForm(item,messy){
+    if(!item.clothParts)return;
+    item.messy=messy;
+    item.clothParts.folded.setEnabled(!messy);
+    item.clothParts.messy.setEnabled(messy);
+  }
+
   function display(item){
     if(item.earParts)for(const part of item.earParts)part.node.position.copyFrom(part.rest);
     item.anchor.setEnabled(true);
     item.anchor.parent=item.place.stand;
     item.anchor.position.set(0,item.place.y+.014,0);
     item.anchor.scaling.setAll(item.kind==='jewelry'?
-      {necklace:1.9,earrings:5.1,bracelet:4.8}[item.slot]:item.kind==='toy'?toyScale:item.kind==='plush'?1.27:1.8);
+      {necklace:1.9,earrings:5.1,bracelet:4.8}[item.slot]:item.kind==='toy'?toyScale:item.kind==='clothing'?1.12:item.kind==='plush'?1.27:1.8);
     item.anchor.rotationQuaternion=null;
     item.anchor.rotation.set(item.kind==='jewelry'&&item.slot!=='bracelet'?-Math.PI/2:0,0,0);
     if(item.kind==='jewelry'){
@@ -117,7 +133,8 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       const bottom=Math.min(...item.meshes.map(mesh=>mesh.getBoundingInfo().boundingBox.minimumWorld.y));
       item.anchor.position.y+=item.place.y+.007-bottom;
     }
-    if(item.kind==='toy')item.anchor.position.y+=item.place.y+.009-groundOffset(item,true);
+    if(item.kind==='clothing')clothingForm(item,item.messy);
+    if(item.kind==='toy'||item.kind==='clothing')item.anchor.position.y+=item.place.y+.009-groundOffset(item,true);
     resetPose(item);
     playroom.reset(item);
     item.state='display';
@@ -148,7 +165,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   }
 
   async function selectPage(index) {
-    if(!Number.isInteger(index)||index<0||index>=6+PLAYROOM_CATALOG.length||index===page)return;
+    if(!Number.isInteger(index)||index<0||index>=10+GOTHAM_WARDROBE.length||index===page)return;
     const serial=++loadSerial;
     page=index;
     if(held?.shape==='water')waterToy('release');
@@ -170,8 +187,8 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       return;
     }
     original?.setActive(false);
-    message(index>=6?'Loading playroom toys…':'Loading collectibles…');
-    const set=index>=6?PLAYROOM_CATALOG[index-6]:INTERACTIVE_LOOT_CATALOG[index];
+    message(index>=10?'Loading Gotham wardrobe…':index>=6?'Loading playroom toys…':'Loading collectibles…');
+    const set=index>=10?GOTHAM_WARDROBE[index-10]:index>=6?PLAYROOM_CATALOG[index-6]:INTERACTIVE_LOOT_CATALOG[index];
     for(const [i,place] of places.entries())place.stand.setEnabled(i<set.items.length);
     let result;
     try {
@@ -225,8 +242,13 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
           angleX:0,angleZ:0,speedX:0,speedZ:0,
         }));
         const earParts=definition.slot==='earrings'?prop.getChildTransformNodes().filter(node=>node.name.startsWith('ear.')).map(node=>({node,rest:node.position.clone()})):null;
-        const grip=prop.getChildTransformNodes().find(node=>/^grip(?:\.\d+)?$/.test(node.name));
-        const item={...definition,anchor,prop,meshes,place,joints,earParts,grip,state:'display',
+        const nodes=prop.getChildTransformNodes();
+        const grip=nodes.find(node=>/^grip(?:\.\d+)?$/.test(node.name));
+        const clothParts=definition.kind==='clothing'?{
+          folded:nodes.find(node=>/^folded(?:\.\d+)?$/.test(node.name)),
+          messy:nodes.find(node=>/^messy(?:\.\d+)?$/.test(node.name)),
+        }:null;
+        const item={...definition,anchor,prop,meshes,place,joints,earParts,grip,clothParts,state:'display',
           velocity:B.Vector3.Zero(),spin:B.Vector3.Zero(),bodyCenter:new B.Vector3(0,definition.kind==='plush'?.177:.138,0),
           yaw:0,tilt:0,roll:0,age:0,bounces:0,settle:null};
         anchor.metadata={collectible:item.id,kind:item.kind};
@@ -277,14 +299,56 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     const item=worn.get(slot);
     if(!item)return;
     worn.delete(slot);
+    if(item.kind==='clothing'){
+      fits.get(slot)?.dispose();
+      fits.delete(slot);
+      clothingForm(item,false);
+    }
     if(items.includes(item))display(item);
     else item.anchor.dispose();
     updateLights();
     controls();
   }
 
+  function wearClothing(item){
+    const character=getCharacter();
+    const fit=character?.fitGotham?.(item);
+    if(!fit?.count){
+      fit?.dispose();
+      message('The outfit needs a loaded player model');
+      return;
+    }
+    const conflicts=item.slot==='dress'||item.slot==='costume'?['shirt','pants','dress','costume']:
+      item.slot==='shoes'?['shoes']:[item.slot,'dress','costume'];
+    for(const slot of conflicts)if(worn.has(slot))unequip(slot);
+    held=null;
+    item.state='worn';
+    item.anchor.setEnabled(false);
+    item.anchor.parent=carriedProps;
+    worn.set(item.slot,item);
+    fits.set(item.slot,fit);
+    fittedCharacter=character;
+    fit.update(character);
+    updateLights();
+    controls();
+  }
+
   function updateWearables(){
+    const character=getCharacter();
+    if(character!==fittedCharacter){
+      for(const fit of fits.values())fit.dispose();
+      fits.clear();
+      fittedCharacter=character;
+      for(const [slot,item] of worn)if(item.kind==='clothing'){
+        const fit=character?.fitGotham?.(item);
+        if(fit)fits.set(slot,fit);
+      }
+    }
     for(const [slot,item] of worn){
+      if(item.kind==='clothing'){
+        fits.get(slot)?.update(character);
+        continue;
+      }
       const forward=direction();
       const head=slot==='bracelet'?null:point('Head');
       const neck=slot==='necklace'?point('Neck'):null;
@@ -334,7 +398,12 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     controls();
   }
   function alignGrip(item,tilt,roll){
-    const binding=getCarryGrip(item.kind==='toy'?item.shape:null);
+    let nozzleOffset=null;
+    if(item.shape==='bubble'&&playroom.blowing(item)&&item.grip){
+      const nozzle=item.toyNodes?.find(part=>part.node.name.startsWith('toy-nozzle'))?.node;
+      if(nozzle)nozzleOffset=nozzle.computeWorldMatrix(true).getTranslation().subtract(item.grip.computeWorldMatrix(true).getTranslation());
+    }
+    const binding=getCarryGrip(item.kind==='toy'?item.shape:null,nozzleOffset);
     if(!binding)return;
     const {hand,palm}=binding;
     const world=hand.computeWorldMatrix(true);
@@ -359,6 +428,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   function groundOffset(item,exact=false){
     let low=Infinity;
     for(const mesh of item.meshes){
+      if(!mesh.isEnabled())continue;
       const matrix=mesh.computeWorldMatrix(true);
       if(!exact){
         low=Math.min(low,mesh.getBoundingInfo().boundingBox.minimumWorld.y);
@@ -412,7 +482,8 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     }
     item.anchor.scaling.setAll(item.kind==='toy'?toyScale:1);
     item.yaw=actor.rotation.y;
-    if(item.kind==='toy'&&(mode!=='place'&&item.shape!=='water')){
+    if(item.kind==='clothing')clothingForm(item,mode!=='place');
+    if((item.kind==='toy'&&item.shape!=='water'||item.kind==='clothing')&&mode!=='place'){
       item.anchor.rotation.set(0,0,0);
       const floor=.012+item.anchor.position.y-groundOffset(item,true);
       playroom.launch(item,mode,floor);
@@ -570,11 +641,12 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     const action=held?{label:'Place '+held.name,run:()=>release('place')}:
       near?{label:(near.kind==='jewelry'?'Wear ':'Pick up ')+near.name,run:()=>pick(near)}:null;
     const candidate=held??near;
-    const next=candidate?.kind==='toy'&&playroom.canUse(candidate,candidate===held)?candidate:null;
+    const next=candidate?.kind==='clothing'&&candidate===held||
+      candidate?.kind==='toy'&&playroom.canUse(candidate,candidate===held)?candidate:null;
     if(usable!==next){
       usable=next;
       toyUse.hidden=!next;
-      if(next)toyUse.textContent=playroom.label(next);
+      if(next)toyUse.textContent=next.kind==='clothing'?'Wear '+next.name:playroom.label(next);
     }
     const usePressed=!!gp?.buttons[12]?.pressed;
     if(usePressed&&!useHeld)useToy();
@@ -590,7 +662,8 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     return action;
   }
 
-  const initial=new URLSearchParams(location.search).get('gallery')==='collectibles'?0:6;
+  const galleryView=new URLSearchParams(location.search).get('gallery');
+  const initial=galleryView==='collectibles'?0:galleryView==='toys'?6:10;
   selector.value=String(initial);
   const loaded=selectPage(initial);
   return { get stands(){return page===5?(original?.stands??[]):places.filter(place=>place.stand.isEnabled()).map(place=>place.stand.position);},loaded,step,selectPage,

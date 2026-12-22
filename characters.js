@@ -1371,6 +1371,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     get maskWorn(){return maskWorn;},
     get glassesCount(){return barbaraGlasses.length;},
     coverageCount:coverage.count,
+    fitGotham(item) { return buildGothamFit(B,s,mount,actor,stature,item); },
     get hairCollisionContacts(){return hairCollision?.contacts||0;},
     walkSpeed: naturalWalkSpeed ?? (custom ? 1.17 : 0.66),
     joint(name) { return joints.get(name); },

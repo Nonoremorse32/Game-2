@@ -143,6 +143,18 @@ const playroomModels=await Promise.all(playroomSources.map(async (source,index)=
 }));
 for(const model of playroomModels)playroomCatalog=replaceMarker(playroomCatalog,model.source,model.path);
 const playroomCatalogPath=digestName('playroom-catalog','js',playroomCatalog);
+let wardrobeCatalog=await readFile('wardrobe-catalog.js','utf8');
+const wardrobeLogic=await readFile('gotham-wardrobe.js');
+const wardrobePath=digestName('gotham-wardrobe','js',wardrobeLogic);
+const wardrobeSources=[...wardrobeCatalog.matchAll(/"(assets\/wardrobe\/rack-[1-5]\.glb\.gz)"/g)].map(match=>match[1]);
+if(wardrobeSources.length!==5||new Set(wardrobeSources).size!==5)throw Error('Expected five Gotham wardrobe racks');
+const wardrobeModels=await Promise.all(wardrobeSources.map(async (source,index)=>{
+  const bytes=gunzipSync(await readFile(source));
+  if(bytes.readUInt32LE(0)!==0x46546c67)throw new Error('Invalid wardrobe GLB '+source);
+  return {source,bytes,path:'assets/'+digestName('wardrobe-'+(index+1),'glb',bytes),sha256:digest(bytes)};
+}));
+for(const model of wardrobeModels)wardrobeCatalog=replaceMarker(wardrobeCatalog,model.source,model.path);
+const wardrobeCatalogPath=digestName('wardrobe-catalog','js',wardrobeCatalog);
 // Preserve the original sculpture proportions. Only the temporary window and door
 // openings are cut from the original panel; distant versions share reduced geometry.
 const wallModels={};
@@ -435,6 +447,8 @@ html = replaceMarker(html, 'src="gotham.js"', `src="${gothamPath}"`);
 html = replaceMarker(html, 'src="locker-loot.js"', `src="${lockerLootPath}"`);
 html = replaceMarker(html, 'src="loot-showcase.js"', `src="${showcasePath}"`);
 html = replaceMarker(html, 'src="interactive-loot.js"', `src="${interactivePath}"`);
+html = replaceMarker(html, 'src="gotham-wardrobe.js"', `src="${wardrobePath}"`);
+html = replaceMarker(html, 'src="wardrobe-catalog.js"', `src="${wardrobeCatalogPath}"`);
 html = replaceMarker(html, 'src="playroom-catalog.js"', `src="${playroomCatalogPath}"`);
 html = replaceMarker(html, 'src="playroom-toys.js"', `src="${playroomLogicPath}"`);
 html = replaceMarker(html, 'src="interactive-loot-catalog.js"', `src="${interactiveCatalogPath}"`);
@@ -444,7 +458,7 @@ html = replaceMarker(html, 'src="wall-comparison.js"', `src="${comparisonPath}"`
 html = replaceMarker(html, '<button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button>',
   `<button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud" data-commit="${commit}" data-model="${digest(model)}" data-barbara="${digest(barbaraHead)}">${version}</button>`);
 
-const release = { version, commit, playroom:playroomModels.map(({path,sha256})=>({path,sha256})), interactiveLoot:interactiveModels.map(({path,sha256})=>({path,sha256})), lootShowcase:showcaseModels.map(({name,path,sha256})=>({name,path,sha256})), chloeBlenderPath, chloeBlenderSha256: digest(chloeBlender), barbaraHeadPath, barbaraHeadSha256: digest(barbaraHead), modelPath, modelSha256: digest(model), harleyV2Path, harleyV2Sha256: digest(harleyV2), ...(ivyPath ? {ivyPath,ivySha256:digest(ivy)} : {}), ...(victoriaHeadPath ? {victoriaHeadPath,victoriaHeadSha256:digest(victoriaHead)} : {}) };
+const release = { version, commit, wardrobe:wardrobeModels.map(({path,sha256})=>({path,sha256})), playroom:playroomModels.map(({path,sha256})=>({path,sha256})), interactiveLoot:interactiveModels.map(({path,sha256})=>({path,sha256})), lootShowcase:showcaseModels.map(({name,path,sha256})=>({name,path,sha256})), chloeBlenderPath, chloeBlenderSha256: digest(chloeBlender), barbaraHeadPath, barbaraHeadSha256: digest(barbaraHead), modelPath, modelSha256: digest(model), harleyV2Path, harleyV2Sha256: digest(harleyV2), ...(ivyPath ? {ivyPath,ivySha256:digest(ivy)} : {}), ...(victoriaHeadPath ? {victoriaHeadPath,victoriaHeadSha256:digest(victoriaHead)} : {}) };
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist/assets', { recursive: true });
 await Promise.all([
@@ -468,6 +482,9 @@ await Promise.all([
   writeFile('dist/' + lockerLootPath, lockerLoot),
   writeFile('dist/' + showcasePath,lootShowcase),
   writeFile('dist/' + interactivePath,interactiveSource),
+  writeFile('dist/' + wardrobePath,wardrobeLogic),
+  writeFile('dist/' + wardrobeCatalogPath,wardrobeCatalog),
+  ...wardrobeModels.map(model=>writeFile('dist/'+model.path,model.bytes)),
   writeFile('dist/' + playroomCatalogPath,playroomCatalog),
   writeFile('dist/' + playroomLogicPath,playroomLogic),
   ...playroomModels.map(model=>writeFile('dist/'+model.path,model.bytes)),
