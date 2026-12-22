@@ -57,6 +57,26 @@ SETS=[
     ]),
 ]
 BATMAN={'batcar','teeth','signal','bird','cat','cube','umbrella','ice','decoder','carousel'}
+# Palm contacts are authored in mesh space so scale and rotation keep the hand on the toy.
+GRIPS={
+    'car':(-.168,.112,.205),'truck':(-.173,-.108,.245),'batcar':(-.173,-.099,.214),
+    'teeth':(-.177,.069,.099),'penguin':(-.083,.018,.257),'top':(0,0,.275),
+    'yoyo':(-.097,-.009,.208),'jack':(-.183,.088,.201),'music':(-.185,.090,.196),
+    'globe':(-.178,.064,.077),'pinwheel':(0,0,.210),'gyro':(-.164,.026,.084),
+    'scope':(0,.020,.098),'bank':(-.174,.070,.170),'bubble':(0,0,.168),
+    'radio':(-.192,.061,.190),'drum':(-.164,.014,.160),'wheel':(-.165,.025,.080),
+    'signal':(-.188,.052,.199),'bird':(-.088,.024,.253),'cat':(-.165,.083,.071),
+    'cube':(-.114,.016,.165),'umbrella':(0,0,.147),'ice':(-.176,.067,.072),
+    'decoder':(-.181,.026,.080),'carousel':(-.179,.073,.080),
+}
+
+def aged_enamel(name,color):
+    rgb=[int(color[i:i+2],16) for i in (0,2,4)]
+    return art.material(name,'{:02x}{:02x}{:02x}'.format(*[round(v*.74+[17,15,18][i]) for i,v in enumerate(rgb)]),.58,.21)
+
+def antique_trim(name,color):
+    rgb=[int(color[i:i+2],16) for i in (0,2,4)]
+    return art.material(name,'{:02x}{:02x}{:02x}'.format(*[round(v*.77+[31,24,14][i]) for i,v in enumerate(rgb)]),.38,.50)
 
 def sphere(name,pos,size,mat,segments=20):
     return art.ell(name,pos,size,mat,segments=segments)
@@ -119,6 +139,13 @@ def car(parent,key,paint,trim):
     dark=art.ink
     def chassis():
         block('Rounded die-cast body',(0,0,.168),(.39,.78,.17),paint,.056)
+        block('Cast metal axle housing',(0,0,.100),(.33,.63,.083),art.black,.028)
+        for side in (-1,1):
+            block('Riveted side rocker panel',(side*.183,-.001,.130),(.024,.465,.052),art.black,.010)
+            for y in (-.142,.151):
+                sphere('Pressed side rivet',(side*.194,y,.139),(.010,.013,.009),trim,12)
+        for x in (-.128,.128):
+            block('Inset ruby tail light',(x,.391,.162),(.068,.023,.039),art.red,.012)
         if key=='batcar':
             block('Smoked swept cockpit',(0,-.068,.267),(.239,.305,.134),dark,.041)
             for side in (-1,1):
@@ -169,11 +196,18 @@ def model(parent,shape,main,trim,action,param):
                 block('Inset bottom skirting',(0,0,.047),(.43,.327,.045),trim,.015)
                 for side in (-1,1):
                     sphere('Rounded foot',(side*.144,-.099,.021),(.043,.046,.023),dark)
+        if shape in ('jack','music','signal','bank','radio'):
+            for side in (-1,1):
+                block('Beveled cast corner guard',(side*.195,-.147,.161),(.042,.031,.176),art.black,.012)
+                for z in (.102,.218):
+                    sphere('Brass flush rivet',(side*.194,-.167,z),(.010,.008,.010),trim,12)
         elif shape in ('globe','ice','wheel','gyro','spring','cat','decoder'):
             cyl('Turned display base',(0,0,.049),.232,.095,main)
             cyl('Beveled metal edge',(0,0,.095),.210,.029,trim)
         if shape=='jack':
-            art.ring('Box latch',(0,-.184,.237),.041,.010,metal,True,major=18)
+            art.ring('Box latch',(0,-.172,.237),.041,.010,metal,True,major=18)
+            cyl('Dark box opening',(0,0,.265),.126,.020,dark)
+            cyl('Rear hinge barrel',(0,.156,.286),.025,.263,metal,n=20).rotation_euler.y=math.pi/2
         if shape=='music':
             for x in (-.110,0,.110):
                 cyl('Tuned brass plug',(x,-.175,.18),.029,.019,trim,True,18)
@@ -258,7 +292,8 @@ def model(parent,shape,main,trim,action,param):
                 cyl('Hinged center hub',(0,-.023,z),.052,.083,metal,True)
                 for i in range(8):
                     a=i*TAU/8
-                    block('Painted gondola',(.246*math.cos(a),-.06,z+.246*math.sin(a)),(.087,.127,.065),main,.018)
+                    x,seat_z=.249*math.cos(a),z+.249*math.sin(a)
+                    sphere('Gondola pivot pin',(x,-.049,seat_z),(.031,.032,.027),metal,14)
             elif shape=='pinwheel':
                 for i in range(5):
                     a=i*TAU/5
@@ -288,13 +323,22 @@ def model(parent,shape,main,trim,action,param):
                     x,y=.146*math.sin(a),.146*math.cos(a)
                     beam('Brass ride pole',(x,y,z+.012),(x,y,.439),.013,trim)
                     sphere('Two-tone ride seat',(x,y,.270),(.056,.076,.045),white if i%2 else main)
-        make(parent,phase,(0,0,z),spinning)
+        rotor=make(parent,phase,(0,0,z),spinning)
+        if shape=='wheel':
+            for i in range(8):
+                a=i*TAU/8
+                x,seat_z=.249*math.cos(a),z+.249*math.sin(a)
+                seat=make(rotor,'toy-seat-'+str(i),(x,-.06,seat_z),
+                    lambda: (
+                        beam('Hanging gondola arm',(x,-.051,seat_z),(x,-.07,seat_z-.063),.012,art.black),
+                        block('Beveled gondola',(x,-.071,seat_z-.079),(.078,.089,.061),main,.018),
+                        block('Gondola seat insert',(x,-.103,seat_z-.072),(.060,.025,.026),trim,.009)))
+                seat.location-=Vector((0,0,z))
     elif shape in ('jack','music','signal','bank','radio','teeth'):
         z={'jack':.28,'music':.28,'signal':.369,'bank':.29,'radio':.184,'teeth':.147}[shape]
         def moving():
             if shape=='jack':
-                block('Hinged box lid',(0,.022,z+.019),(.45,.35,.067),trim,.024)
-                curve('Coiled clown spring',[(.071*math.cos(i*.8),.071*math.sin(i*.8),z+i*.0035) for i in range(35)],.012,metal)
+                curve('Coiled clown spring',[(.061*math.cos(i*.8),.061*math.sin(i*.8),z-.204+i*.0061) for i in range(35)],.012,metal)
                 sphere('Enamel clown head',(0,-.014,z+.155),(.078,.067,.078),white)
                 sphere('Clown nose',(0,-.077,z+.146),(.027,.024,.025),main)
                 for x in (-.031,.031):
@@ -323,6 +367,8 @@ def model(parent,shape,main,trim,action,param):
                     block('Joined upper tooth',(x,-.088,z+.105),(.051,.062,.095),white,.022)
 
         make(parent,'toy-action', (0,0,z),moving)
+        if shape=='jack':
+            make(parent,'toy-lid',(0,.156,z),lambda: block('Hinged matching box lid',(0,.016,z+.017),(.45,.336,.047),trim,.023))
     elif shape in ('globe','ice'):
         z=.30
         def snow_scene():
@@ -340,6 +386,13 @@ def model(parent,shape,main,trim,action,param):
                     v=sphere('Faceted ice cluster',(x,y,.141+dz/2),(.041,.050,dz/2),trim,8)
                     v.rotation_euler.y=x*4
         make(parent,'toy-action',(0,0,z),snow_scene)
+        def dome():
+            shell=art.material('Smoked clear globe glass','b5daed',.18,.06)
+            shader=shell.node_tree.nodes.get('Principled BSDF')
+            shader.inputs['Alpha'].default_value=.16
+            sphere('Clear glass shell',(0,0,z),(.182,.182,.182),shell,30)
+            art.ring('Machined base ferrule',(0,0,.129),.151,.017,trim,False,major=30)
+        make(parent,None,(0,0,0),dome)
     elif shape=='scope':
         def tube():
             cyl('Knurled color scope',(0,0,.10),.094,.430,main,True,28)
@@ -389,10 +442,12 @@ def run():
             item_id='toy-'+str(count)
             items.append(dict(id=item_id,name=name,kind='toy',shape=shape,action=action,batman=is_bat,tuning=parameter))
             if shape=='water':continue
-            a=art.material(name+' body',color,.54,.15)
-            b=art.material(name+' trim',accent,.40,.26)
+            a=aged_enamel(name+' aged enamel',color)
+            b=antique_trim(name+' antique hardware',accent)
             parent=empty('prop-'+item_id,None)
             model(parent,shape,a,b,action,parameter)
+            if shape!='ball':
+                empty('grip',parent,GRIPS[shape])
             merge(parent)
             parent.scale=(.83,)*3 if shape=='ball' else (.82,)*3
         relative=f'assets/playroom/set-{page}.glb.gz'

@@ -19,10 +19,10 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   const stands=[], flying=new Set(), worn=new Map();
   let items=[], held=null, active=true, original=null, page=-1, loadSerial=0;
   let previousActor=actor.position.clone(), previousMotion=B.Vector3.Zero();
-  let menuHeld=false, dropHeld=false, throwHeld=false, sound;
+  let menuHeld=false, dropHeld=false, throwHeld=false, useHeld=false, sound, usable=null;
   const toolbar=document.createElement('div');
   toolbar.id='collectible-tools';
-  toolbar.innerHTML='<label><span>Display</span><select aria-label="Collectible display"><option value="0">Set 1</option><option value="1">Set 2</option><option value="2">Set 3</option><option value="3">Set 4</option><option value="4">Set 5</option><option value="5">Original sculptures</option></select></label><div data-carry hidden><button type="button" data-drop>Drop</button><button type="button" data-throw>Throw</button></div><div data-worn hidden></div><small aria-live="polite" hidden></small>';
+  toolbar.innerHTML='<label><span>Display</span><select aria-label="Collectible display"><option value="0">Set 1</option><option value="1">Set 2</option><option value="2">Set 3</option><option value="3">Set 4</option><option value="4">Set 5</option><option value="5">Original sculptures</option></select></label><button type="button" data-toy-use hidden></button><div data-carry hidden><button type="button" data-drop>Drop</button><button type="button" data-throw>Throw</button></div><div data-worn hidden></div><small aria-live="polite" hidden></small>';
   toolbar.addEventListener('pointerdown',event=>event.stopPropagation());
   document.body.append(toolbar);
   const selector=toolbar.querySelector('select');
@@ -31,13 +31,25 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   for(const [i,set] of PLAYROOM_CATALOG.entries())toys.append(new Option(set.title,String(6+i)));
   selector.prepend(toys);
   const carryControls=toolbar.querySelector('[data-carry]');
+  const toyUse=toolbar.querySelector('[data-toy-use]');
+  const toyThrow=toolbar.querySelector('[data-throw]');
   const wornControls=toolbar.querySelector('[data-worn]');
   const status=toolbar.querySelector('small');
   selector.onchange=()=>selectPage(Number(selector.value));
   toolbar.querySelector('[data-drop]').onclick=()=>release('drop');
   toolbar.querySelector('[data-throw]').onclick=()=>release('throw');
+  function useToy(){
+    const item=usable;
+    if(!active||paused||!item||!playroom.canUse(item,item===held))return;
+    if(item.action==='bounce')release('throw');
+    else if(item.shape==='water')waterToy('use');
+    else playroom.interact(item);
+  }
+  toyUse.onclick=useToy;
   addEventListener('keydown',event=>{
-    if(!active||!held||event.repeat||event.target?.tagName==='SELECT')return;
+    if(!active||event.repeat||event.target?.tagName==='SELECT')return;
+    if(event.code==='KeyU')useToy();
+    if(!held)return;
     if(event.code==='KeyT')release('throw');
     if(event.code==='KeyY')release('drop');
   });
@@ -66,7 +78,8 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     return {stand,y,label:null};
   });
 
-  const playroom=createPlayroomToys(B,scene,island,actor,places,()=>waterToy());
+  const playroom=createPlayroomToys(B,scene,island,actor,places);
+  const toyScale=.9;
   function updateLights(){
     const visible=[...items,...worn.values()];
     fill.includedOnlyMeshes=[...new Set(visible.flatMap(item=>item.meshes))];
@@ -74,6 +87,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   }
   function controls(){
     carryControls.hidden=!active||!held;
+    toyThrow.hidden=held?.kind==='toy';
     wornControls.hidden=worn.size===0;
     toolbar.hidden=!active&&worn.size===0;
     selector.closest('label').hidden=!active;
@@ -90,10 +104,11 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
 
   function display(item){
     if(item.earParts)for(const part of item.earParts)part.node.position.copyFrom(part.rest);
+    item.anchor.setEnabled(true);
     item.anchor.parent=item.place.stand;
     item.anchor.position.set(0,item.place.y+.014,0);
     item.anchor.scaling.setAll(item.kind==='jewelry'?
-      {necklace:1.9,earrings:5.1,bracelet:4.8}[item.slot]:item.kind==='plush'?1.27:1.8);
+      {necklace:1.9,earrings:5.1,bracelet:4.8}[item.slot]:item.kind==='toy'?toyScale:item.kind==='plush'?1.27:1.8);
     item.anchor.rotationQuaternion=null;
     item.anchor.rotation.set(item.kind==='jewelry'&&item.slot!=='bracelet'?-Math.PI/2:0,0,0);
     if(item.kind==='jewelry'){
@@ -102,6 +117,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       const bottom=Math.min(...item.meshes.map(mesh=>mesh.getBoundingInfo().boundingBox.minimumWorld.y));
       item.anchor.position.y+=item.place.y+.007-bottom;
     }
+    if(item.kind==='toy')item.anchor.position.y+=item.place.y+.009-groundOffset(item,true);
     resetPose(item);
     playroom.reset(item);
     item.state='display';
@@ -135,7 +151,10 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     if(!Number.isInteger(index)||index<0||index>=6+PLAYROOM_CATALOG.length||index===page)return;
     const serial=++loadSerial;
     page=index;
+    if(held?.shape==='water')waterToy('release');
     held=null;
+    usable=null;
+    toyUse.hidden=true;
     flying.clear();
     disposeItems(items.filter(item=>item.state!=='worn'));
     for(const place of places){place.label?.dispose();place.label=null;}
@@ -176,9 +195,11 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
           const anchor=new B.TransformNode(definition.name+' collectible',scene);
           anchor.parent=place.stand;
           anchor.position.set(0,place.y+.10,0);
-          const displayMesh=waterToy(anchor);
+          const displayMesh=waterToy('display',anchor,toyScale);
           const meshes=displayMesh?[displayMesh]:[];
-          items.push({...definition,anchor,meshes,place,state:'display'});
+          const item={...definition,anchor,meshes,place,joints:[],state:'display'};
+          display(item);
+          items.push(item);
           anchor.metadata={collectible:definition.id,kind:'toy'};
           continue;
         }
@@ -295,24 +316,25 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
 
   function pick(item){
     if(item.kind==='jewelry'){wear(item);return;}
-    if(item.kind==='toy'&&item.action!=='bounce'){playroom.interact(item);return;}
+    if(item.shape==='water'&&!waterToy('hold'))return;
     if(item.kind==='toy')playroom.remove(item);
     held=item;
     held.state='held';
     held.anchor.parent=carriedProps;
-    held.anchor.scaling.setAll(1);
+    held.anchor.scaling.setAll(item.kind==='toy'?toyScale:1);
     held.yaw=actor.rotation.y;
     held.tilt=0;
     held.roll=0;
     held.anchor.rotationQuaternion=null;
     held.anchor.position.copyFrom(actor.position);
-    alignGrip(held,.21,.11);
+    if(item.shape==='water')item.anchor.setEnabled(false);
+    else alignGrip(held,.21,.11);
     previousActor.copyFrom(actor.position);
     previousMotion.setAll(0);
     controls();
   }
   function alignGrip(item,tilt,roll){
-    const binding=getCarryGrip();
+    const binding=getCarryGrip(item.kind==='toy');
     if(!binding)return;
     const {hand,palm}=binding;
     const world=hand.computeWorldMatrix(true);
@@ -320,8 +342,11 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     const handSize=new B.Vector3(), handTurn=B.Quaternion.Identity();
     world.decompose(handSize,handTurn);
     if(item.anchor.parent!==hand)item.anchor.setParent(hand);
-    item.anchor.scaling.set(1/handSize.x,1/handSize.y,1/handSize.z);
-    const upright=B.Quaternion.FromEulerAngles(tilt,actor.rotation.y,roll);
+    const scale=item.kind==='toy'?toyScale:1;
+    item.anchor.scaling.set(scale/handSize.x,scale/handSize.y,scale/handSize.z);
+    const upright=item.kind==='toy'?
+      B.Quaternion.FromEulerAngles(.06+tilt*.27,actor.rotation.y+.20,roll*.30):
+      B.Quaternion.FromEulerAngles(tilt,actor.rotation.y,roll);
     item.anchor.rotationQuaternion=handTurn.conjugate().multiply(upright);
     item.anchor.computeWorldMatrix(true);
     const localPalm=B.Vector3.TransformCoordinates(palm,inverse);
@@ -373,20 +398,28 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   function release(mode){
     if(!held)return;
     const item=held;
+    if(item.kind==='toy'&&item.action!=='bounce'&&mode==='throw')return;
     held=null;
+    if(item.shape==='water'){
+      waterToy('release');
+      item.anchor.setEnabled(true);
+    }
+    if(item.kind==='toy')playroom.remove(item);
     item.anchor.setParent(carriedProps);
     if(item.anchor.rotationQuaternion){
       item.anchor.rotation.copyFrom(item.anchor.rotationQuaternion.toEulerAngles());
       item.anchor.rotationQuaternion=null;
     }
-    item.anchor.scaling.setAll(1);
+    item.anchor.scaling.setAll(item.kind==='toy'?toyScale:1);
     item.yaw=actor.rotation.y;
-    if(item.kind==='toy'&&mode!=='place'){
-      playroom.launch(item,mode);
+    if(item.kind==='toy'&&(mode!=='place'&&item.shape!=='water')){
+      item.anchor.rotation.set(0,0,0);
+      const floor=.012+item.anchor.position.y-groundOffset(item,true);
+      playroom.launch(item,mode,floor);
       controls();
       return;
     }
-    if(mode==='place'){
+    if(mode==='place'||item.shape==='water'){
       item.state='floor';
       item.anchor.position.copyFrom(groundedPoint());
       item.anchor.rotation.set(0,item.yaw,0);
@@ -512,11 +545,12 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     if(!active)return null;
     const delta=Math.min(dt,.045);
     playroom.step(delta);
+    if(held?.shape==='water'&&!waterToy('ready'))release('drop');
     if(held){
       const movement=actor.position.subtract(previousActor).scale(1/Math.max(delta,.008));
       const acceleration=movement.subtract(previousMotion);
       const wobble=held.kind==='plush'?1.0:.65;
-      alignGrip(held,.21+.075*movement.length(),.11+acceleration.x*.029);
+      if(held.shape!=='water')alignGrip(held,.21+.075*movement.length(),.11+acceleration.x*.029);
       articulation(held,delta,new B.Vector3((movement.length()*13+acceleration.z*8)*wobble,0,
         (Math.sin(performance.now()*.013)*movement.length()*10+acceleration.x*9)*wobble));
       previousMotion.copyFrom(movement);
@@ -534,7 +568,17 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     }).filter(([,distance])=>distance<1.45)
       .sort((a,b)=>a[1]-b[1])[0]?.[0];
     const action=held?{label:'Place '+held.name,run:()=>release('place')}:
-      near?{label:near.kind==='toy'?playroom.label(near):(near.kind==='jewelry'?'Wear ':'Pick up ')+near.name,run:()=>pick(near)}:null;
+      near?{label:(near.kind==='jewelry'?'Wear ':'Pick up ')+near.name,run:()=>pick(near)}:null;
+    const candidate=held??near;
+    const next=candidate?.kind==='toy'&&playroom.canUse(candidate,candidate===held)?candidate:null;
+    if(usable!==next){
+      usable=next;
+      toyUse.hidden=!next;
+      if(next)toyUse.textContent=playroom.label(next);
+    }
+    const usePressed=!!gp?.buttons[12]?.pressed;
+    if(usePressed&&!useHeld)useToy();
+    useHeld=usePressed;
     const pressed=!!gp?.buttons[10]?.pressed;
     if(pressed&&!menuHeld)action?.run();
     menuHeld=pressed;
@@ -552,13 +596,18 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   return { get stands(){return page===5?(original?.stands??[]):places.filter(place=>place.stand.isEnabled()).map(place=>place.stand.position);},loaded,step,selectPage,
     setActive(value){
       active=value;
-      if(!active&&held){display(held);held=null;}
+      if(!active&&held){
+        if(held.shape==='water')waterToy('release');
+        display(held);
+        held=null;
+      }
+      if(!active){usable=null;toyUse.hidden=true;}
       if(!active){
         for(const item of flying)display(item);
         flying.clear();
         for(const item of items)if(item.state==='moving'){
           item.state='floor';
-          item.anchor.position.y=.018;
+          item.anchor.position.y+=.012-groundOffset(item,true);
         }
         playroom.clear();
       }

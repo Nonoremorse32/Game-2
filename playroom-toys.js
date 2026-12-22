@@ -1,5 +1,5 @@
 /* Mechanical, optical and movement behaviors for the Test Island playroom. */
-function createPlayroomToys(B, scene, island, player, places, useWaterToy) {
+function createPlayroomToys(B, scene, island, player, places) {
   const active=new Set(), particles=[];
   const root=new B.TransformNode('Playroom effects',scene);
   root.parent=island;
@@ -15,13 +15,15 @@ function createPlayroomToys(B, scene, island, player, places, useWaterToy) {
     carousel:[392,523,659,784,659,523], chatter:[165,204,168,215,190,246],
   };
   const actions={
-    bounce:'Pick up',push:'Push',water:'Pick up',waddle:'Wind up',spin:'Spin',
+    bounce:'Throw',push:'Push',water:'Squirt',waddle:'Wind up',spin:'Spin',
     yo:'Try',pop:'Crank',music:'Play',snow:'Shake',wind:'Spin',gyro:'Spin',
     color:'Turn',coin:'Feed',bubbles:'Blow bubbles with',radio:'Tune',
     drum:'Tap',wheel:'Crank',signal:'Switch on',chirp:'Wind up',spring:'Tap',
     twist:'Turn',umbrella:'Spin',frost:'Shake',decode:'Align',carousel:'Wind up',
     chatter:'Wind up',
   };
+  const handOnly=new Set(['bounce','water','wind','yo','color','bubbles']);
+  const surfaceOnly=new Set(['push','spin','wheel','gyro','music','pop','carousel']);
   const colorSet=['#f0b37b','#a5d8e4','#c7a5f5','#81bba5','#eb79a4'];
   function material(name,hex,alpha=1){
     const mat=new B.StandardMaterial(name,scene);
@@ -52,7 +54,8 @@ function createPlayroomToys(B, scene, island, player, places, useWaterToy) {
   projection.emissiveColor.set(1,1,1);
   projection.backFaceCulling=false;
   projection.disableLighting=true;
-  let audio=null, serial=0;
+  let audio=null;
+  let yoString=null;
   function tones(action){
     const notes=sounds[action];
     if(!notes)return;
@@ -87,6 +90,7 @@ function createPlayroomToys(B, scene, island, player, places, useWaterToy) {
       node,base:node.position.clone(),rest:node.rotationQuaternion?.clone()??B.Quaternion.FromEulerVector(node.rotation),
     }));
     item.toyPose=0;
+    if(item.action==='pop')part(item,'toy-action')?.node.setEnabled(false);
   }
   function reset(item){
     for(const part of item.toyNodes??[]){
@@ -94,6 +98,7 @@ function createPlayroomToys(B, scene, island, player, places, useWaterToy) {
       part.node.rotationQuaternion=part.rest.clone();
     }
     item.toyPose=0;
+    if(item.action==='pop')part(item,'toy-action')?.node.setEnabled(false);
   }
   function turn(part,x,y,z){
     if(part)part.node.rotationQuaternion=part.rest.multiply(B.Quaternion.FromEulerAngles(x,y,z));
@@ -110,15 +115,16 @@ function createPlayroomToys(B, scene, island, player, places, useWaterToy) {
     const count=shine?1:ring?16:22;
     for(let index=0;index<count;index++){
       if(particles.length>=88)break;
-      const r=ring?.027+(index%4)*.011:shine?.17:.010+(index%3)*.004;
+      const scale=Math.abs(item.anchor.absoluteScaling.x);
+      const r=ring?.020+(index%4)*.008:shine?.17:(.007+(index%3)*.003)*scale;
       const mesh=shine?B.MeshBuilder.CreatePlane('Bat-Signal projection',{size:.65},scene):
         B.MeshBuilder.CreateSphere('Playroom '+style,{diameter:r*2,segments:5},scene);
       mesh.parent=root;
       mesh.isPickable=false;
       mesh.material=ring?bubbles[index%bubbles.length]:icy?frost:shine?projection:snow;
       const phase=index*2.399;
-      const distance=ring?.05:shine?0:.025+(index%6)*.021;
-      mesh.position.copyFrom(point).addInPlace(V(Math.cos(phase)*distance,shine?.31:.15+(index%7)*.024,Math.sin(phase)*distance));
+      const distance=ring?.05:shine?0:(.015+(index%6)*.010)*scale;
+      mesh.position.copyFrom(point).addInPlace(V(Math.cos(phase)*distance,shine?.31:ring?.35:(.11+(index%7)*.017)*scale,Math.sin(phase)*distance));
       if(shine){
         mesh.position.copyFrom(point).addInPlace(V(0,.82,.14));
       }
@@ -130,14 +136,15 @@ function createPlayroomToys(B, scene, island, player, places, useWaterToy) {
   }
   function push(item){
     if(item.toyMotion)return;
+    const fromFloor=item.state==='floor';
+    const previous=placePosition(item);
     const heading=direction();
     item.anchor.setParent(root);
-    item.anchor.scaling.setAll(1);
     item.anchor.rotationQuaternion=null;
     item.anchor.rotation.set(0,player.rotation.y,0);
-    const position=player.position.add(heading.scale(.75));
+    const position=fromFloor?previous:player.position.add(heading.scale(.75));
     // Pull the car beside the player if the direction points directly into its stand.
-    if(places.some(place=>Math.hypot(place.stand.position.x-position.x,place.stand.position.z-position.z)<.68)){
+    if(!fromFloor&&places.some(place=>Math.hypot(place.stand.position.x-position.x,place.stand.position.z-position.z)<.68)){
       position.x=player.position.x+heading.z*.73;
       position.z=player.position.z-heading.x*.73;
     }
@@ -149,22 +156,21 @@ function createPlayroomToys(B, scene, island, player, places, useWaterToy) {
     item.toyPose=0;
     active.add(item);
   }
-  function launch(item, mode){
+  function launch(item, mode, floor){
     item.anchor.setParent(root);
     item.anchor.rotationQuaternion=null;
     item.anchor.rotation.set(0,0,0);
-    item.anchor.scaling.setAll(1);
+    item.floor=item.action==='bounce'?.018:floor;
     item.velocity.copyFrom(direction().scale(mode==='throw'?4.9:.48));
     item.velocity.y=mode==='throw'?2.35:-.18;
     item.state='moving';
-    item.toyMotion='ball';
+    item.toyMotion=item.action==='bounce'?'ball':'loose';
     item.toyPose=0;
     item.toyAge=0;
     active.add(item);
   }
   function interact(item){
     const action=item.action;
-    if(action==='water'){useWaterToy();return;}
     if(action==='push'){tones('twist');push(item);return;}
     tones(action);
     item.toyTime=0;
@@ -197,27 +203,27 @@ function createPlayroomToys(B, scene, island, player, places, useWaterToy) {
   }
   function stepMotion(item,dt){
     const vel=item.velocity,p=item.anchor.position;
-    if(item.toyMotion==='ball'){
+    if(item.toyMotion!=='car'){
       item.toyAge+=dt;
       const n=Math.max(1,Math.ceil(dt/.013));
       for(let i=0;i<n;i++){
         const slice=dt/n;
         vel.y-=9.81*slice;
         boundary(item,slice,.55);
-        if(p.y<=.018&&vel.y<0){
-          p.y=.018;
-          vel.y= Math.abs(vel.y)>.23?Math.abs(vel.y)*item.tuning:0;
+        if(p.y<=item.floor&&vel.y<0){
+          p.y=item.floor;
+          vel.y= Math.abs(vel.y)>.23?Math.abs(vel.y)*(item.action==='bounce'?item.tuning:.12):0;
           const drag=Math.exp(-(vel.y>.1?.64:4.0)*slice);
           vel.x*=drag;
           vel.z*=drag;
         }
       }
       item.toyPose+=Math.hypot(vel.x,vel.z)*dt*5.1;
-      turn(part(item,'toy-spin'),item.toyPose,0,item.toyPose*.23);
-      if((vel.lengthSquared()<.007&&p.y<=.02)||item.toyAge>13){
+      if(item.action==='bounce')turn(part(item,'toy-spin'),item.toyPose,0,item.toyPose*.23);
+      if((vel.lengthSquared()<.007&&p.y<=item.floor+.003)||item.toyAge>13){
         item.state='floor';
         item.toyMotion=null;
-        p.y=.018;
+        p.y=item.floor;
       }
     }else{
       boundary(item,dt,.25);
@@ -225,7 +231,7 @@ function createPlayroomToys(B, scene, island, player, places, useWaterToy) {
       const speed=Math.hypot(vel.x,vel.z);
       // Meshes point toward +Z after glTF import. Rotate them around their local axles.
       if(speed>.08)item.anchor.rotation.y=Math.atan2(vel.x,vel.z);
-      item.toyPose+=speed*dt/.078;
+      item.toyPose+=speed*dt/.070;
       for(const wheel of item.toyNodes)turn(wheel,item.toyPose,0,0);
       if(speed<.09){
         item.state='floor';
@@ -242,11 +248,29 @@ function createPlayroomToys(B, scene, island, player, places, useWaterToy) {
       case 'spin': turn(rotor,Math.sin(t*8)*.08*decay,t*19-t*t*2.6,0);break;
       case 'yo':
         end=1.65;
-        if(rotor){rotor.node.position.y=rotor.base.y-Math.sin(Math.PI*Math.min(1,t/end))*.29;turn(rotor,t*15,0,0);}
+        if(rotor){
+          rotor.node.position.y=rotor.base.y-Math.sin(Math.PI*Math.min(1,t/end))*.32;
+          turn(rotor,0,0,t*15);
+          if(item.grip){
+            const points=[item.grip.computeWorldMatrix(true).getTranslation(),rotor.node.computeWorldMatrix(true).getTranslation()];
+            if(!yoString){
+              yoString=B.MeshBuilder.CreateLines('Yo-yo cotton string',{points,updatable:true},scene);
+              yoString.color=B.Color3.FromHexString('#d9ba85');
+              yoString.isPickable=false;
+              yoString.parent=root;
+            }else B.MeshBuilder.CreateLines('Yo-yo cotton string',{points,instance:yoString},scene);
+            yoString.setEnabled(true);
+          }
+        }
         break;
       case 'wind': turn(rotor,0,0,t*15-t*t*1.8);break;
       case 'gyro': turn(rotor,Math.sin(t*4.4)*.54,t*13,t*5);break;
-      case 'wheel': turn(rotor,0,0,t*3.3);break;
+      case 'wheel': {
+        const angle=t*3.3;
+        turn(rotor,0,0,angle);
+        for(const gondola of item.toyNodes.filter(p=>p.node.name.startsWith('toy-seat-')))turn(gondola,0,0,-angle);
+        break;
+      }
       case 'umbrella': turn(rotor,Math.sin(t*3.4)*.18,t*13,0);break;
       case 'carousel': end=4.6;turn(rotor,0,t*2.6,0);break;
       case 'waddle':
@@ -266,8 +290,11 @@ function createPlayroomToys(B, scene, island, player, places, useWaterToy) {
         end=1.9;
         if(moving){
           const lift=Math.sin(Math.PI*Math.min(1,t/end));
-          moving.node.position.y=moving.base.y+Math.pow(lift,.72)*.18;
-          turn(moving,-.9*lift,Math.sin(t*17)*.13*lift,0);
+          const lid=part(item,'toy-lid');
+          moving.node.setEnabled(lift>.24);
+          moving.node.position.y=moving.base.y-.12+Math.pow(lift,.72)*.14;
+          turn(moving,0,Math.sin(t*17)*.13*lift,0);
+          turn(lid,-1.52*Math.min(1,lift*3),0,0);
         }
         break;
       case 'chatter':
@@ -309,6 +336,7 @@ function createPlayroomToys(B, scene, island, player, places, useWaterToy) {
       case 'bubbles': end=1.65;break;
     }
     if(t>=end){
+      if(action==='yo')yoString?.setEnabled(false);
       if(!['twist','decode','color'].includes(action))reset(item);
       item.toyMotion=null;
     }
@@ -340,12 +368,21 @@ function createPlayroomToys(B, scene, island, player, places, useWaterToy) {
   return {
     prepare,reset,launch,interact,step,
     label:item=>(actions[item.action]??'Try')+' '+item.name,
-    remove(item){active.delete(item);item.toyMotion=null;},
+    canUse(item,holding){
+      return holding?!surfaceOnly.has(item.action):!handOnly.has(item.action);
+    },
+    remove(item){
+      if(item.action==='yo')yoString?.setEnabled(false);
+      active.delete(item);
+      item.toyMotion=null;
+      reset(item);
+    },
     clear(){
       for(const item of active)item.toyMotion=null;
       active.clear();
       for(const particle of particles)particle.mesh.dispose();
       particles.length=0;
+      yoString?.setEnabled(false);
     },
   };
 }
