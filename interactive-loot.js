@@ -334,7 +334,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     controls();
   }
   function alignGrip(item,tilt,roll){
-    const binding=getCarryGrip(item.kind==='toy');
+    const binding=getCarryGrip(item.kind==='toy'?item.shape:null);
     if(!binding)return;
     const {hand,palm}=binding;
     const world=hand.computeWorldMatrix(true);

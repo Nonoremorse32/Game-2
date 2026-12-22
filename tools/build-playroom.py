@@ -180,7 +180,7 @@ def model(parent,shape,main,trim,action,param):
     dark,metal,white,glass=art.ink,art.gold,art.cream,art.glass
     if shape=='ball':
         ball(parent,shape,main,trim,param)
-        empty('grip',parent,(0,-.22,.26))
+        empty('grip',parent,(0,.224,.26))
         return
     if shape in ('car','truck','batcar'):
         car(parent,shape,main,trim)

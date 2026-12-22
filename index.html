@@ -91,9 +91,10 @@ function showTestIslandCollectibles(){
     if(!upper||!elbow||!hand)return null;
     const fighter=fighters[0];
     if(fighter.gun)dropGun(fighter);
-    const target=jointPoint(upper).add(waterForward(player).scale(holdingToy?.25:.21))
-      .add(waterRight(player).scale(holdingToy?.10:.06));
-    target.y-=holdingToy?.37:.43;
+    const isBall=holdingToy==='ball';
+    const target=jointPoint(upper).add(waterForward(player).scale(isBall?.31:holdingToy?.27:.21))
+      .add(waterRight(player).scale(isBall?.14:holdingToy?.10:.06));
+    target.y-=isBall?.29:holdingToy?.36:.43;
     aimArm(upper,elbow,hand,target,.90,player);
     const finger=character.joint('Middle1.R');
     character.closeHand?.('R',.82);
