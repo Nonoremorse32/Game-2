@@ -2160,6 +2160,7 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
      const locker=islandOne.lockers.find(islandOne.lockerLoot.available);
      player.position.set(islandOne.origin+locker.x,0,locker.z+locker.face*2.25);
      player.rotation.y=locker.face===1?Math.PI:0;
+     if(!firstPerson){cam.radius=islandZoom=islandAppliedZoom=4.8;cam.beta=1.38;}
      cam.alpha=-Math.PI/2-player.rotation.y;
      cam.target.copyFrom(player.position.add(new B.Vector3(0,1.55,0)));
      trackedLocker=locker;
