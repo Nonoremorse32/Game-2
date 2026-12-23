@@ -505,12 +505,22 @@ def swim(shape):
     source=accessor(body['attributes']['NORMAL'])
     central=sorted(p[1] for p,n,label in zip(P,source,labels) if abs(p[0]+.007)<.024 and -.29<p[1]<-.075 and n[1]<-.25 and label.startswith(('Hip','Thigh','Pelvis')))
     junction=max(-.217,min(-.149,central[len(central)//4]-.008)) if central else -.177
+    # Set the edge independently against both thighs in the asymmetrical bind pose.
+    # As the cloth leaves the center gusset, match the two openings by leg length.
+    def opening(p):
+        right=p[0]<-.007
+        offset=abs(p[0]+.007)
+        width=.156 if right else .169
+        center=min(1,offset/width)
+        rise=center*center*(3-2*center)
+        rear=max(0,min(1,(-p[2]-.028)/.115))
+        cut_lift=(.062 if right else .035)*math.sin(math.pi*rise)**.82
+        return junction+(.058-junction)*rise-.022*rear*rise*(1-rise)+cut_lift,rise
     def limits(p):
+        hem,_=opening(p)
         center=min(1,abs(p[0]+.007)/.170)
         side=center*center*(3-2*center)
-        rear=max(0,min(1,(-p[2]-.028)/.115))
         waist={'bandeau':.161,'sport':.145,'cross':.113,'ruffle':.104,'halter':.092}[cut]+.040*side
-        hem=junction+(.048-junction)*side-.032*rear*side*(1-side)
         return min(waist-p[1],p[1]-hem,.254-abs(p[0]+.007))
     values=[limits(p) for p in P]
     pos=[]

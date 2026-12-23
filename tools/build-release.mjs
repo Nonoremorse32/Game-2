@@ -108,7 +108,16 @@ characters = replaceMarker(characters,"'assets/swim-draft.glb'", "'"+swimDraftPa
 const characterPath = digestName('characters', 'js', characters);
 const motionPath = digestName('motion', 'js', motion);
 const islandPath = digestName('island-one', 'js', islandOne);
-const lockerLoot = await readFile('locker-loot.js');
+let storageFurnitureSource=await readFile('storage-furniture.js','utf8');
+const storageSources=[...storageFurnitureSource.matchAll(/"(assets\/storage-furniture\/storage-[1-3]\.glb\.gz)"/g)].map(match=>match[1]);
+if(storageSources.length!==3||new Set(storageSources).size!==3)throw Error('Expected three storage furniture packs');
+const storageFurniture=await Promise.all(storageSources.map(async (source,index)=>{
+  const bytes=gunzipSync(await readFile(source));
+  if(bytes.readUInt32LE(0)!==0x46546c67)throw Error('Invalid storage furniture GLB '+source);
+  return {source,bytes,path:'assets/'+digestName('storage-furniture-'+(index+1),'glb',bytes),sha256:digest(bytes)};
+}));
+for(const model of storageFurniture)storageFurnitureSource=replaceMarker(storageFurnitureSource,model.source,model.path);
+const lockerLoot = storageFurnitureSource+'\n'+await readFile('locker-loot.js','utf8');
 const lockerLootPath = digestName('locker-loot', 'js', lockerLoot);
 let lootShowcase = await readFile('loot-showcase.js','utf8');
 const showcaseSources = [...lootShowcase.matchAll(/'((?:assets\/loot-showcase\/)[a-z-]+\.glb)'/g)].map(match => match[1]);
@@ -468,7 +477,7 @@ html = replaceMarker(html, 'src="wall-comparison.js"', `src="${comparisonPath}"`
 html = replaceMarker(html, '<button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button>',
   `<button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud" data-commit="${commit}" data-model="${digest(model)}" data-barbara="${digest(barbaraHead)}">${version}</button>`);
 
-const release = { version, commit, tailoring:tailoringPacks.map(({path,sha256})=>({path,sha256})), wardrobe:wardrobeModels.map(({path,sha256})=>({path,sha256})), playroom:playroomModels.map(({path,sha256})=>({path,sha256})), interactiveLoot:interactiveModels.map(({path,sha256})=>({path,sha256})), lootShowcase:showcaseModels.map(({name,path,sha256})=>({name,path,sha256})), chloeBlenderPath, chloeBlenderSha256: digest(chloeBlender), barbaraHeadPath, barbaraHeadSha256: digest(barbaraHead), modelPath, modelSha256: digest(model), harleyV2Path, harleyV2Sha256: digest(harleyV2), ...(ivyPath ? {ivyPath,ivySha256:digest(ivy)} : {}), ...(victoriaHeadPath ? {victoriaHeadPath,victoriaHeadSha256:digest(victoriaHead)} : {}) };
+const release = { version, commit, storageFurniture:storageFurniture.map(({path,sha256})=>({path,sha256})), tailoring:tailoringPacks.map(({path,sha256})=>({path,sha256})), wardrobe:wardrobeModels.map(({path,sha256})=>({path,sha256})), playroom:playroomModels.map(({path,sha256})=>({path,sha256})), interactiveLoot:interactiveModels.map(({path,sha256})=>({path,sha256})), lootShowcase:showcaseModels.map(({name,path,sha256})=>({name,path,sha256})), chloeBlenderPath, chloeBlenderSha256: digest(chloeBlender), barbaraHeadPath, barbaraHeadSha256: digest(barbaraHead), modelPath, modelSha256: digest(model), harleyV2Path, harleyV2Sha256: digest(harleyV2), ...(ivyPath ? {ivyPath,ivySha256:digest(ivy)} : {}), ...(victoriaHeadPath ? {victoriaHeadPath,victoriaHeadSha256:digest(victoriaHead)} : {}) };
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist/assets', { recursive: true });
 await Promise.all([
@@ -490,6 +499,7 @@ await Promise.all([
   writeFile('dist/' + motionPath, motion),
   writeFile('dist/' + islandPath, islandOne),
   writeFile('dist/' + lockerLootPath, lockerLoot),
+  ...storageFurniture.map(model=>writeFile('dist/'+model.path,model.bytes)),
   writeFile('dist/' + showcasePath,lootShowcase),
   writeFile('dist/' + interactivePath,interactiveSource),
   writeFile('dist/' + wardrobePath,wardrobeLogic),

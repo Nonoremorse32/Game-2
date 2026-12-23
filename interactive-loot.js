@@ -37,7 +37,12 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   const wardrobe=document.createElement('optgroup');
   wardrobe.label='Gotham wardrobe';
   for(const [i,set] of GOTHAM_WARDROBE.entries())wardrobe.append(new Option(set.title,String(10+i)));
-  selector.prepend(wardrobe,toys);
+  const storageStart=10+GOTHAM_WARDROBE.length;
+  const storageGroup=document.createElement('optgroup');
+  storageGroup.label='Storage workshop';
+  for(const [i,set] of STORAGE_FURNITURE.entries())storageGroup.append(new Option(set.title,String(storageStart+i)));
+  selector.prepend(storageGroup,wardrobe,toys);
+  const storage=createStorageShowroom(B,scene);
   const carryControls=toolbar.querySelector('[data-carry]');
   const toyUse=toolbar.querySelector('[data-toy-use]');
   const toyThrow=toolbar.querySelector('[data-throw]');
@@ -48,7 +53,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   toolbar.querySelector('[data-throw]').onclick=()=>release('throw');
   const inspectButton=toolbar.querySelector('[data-inspect]');
   const journalButton=toolbar.querySelector('[data-journal]');
-  const allItems=[...INTERACTIVE_LOOT_CATALOG,...PLAYROOM_CATALOG,...GOTHAM_WARDROBE].flatMap(set=>set.items);
+  const allItems=[...INTERACTIVE_LOOT_CATALOG,...PLAYROOM_CATALOG,...GOTHAM_WARDROBE,...STORAGE_FURNITURE].flatMap(set=>set.items);
   const indexed=new Map(allItems.map(item=>[item.id,item]));
   let found=new Set();
   try{
@@ -173,6 +178,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   }
   function useToy(){
     const item=usable;
+    if(storage.active)return;
     if(!active||paused||!item||inspection||journal.open)return;
     if(item.boxed||item.features?.locket||item.features?.clasp||item.kind==='figure'){
       toggleFeature(item);return;
@@ -189,7 +195,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   }
   toyUse.onclick=useToy;
   addEventListener('keydown',event=>{
-    if(!active||inspection||journal.open||event.repeat||event.target?.tagName==='SELECT')return;
+    if(!active||inspection||journal.open||storage.active||event.repeat||event.target?.tagName==='SELECT')return;
     if(event.code==='KeyU')useToy();
     if(!held)return;
     if(event.code==='KeyT')release('throw');
@@ -272,7 +278,8 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       item.anchor.position.y+=item.place.y+.007-bottom;
     }
     if(item.kind==='clothing')clothingForm(item,item.messy);
-    if(item.kind==='toy'||item.kind==='clothing')item.anchor.position.y+=item.place.y+.009-groundOffset(item,true);
+    if(item.kind==='storage')item.anchor.scaling.setAll(Math.min(.96,.85/item.size[0],1.12/item.size[1]));
+    if(item.kind==='toy'||item.kind==='clothing'||item.kind==='storage')item.anchor.position.y+=item.place.y+.009-groundOffset(item,true);
     resetPose(item);
     playroom.reset(item);
     item.state='display';
@@ -303,8 +310,10 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   }
 
   async function selectPage(index) {
-    if(!Number.isInteger(index)||index<0||index>=10+GOTHAM_WARDROBE.length||index===page)return;
+    if(!Number.isInteger(index)||index<0||index>=storageStart+STORAGE_FURNITURE.length||index===page)return;
     endInspection();
+    storage.close();
+    selector.value=String(index);
     const serial=++loadSerial;
     page=index;
     if(held?.shape==='water')waterToy('release');
@@ -328,12 +337,12 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       return;
     }
     original?.setActive(false);
-    message(index>=10?'Loading Gotham wardrobe…':index>=6?'Loading playroom toys…':'Loading collectibles…');
-    const set=index>=10?GOTHAM_WARDROBE[index-10]:index>=6?PLAYROOM_CATALOG[index-6]:INTERACTIVE_LOOT_CATALOG[index];
+    message(index>=storageStart?'Loading storage furniture…':index>=10?'Loading Gotham wardrobe…':index>=6?'Loading playroom toys…':'Loading collectibles…');
+    const set=index>=storageStart?STORAGE_FURNITURE[index-storageStart]:index>=10?GOTHAM_WARDROBE[index-10]:index>=6?PLAYROOM_CATALOG[index-6]:INTERACTIVE_LOOT_CATALOG[index];
     for(const [i,place] of places.entries())place.stand.setEnabled(i<set.items.length);
     let result;
     try {
-      if(index>=10)await loadGothamFits(set.items);
+      if(index>=10&&index<storageStart)await loadGothamFits(set.items);
       if(serial!==loadSerial)return;
       const split=set.path.lastIndexOf('/')+1;
       result=await B.SceneLoader.ImportMeshAsync('',set.path.slice(0,split),set.path.slice(split),scene);
@@ -345,7 +354,8 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
         for(const material of materials)material?.dispose();
         return;
       }
-      for (const [position,definition] of set.items.entries()){
+      for (const [position,entry] of set.items.entries()){
+        const definition=index>=storageStart?{...entry,kind:'storage'}:entry;
         const place=places[position];
         const equipped=[...worn.values()].find(item=>item.id===definition.id);
         const prop=imported.find(node=>node.name==='prop-'+definition.id);
@@ -405,6 +415,11 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
         anchor.metadata={collectible:item.id,kind:item.kind};
         playroom.prepare(item);
         display(item);
+        if(item.kind==='storage'){
+          item.storageOpenings=storageOpeningController(B,item.prop,item);
+          item.storageSamples=[];
+          storage.restore(item);
+        }
         items.push(item);
       }
       gltfRoot.dispose();
@@ -804,7 +819,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       updateFeature(item);
       if(Math.abs(item.featureAmount-item.featureTarget)<.004)featured.delete(item);
     }
-    if(inspection||journal.open)return null;
+    if(inspection||journal.open||storage.active)return null;
     if(held?.shape==='water'&&!waterToy('ready'))release('drop');
     if(held){
       const movement=actor.position.subtract(previousActor).scale(1/Math.max(delta,.008));
@@ -828,6 +843,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     }).filter(([,distance])=>distance<1.45)
       .sort((a,b)=>a[1]-b[1])[0]?.[0];
     const action=held?{label:'Place '+held.name,run:()=>release('place')}:
+      near?.kind==='storage'?{label:'Use '+near.name,run:()=>{record(near);storage.show(near);}}:
       near?{label:(near.boxed?'Unbox ':near.kind==='jewelry'?'Wear ':'Pick up ')+near.name,run:()=>pick(near)}:null;
     const candidate=held??near;
     inspectedCandidate=(candidate?.meshes.length&&candidate.shape!=='water')?candidate:null;
@@ -856,13 +872,13 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   }
 
   const galleryView=new URLSearchParams(location.search).get('gallery');
-  const initial=galleryView==='collectibles'?0:galleryView==='toys'?6:10;
+  const initial=galleryView==='storage'?storageStart:galleryView==='collectibles'?0:galleryView==='toys'?6:10;
   selector.value=String(initial);
   const loaded=selectPage(initial);
   return { get stands(){return page===5?(original?.stands??[]):places.filter(place=>place.stand.isEnabled()).map(place=>place.stand.position);},loaded,step,selectPage,
     setActive(value){
       active=value;
-      if(!active){endInspection();if(journal.open)journal.close();}
+      if(!active){endInspection();storage.close();if(journal.open)journal.close();}
       if(!active&&held){
         if(held.shape==='water')waterToy('release');
         display(held);

@@ -25,7 +25,7 @@ const GatesLoot = (() => {
     cabinet:[.90,1.00,.48], case:[.65,.47,.48], decor:[.42,.58,.30], display:[.31,.21,.25],
     jewel:[.085,.052,.08], device:[.46,.31,.35], tool:[.48,.32,.38],
   };
-  const catalog = groups.flatMap(([category, shape, base, theme, names]) =>
+  const legacyCatalog = groups.flatMap(([category, shape, base, theme, names]) =>
     names.split('|').flatMap((family, index) => {
       const size = shapes[shape].map(length => length * (.82 + index % 5 * .09));
       if (/safe/i.test(family)) size.splice(0,3,.57,.64,.50);
@@ -44,17 +44,26 @@ const GatesLoot = (() => {
           shape==='case'?[family]:[],
       })));
     }));
-  const pools = Array.from({length:3}, (_, tier) => {
-    const items = catalog.filter(item=>item.tier===tier);
-    return {
-      junk:items.filter(item=>item.category==='junk'),
-      outer:items.filter(item=>item.category!=='junk'),
-      furniture:items.filter(item=>item.shape==='cabinet'),
-      bulky:items.filter(item=>['seat','cabinet','table','case'].includes(item.shape)),
-      boxes:items.filter(item=>item.shape==='case'&&item.family!=='Jewelry box'),
-      byCategory:Object.fromEntries(groups.map(([category])=>[category,items.filter(item=>item.category===category)])),
-    };
-  });
+  const addedStorage=STORAGE_FURNITURE.flatMap(group=>group.items.map(item=>({
+    ...item, family:item.name, category:item.price===0?'containers':'furniture',
+    shape:item.form==='bench'||item.motions.length===1&&['lid','open'].includes(item.motions[0])?'case':'cabinet',
+    furnitureSculpt:true,
+  })));
+  const catalog=[...legacyCatalog,...addedStorage];
+  function makePools(source){
+    return Array.from({length:3},(_,tier)=>{
+      const items=source.filter(item=>item.tier===tier);
+      return {
+        junk:items.filter(item=>item.category==='junk'),
+        outer:items.filter(item=>item.category!=='junk'),
+        furniture:items.filter(item=>item.shape==='cabinet'),
+        bulky:items.filter(item=>['seat','cabinet','table','case'].includes(item.shape)),
+        boxes:items.filter(item=>item.shape==='case'&&item.family!=='Jewelry box'),
+        byCategory:Object.fromEntries(groups.map(([category])=>[category,items.filter(item=>item.category===category)])),
+      };
+    });
+  }
+  const previousPools=makePools(legacyCatalog), storagePools=makePools(catalog);
   const moods = [
     ['household','seating','tables','furniture','decor','containers'],
     ['garage','electronics','containers','furniture'],
@@ -76,7 +85,9 @@ const GatesLoot = (() => {
     };
   }
 
-  function buildUnit(locker, seed) {
+  function buildUnit(locker, seed, hasStorage) {
+    const pools=hasStorage?storagePools:previousPools;
+    const itemCatalog=hasStorage?catalog:legacyCatalog;
     const next=randomFrom(seed,locker.label);
     const mood=choose(moods,next);
     const cleaner=next()<.09;
@@ -90,8 +101,8 @@ const GatesLoot = (() => {
       if(depth>=2)return item;
       item.sections=definition.compartments.map((label,index)=>{
         const tiny=definition.family==='Jewelry box';
-        const inside=catalog.filter(entry=>entry.size[0]<(tiny?.14:definition.size[0]*.78)&&
-          entry.size[1]<(tiny?.10:definition.shape==='cabinet'?.23:definition.size[1]*.74)&&
+        const inside=itemCatalog.filter(entry=>entry.size[0]<(tiny?.14:definition.size[0]*.78)&&
+          entry.size[1]<(tiny?.10:definition.motions?.[index]==='door'?definition.size[1]*.39:definition.shape==='cabinet'?.23:definition.size[1]*.74)&&
           entry.size[2]<(tiny?.13:definition.size[2]*.76)&&
           (depth===0||!entry.compartments.length));
         const tier=next()<.022?2:next()<.14?1:0;
@@ -110,7 +121,8 @@ const GatesLoot = (() => {
       const choices=index===0?(next()<.48?pool.furniture:pool.boxes):
         density>.76&&index%5===1?pool.bulky:
         next()<junkChance?pool.junk:next()<.76?pool.byCategory[choose(mood,next)]:pool.outer;
-      const definition=choose(choices,next);
+      const storageShelf=hasStorage&&index===0&&next()<.72?addedStorage.filter(item=>item.tier<=1):null;
+      const definition=choose(storageShelf??choices,next);
       const [width,,length]=definition.size;
       const padding=.048;
       const halfW=width/2+padding, halfL=length/2+padding;
@@ -149,7 +161,7 @@ const GatesLoot = (() => {
       const remaining=[...labels], selected=[];
       const count=int(next,2,5);
       while(selected.length<count) selected.push(remaining.splice(int(next,0,remaining.length-1),1)[0]);
-      return {day,seed,selected,units:{},totals:{items:0,value:0}};
+      return {day,seed,selected,units:{},storageVersion:1,totals:{items:0,value:0}};
     }
     let state=saved?.selected?.length&&saved.selected.every(label=>labels.includes(label))?saved:newDay(1);
     const cache=new Map();
@@ -158,7 +170,7 @@ const GatesLoot = (() => {
     function available(locker){ return state.selected.includes(locker.label); }
     function data(locker){
       if(!state.units[locker.label])return null;
-      if(!cache.has(locker.label))cache.set(locker.label,buildUnit(locker,state.seed));
+      if(!cache.has(locker.label))cache.set(locker.label,buildUnit(locker,state.seed,state.storageVersion===1));
       return cache.get(locker.label);
     }
     function open(locker){
@@ -233,6 +245,22 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     }
     function legs(height){
       for(const x of [-.38,.38])for(const z of [-.36,.36])box(x,height/2,z,.13,height,.15,dark);
+    }
+    if(item.definition.furnitureSculpt){
+      const fallback=box(0,.5,0,1,1,1);
+      let real=null;
+      const opened=item.definition.motions.map(()=>false);
+      item.definition.motions.forEach((_,i)=>openings.push(open=>{
+        opened[i]=open;
+        real?.[i](open);
+      }));
+      storageFurnitureClone(B,scene,node,item.definition).then(controller=>{
+        if(!controller||node.isDisposed())return;
+        real=controller;
+        fallback.dispose();
+        opened.forEach((open,i)=>real[i](open));
+      }).catch(error=>console.warn('Storage art could not load',item.definition.id,error));
+      return {node,openings};
     }
     if(shape==='cabinet'){
       box(0,.48,0,1,.92,1);
@@ -375,8 +403,9 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
           const [width,height,depth]=child.definition.size;
           const scale=Math.min(1,w*.28/width,h*.26/height,d*.42/depth);
           display.scaling.setAll(scale);
-          const drawer=item.definition.shape==='cabinet';
-          display.position.set((position-1)*w*.27,drawer?h*(.65-index*.27):h*.16,drawer?d*.62:0);
+          const drawer=item.definition.motions?item.definition.motions[index]==='slide':item.definition.shape==='cabinet';
+          const row=item.definition.furnitureSculpt?Math.max(.15,.76-index*(.62/item.sections.length)):.65-index*.27;
+          display.position.set((position-1)*w*.27,drawer?h*row:h*.16,drawer?d*.62:0);
           revealed.set(child.id,display);
         });
       });
