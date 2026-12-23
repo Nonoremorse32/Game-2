@@ -126,16 +126,31 @@ def make(entry):
         grip(-w*.19,.08,.08)
 
     elif form in ('console','tv'):
-        feet()
-        box('Curved case shell',0,0,h*.53,w,d*.94,h*.89,main,.07 if style in ('portable','cabinet','monitor','cube') else .023)
+        bottom=.030 if form=='tv' else .016
+        top=h*.97
+        if form=='tv' and style!='wide':
+            for x in (-w*.350,w*.350):
+                for y in (-d*.32,d*.32):
+                    r=min(w,d)*.101
+                    cyl('Molded TV rubber foot',x,y,.020,r,.037,ink,n=18)
+                    cyl('Fitted TV foot socket',x,y,bottom+.007,r*1.20,.028,main,n=18)
+        elif form=='console':
+            feet(.033)
+        if style=='wide' and form=='tv':
+            bottom=.078
+        box('Curved case shell',0,0,(top+bottom)/2,w,d*.94,top-bottom,main,.050 if style in ('portable','cabinet','monitor','cube') else .021)
         if form=='tv':
             crt=style in ('portable','cabinet','monitor')
-            sw=w*(.71 if crt else .94)
-            sh=h*(.67 if crt else .87)
-            sx=-w*.085 if crt else 0
-            box('Molded screen bezel',sx,-d*.465,h*.557,sw+.028,.039,sh+.036,ink,.02)
-            box('Recessed optical glass',sx,-d*.492,h*.557,sw,.012,sh,glass,.012)
-            screen(sx,-d*.492-.008,h*.557,sw*.961,sh*.948)
+            sw=w*(.70 if crt else .91)
+            sh=(top-bottom)*(.75 if crt else .84)
+            sx=-w*.080 if crt else 0
+            z=(top+bottom)/2+(.016 if crt else .005)
+            border=max(.010,w*.031)
+            frame_y=-d*.470
+            glass_y=frame_y-.018
+            box('Screen frame fitted inside cabinet',sx,frame_y,z,sw+2*border,.040,sh+2*border,ink,.015)
+            box('Recessed optical backing',sx,glass_y,z,sw,.009,sh,glass,.008)
+            screen(sx,glass_y-.006,z,sw*.982,sh*.974)
             if crt:
                 cyl('Knurled channel dial',w*.385,-d*.464,h*.74,w*.070,.034,trim,'y',16)
                 for i in range(8):
@@ -145,20 +160,21 @@ def make(entry):
                 if style=='cabinet':
                     box('Walnut bottom rail',0,-d*.443,h*.10,w*.94,.046,h*.12,trim,.011)
             else:
-                box('Center silver stand neck',0,.043,h*.088,w*.18,.082,h*.16,steel,.010)
+                box('Bolted center stand neck',0,.043,.077,w*.18,.098,.125,steel,.010)
                 box('Cast flat stand',0,.036,.022,w*.56,d*.76,.036,trim,.016)
             pilot(w*.37,-d*.504,h*.105,.008)
         else:
             if style=='cube':
+                empty('device-slot',root,(0,0,h*.99))
                 cyl('Inset optical cover',0,0,h*.987,w*.392,.018,ink)
                 wire('Recessed luggage handle',[(-w*.29,d*.40,h*.82),(-w*.32,d*.57,h*.86),(w*.32,d*.57,h*.86),(w*.29,d*.40,h*.82)],.015)
             elif style=='cartridge':
                 box('Deep cartridge well',0,d*.13,h*.981,w*.66,d*.35,.012,ink,.006)
-                box('Seated game cartridge',0,d*.13,h*1.10,w*.49,d*.24,.034,trim,.012)
-                box('Printed cartridge title strip',0,d*.12,h*1.27,w*.33,d*.17,.005,main,.004)
+                empty('device-slot',root,(0,d*.13,h*.96))
             else:
                 box('Floating upper shell',0,0,h*.95,w*.95,d*.94,.028,trim,.012)
                 box('Optical disc loading slot',0,-d*.481,h*.55,w*.52,.006,.009,ink,.002)
+                empty('device-slot',root,(0,-d*.46,h*.52))
             for x in (-w*.33,-w*.12,w*.10):
                 box('Controller input socket',x,-d*.477,h*.37,.035,.007,.024,ink,.005)
             vents(w*.491,0,h*.47,d*.38,side=True)
@@ -190,6 +206,9 @@ def make(entry):
             else:
                 box('Narrow speaker grille',0,y-.002,h*.976,w*.29,.005,.006,ink,.001)
                 cyl('Pinhole selfie lens',w*.342,y-.004,h*.978,.004,.007,glass,'y',12)
+            if form=='handheld':
+                box('Recessed removable card bay',0,d*.478,h*.89,w*.58,.010,h*.16,ink,.005)
+                empty('device-slot',root,(0,d*.49,h*.86))
             grip(-w*.34,.005,h*.33)
         elif style=='arcade':
             box('Weighty arcade controller',0,0,.046,w,d,.091,main,.025)

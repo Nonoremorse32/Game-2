@@ -122,6 +122,7 @@ def model(entry):
         for x in (-w*.375,w*.375):
             for y in (-d*.335,d*.335):
                 turnleg(x,y,height,mat)
+                box('Inset solid leg mounting block',(x,y,height-.025),(.12,.13,.063),mat,.013)
 
     def crest(x,y,z,r,mat=brass,floor=False):
         pts=[(-1,.19),(-.66,.13),(-.50,.31),(-.30,.01),(-.14,-.01),(-.10,.32),
@@ -231,7 +232,7 @@ def model(entry):
                 straight('Joined plank line',(-w*.41,y,h+.001),(w*.41,y,h+.001),.0035,shadow)
         if roundtop or style=='crescent':
             cylinder('Wide foot', (0,0,.035),min(w,d)*.34,.061,shadow)
-            lathe('Turned fluted pedestal',(0,0),[(.065,.12),(.13,.13),(.22,.071),(h*.70,.052),(h*.91,.108)],trim)
+            lathe('Turned fluted pedestal',(0,0),[(.052,.12),(.13,.13),(.22,.071),(h*.70,.052),(h-.038,.108)],trim)
             for a in range(6):
                 t=a*TAU/6
                 straight('Stem fluting',(.056*math.cos(t),.056*math.sin(t),.177),
@@ -239,7 +240,7 @@ def model(entry):
         elif style=='trestle':
             for x in (-w*.34,w*.34):
                 box('Trestle foot',(x,0,.065),(.15,d*.87,.13),trim,.034)
-                box('Carved trestle riser',(x,0,h*.48),(.102,d*.27,h*.78),base,.026)
+                box('Carved trestle riser',(x,0,h*.48),(.102,d*.27,h*.91),base,.026)
                 for y in (-d*.29,d*.29):
                     straight('Diagonal brace',(x,y,.16),(x,y*.42,h-.098),.044,base)
             box('Through-tenon stretcher',(0,0,h*.33),(w*.77,.123,.10),trim,.018)
@@ -413,7 +414,8 @@ def model(entry):
                 shelf_d=d*(.95-j*.109)
                 slab('Inset book shelf',w*.94,shelf_d,0,level,.054,base)
                 straight('Gilded lip',(-w*.45,-shelf_d*.485,level),(w*.45,-shelf_d*.485,level),.009,trim)
-            crest(0,-d*.13,h*.95,.092)
+            box('Joined ladder crown crossbar',(0,-d*.09,h*.931),(w*.91,.092,.124),base,.017)
+            crest(0,-d*.153,h*.95,.092)
         elif form=='screen':
             for k in (-1,0,1):
                 x=k*w*.325
@@ -437,7 +439,8 @@ def model(entry):
             reflection.rotation_euler.x=math.pi/2
             reflection.location=(0,-.040,h*.583)
             for x in (-w*.42,w*.42):
-                sphere('Pivot bolt',(x,-.04,h*.54),(.034,.025,.034),brass,12)
+                box('Joined mirror pivot collar',(x*.94,-.004,h*.54),(.13,.083,.061),base,.012)
+                sphere('Pivot bolt',(x,-.047,h*.54),(.034,.025,.034),brass,12)
         else:
             lathe('Bentwood central coat stem',(0,0),[(.10,.062),(.24,.041),(h*.76,.029),(h*.91,.040),(h*.96,.028)],base)
             sphere('Carved acorn finial',(0,0,h*.967),(.044,.044,.058),trim)
@@ -470,10 +473,11 @@ def model(entry):
             path('Raised brass tray rim',outline(w*.953,d*.96,0,z+.051),.018,trim,True)
         for x in (-w*.42,w*.42):
             for y in (-d*.36,d*.36):
-                straight('Tubular cart upright',(x,y,.12),(x,y,h*.93),.019,trim)
+                straight('Tubular cart upright',(x,y,.10),(x,y,h*.93),.019,trim)
         for x in (-w*.42,w*.42):
             path('Servicing handle',[(x,-d*.38,h*.85),(x/1.2,-d*.51,h*.99),(0,-d*.54,h*.99)],.018,trim)
             for y in (-d*.34,d*.34):
+                box('Forked caster bracket',(x,y,.136),(.082,.066,.089),trim,.011)
                 cylinder('Rubber caster',(x,y,.095),.082,.049,shadow,'x')
                 cylinder('Solid caster hub',(x*1.09,y,.095),.049,.026,brass,'x')
     elif form=='bed':
@@ -481,6 +485,8 @@ def model(entry):
             for y in (-d*.43,d*.43):
                 straight('Iron post',(x,y,.03),(x,y,h*.92),.029,trim)
                 sphere('Bedpost finial',(x,y,h*.95),(.045,.045,.045),brass,12)
+        for y in (-d*.43,d*.43):
+            box('Welded mattress support rail',(0,y,.329),(w*.94,.058,.067),shadow,.012)
         slab('Mattress cushion',w*.93,d*.89,0,.44,.212,linen)
         slab('Folded blue quilt',w*.89,d*.82,0,.55,.077,base)
         for j in range(9):
@@ -524,7 +530,10 @@ def finish():
                 layer.data[vertex.index].color=(*[min(1,c*factor) for c in color[:3]],1)
 
 
-for group in sets:
+import sys
+only=set(map(int,sys.argv[sys.argv.index('--')+1:])) if '--' in sys.argv else None
+for index,group in enumerate(sets,1):
+    if only and index not in only:continue
     bpy.ops.object.select_all(action='SELECT')
     bpy.ops.object.delete(use_global=False)
     for entry in group['items']:

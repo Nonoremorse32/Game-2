@@ -1608,14 +1608,14 @@ function stepIsland(dt,gp,x,y,movePlayer){
 function heavyFurnitureHeld(){
   if(!onIslandOne)return !!lootShowcase?.heavy;
   const definition=islandOne?.furniture.carried?.item.definition;
-  return !!definition&&(definition.kind!=='electronic'||definition.heavy);
+  return !!definition&&(definition.kind==='electronic'?definition.heavy:definition.kind!=='wallDecor');
 }
 function poseFurnitureLift(anchor,item){
   const character=visuals[0]?.character;
   const fighter=fighters[0];
   if(fighter?.gun)dropGun(fighter);
   const [w,h,d]=item.size;
-  if(item.kind==='electronic'&&!item.heavy){
+  if(item.kind==='wallDecor'||item.kind==='electronic'&&!item.heavy){
     const forward=waterForward(player),side=waterRight(player);
     const handGoal=player.position.add(forward.scale(.29)).add(side.scale(.215));
     handGoal.y+=1.00;
@@ -1625,7 +1625,8 @@ function poseFurnitureLift(anchor,item){
       character.closeHand?.('R',.74);
     }
     const grip=anchor.getChildTransformNodes().find(n=>/(?:^|[. ])grip(?:\.\d+)?$/.test(n.name));
-    anchor.rotationQuaternion=null;anchor.rotation.set(.03,player.rotation.y,0);
+    const facesPlayer=['tv','handheld','phone'].includes(item.form);
+    anchor.rotationQuaternion=null;anchor.rotation.set(facesPlayer?-.09:.03,player.rotation.y+(facesPlayer?Math.PI:0),0);
     anchor.setAbsolutePosition((hand?jointPoint(hand):handGoal).add(forward.scale(.05)));
     if(grip){
       const offset=grip.computeWorldMatrix(true).getTranslation().subtract(anchor.getAbsolutePosition());
@@ -1732,7 +1733,7 @@ function walkPlayer(gp,dt,x,y){
   walk(player,visuals[0],right.x*x-forward.x*y,right.z*x-forward.z*y,
     (sprinting?8.4:4.2)*(heavy?.82:1),dt,sprinting);
 }
-engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;if(bathroomActive){stepBathroom(performance.now(),Math.min(.05,frameSeconds));return;}trackRenderTime(frameSeconds);let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);const pausePressed=!!gp?.buttons[8]?.pressed;if(pausePressed&&!pauseHeld)setPaused(!paused);pauseHeld=pausePressed;if(paused)return;if(directory.open||lootDialog.dialog.open){handleLockerMenuPad(gp,directory.open?directory:lootDialog.dialog);return;}lockerMenuHeld=false;bathroomButton.disabled=!bathroomAvailable();let dt=Math.min(.05,frameSeconds);time+=dt;
+engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;if(bathroomActive){stepBathroom(performance.now(),Math.min(.05,frameSeconds));return;}trackRenderTime(frameSeconds);let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);const pausePressed=!!gp?.buttons[8]?.pressed;if(pausePressed&&!pauseHeld)setPaused(!paused);pauseHeld=pausePressed;if(paused)return;if(document.getElementById('media-drive')?.open){s.render();return;}if(directory.open||lootDialog.dialog.open){handleLockerMenuPad(gp,directory.open?directory:lootDialog.dialog);return;}lockerMenuHeld=false;bathroomButton.disabled=!bathroomAvailable();let dt=Math.min(.05,frameSeconds);time+=dt;
 if(!heavyFurnitureHeld()&&window.stepTestBatmobile?.(dt,gp)){s.render();return;}
 if(onIslandOne){
   lootShowcase?.step(dt,gp);

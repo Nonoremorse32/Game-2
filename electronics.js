@@ -6,7 +6,8 @@ function createElectronics(B,scene){
   const powered=new Set(['lamp','tv','phone','console']);
   const motors=new Set(['blend','mix','fan','record','discman','projector','cassette']);
   const steamStyles=new Set(['rice','kettle','coffee','toast']);
-  let audio=null,consolePanel=null;
+  let audio=null;
+  const mediaPlayer=createCartridgePlayer();
   const match=(key,node)=>new RegExp('(?:^|[. ])device-'+key+'(?:\\.\\d+)?$').test(node.name);
   const copy=node=>node.rotationQuaternion?.clone()??B.Quaternion.FromEulerVector(node.rotation);
   const at=(ctx,text,x,y,size=17)=>{ctx.font='bold '+size+'px monospace';ctx.fillText(text,x,y);};
@@ -45,10 +46,13 @@ function createElectronics(B,scene){
     const indicator=parts.find(n=>match('led',n));
     const moves=parts.filter(n=>match('motion',n)||match('secondary',n))
       .map(node=>({node,origin:node.position.clone(),turn:copy(node)}));
-    const data={item,root,indicator,moves,screen,source:screen?.material,t:-1,mode:-1,frame:-1,light:null,bits:[],game:null};
+    const data={item,root,indicator,moves,screen,source:screen?.material,t:-1,mode:-1,frame:-1,light:null,bits:[]};
     for(const {node} of moves)if(['toast','camera','vcr'].includes(item.style))node.setEnabled(false);
     indicator?.setEnabled(false);
+    data.slot=parts.find(n=>match('slot',n));
     item.electronics=data;
+    if(data.slot)loadCartridge(data);
+
   }
   function display(data){
     if(data.texture)return;
@@ -66,23 +70,15 @@ function createElectronics(B,scene){
     screen.material=data.material=material;
   }
   function pixels(data){
-    const {item,t,mode,game}=data;
+    const {item,t,mode}=data;
     display(data);
-    const ctx=data.consoleCanvas?.getContext('2d')??data.texture?.getContext();
+    const ctx=data.texture?.getContext();
     if(!ctx)return;
     const [bright,night]=palettes[Math.max(0,mode)%palettes.length];
     if(t<0&&!data.on){ctx.fillStyle='#18202a';ctx.fillRect(0,0,256,128);data.texture?.update(false);return;}
     ctx.fillStyle=night;ctx.fillRect(0,0,256,128);ctx.fillStyle=bright;
-    if(game){
-      at(ctx,item.style==='wide'?'PIER RACER':item.style==='cartridge'?'LAUGHING PIER':'ROOFTOP RUN',12,21);
-      at(ctx,String(game.score).padStart(2,'0'),215,21);
-      ctx.fillRect(0,103,256,6);
-      const height=item.style==='wide'?17:24;
-      for(const obstacle of game.blocks)ctx.fillRect(obstacle,103-height,14,height);
-      ctx.fillRect(40,87-game.jump,18,14);
-      ctx.fillStyle='#fff1cd';
-      ctx.fillRect(51,90-game.jump,4,4);
-      if(game.crashed)at(ctx,'TRY AGAIN',69,68,20);
+    if(item.form==='handheld'){
+      at(ctx,insertedCartridge(item)?.name.toUpperCase()??'NO GAME INSERTED',12,68,16);
     }else if(item.form==='tv'){
       at(ctx,mode<0?'':frontChannels[mode%4],13,22,15);
       for(let i=0;i<12;i++){
@@ -139,59 +135,54 @@ function createElectronics(B,scene){
   }
   function label(item){
     const data=item.electronics;
-    if(data.game&&item.form==='handheld')return data.game.crashed?'Restart game':'Jump';
+    if(data.slot)return 'Open cartridge slot';
     if((item.form==='lamp'||item.style==='torch'||motors.has(item.style))&&data.on)return 'Switch off '+item.name;
     if(item.style==='waffle'&&data.on)return 'Close waffle iron';
     if(item.style==='vcr'&&data.on)return 'Load VHS tape';
     return item.use;
   }
-  function consoleGame(data){
-    if(!consolePanel){
-      const dialog=document.createElement('dialog'), title=document.createElement('strong');
-      const canvas=document.createElement('canvas');
-      canvas.width=256;canvas.height=128;
-      canvas.style.cssText='display:block;width:100%;margin:12px 0;image-rendering:pixelated';
-      dialog.style.cssText='border:1px solid #ad8d5a;border-radius:10px;background:#27353c;color:#f6eedc;width:min(80vw,22rem);padding:15px';
-      const control=document.createElement('button'),close=document.createElement('button');
-      control.type=close.type='button';control.textContent='Jump';close.textContent='Close';
-      control.style.marginRight='8px';
-      close.onclick=()=>dialog.close();
-      control.onclick=()=>{
-        const current=consolePanel.data;
-        if(current.game.crashed){
-          current.game={jump:0,velocity:0,blocks:[241,365],score:0,crashed:false};
-          control.textContent='Jump';
-        }else if(current.game.jump<=.1)current.game.velocity=105;
-      };
-      dialog.addEventListener('keydown',event=>{
-        if(event.code==='Space'){event.preventDefault();control.click();}
-        event.stopPropagation();
-      });
-      dialog.addEventListener('close',()=>{
-        const current=consolePanel.data;
-        current.game=null;current.consoleCanvas=null;current.on=false;
-        brightness(current,false);ticking.delete(current);
-      });
-      dialog.append(title,canvas,control,close);
-      document.body.append(dialog);
-      consolePanel={dialog,title,canvas,control,data:null};
+  function loadCartridge(data){
+    const media=insertedCartridge(data.item);
+    if(!data.slot)return;
+    if(data.mediaId!==media?.id){
+      data.mediaId=media?.id;
+      data.card?.dispose(false,true);
+      data.card=null;
+      if(media){
+        const handheld=data.item.form==='handheld';
+        const casing=B.MeshBuilder.CreateBox('Inserted '+media.name,{
+          width:handheld?.047:.106,height:handheld?.034:.038,depth:.016,
+        },scene);
+        casing.parent=data.slot;
+        casing.position.set(0,handheld?.009:.013,0);
+        const shell=new B.StandardMaterial(media.name+' cartridge shell',scene);
+        shell.diffuseColor=B.Color3.FromHexString(media.color);
+        casing.material=shell;
+        const trim=B.MeshBuilder.CreateBox('Visible cartridge label',{width:handheld?.037:.086,height:.016,depth:.002},scene);
+        trim.parent=casing;trim.position.z=-.0085;
+        const paper=new B.StandardMaterial(media.name+' cartridge label',scene);
+        paper.diffuseColor=B.Color3.FromHexString(media.accent);
+        trim.material=paper;
+        casing.isPickable=trim.isPickable=false;
+        data.card=casing;
+      }
     }
-    const panel=consolePanel;
-    panel.data=data;
-    panel.title.textContent=data.item.name;
-    panel.control.textContent='Jump';
-    data.consoleCanvas=panel.canvas;
-    data.game={jump:0,velocity:0,blocks:[241,365],score:0,crashed:false};
-    if(!panel.dialog.open)panel.dialog.showModal();
-    panel.control.focus();
-    pixels(data);
+    data.on=!!media;data.t=0;brightness(data,data.on);
+    if(data.screen)pixels(data);
   }
   function interact(item){
     const data=item.electronics;
     if(!data)return;
     const {style,form}=item;
-    if(form==='handheld'&&data.game&&!data.game.crashed){
-      if(data.game.jump<=.1)data.game.velocity=105;
+    if(data.slot){
+      loadCartridge(data);
+      mediaPlayer.open(item,()=>{if(!data.root.isDisposed())loadCartridge(data);},canvas=>{
+        if(!data.screen||data.root.isDisposed())return;
+        display(data);
+        const ctx=data.texture.getContext();
+        ctx.drawImage(canvas,0,0,256,128);
+        data.texture.update(false);
+      });
       return;
     }
     beep(item);
@@ -199,16 +190,12 @@ function createElectronics(B,scene){
     const cycle=form==='tv'||form==='phone';
     data.on=cycle||!data.on;
     data.t=0;data.frame=-1;
-    if(form==='handheld'){
-      data.on=true;data.game={jump:0,velocity:0,blocks:[241,365],score:0,crashed:false};
-    }
     brightness(data,data.on);
-    if(form==='console'){data.on=true;brightness(data,true);consoleGame(data);}
-    else if(data.screen)pixels(data);
+    if(data.screen)pixels(data);
     ticking.add(data);
   }
   function animate(data,dt){
-    const {item,game}=data;
+    const {item}=data;
     const {style,form}=item;
     data.t+=dt;
     const t=data.t;
@@ -243,21 +230,8 @@ function createElectronics(B,scene){
         n.setEnabled(t>.54);n.position.y-=Math.max(0,.045-(t-.54)*.16);
       }
     }
-    if(game&&!game.crashed){
-      game.velocity-=dt*248;
-      game.jump=Math.max(0,game.jump+game.velocity*dt);
-      for(let j=0;j<game.blocks.length;j++){
-        game.blocks[j]-=(57+game.score*5)*dt;
-        if(game.blocks[j]<-20){
-          game.blocks[j]+=263;
-          game.score+=1;
-        }
-        if(game.blocks[j]<55&&game.blocks[j]>27&&game.jump<21){game.crashed=true;break;}
-      }
-    }
-    if(data.consoleCanvas&&game?.crashed)consolePanel.control.textContent='Restart';
-    if((data.screen||data.consoleCanvas)&&Math.floor(t*16)!==data.frame){data.frame=Math.floor(t*16);pixels(data);}
-    if((!data.on||!(powered.has(form)||motor||style==='waffle'||style==='torch'||game&&!game.crashed))&&t>4){
+    if(data.screen&&Math.floor(t*16)!==data.frame){data.frame=Math.floor(t*16);pixels(data);}
+    if((!data.on||!(powered.has(form)||motor||style==='waffle'||style==='torch'))&&t>4){
       ticking.delete(data);
       fog(data,false);
       if(form==='clock'||form==='controller')brightness(data,false);
@@ -267,7 +241,8 @@ function createElectronics(B,scene){
   function dispose(item){
     const d=item.electronics;
     if(!d)return;
-    if(consolePanel?.data===d&&consolePanel.dialog.open)consolePanel.dialog.close();
+    mediaPlayer.close(item);
+    d.card?.dispose(false,true);
     ticking.delete(d);
     if(d.screen&&!d.screen.isDisposed())d.screen.material=d.source;
     d.light?.dispose();d.texture?.dispose();d.material?.dispose();

@@ -62,7 +62,11 @@ const GatesLoot = (() => {
     ...item,family:item.name,shape:'device',category:'electronics',tier:item.price>=140?2:item.price>=75?1:0,
     furnitureSculpt:true,compartments:[],motions:[],
   })));
-  const catalog=[...homeCatalog,...addedElectronics];
+  const electricalCatalog=[...homeCatalog,...addedElectronics];
+  const addedArcade=ARCADE_DECOR.flatMap(pack=>pack.items.map(item=>({
+    ...item,shape:item.kind==='gameMedia'?'display':'decor',category:item.kind==='gameMedia'?'electronics':'decor',furnitureSculpt:true,
+  })));
+  const catalog=[...electricalCatalog,...addedArcade];
   function makePools(source){
     return Array.from({length:3},(_,tier)=>{
       const items=source.filter(item=>item.tier===tier);
@@ -76,7 +80,7 @@ const GatesLoot = (() => {
       };
     });
   }
-  const previousPools=makePools(legacyCatalog), storagePools=makePools(previousCatalog), homePools=makePools(homeCatalog), electricPools=makePools(catalog);
+  const previousPools=makePools(legacyCatalog), storagePools=makePools(previousCatalog), homePools=makePools(homeCatalog), electricPools=makePools(electricalCatalog), decoratedPools=makePools(catalog);
   const moods = [
     ['household','seating','tables','furniture','decor','containers'],
     ['garage','electronics','containers','furniture'],
@@ -100,8 +104,8 @@ const GatesLoot = (() => {
 
   function buildUnit(locker, seed, version) {
     const hasStorage=version>=1;
-    const pools=version>=3?electricPools:version>=2?homePools:hasStorage?storagePools:previousPools;
-    const itemCatalog=version>=3?catalog:version>=2?homeCatalog:hasStorage?previousCatalog:legacyCatalog;
+    const pools=version>=4?decoratedPools:version>=3?electricPools:version>=2?homePools:hasStorage?storagePools:previousPools;
+    const itemCatalog=version>=4?catalog:version>=3?electricalCatalog:version>=2?homeCatalog:hasStorage?previousCatalog:legacyCatalog;
     const next=randomFrom(seed,locker.label);
     const mood=choose(moods,next);
     const cleaner=next()<.09;
@@ -138,7 +142,8 @@ const GatesLoot = (() => {
       const storageShelf=hasStorage&&index===0&&next()<.72?addedStorage.filter(item=>item.tier<=1):null;
       const homeSelection=version>=2&&index%6===2&&next()<.55?addedHome.filter(entry=>entry.tier<=1):null;
       const electronicSelection=version>=3&&index%7===3&&next()<.68?addedElectronics.filter(item=>item.tier<=1):null;
-      const definition=choose(electronicSelection??homeSelection??storageShelf??choices,next);
+      const decorSelection=version>=4&&index%7===4&&next()<.62?addedArcade:null;
+      const definition=choose(decorSelection??electronicSelection??homeSelection??storageShelf??choices,next);
       const [width,,length]=definition.size;
       const padding=.048;
       const halfW=width/2+padding, halfL=length/2+padding;
@@ -177,7 +182,7 @@ const GatesLoot = (() => {
       const remaining=[...labels], selected=[];
       const count=int(next,2,5);
       while(selected.length<count) selected.push(remaining.splice(int(next,0,remaining.length-1),1)[0]);
-      return {day,seed,selected,units:{},storageVersion:3,totals:{items:0,value:0}};
+      return {day,seed,selected,units:{},storageVersion:4,totals:{items:0,value:0}};
     }
     let state=saved?.selected?.length&&saved.selected.every(label=>labels.includes(label))?saved:newDay(1);
     const cache=new Map();
@@ -226,6 +231,8 @@ const GatesLoot = (() => {
       return true;
     }
     function nextDay(){
+      for(const key of Object.keys(cartridgeCase.slots))if(key.startsWith('locker:'+state.day+':'))delete cartridgeCase.slots[key];
+      saveCartridges();
       const totals=state.totals;
       state={...newDay(state.day+1),totals};
       cache.clear();
@@ -240,7 +247,7 @@ const GatesLoot = (() => {
 
 function isLockerFurniture(item){
   const def=item.definition;
-  return def.furnitureSculpt||['seat','table','cabinet'].includes(def.shape)||def.family==='Floor lamp';
+  return def.kind!=='gameMedia'&&(def.furnitureSculpt||['seat','table','cabinet'].includes(def.shape)||def.family==='Floor lamp');
 }
 
 function createGatesLootProps(B, scene, root, lockers, loot) {
@@ -267,6 +274,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     const {shape,family,size,color,themed,tier}=item.definition;
     const [w,h,d]=size;
     const node=new B.TransformNode(item.definition.name,scene);
+    if(item.slotKey)node.metadata={arcadeSlot:item.slotKey};
     node.parent=parent;
     const openings=[];
     const worldRug=!!item.definition.rug;
@@ -300,7 +308,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
         fallback.dispose();
         if(worldRug)setFurnitureRug(node,!!node.metadata?.rugFlat);
         if(item.definition.kind==='electronic'){
-          item.electronicProp={...item.definition,anchor:node};
+          item.electronicProp={...item.definition,anchor:node,slotKey:node.metadata?.arcadeSlot??item.definition.id};
           electronics.prepare(item.electronicProp);
         }
         opened.forEach((open,i)=>real[i](open));
@@ -476,6 +484,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     node.parent=root;
     node.position.set(locker.x,.027,locker.z);
     const props=contents.map(item=>{
+      item.slotKey='locker:'+loot.day+':'+locker.label+':'+item.id;
       const visual=prop(item,node);
       const location=loot.moved(locker,item.id);
       if(location)setPosition(visual,location);
@@ -630,12 +639,13 @@ function createGatesLootDialog(liftFurniture) {
         dialog.close();
       });
       if(isLockerFurniture(item)&&inventory.includes(item)){
-        button(item.definition.kind==='electronic'?'Pick up item':'Lift furniture',stacked?'Clear items stacked on top':item.definition.kind==='electronic'&&!item.definition.heavy?'Carry it by hand':'Two hands · 18% slower while carrying',()=>{
+        button(['electronic','wallDecor'].includes(item.definition.kind)?'Pick up item':'Lift furniture',stacked?'Clear items stacked on top':(['electronic','wallDecor'].includes(item.definition.kind)&&!item.definition.heavy)?'Carry it by hand':'Two hands · 18% slower while carrying',()=>{
           if(liftFurniture(island,locker,item))dialog.close();
         },stacked);
       }
-      button(stacked?'Clear items stacked on top':hasContents?'Empty this item first':'Take item',detail,()=>{
+      button(stacked?'Clear items stacked on top':hasContents?'Empty this item first':item.definition.kind==='gameMedia'?'Pocket cartridge':'Take item',detail,()=>{
         if(!loot.collect(locker,item))return;
+        if(item.definition.kind==='gameMedia')pocketCartridge(item.definition);
         island.refreshLocker(locker);
         announcement='Took '+item.definition.family;
         back();
