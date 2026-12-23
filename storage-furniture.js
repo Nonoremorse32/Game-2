@@ -33,7 +33,7 @@ const STORAGE_FURNITURE = [
 ];
 
 const FURNITURE_SETS=[...STORAGE_FURNITURE,...HOME_FURNITURE];
-const storageFurnitureById=new Map(FURNITURE_SETS.flatMap(group=>group.items.map(item=>[item.id,{group,item}])));
+const storageFurnitureById=new Map([...FURNITURE_SETS,...ELECTRONICS_CATALOG].flatMap(group=>group.items.map(item=>[item.id,{group,item}])));
 
 function storageOpeningController(B,model,definition){
   const nodes=model.getChildTransformNodes();

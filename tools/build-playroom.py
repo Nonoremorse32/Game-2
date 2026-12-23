@@ -224,12 +224,20 @@ def model(parent,shape,main,trim,action,param):
             for x in (-.14,.14):
                 beam('Riveted projector yoke',(x,0,.21),(x,0,.378),.027,metal)
         if shape=='teeth':
-            block('Fixed rose enamel lower jaw',(0,-.023,.154),(.365,.269,.052),main,.023)
-            for x in (-.119,-.060,0,.060,.119):
-                block('Aligned lower tooth',(x,-.110,.196),(.048,.062,.051),white,.016)
-            beam('Winding key shaft',(.235,0,.085),(.290,0,.085),.017,metal)
-            key=cyl('Brass winding key',(.29,0,.085),.049,.024,trim)
-            key.rotation_euler.y=math.pi/2
+            gum=art.material('Joker bubblegum pink jaw','b94b69',.59)
+            curve('Continuous pink lower gum arc',[(-.175,.074,.161),(-.161,-.049,.161),(-.112,-.129,.161),(0,-.156,.161),(.112,-.129,.161),(.161,-.049,.161),(.175,.074,.161)],.037,gum)
+            block('Deep dark inner mouth',(0,.015,.155),(.30,.252,.024),dark,.011)
+            for j,x in enumerate((-.146,-.100,-.051,0,.051,.100,.146)):
+                y=-.155+(abs(x)/.15)**1.8*.076
+                width=.039 if j in (0,6) else .043
+                tooth=block('Separate lower enamel tooth',(x,y,.204),(width,.059,.055),white,.012)
+                tooth.rotation_euler.z=-x*.9
+            for x in (-.145,.145):
+                block('Attached rear hinge bracket',(x,.095,.239),(.047,.068,.176),gum,.018)
+            beam('Winding key shaft',(.189,0,.085),(.289,0,.085),.016,metal)
+            for y in (-.040,.040):
+                key=art.ring('Brass wind-up key finger loop',(.287,y,.085),.038,.009,metal,True,major=18)
+                key.rotation_euler.z=math.pi/2
         if shape=='bank':
             block('Coin slot',(0,0,.284),(.126,.02,.012),dark,.004)
             cyl('Front bank lock',(0,-.176,.169),.053,.020,trim,True,20)
@@ -380,11 +388,16 @@ def model(parent,shape,main,trim,action,param):
             elif shape=='radio':
                 cyl('Knurled volume dial',(.127,-.196,z-.018),.041,.031,trim,True,20)
             else:
-                block('Hinged teeth bite plate',(0,0,z+.044),(.36,.263,.050),main,.022)
-                for x in (-.119,-.060,0,.060,.119):
-                    block('Joined upper tooth',(x,-.088,z+.105),(.051,.062,.095),white,.022)
+                gum=art.material('Joker bubblegum pink jaw','b94b69',.59)
+                curve('Continuous pink upper gum arc',[(-.175,.092,.323),(-.161,-.049,.323),(-.112,-.129,.323),(0,-.156,.323),(.112,-.129,.323),(.161,-.049,.323),(.175,.092,.323)],.034,gum)
+                block('Curved molded palate',(0,-.016,.326),(.31,.258,.034),gum,.016)
+                for j,x in enumerate((-.146,-.100,-.051,0,.051,.100,.146)):
+                    y=-.158+(abs(x)/.15)**1.8*.073
+                    height=.081 if j in (2,3,4) else .067
+                    tooth=block('Separate upper enamel tooth',(x,y,.308-height*.33),(.043,.064,height),white,.013)
+                    tooth.rotation_euler.z=-x*.9
 
-        make(parent,'toy-action', (0,0,z),moving)
+        make(parent,'toy-action', (0,.095,.311) if shape=='teeth' else (0,0,z),moving)
         if shape=='jack':
             make(parent,'toy-lid',(0,.156,z),lambda: block('Hinged matching box lid',(0,.016,z+.017),(.45,.336,.047),trim,.023))
     elif shape in ('globe','ice'):
@@ -454,10 +467,13 @@ def merge(item):
         bpy.context.view_layer.objects.active=group[0]
         bpy.ops.object.join()
 
-def run():
+def run(only=None):
     all_sets=[]
     count=0
     for page,(title,entries) in enumerate(SETS,1):
+        if only is not None and page!=only:
+            count+=len(entries)
+            continue
         bpy.ops.object.select_all(action='SELECT')
         bpy.ops.object.delete(use_global=False)
         items=[]
@@ -490,6 +506,10 @@ def run():
             (ROOT/relative).write_bytes(gzip.compress(glb.read_bytes(),compresslevel=9,mtime=0))
         all_sets.append(dict(title=title,path=relative,items=items))
         print(f'Playroom set {page} exported',flush=True)
+    if only is not None:return
     assert count==30 and sum(item['batman'] for group in all_sets for item in group['items'])==10
     (ROOT/'playroom-catalog.js').write_text('const PLAYROOM_CATALOG = '+json.dumps(all_sets,indent=2)+';\n')
-if __name__=='__main__':run()
+if __name__=='__main__':
+    import sys
+    run(int(sys.argv[-1]) if '--' in sys.argv else None)
+

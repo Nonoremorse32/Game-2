@@ -1233,7 +1233,7 @@ function clearLockerInput(){
   knob.style.transform='';
 }
 function openLockerDirectory(){
-  if(heavyFurnitureHeld())return;
+  if(islandOne?.furniture.carried)return;
   renderLockerDirectory();
   clearLockerInput();
   directory.showModal();
@@ -1467,7 +1467,7 @@ function stepIsland(dt,gp,x,y,movePlayer){
       player.gaitSpeed=0;
     }else movePlayer();
     const px=player.position.x-i.origin,pz=player.position.z;
-    if(i.leavesForTestIsland(px,pz)&&!heavyFurnitureHeld()){
+    if(i.leavesForTestIsland(px,pz)&&!i.furniture.carried){
       changeIsland();
       updateIslandAction('',null);
       return;
@@ -1482,7 +1482,11 @@ function stepIsland(dt,gp,x,y,movePlayer){
     if(moving){
       const name=moving.item.definition.name;
       updateIslandAction(moving.item.definition.rug?'Place rolled rug':'Place '+name,()=>placeLockerFurniture(i,false),'Two-handed carry');
-      if(moving.item.definition.rug){
+      if(moving.item.electronicProp&&!moving.item.definition.heavy){
+        furnitureAction.hidden=false;
+        furnitureAction.textContent=i.furniture.electronicLabel(moving.item);
+        furnitureAction.onclick=()=>i.furniture.useElectronic(moving.item);
+      }else if(moving.item.definition.rug){
         furnitureAction.hidden=false;
         furnitureAction.textContent='Place rug unrolled';
         furnitureAction.onclick=()=>placeLockerFurniture(i,true);
@@ -1490,7 +1494,11 @@ function stepIsland(dt,gp,x,y,movePlayer){
     }else if(furniture){
       const {locker,item,position}=furniture;
       updateIslandAction('Pick up '+item.definition.name,()=>i.furniture.lift(locker,item),'Two-handed carry');
-      if(item.definition.compartments.length||item.definition.rug){
+      if(item.electronicProp){
+        furnitureAction.hidden=false;
+        furnitureAction.textContent=i.furniture.electronicLabel(item);
+        furnitureAction.onclick=()=>i.furniture.useElectronic(item);
+      }else if(item.definition.compartments.length||item.definition.rug){
         furnitureAction.hidden=false;
         furnitureAction.textContent=item.definition.rug?(position.flat?'Roll up rug':'Unroll rug'):'Search '+item.definition.name;
         furnitureAction.onclick=()=>{
@@ -1598,13 +1606,33 @@ function stepIsland(dt,gp,x,y,movePlayer){
 }
 
 function heavyFurnitureHeld(){
-  return !!(onIslandOne?islandOne?.furniture.carried:lootShowcase?.heavy);
+  if(!onIslandOne)return !!lootShowcase?.heavy;
+  const definition=islandOne?.furniture.carried?.item.definition;
+  return !!definition&&(definition.kind!=='electronic'||definition.heavy);
 }
 function poseFurnitureLift(anchor,item){
   const character=visuals[0]?.character;
   const fighter=fighters[0];
   if(fighter?.gun)dropGun(fighter);
   const [w,h,d]=item.size;
+  if(item.kind==='electronic'&&!item.heavy){
+    const forward=waterForward(player),side=waterRight(player);
+    const handGoal=player.position.add(forward.scale(.29)).add(side.scale(.215));
+    handGoal.y+=1.00;
+    const upper=character?.joint('UpperArm.R'),elbow=character?.joint('Forearm.R'),hand=character?.joint('Hand.R');
+    if(upper&&elbow&&hand){
+      aimArm(upper,elbow,hand,handGoal,1,player,1,.76,.97);
+      character.closeHand?.('R',.74);
+    }
+    const grip=anchor.getChildTransformNodes().find(n=>/(?:^|[. ])grip(?:\.\d+)?$/.test(n.name));
+    anchor.rotationQuaternion=null;anchor.rotation.set(.03,player.rotation.y,0);
+    anchor.setAbsolutePosition((hand?jointPoint(hand):handGoal).add(forward.scale(.05)));
+    if(grip){
+      const offset=grip.computeWorldMatrix(true).getTranslation().subtract(anchor.getAbsolutePosition());
+      anchor.setAbsolutePosition(anchor.getAbsolutePosition().subtract(offset));
+    }
+    return;
+  }
   const slim=['lamp','coat','stool'].includes(item.form);
   const handSpan=Math.min(slim?.11:.235,w*.43);
   const liftY=item.rug?.91:Math.max(.83,1.02-Math.max(0,h-1)*.10);

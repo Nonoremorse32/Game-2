@@ -119,8 +119,8 @@ def model(entry):
             (height*.65,.025),(height*.86,.044),(height,.040)],mat,steps=16)
 
     def feet(height,mat=shadow):
-        for x in (-w*.41,w*.41):
-            for y in (-d*.37,d*.37):
+        for x in (-w*.375,w*.375):
+            for y in (-d*.335,d*.335):
                 turnleg(x,y,height,mat)
 
     def crest(x,y,z,r,mat=brass,floor=False):
@@ -144,7 +144,7 @@ def model(entry):
         deck=.43 if chair else .41 if bench else .37
         rounded=style in ('shell','chester','wing','club')
         lower=.26 if chair or bench else .18 if style in ('cane','deco') else .115
-        feet(lower+.03,trim if style not in ('diner','rail') else steel)
+        feet(lower+.052,trim if style not in ('diner','rail') else steel)
         slab('Shaped seat frame',w*.94,d*.89,0,(deck+lower)/2,deck-lower,trim if chair or style=='cane' else base)
         n=3 if sofa else 1
         use=.78 if rounded else .87
@@ -244,7 +244,7 @@ def model(entry):
                     straight('Diagonal brace',(x,y,.16),(x,y*.42,h-.098),.044,base)
             box('Through-tenon stretcher',(0,0,h*.33),(w*.77,.123,.10),trim,.018)
         else:
-            feet(h-.071, steel if style=='foundry' else shadow)
+            feet(h-.052, steel if style=='foundry' else shadow)
             for y in (-d*.43,d*.43):
                 box('Lower table apron',(0,y,h-.118),(w*.85,.045,.112),base,.007)
             if style in ('foundry','block'):
@@ -302,8 +302,10 @@ def model(entry):
         sphere('Pull chain finial',(.072,0,h*.68),(.011,.011,.023),brass,10)
 
     elif form in ('stove','fridge','microwave'):
-        feet(.040)
-        box('Enamel appliance shell',(0,.025,h*.53),(w*.98,d*.89,h*.88),base,.070 if style=='retro' else .031)
+        plinth=.030 if form=='microwave' else .052
+        top=h*.97
+        feet(plinth+.019)
+        box('Enamel appliance shell',(0,d*.035,(top+plinth)*.5),(w*.98,d*.89,top-plinth),base,.062 if style=='retro' else .031)
         if form=='stove':
             box('Control deck',(0,.006,h*.918),(w,d*.99,.067),shadow,.015)
             for x in (-w*.245,w*.245):
@@ -400,14 +402,6 @@ def model(entry):
                         path('Marquee chevron',[(-w*.34,y+span*f,.033),(0,y,.033),(w*.34,y+span*f,.033)],.007,trim)
                 else:
                     straight('Woven contrast stripe',(-w*.35,y,.034),(w*.35,y,.034),.011 if j%2 else .004,trim)
-        if kind!='round':
-            fringe=[]
-            for i in range(31):
-                x=w*.42*(i-15)/15
-                for sign in (-1,1):
-                    y=sign*span*.479
-                    fringe.extend([(x-.005,y,.012),(x+.005,y,.012),(x+.005,y+sign*.046,.007),(x-.005,y+sign*.046,.007)])
-            mesh('Fine individual fringe tassels',fringe,[tuple(range(j,j+4)) for j in range(0,len(fringe),4)],linen,parent)
 
     elif form in ('shelf','screen','mirror','coat'):
         if form=='shelf':
@@ -454,7 +448,7 @@ def model(entry):
                 path('Bentwood foot',[point(r,z) for r,z in ((.018,.31),(.082,.23),(.174,.12),(.28,.05))],.028,base)
     elif form in ('stool','ottoman'):
         if form=='stool':
-            feet(h*.84,shadow)
+            feet(h*.884,shadow)
             path('Ring footrest',outline(w*.77,d*.77,0,h*.42,'round'),.016,steel,True)
             cylinder('Teardrop seat underside',(0,0,h*.84),w*.46,.059,trim)
             slab('Convex drafting seat',w,d,0,h*.92,.101,base,'round')

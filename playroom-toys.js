@@ -362,7 +362,7 @@ function createPlayroomToys(B, scene, island, player, places) {
         break;
       case 'chatter':
         end=2.2;
-        if(moving){turn(moving,Math.abs(Math.sin(t*23))*.58*decay,0,0);moving.node.position.y=moving.base.y+.06*Math.abs(Math.sin(t*23))*decay;}
+        if(moving)turn(moving,Math.abs(Math.sin(t*26))*.29*decay,0,0);
         break;
       case 'music': end=3.2;turn(moving,0,t*2.9,0);break;
       case 'radio': end=.65;turn(moving,0,0,t*4);break;
