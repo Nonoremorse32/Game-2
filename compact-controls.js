@@ -111,12 +111,13 @@
     if(blocked()||hold||event.button!==0)return;
     event.preventDefault();
     pickup.setPointerCapture(event.pointerId);
-    const carried=onIslandOne?!!islandOne?.furniture.carried:!!lootShowcase?.holding;
+    const carried=onIslandOne?!!islandOne?.furniture.carried||!!storageCards?.count:!!lootShowcase?.holding;
     hold={id:event.pointerId,carried,long:false,timer:0};
     if(carried)hold.timer=setTimeout(()=>{
       if(!hold||blocked())return;
       hold.long=true;
-      if(onIslandOne){placeLockerFurniture(islandOne,false,!heavyFurnitureHeld());}
+      if(onIslandOne&&storageCards?.count)perform('pickup');
+      else if(onIslandOne){placeLockerFurniture(islandOne,false,!heavyFurnitureHeld());}
       else if(lootShowcase?.heavy)perform('pickup');
       else lootShowcase?.throwHeld();
     },470);
@@ -137,13 +138,15 @@
     timer=requestAnimationFrame(refresh);
     stack.hidden=blocked();
     const {hand,use}=targets();
-    const carrying=onIslandOne?!!islandOne?.furniture.carried:!!lootShowcase?.holding;
+    const cardCount=onIslandOne?storageCards?.count:lootShowcase?.cardCount;
+    const carrying=onIslandOne?!!islandOne?.furniture.carried||!!cardCount:!!lootShowcase?.holding;
     interact.disabled=!use;
     pickup.disabled=!hand&&!hold;
     interact.title=use?.label??'Interact';
     interact.setAttribute('aria-label',use?.label?'Interact · '+use.label:'Interact');
     pickup.title=hand?.label??'Pick up';
-    pickup.textContent=carrying?'Put down':'Pick up';
+    pickup.textContent=cardCount?'Put down '+cardCount+'/20':carrying?'Put down':'Pick up';
+    interact.textContent=use?.label==='Stack cards'?'Stack cards':'Interact';
     crouch.textContent=running||keys.shift||slideRemaining>0?'Slide':'Crouch';
     crouch.setAttribute('aria-pressed',String(crouching));
     run.setAttribute('aria-pressed',String(running));

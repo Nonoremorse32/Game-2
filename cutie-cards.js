@@ -44,7 +44,7 @@ const CUTIE_CARDS=(()=>{
   const variants=characters.flatMap(character=>[false,true].map(foil=>({
     ...character,id:'cutie-'+(character.index+1)+(foil?'-foil':''),kind:'cutieCard',foil,
     family:character.name,shape:'card',variant:foil?'Holographic':'Standard',
-    size:[.095,.0025,.137],price:0,themed:true,compartments:[],motions:[],
+    size:[.095,.00034,.137],price:0,themed:true,compartments:[],motions:[],
   })));
   const byId=new Map(variants.map(card=>[card.id,card]));
   function roll(next){
@@ -96,8 +96,42 @@ const CUTIE_CARDS=(()=>{
   }
   const emblems={bat:'◆',staff:'✦',tea:'♨',badge:'✶',gear:'✸',camera:'◉',cross:'✚',gem:'◇',question:'?',umbrella:'☂',lantern:'✦',coin:'◐',
     flake:'❆',leaf:'❧',swirl:'◌',tooth:'▼',watch:'◷',laugh:'✷',mallet:'♢',sticks:'✕',redhood:'▲',tank:'▲',blade:'✧',moon:'☾'};
+  // Hand positions, feet, lean, head turn and action mark. Standard and foil share the same art.
+  const actionPoses=[
+    [-83,59,71,132,-40,141,40,121,-.16,.08,'vault'],
+    [-56,24,89,90,-37,142,26,117,.13,-.19,'swing'],
+    [-53,104,83,75,-26,151,39,153,-.09,.12,'serve'],
+    [-70,120,66,28,-33,153,28,144,.07,-.15,'signal'],
+    [-93,94,47,76,-50,153,46,151,.17,.08,'block'],
+    [-48,64,91,68,-32,151,41,127,-.14,-.23,'reach'],
+    [-64,54,74,90,-26,150,27,151,.09,.17,'build'],
+    [-73,27,66,44,-22,145,49,133,-.10,.04,'flash'],
+    [-79,117,60,54,-39,155,35,147,-.19,.14,'aid'],
+    [-86,94,92,54,-47,135,48,125,.09,-.17,'pounce'],
+    [-94,44,83,95,-32,123,51,151,.22,-.19,'vault'],
+    [-62,125,81,38,-31,149,47,139,-.18,.15,'question'],
+    [-89,89,65,46,-29,154,30,154,.14,-.08,'umbrella'],
+    [-89,68,91,42,-43,148,45,148,.05,.23,'mist'],
+    [-67,55,73,96,-46,152,31,145,.22,-.05,'coin'],
+    [-62,98,95,54,-39,150,42,152,-.13,-.12,'freeze'],
+    [-101,75,83,33,-28,145,44,128,-.19,.22,'vine'],
+    [-102,49,97,112,-53,149,51,155,.12,-.11,'slam'],
+    [-93,75,89,88,-51,139,50,153,-.23,.07,'lunge'],
+    [-76,37,77,114,-36,154,31,138,.19,-.13,'watch'],
+    [-96,72,77,39,-44,121,49,146,-.22,.14,'glide'],
+    [-91,52,88,118,-40,132,33,151,.23,-.22,'laugh'],
+    [-82,108,82,25,-43,145,51,113,-.24,.16,'mallet'],
+    [-98,40,96,77,-48,131,42,126,.12,-.26,'spin'],
+    [-61,54,95,73,-43,147,36,146,-.12,.08,'rush'],
+    [-101,40,99,53,-52,155,51,154,.03,-.09,'lift'],
+    [-76,110,83,29,-36,153,37,140,-.08,.14,'parry'],
+    [-53,77,94,51,-42,144,48,125,.24,-.10,'strike'],
+    [-103,34,102,42,-40,121,43,117,.14,-.24,'dive'],
+    [-73,39,94,108,-45,142,41,149,-.17,.10,'sweep'],
+  ];
   function chibi(ctx,card){
     const {color,accent,skin,style,mark,index}=card;
+    const [lx,ly,rx,ry,leftX,leftY,rightX,rightY,lean,look,signature]=actionPoses[index];
     const coat=gradient(ctx,-65,80,70,157,color,ink);
     const face=gradient(ctx,-48,-45,66,67,skin,'#9b526c');
     const hair=['joker'].includes(style)?'#48704d':style==='ivy'||style==='copper'?'#ad4e3c':
@@ -105,6 +139,39 @@ const CUTIE_CARDS=(()=>{
     const isCowl=style==='cowl'||style==='cat'||style==='manbat'||style==='hound';
     const masked=['mask','wing','bowler','jester','bane','cat','cowl'].includes(style);
     oval(ctx,2,163,78,11,'#17182d62');
+    const effects={
+      vault:'M-109 94 Q-92 43 -59 31 M-111 115 Q-94 78 -67 66',
+      swing:'M-103 52 Q9 -99 105 40 M-83 18 Q6 -69 85 3',
+      serve:'M64 59 l37 -10 M70 53 l4 -15 M79 103 l23 -8',
+      signal:'M69 15 l11 -17 M81 26 l24 -13 M81 38 l22 1',
+      block:'M-105 125 Q-126 100 -107 65 M-110 113 l-12 7',
+      reach:'M74 54 Q95 38 109 45 M86 87 l22 8',
+      build:'M71 61 l8 -12 M84 79 l20 -5 M74 40 l-4 -12',
+      flash:'M-93 15 l-19 -14 M-90 7 l-5 -20 M-99 28 h-17',
+      aid:'M83 53 h20 M93 43 v20 M82 80 h13',
+      pounce:'M-112 136 l38 -25 M-115 116 l36 -27',
+      question:'M91 20 Q111 12 111 29 M99 36 l-3 9 M92 52 l-2 3',
+      umbrella:'M49 29 Q84 -17 115 25 M104 42 l-6 13 M113 48 l-4 14',
+      mist:'M-111 112 Q-93 88 -79 112 T-43 112 M71 57 Q85 35 110 57',
+      coin:'M-91 54 Q-103 12 -69 9 M-76 7 l11 3',
+      freeze:'M95 54 l20 -15 M97 59 l23 -1 M92 67 l24 11',
+      vine:'M-111 128 Q-80 106 -105 83 Q-122 65 -83 52 M82 69 Q112 66 106 29',
+      slam:'M-98 139 l-14 -12 M92 139 l18 -9 M-94 151 h-21',
+      lunge:'M-111 92 l32 -13 M-109 112 l27 -15',
+      watch:'M71 126 Q105 102 100 71 M86 120 l13 1',
+      glide:'M-113 136 l58 -30 M-103 155 l46 -23 M95 20 l19 -17',
+      laugh:'M69 122 l35 10 M87 103 l21 1 M-102 40 l-11 -15',
+      mallet:'M46 -10 Q108 0 114 63 M65 -6 Q99 6 104 36',
+      spin:'M-109 48 Q13 -91 113 58 M-98 113 Q8 167 105 119',
+      rush:'M-108 69 l38 -17 M-115 87 l37 -16 M-108 106 l32 -13',
+      lift:'M-101 23 l-4 -17 M98 23 l12 -15 M108 38 l13 -5',
+      parry:'M77 5 l35 23 M87 2 l26 10 M98 40 l19 8',
+      strike:'M92 48 l22 -18 M95 60 l22 -11',
+      dive:'M-114 2 l25 41 M101 -9 l-20 41 M111 3 l-16 33',
+      sweep:'M-107 118 Q3 198 111 109 M90 128 l23 -18',
+    };
+    path(ctx,effects[signature],null,accent+'c2',3);
+    ctx.save();ctx.translate(0,65);ctx.rotate(lean);ctx.translate(0,-65);
     if(['cowl','wing','knight','manbat','beard'].includes(style)){
       path(ctx,'M-37 68 Q-78 91 -104 158 Q-69 140 -56 161 Q-29 149 1 163 Q25 149 52 162 Q71 143 106 157 Q78 91 39 67Z',coat,ink,4);
     }
@@ -113,11 +180,19 @@ const CUTIE_CARDS=(()=>{
       for(const x of [-40,-5,34,65])oval(ctx,x,143,13,17,skin,ink,3);
       path(ctx,'M63 110 Q97 101 99 74',null,ink,11);
     }else{
-      for(const x of [-24,26]){
-        oval(ctx,x,134,19,28,coat,ink,4);
-        oval(ctx,x-2,153,24,13,ink);
+      for(const [hip,x,y] of [[-24,leftX,leftY],[25,rightX,rightY]]){
+        path(ctx,`M${hip} 105 Q${(hip+x)/2} 122 ${x} ${y}`,null,ink,32);
+        path(ctx,`M${hip} 105 Q${(hip+x)/2} 122 ${x} ${y-5}`,null,color,24);
+        oval(ctx,x+Math.sign(x)*2,y+4,21,12,ink);
+        path(ctx,`M${x-9} ${y+1} q9 -5 16 -1`,null,accent+'8f',2);
       }
-      path(ctx,'M-31 55 Q-65 59 -73 95 Q-80 122 -57 125 L-43 101 -37 123 H37 L45 101 56 125 Q80 122 71 94 Q65 61 31 55Z',coat,ink,4);
+      for(const [shoulder,x,y] of [[-33,lx,ly],[33,rx,ry]]){
+        path(ctx,`M${shoulder} 72 Q${x*.70} ${(y+99)/2} ${x} ${y}`,null,ink,25);
+        path(ctx,`M${shoulder} 72 Q${x*.70} ${(y+99)/2} ${x} ${y}`,null,color,17);
+        oval(ctx,x,y,12,13,style==='clay'||style==='croc'?skin:color,ink,3);
+        path(ctx,`M${x-7} ${y-4} q7 -5 12 0`,null,accent+'aa',2);
+      }
+      path(ctx,'M-29 55 Q-46 67 -42 89 L-34 121 Q0 136 35 121 L43 88 Q45 67 29 55Z',coat,ink,4);
       path(ctx,'M-38 112 Q0 123 38 111 L35 122 Q-1 134 -36 123Z',accent);
       rounded(ctx,-11,113,22,15,4,'#ebc379');
       if(['silver','fedora','glasses','silverglasses','beard','tophat','highhat','joker','split'].includes(style)){
@@ -125,6 +200,7 @@ const CUTIE_CARDS=(()=>{
         path(ctx,'M-5 69 H7 L11 78 7 101 -6 102 -10 79Z',accent);
       }else type(ctx,emblems[mark],0,104,26,accent,'center');
     }
+    ctx.save();ctx.translate(0,48);ctx.rotate(look);ctx.translate(0,-48);
     if(style==='ivy'||style==='talia'||style==='copper'||style==='bob'||style==='bun'){
       path(ctx,'M-58 8 Q-84 -44 -32 -61 Q14 -82 60 -37 Q80 9 66 57 L74 92 Q40 82 24 69 L-44 82 -73 93Z',hair,ink,4);
       if(style==='bun')oval(ctx,47,-54,25,24,hair,ink,3);
@@ -196,17 +272,24 @@ const CUTIE_CARDS=(()=>{
     }
     if(style==='ivy')for(const [x,y] of [[-56,-34],[47,-42],[59,-26]])path(ctx,`M${x} ${y+12} q-14 -12 3 -27 q20 15 -3 27Z`,'#83bb6b',ink,2);
     if(style==='cat')for(const x of [-28,28])oval(ctx,x,-32,18,10,'#cf6aaa','#252735',3);
-    // Small equipment silhouettes stay readable even when the card is on the floor.
-    const x=index%2===0?76:-76;
+    ctx.restore();
+    const hand=index%2===0?[rx,ry]:[lx,ly];
+    const [x,y]=hand;
+    // Props follow the choreographed hand, including on the foil print.
+
     if(mark==='staff'||mark==='sticks'||mark==='blade'||mark==='mallet'){
-      ctx.save();ctx.translate(x,112);ctx.rotate(index%2?.30:-.31);
+      ctx.save();ctx.translate(x,y);ctx.rotate((index%5-2)*.18+(x>0?.35:-.35));
       rounded(ctx,-4,-54,8,89,4,'#e4b68a');
       if(mark==='mallet'){rounded(ctx,-21,-61,42,26,5,'#a84d69');rounded(ctx,-21,-61,8,26,3,accent);}
       if(mark==='blade')path(ctx,'M0 -71 L10 -43 4 -14 H-4 L-10 -43Z',accent,ink,2);
       ctx.restore();
     }else{
-      oval(ctx,x,117,19,19,accent,ink,3);type(ctx,emblems[mark],x,125,20,ink,'center');
+      oval(ctx,x,y,17,17,accent,ink,3);type(ctx,emblems[mark],x,y+7,18,ink,'center');
     }
+    if(mark==='sticks'){
+      ctx.save();ctx.translate(lx,ly);ctx.rotate(-.66);rounded(ctx,-4,-42,8,80,4,accent);ctx.restore();
+    }
+    ctx.restore();
   }
   function paint(ctx,card,back=false){
     ctx.clearRect(0,0,W,H);
@@ -270,7 +353,41 @@ const CUTIE_CARDS=(()=>{
     return printCache.get(id);
   }
 
-  const scenes=new WeakMap();
+  const scenes=new WeakMap(), foilScenes=new WeakMap();
+  function foilSurface(B,scene,w,d,parent,height){
+    let foil=foilScenes.get(scene);
+    if(!foil){
+      const texture=new B.DynamicTexture('Cutie Cards foil bands',{width:256,height:128},scene,false);
+      const ctx=texture.getContext();
+      const bands=ctx.createLinearGradient(0,0,256,0);
+      for(const [at,color] of [[0,'#ffffff00'],[.22,'#ffffff00'],[.32,'#70ddff55'],[.43,'#c98affab'],
+        [.47,'#fff2a6c9'],[.55,'#ffd9e07b'],[.64,'#70efff33'],[.77,'#ffffff00'],[1,'#ffffff00']])bands.addColorStop(at,color);
+      ctx.fillStyle=bands;ctx.fillRect(0,0,256,128);texture.update(false);
+      texture.hasAlpha=true;texture.wAng=.40;texture.wrapU=B.Texture.WRAP_ADDRESSMODE;texture.wrapV=B.Texture.CLAMP_ADDRESSMODE;
+      const material=new B.StandardMaterial('Cutie Cards moving foil',scene);
+      material.diffuseTexture=texture;material.useAlphaFromDiffuseTexture=true;
+      material.emissiveTexture=texture;material.emissiveColor.set(.55,.55,.55);
+      material.disableLighting=true;material.specularColor.set(0,0,0);material.disableDepthWrite=true;
+      material.alpha=.31;
+      const motion=!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const observer=scene.onBeforeRenderObservable.add(()=>{
+        if(!motion)return;
+        const time=performance.now()*.00025;
+        texture.uOffset=time%1;
+        material.alpha=.24+.055*Math.sin(time*6.283);
+      });
+      foil={material,texture,observer,users:0};foilScenes.set(scene,foil);
+    }
+    const pass=B.MeshBuilder.CreatePlane('Moving holographic coating',{width:w*.86,height:d*.66},scene);
+    pass.parent=parent;pass.position.set(0,height,-d*.01);pass.rotation.x=Math.PI/2;
+    pass.isPickable=false;pass.material=foil.material;
+    foil.users++;
+    pass.onDisposeObservable.add(()=>{
+      if(--foil.users)return;
+      scene.onBeforeRenderObservable.remove(foil.observer);
+      foil.material.dispose();foil.texture.dispose();foilScenes.delete(scene);
+    });
+  }
   function model(B,scene,card,parent,tilt=0){
     let materials=scenes.get(scene);
     if(!materials){materials=new Map();scenes.set(scene,materials);}
@@ -296,7 +413,7 @@ const CUTIE_CARDS=(()=>{
       const face=B.MeshBuilder.CreatePlane(key,{width:w,height:d},scene);
       face.parent=node;
       face.rotation.x=back?-Math.PI/2:Math.PI/2;
-      face.position.y=back?.0005:h;
+      face.position.y=back?.00003:h;
       const stock=materials.get(key);
       stock.users++;
       face.material=stock.material;
@@ -308,9 +425,99 @@ const CUTIE_CARDS=(()=>{
       });
     }
     surface(false);surface(true);
+    if(card.foil)foilSurface(B,scene,w,d,node,h+.00020);
     node.rotation.y=tilt;
     node.metadata={cutieCard:card.id};
     return node;
+  }
+
+  const maxStack=20, sheetThickness=.00034;
+  function carrier(B,scene,actor,parent,pose,key=null){
+    const stackRoot=new B.TransformNode('Cutie Cards stacks',scene);
+    stackRoot.parent=parent;
+    const stock=new B.StandardMaterial('Cutie Cards paper edges',scene);
+    stock.diffuseColor=B.Color3.FromHexString('#e5d3b9');stock.specularColor.set(.03,.03,.03);
+    const ground=new Set();
+    let held=null;
+    function draw(stack){
+      for(const node of stack.node.getChildren())node.dispose();
+      const card=stack.cards.at(-1),[w,,d]=card.size;
+      if(stack.cards.length>1){
+        const height=(stack.cards.length-1)*sheetThickness;
+        const paper=B.MeshBuilder.CreateBox('Card stock edges',{width:w*.985,depth:d*.985,height},scene);
+        paper.parent=stack.node;paper.position.y=height*.5;paper.material=stock;paper.isPickable=false;
+      }
+      const top=model(B,scene,card,stack.node);
+      top.position.y=(stack.cards.length-1)*sheetThickness;
+      stack.node.metadata={cutieStack:stack.cards.length,thickness:stack.cards.length*sheetThickness};
+    }
+    function create(cards){
+      const node=new B.TransformNode('Physical Cutie Cards stack',scene);
+      node.parent=stackRoot;
+      const stack={cards:[...cards],node};
+      draw(stack);return stack;
+    }
+    function persist(){
+      if(!key)return;
+      try{localStorage.setItem(key,JSON.stringify({
+        held:held?.cards.map(card=>card.id),
+        ground:[...ground].map(({cards,node})=>({ids:cards.map(card=>card.id),p:node.position.asArray(),yaw:node.rotation.y})),
+      }));}catch{}
+    }
+    if(key){
+      try{
+        const saved=JSON.parse(localStorage.getItem(key));
+        const cards=ids=>Array.isArray(ids)?ids.slice(0,maxStack).map(id=>byId.get(id)).filter(Boolean):[];
+        const hand=cards(saved?.held);
+        if(hand.length)held=create(hand);
+        for(const entry of Array.isArray(saved?.ground)?saved.ground:[]){
+          const deck=cards(entry.ids);
+          if(!deck.length||entry.p?.length!==3||!entry.p.every(Number.isFinite)||!Number.isFinite(entry.yaw))continue;
+          const stack=create(deck);
+          stack.node.position.set(...entry.p);stack.node.rotation.y=entry.yaw;
+          ground.add(stack);
+        }
+      }catch{}
+    }
+    function near(){
+      let result=null,best=1.33;
+      const forwardX=Math.sin(actor.rotation.y),forwardZ=Math.cos(actor.rotation.y);
+      for(const stack of ground){
+        const target=stack.node.computeWorldMatrix().getTranslation();
+        const x=target.x-actor.position.x,z=target.z-actor.position.z,d=Math.hypot(x,z);
+        if(d<best&&Math.abs(target.y-actor.position.y)<1.45&&(d<.35||(x*forwardX+z*forwardZ)>d*.16)){
+          best=d;result=stack;
+        }
+      }
+      return result;
+    }
+    function add(cards,consume=()=>true){
+      cards=cards.map(card=>byId.get(card.id)).filter(Boolean);
+      if(!cards.length||(held?.cards.length??0)+cards.length>maxStack||!consume())return false;
+      if(held){held.cards.push(...cards);draw(held);}
+      else held=create(cards);
+      step();persist();return true;
+    }
+    function take(stack){
+      if(!ground.has(stack))return false;
+      return add(stack.cards,()=>{ground.delete(stack);stack.node.dispose();return true;});
+    }
+    function place(point,target=null){
+      if(!held)return false;
+      if(target&&ground.has(target)&&held.cards.length+target.cards.length<=maxStack){
+        target.cards.push(...held.cards);draw(target);held.node.dispose();
+      }else{
+        if(!point)return false;
+        held.node.parent=stackRoot;
+        held.node.rotationQuaternion=null;held.node.rotation.set(0,actor.rotation.y,0);
+        held.node.scaling.setAll(1);held.node.setAbsolutePosition(point);
+        ground.add(held);
+      }
+      held=null;persist();return true;
+    }
+    function step(){if(held)pose(held.node);}
+    function active(value){stackRoot.setEnabled(value);if(held)held.node.setEnabled(value);}
+    return {near,add,take,place,step,active,get held(){return held;},get count(){return held?.cards.length??0;}};
   }
 
   let dialog;
@@ -381,5 +588,5 @@ const CUTIE_CARDS=(()=>{
     });
     update();
   }
-  return {tiers,characters,variants,roll,collect,model,album,inspect,count:id=>copies[id]??0};
+  return {tiers,characters,variants,roll,collect,model,album,inspect,carrier,maxStack,count:id=>copies[id]??0};
 })();

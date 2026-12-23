@@ -130,6 +130,7 @@ function buildTailoredGotham(B,scene,mount,actor,stature,item){
   cloth.sheen.intensity=.25;
   cloth.backFaceCulling=false;
   const meshes=[];
+  const isHarlequin=item.id==='clothing-costume-2';
   for(const [layer,part] of Object.entries(recipe.parts)){
     const positions=Float32Array.from(decode(part.p,Int16Array),p=>p*.0001);
     const normals=Float32Array.from(decode(part.n,Int16Array),n=>n*.0001);
@@ -149,8 +150,19 @@ function buildTailoredGotham(B,scene,mount,actor,stature,item){
       colors[i*4+3]=1;
     }
     const indices=decode(part.i,Uint16Array);
-    const joints=Float32Array.from(decode(part.j,Uint8Array),i=>boneIds.get(recipe.joints[i]));
+    const jointCodes=decode(part.j,Uint8Array);
+    const joints=Float32Array.from(jointCodes,i=>boneIds.get(recipe.joints[i]));
     const weights=Float32Array.from(decode(part.w,Uint16Array),w=>w/65535);
+    if(isHarlequin){
+      for(let n=0;n<positions.length/3;n++){
+        const i=n*3,y=positions[i+1];
+        let limb=0;
+        for(let k=0;k<4;k++)if(/UpperArm|Forearm|Thigh|Shin/.test(recipe.joints[jointCodes[n*4+k]]))limb+=weights[n*4+k];
+        const seat=B.Scalar.SmoothStep(0,1,B.Scalar.Clamp((.16-Math.abs(y))/.16,0,1));
+        const ease=.009+limb*.011+seat*.013;
+        for(let axis=0;axis<3;axis++)positions[i+axis]+=normals[i+axis]*ease;
+      }
+    }
     const object=new B.Mesh('Tailored '+item.name+' '+layer,scene);
     object.parent=source.parent;
     object.position.copyFrom(source.position);
@@ -176,7 +188,7 @@ function buildTailoredGotham(B,scene,mount,actor,stature,item){
   const dressHem={gown:-.71,swing:-.46,pinafore:-.36,velvet:-.56,sheath:-.53}[item.shape];
   const boots=item.shape==='deck';
   const trousers=item.slot==='pants';
-  const sleeves=item.id==='clothing-shirt-1'||item.id==='clothing-costume-2';
+  const sleeves=item.id==='clothing-shirt-1'||isHarlequin;
   let restoreCoverage=null;
   function update(){
     if((dressHem===undefined&&!boots&&!sleeves&&!trousers)||restoreCoverage)return;
@@ -190,7 +202,9 @@ function buildTailoredGotham(B,scene,mount,actor,stature,item){
       const y=positions[i*3+1];
       let arm=0;
       for(let k=0;k<4;k++)if(armIndices.has(joints[i*4+k]))arm+=weights[i*4+k];
-      hidden[i]=boots ? y<-.702
+      hidden[i]=isHarlequin ?
+        (arm>.40&&y>.072&&y<.492)||(arm<.18&&Math.abs(positions[i*3])<.23&&y>-.77&&y<.474)
+        : boots ? y<-.702
         : trousers ? y<.093&&y>-.37&&Math.abs(positions[i*3])<.26&&arm<.14
         : sleeves ? y>.076&&y<.491&&arm>.34
         : y<=.097&&y>=dressHem+.018&&arm<.20;
@@ -290,7 +304,8 @@ function buildGothamFit(B,scene,mount,actor,stature,item){
     const long=['long','hood','jacket','rain','patrol','harlequin','diver','magician','cat'].includes(item.shape);
     const sleeveless=['vest','gown','pinafore','sheath'].includes(item.shape)||baseLayer;
     const topEnd=long?.497:item.shape==='blouse'?.632:isDress?.735:item.name.includes('Polo')?.696:.666;
-    const bottomEnd=item.shape==='wide'?.087:item.shape==='slim'?.102:.075;
+    const bottomEnd=isSuit?({patrol:.092,diver:.085,cat:.083,magician:.096}[item.shape]??.087):
+      item.shape==='wide'?.087:item.shape==='slim'?.102:.075;
     const shoeEnd=['trail','engineer','deck','high','chelsea'].includes(item.shape)?.139:.086;
     const sourceExtraI=source.getVerticesData(VK.MatricesIndicesExtraKind),sourceExtraW=source.getVerticesData(VK.MatricesWeightsExtraKind);
     const armWeights=new Float32Array(pos.length/3), legWeights=new Float32Array(pos.length/3);
@@ -298,7 +313,7 @@ function buildGothamFit(B,scene,mount,actor,stature,item){
       armWeights[i]=inRegion(i,/Arm|Hand|Finger|Index|Middle|Ring|Little|Thumb/i);
       legWeights[i]=inRegion(i,/Thigh|Shin|Foot|Toe|Hip/i);
     }
-    if(shirt&&!sleeveless&&!isDress){
+    if(shirt&&!sleeveless&&!isDress&&!isSuit){
       const hidden=new Uint8Array(armWeights.length);
       for(let i=0;i<hidden.length;i++){
         const y=coords[i*3+1];
@@ -321,18 +336,26 @@ function buildGothamFit(B,scene,mount,actor,stature,item){
           item.shape==='sweetheart'?.813-centerFront*.046:
           item.shape==='scoop'?.813-centerFront*.041:
           (item.shape==='short'&&item.pattern==='badge')?.816-centerFront*.023:.820;
-        const waist=baseLayer?.550:isDress?.501:gothamShirtHem(item);
-        const torso=Math.min(y-waist,collar-y,(sleeveless?.149:.206)-Math.abs(x),(sleeveless?.235:.67)-arm);
-        const sleeve=sleeveless?-1:Math.min(arm-.26,y-topEnd,.826-y);
+        const waist=baseLayer?.550:isDress?.501:isSuit?.489:gothamShirtHem(item);
+        const torsoLimit=isSuit?.223:sleeveless?.149:.206;
+        const armLimit=isSuit?.74:sleeveless?.235:.67;
+        const torso=Math.min(y-waist,collar-y,torsoLimit-Math.abs(x),armLimit-arm);
+        const sleeve=sleeveless?-1:Math.min(arm-(isSuit?.19:.26),y-topEnd,(isSuit?.849:.826)-y);
         // The pelvis and glute deformation bones must stay inside the pants.
         const lowerGate=B.Scalar.Clamp((y-.402)/.082,0,1);
-        const leg=Math.min(.155-arm, B.Scalar.Lerp(legWeights[i]-.38,.215-Math.abs(x),lowerGate));
-        const trouser=Math.min(y-hemY,(baseLayer?.575:.586)-y,leg);
+        const leg=Math.min((isSuit?.22:.155)-arm,
+          B.Scalar.Lerp(legWeights[i]-(isSuit?.29:.38),(isSuit?.232:.215)-Math.abs(x),lowerGate));
+        const trouser=Math.min(y-hemY,(baseLayer?.575:isSuit?.615:.586)-y,leg);
         const coverage=shoes?Math.min(shoeEnd-y,leg):Math.max(
           shirt&&layer!=='lower'?Math.max(torso,sleeve):-1,
           pants&&layer!=='upper'?trouser:-1,
         );
         field[i]=coverage;
+      }
+      if(isSuit){
+        const hidden=new Uint8Array(field.length);
+        for(let i=0;i<field.length;i++)hidden[i]=field[i]>.008;
+        coverages.push({source,hidden});
       }
       const cut=[], remap=new Map(), samples=[];
       function sample(a,b=a){
@@ -366,7 +389,8 @@ function buildGothamFit(B,scene,mount,actor,stature,item){
           ['blouse','harlequin'].includes(item.shape)&&y>.65&&Math.abs(x)>.11?.017:0;
         const sleeveEase=shirt&&!sleeveless&&y>topEnd&&y<.819?.022*B.Scalar.Lerp(armWeights[a],armWeights[b],t):0;
         const hemEase=item.slot==='shirt'?.013*Math.max(0,1-Math.abs(y-gothamShirtHem(item))/.091):0;
-        const swell=(shoes?.015:baseLayer?.023:hips?.026:isDress?.024:.022)+volume+sleeveEase+hemEase;
+        const suitEase=isSuit?(hips?.014:.008)+.007*B.Scalar.Lerp(armWeights[a],armWeights[b],t):0;
+        const swell=(shoes?.015:baseLayer?.023:hips?.026:isDress?.024:.022)+volume+sleeveEase+hemEase+suitEase;
         const nx=v(normals,0),ny=v(normals,1),nz=v(normals,2);
         p.set(v(pos,0)+nx*swell,v(pos,1)+ny*swell,v(pos,2)+nz*swell);
         const flare=item.shape==='flare'?Math.max(0,.34-y)*.118:item.shape==='wide'&&y<.45?.012:0;

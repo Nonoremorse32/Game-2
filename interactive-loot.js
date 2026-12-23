@@ -1,8 +1,11 @@
 /* Test Island props use articulated spring joints and a cheap airborne body. */
-function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGrip, waterToy, poseFurniture) {
+function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGrip, waterToy, poseFurniture, poseCards) {
   const gallery = new B.TransformNode('Interactive collectible gallery', scene);
   gallery.parent = island;
   const carriedProps = new B.TransformNode('Carried and worn collectibles', scene);
+  const cardCarry=CUTIE_CARDS.carrier(B,scene,actor,island,poseCards);
+  const takenSamples=new Set();
+  let cardUse=null, selectedCard=null;
   const palette = Object.fromEntries(Object.entries({
     base:'#34424a', brass:'#b68a54', pads:'#304e51', plush:'#754d49', figure:'#434564',
   }).map(([key,value])=>{
@@ -55,7 +58,14 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   arcadeGroup.label='Game unlocks';wallGroup.label='Gotham wall décor';
   for(const [i,set] of ARCADE_DECOR.entries())(i<2?arcadeGroup:wallGroup).append(new Option(set.title,String(arcadeStart+i)));
   const cardPage=arcadeStart+ARCADE_DECOR.length;
-  selector.add(new Option('Cutie Cards showcase',String(cardPage)));
+  const cardGroup=document.createElement('optgroup');
+  cardGroup.label='Cutie Cards · all 60 prints';
+  const cardPages=Math.ceil(CUTIE_CARDS.characters.length/6);
+  for(let i=0;i<cardPages;i++){
+    const start=i*6+1;
+    cardGroup.append(new Option('Cutie Cards · '+start+'–'+Math.min(start+5,30),String(cardPage+i)));
+  }
+  selector.prepend(cardGroup);
   selector.prepend(arcadeGroup,wallGroup,electronicGroup,homeGroup,storageGroup,wardrobe,toys);
   const electronics=createElectronics(B,scene);
   const bulky=item=>item?.kind==='storage'||item?.kind==='electronic'&&item.heavy;
@@ -378,7 +388,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   }
 
   async function selectPage(index) {
-    if(!Number.isInteger(index)||index<0||index>cardPage||index===page)return;
+    if(!Number.isInteger(index)||index<0||index>=cardPage+cardPages||index===page)return;
     endInspection();
     storage.close();
     selector.value=String(index);
@@ -386,7 +396,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     page=index;
     if(held?.shape==='water')waterToy('release');
     held=null;
-    usable=null;
+    usable=null;cardUse=null;selectedCard=null;
     inspectedCandidate=null;
     inspectButton.hidden=true;
     toyUse.hidden=true;
@@ -405,19 +415,23 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       return;
     }
     original?.setActive(false);
-    if(index===cardPage){
-      const samples=[0,1,20,21,40,41];
+    if(index>=cardPage){
+      const first=(index-cardPage)*6;
       for(const [i,place] of places.entries()){
-        const card=CUTIE_CARDS.variants[samples[i]];
-        place.stand.setEnabled(!!card);
-        if(!card)continue;
-        const anchor=CUTIE_CARDS.model(B,scene,card,place.stand);
-        anchor.position.set(0,place.y+.042,-.07);
-        anchor.scaling.setAll(2.55);
-        anchor.rotation.x=-.39;
-        items.push({...card,anchor,place,meshes:anchor.getChildMeshes(),joints:[],state:'display'});
-        addLabel(place,card.name+(card.foil?' · Holo':''));
+        const pair=CUTIE_CARDS.variants.slice((first+i)*2,(first+i)*2+2);
+        place.stand.setEnabled(i<6&&pair.length===2);
+        if(i>=6||!pair.length)continue;
+        for(const [j,card] of pair.entries()){
+          if(takenSamples.has(card.id))continue;
+          const anchor=CUTIE_CARDS.model(B,scene,card,place.stand);
+          anchor.position.set(j===0?-.19:.19,place.y+.069,-.05);
+          anchor.scaling.setAll(2.7);
+          anchor.rotation.set(-.32,Math.PI,0);
+          items.push({...card,anchor,place,meshes:anchor.getChildMeshes(),joints:[],state:'display'});
+        }
+        addLabel(place,pair[0].name);
       }
+      updateLights();
       message('');
       return;
     }
@@ -794,7 +808,15 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     thump.stop(start+.105);
     thump.onended=()=>gain.disconnect();
   }
+  function placeCards(){
+    const floor=cardCarry.near();
+    const stand=places.find(place=>place.stand.isEnabled()&&Math.hypot(
+      place.stand.position.x-actor.position.x,place.stand.position.z-actor.position.z)<1.26);
+    const point=stand?stand.stand.position.add(new B.Vector3(0,stand.y+.014,.28)):groundedPoint();
+    cardCarry.place(point,floor);
+  }
   function release(mode){
+    if(cardCarry.count){placeCards();return;}
     if(!held)return;
     const item=held;
     if(mode==='throw'&&bulky(item))return;
@@ -1014,12 +1036,38 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       for(let n=0;n<slices&&flying.has(item);n++)stepBody(item,delta/slices);
     }
     const available=items.filter(item=>item.state==='display'||item.state==='floor');
-    const near=available.map(item=>{
-      const position=item.anchor.computeWorldMatrix(true).getTranslation();
-      return [item,Math.hypot(position.x-actor.position.x,position.z-actor.position.z)];
+    const heading=direction();
+    if(selectedCard&&(!available.includes(selectedCard)||
+      B.Vector3.Distance(selectedCard.anchor.getAbsolutePosition(),actor.position)>1.92))selectedCard=null;
+    const near=selectedCard??available.map(item=>{
+      const position=item.anchor.computeWorldMatrix().getTranslation();
+      const x=position.x-actor.position.x,z=position.z-actor.position.z;
+      const distance=Math.hypot(x,z);
+      const dot=(x*heading.x+z*heading.z)/Math.max(.001,distance);
+      const score=item.kind==='cutieCard'?distance-.42*dot:distance;
+      return [item,distance,score];
     }).filter(([,distance])=>distance<1.45)
-      .sort((a,b)=>a[1]-b[1])[0]?.[0];
-    const action=held?{label:held.rug?'Place rolled rug':held.kind==='wallDecor'?'Hang '+held.name:'Place '+held.name,run:()=>release('place')}:
+      .sort((a,b)=>a[2]-b[2])[0]?.[0];
+    const pile=held?null:cardCarry.near();
+    const sample=!held&&!pile&&near?.kind==='cutieCard'?near:null;
+    const cardTarget=pile?.cards.at(-1)??sample;
+    const targetSize=pile?.cards.length??(sample?1:0);
+    function pickCards(){
+      if(pile)cardCarry.take(pile);
+      else if(sample)cardCarry.add([sample],()=>{
+        if(sample.state!=='display')return false;
+        takenSamples.add(sample.id);sample.state='taken';sample.anchor.setEnabled(false);return true;
+      });
+    }
+    cardUse=null;
+    if(cardTarget||cardCarry.count){
+      const top=cardTarget??cardCarry.held.cards.at(-1);
+      const canStack=cardTarget&&cardCarry.count&&cardCarry.count+targetSize<=CUTIE_CARDS.maxStack;
+      cardUse=canStack?{label:'Stack cards',run:pickCards}:{label:'Inspect '+top.name,run:()=>CUTIE_CARDS.inspect(top)};
+    }
+    const action=cardCarry.count?{label:'Place card stack',run:placeCards}:
+      cardTarget?{label:pile?'Pick up card stack':'Pick up '+sample.name,run:pickCards}:
+      held?{label:held.rug?'Place rolled rug':held.kind==='wallDecor'?'Hang '+held.name:'Place '+held.name,run:()=>release('place')}:
       near&&near.kind!=='cutieCard'?{label:(near.boxed?'Unbox ':near.kind==='jewelry'?'Wear ':'Pick up ')+near.name,run:()=>pick(near)}:null;
     const candidate=held??near;
     inspectedCandidate=(candidate?.kind!=='cutieCard'&&candidate?.meshes.length&&candidate.shape!=='water')?candidate:null;
@@ -1071,9 +1119,11 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   const initial=galleryView==='cards'?cardPage:galleryView==='games'?arcadeStart:galleryView==='walls'?wallStart:galleryView==='electronics'?electronicsStart:galleryView==='furniture'?homeStart:galleryView==='storage'?storageStart:galleryView==='collectibles'?0:galleryView==='toys'?6:10;
   selector.value=String(initial);
   const loaded=selectPage(initial);
-  return {get holding(){return active&&!!held;},get pickup(){return active?hudPickup:null;},get interaction(){return active&&usable&&!toyUse.hidden?{label:toyUse.textContent,run:useToy}:null;},throwHeld(){release('throw');},get heavy(){return active&&bulky(held);}, get heldFurniture(){return active&&bulky(held)?held:null;}, get stands(){return page===5?(original?.stands??[]):places.filter(place=>place.stand.isEnabled()).map(place=>place.stand.position);},loaded,step,selectPage,
+  return {focusCard(node){
+    selectedCard=items.find(item=>item.kind==='cutieCard'&&item.anchor===node&&item.state==='display')??null;
+  },get holding(){return active&&(!!held||cardCarry.count>0);},get cardCount(){return active?cardCarry.count:0;},poseCards(){if(active)cardCarry.step();},get pickup(){return active?hudPickup:null;},get interaction(){return active?(cardUse??(usable&&!toyUse.hidden?{label:toyUse.textContent,run:useToy}:null)):null;},throwHeld(){release('throw');},get heavy(){return active&&bulky(held);}, get heldFurniture(){return active&&bulky(held)?held:null;}, get stands(){return page===5?(original?.stands??[]):places.filter(place=>place.stand.isEnabled()).map(place=>place.stand.position);},loaded,step,selectPage,
     setActive(value){
-      active=value;
+      active=value;cardCarry.active(active);
       if(!active){endInspection();storage.close();if(journal.open)journal.close();}
       if(!active&&held){
         if(held.shape==='water')waterToy('release');

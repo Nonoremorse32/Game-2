@@ -86,6 +86,8 @@ body.island-driving #slide,body.tv-watching #slide,body:has(#pause-overlay:not([
 #cutie-cards .cutie-stage{width:min(64vw,250px);margin:auto;position:relative;border-radius:6%;overflow:hidden}
 #cutie-cards .cutie-stage canvas{width:100%;height:auto;display:block}
 #cutie-cards .cutie-foil::after{content:'';position:absolute;inset:12% 7% 25%;pointer-events:none;mix-blend-mode:screen;background:linear-gradient(119deg,transparent 28%,#54ccff65 43%,#f8a8ff80 51%,#fff3ae72 54%,transparent 72%);background-size:235% 100%;background-position:var(--glint,50%) 50%}
+@keyframes cutie-glint{0%,100%{background-position:calc(var(--glint,50%) - 21%) 50%;opacity:.48}50%{background-position:calc(var(--glint,50%) + 21%) 50%;opacity:.87}}
+@media(prefers-reduced-motion:no-preference){#cutie-cards .cutie-foil::after{animation:cutie-glint 6s ease-in-out infinite}}
 #cutie-notice,.gates-find-notice{position:fixed;left:50%;bottom:max(174px,30dvh);transform:translateX(-50%);z-index:14;max-width:68vw;padding:8px 13px;border:1px solid #d3af79;border-radius:8px;background:#27233be8;color:#fff1ce;text-align:center;pointer-events:none;font:600 13px system-ui}
 </style></head><body><canvas id="view"></canvas><button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button><script>document.getElementById("release").addEventListener("click",function(){ /* Version badge never opens an overlay. */ });</script><div id="hud" hidden><b>GAME 2 · Character Lab · Bruce natural movement</b><div id="status">Loading character…</div><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import Chloe head GLB<input type="file" id="file" accept=".glb"></label><small id="victoria-import-status" style="display:block;color:#c4dacc">Chloe: select the supplied head model once.</small><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="bathroom-emote" type="button" title="Bathroom emote (U); clothing stays on">Bathroom</button><div id="bathroom-status" hidden role="status"><span id="bathroom-count">10 seconds</span><progress id="bathroom-progress" max="10" value="0" aria-label="Bathroom break progress"></progress></div><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="embrace" title="Friendly 10-second shoulder embrace (J)" disabled hidden>Embrace</button><button id="playtap" disabled>Slap</button><script src="gotham.js"></script><script src="locker-loot.js"></script><script src="island-one.js"></script><script src="loot-showcase.js"></script><script src="interactive-loot-catalog.js"></script><script src="playroom-catalog.js"></script><script src="playroom-toys.js"></script><script src="wardrobe-catalog.js"></script><script src="gotham-wardrobe.js"></script><script src="interactive-loot.js"></script><script>
 const B=BABYLON, canvas=document.getElementById('view'),engine=new B.Engine(canvas,true,{adaptToDeviceRatio:false});let densityLimit = 1.75;
@@ -187,7 +189,7 @@ function showTestIslandCollectibles(){
     gun.owner=0;
     fighter.gun=gun;
     return true;
-  },poseFurnitureLift);
+  },poseFurnitureLift,poseCutieStack);
   lootShowcase.setActive(true);
 }
 let darkWaterToyPaint;
@@ -1240,7 +1242,7 @@ const lootDialog=createGatesLootDialog((island,locker,item)=>{
   if(!island.furniture.lift(locker,item))return false;
   clearLockerInput();
   return true;
-});
+},takeCutieCard);
 const furnitureAction=document.createElement('button');
 furnitureAction.id='furniture-action';
 furnitureAction.type='button';
@@ -1248,25 +1250,34 @@ furnitureAction.hidden=true;
 furnitureAction.style.cssText='position:absolute;right:18px;bottom:285px;z-index:7;background:#344a52;color:white';
 document.body.append(furnitureAction);
 let furnitureUseHeld=false;
-let collectNoticeTimeout;
+let collectNoticeTimeout, storageCards;
 const cutieNotice=document.createElement('output');
 cutieNotice.id='cutie-notice';cutieNotice.hidden=true;
 cutieNotice.setAttribute('aria-live','polite');
 document.body.append(cutieNotice);
 function takeCutieCard(island,locker,item){
-  if(!island.lockerLoot.collect(locker,item))return;
+  if(island.furniture.carried||!storageCards?.add([item.definition],()=>island.lockerLoot.collect(locker,item)))return false;
   island.refreshLocker(locker);
-  cutieNotice.textContent=item.definition.name+(item.definition.foil?' · Holographic':'')+' added to Cutie Cards';
+  cutieNotice.textContent=item.definition.name+(item.definition.foil?' · Holographic':'')+' · '+storageCards.count+'/20 in hand';
   cutieNotice.hidden=false;
   clearTimeout(collectNoticeTimeout);
   collectNoticeTimeout=setTimeout(()=>{cutieNotice.hidden=true;},1750);
+  return true;
 }
 let furnitureTouch=null;
 canvas.addEventListener('pointerdown',event=>{furnitureTouch={id:event.pointerId,x:event.clientX,y:event.clientY};});
 canvas.addEventListener('pointerup',event=>{
   const from=furnitureTouch;furnitureTouch=null;
   if(!from||from.id!==event.pointerId||Math.hypot(from.x-event.clientX,from.y-event.clientY)>9||
-    !onIslandOne||paused||document.querySelector('dialog[open]')||islandOne.furniture.carried)return;
+    paused||document.querySelector('dialog[open]'))return;
+  if(!onIslandOne){
+    const hit=s.pick(s.pointerX,s.pointerY,mesh=>mesh.isEnabled()&&!!mesh.parent?.metadata?.cutieCard);
+    if(hit?.pickedPoint&&Math.hypot(player.position.x-hit.pickedPoint.x,player.position.z-hit.pickedPoint.z)<=1.45){
+      lootShowcase?.focusCard(hit.pickedMesh.parent);
+    }
+    return;
+  }
+  if(islandOne.furniture.carried)return;
   const ray=s.pick(s.pointerX,s.pointerY,mesh=>mesh.isEnabled()&&!!mesh.metadata?.lockerCompartment);
   const target=ray?.pickedMesh?.metadata?.lockerCompartment;
   if(!target||!ray.pickedPoint||Math.hypot(player.position.x-ray.pickedPoint.x,player.position.z-ray.pickedPoint.z)>1.55)return;
@@ -1392,6 +1403,7 @@ function changeIsland(side={axis:'z',sign:1},startInCity=false){
       onIslandOne=false;testIslandRoot.setEnabled(true);islandLocation.textContent='World load error: '+error.message;
       console.error('Game 2 world initialization failed',error);return;
     }
+    storageCards??=CUTIE_CARDS.carrier(B,s,player,null,poseCutieStack,'game2-gates-physical-cards-v1');
     crossingSide=side;
     const spawn=startInCity?islandOne.cityArrival:islandOne.arrival;
     player.position.set(islandOne.origin+spawn.x,islandOne.floorHeight(spawn.x,spawn.z),spawn.z);
@@ -1408,6 +1420,7 @@ function changeIsland(side={axis:'z',sign:1},startInCity=false){
   else showTestIslandCollectibles();
   window.syncBatmobileIsland?.();
   islandOne.setActive(onIslandOne);
+  storageCards?.active(onIslandOne);
   // Both islands stay separated in world space. Test actors and activities resume on return.
   s.clearColor=onIslandOne?new B.Color4(.20,.27,.40,1):new B.Color4(.57,.72,.81,1);
   s.fogMode=onIslandOne?B.Scene.FOGMODE_LINEAR:B.Scene.FOGMODE_NONE;
@@ -1544,7 +1557,27 @@ function stepIsland(dt,gp,x,y,movePlayer){
       furnitureAction.hidden=false;furnitureAction.textContent=label;furnitureAction.onclick=run;
     }
     furnitureAction.hidden=true;
-    if(moving){
+    const pile=moving?null:storageCards?.near();
+    const loose=nearby?.cardPickup;
+    if(storageCards?.count){
+      updateIslandAction('Place card stack',()=>{
+        const forward=waterForward(player),point=player.position.add(forward.scale(.66));
+        const x=point.x-i.origin,z=point.z;
+        if(!i.canWalk(x,z,.08,true,player.position.y))point.copyFrom(player.position);
+        point.y=i.floorHeight(point.x-i.origin,point.z,player.position.y)+.004;
+        storageCards.place(point,pile);
+      },storageCards.count+'/20 cards');
+      const available=pile?.cards.length??(loose?1:0);
+      if(available&&available+storageCards.count<=CUTIE_CARDS.maxStack){
+        useFurniture('Stack cards',()=>pile?storageCards.take(pile):takeCutieCard(i,loose.locker,loose.item));
+      }else{
+        const top=storageCards.held.cards.at(-1);
+        useFurniture('Inspect '+top.name,()=>CUTIE_CARDS.inspect(top));
+      }
+    }else if(pile){
+      updateIslandAction('Pick up card stack',()=>storageCards.take(pile),pile.cards.length+' cards');
+      useFurniture('Inspect '+pile.cards.at(-1).name,()=>CUTIE_CARDS.inspect(pile.cards.at(-1)));
+    }else if(moving){
       const name=moving.item.definition.name;
       updateIslandAction(moving.item.definition.rug?'Place rolled rug':'Place '+name,()=>placeLockerFurniture(i,false),'Two-handed carry');
       if(moving.item.electronicProp&&!moving.item.definition.heavy){
@@ -1744,7 +1777,24 @@ function poseFurnitureLift(anchor,item){
     character.closeHand?.(suffix,.49);
   }
 }
+function poseCutieStack(anchor){
+  const character=visuals[0]?.character;
+  const upper=character?.joint('UpperArm.R'),elbow=character?.joint('Forearm.R'),hand=character?.joint('Hand.R');
+  const forward=waterForward(player),right=waterRight(player);
+  const target=player.position.add(forward.scale(.34)).add(right.scale(.22));
+  target.y+=1.07;
+  if(upper&&elbow&&hand){
+    aimArm(upper,elbow,hand,target,1,player,1,.77,.97);
+    character.closeHand?.('R',.45);
+  }
+  const palm=hand?jointPoint(hand):target;
+  anchor.rotationQuaternion=null;
+  anchor.rotation.set(.14,player.rotation.y,.25);
+  anchor.setAbsolutePosition(palm.add(forward.scale(.042)).add(right.scale(-.023)).add(new B.Vector3(0,.022,0)));
+}
 s.onAfterAnimationsObservable.add(()=>{
+  if(onIslandOne)storageCards?.step();
+  else lootShowcase?.poseCards();
   const moving=onIslandOne?islandOne?.furniture.carried:null;
   if(moving)poseFurnitureLift(moving.visual.node,moving.item.definition);
   else if(!onIslandOne&&lootShowcase?.heldFurniture){

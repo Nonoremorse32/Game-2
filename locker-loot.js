@@ -692,7 +692,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     return target;
   }
   function nearbyLoot(x,z,y,yaw){
-    let use=null,pickup=null;
+    let use=null,pickup=null,cardPickup=null;
     const toLockerSpace=root.computeWorldMatrix(true).clone().invert();
     function consider(type,locker,item,node,section=null){
       if(!node.isEnabled()||loot.taken(locker,item.id))return;
@@ -705,6 +705,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
       const match={locker,item,section,score};
       if(type==='use'&&(!use||score<use.score))use=match;
       if(type==='pickup'&&(!pickup||score<pickup.score))pickup=match;
+      if(type==='pickup'&&item.definition.kind==='cutieCard'&&(!cardPickup||score<cardPickup.score))cardPickup=match;
     }
     for(const [locker,{props}] of units){
       for(const {item,visual,revealed} of props){
@@ -720,7 +721,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
         }
       }
     }
-    return {use,pickup};
+    return {use,pickup,cardPickup};
   }
   function toggleSection(locker,section,open=!isOpen(locker,section)){
     const key=sectionKey(locker,section);
@@ -734,7 +735,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     get carried(){return carried;},clearAll:()=>{for(const locker of units.keys())clear(locker);shut.clear();}};
 }
 
-function createGatesLootDialog(liftFurniture) {
+function createGatesLootDialog(liftFurniture, liftCard) {
   const dialog=document.createElement('dialog');
   dialog.id='gates-loot';
   dialog.setAttribute('aria-labelledby','gates-loot-title');
@@ -819,7 +820,12 @@ function createGatesLootDialog(liftFurniture) {
           if(liftFurniture(island,locker,item))dialog.close();
         },stacked);
       }
-      button(stacked?'Clear items stacked on top':hasContents?'Empty this item first':item.definition.kind==='gameMedia'?'Unlock game':card?'Add to Cutie Cards':'Take item',detail,()=>{
+      button(stacked?'Clear items stacked on top':hasContents?'Empty this item first':item.definition.kind==='gameMedia'?'Unlock game':card?'Pick up card':'Take item',detail,()=>{
+        if(card){
+          if(liftCard(island,locker,item))dialog.close();
+          else status.textContent='Put down your current stack before picking up another card.';
+          return;
+        }
         if(!loot.collect(locker,item))return;
         island.refreshLocker(locker);
         announcement=(item.definition.kind==='gameMedia'?'Unlocked ':'Took ')+item.definition.family;
