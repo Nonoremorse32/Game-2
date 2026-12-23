@@ -1339,10 +1339,12 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
       }
     }
   }
-  const face = mount.getChildMeshes().find(mesh =>
-    ['Harley eye animation', 'Harley expression atlas'].includes(mesh.material?.name));
-  const expressionAtlas = face?.material?.name?.endsWith('expression atlas') === true;
-  const faceMaterial = face?.material.clone(prefix + 'face');
+  const chloeExpression = prefix==='player-'&&actor.metadata?.victoria===true;
+  const face = mount.getChildMeshes().find(mesh => chloeExpression
+    ? mesh.material?.name==='Victoria original full-detail clay sculpt'
+    : ['Harley eye animation', 'Harley expression atlas'].includes(mesh.material?.name));
+  const expressionAtlas = chloeExpression||face?.material?.name?.endsWith('expression atlas')===true;
+  const faceMaterial = face?.material.clone(chloeExpression?face.material.name:prefix+'face');
   const faceTexture = faceMaterial?.albedoTexture?.clone();
   if (faceTexture) {
     // Keep the UV transform active in the face shader for both atlas frames.

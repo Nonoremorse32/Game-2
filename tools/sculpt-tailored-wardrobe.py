@@ -76,7 +76,7 @@ def weights(p,kind):
         influence=max(0,min(1,(-p[1]-.045)/.23))
         if kind=='skirt':
             influence=1
-        fade=max(0,min(1,(.08-p[1])/.45))*.22
+        fade=max(0,min(1,(.08-p[1])/.45))*.32
         side='Thigh.L' if p[0]>0 else 'Thigh.R'
         shaped={bone('Pelvis'):1-fade,bone(side):fade}
         fitted=weights(p,'torso')
@@ -380,6 +380,32 @@ DRESSES={
  'velvet':('623a68','cc9da9',-.56,.082,'off-shoulder'),
  'sheath':('3b625e','b7d8ce',-.53,.026,'cross'),
 }
+def dress_strap(start,end,shoulder,width):
+    rows=[]
+    count=32
+    for i in range(count+1):
+        t=i/count
+        a=t*math.pi
+        bulge=math.sin(a)
+        direction=Vector((0,bulge,math.cos(a)))
+        mid=start.lerp(end,t)
+        x=mid.x+(shoulder-mid.x)*bulge
+        row=[]
+        for j in range(5):
+            dx=(j/4-.5)*width
+            base=Vector((x+dx,mid.y, -.036))
+            hit=torso_skin.ray_cast(base+direction*.32,-direction,.34)[0]
+            edge=start.lerp(end,t)+Vector((dx,0,0))
+            attach=min(1,i/5,(count-i)/5)
+            if hit is None:
+                hit=torso_skin.find_nearest(base+direction*.10)[0]
+            if hit is None:
+                hit=edge
+            surface=hit+direction*(.008+.002*math.sin(j/4*math.pi))
+            row.append(edge.lerp(surface,attach))
+        rows.append(row)
+    return rows
+
 def dress(shape):
     c,a,end,flare,neck=DRESSES[shape]
     cloth=material(shape+' tailored fabric',c)
@@ -410,7 +436,8 @@ def dress(shape):
             folds=(.003+.012*t)*math.cos(theta*(8 if shape=='swing' else 6))
             y=p.y+(end-p.y)*t+.009*math.cos(theta*6)*t*t
             x=p.x+math.sin(theta)*(flare*for_width+folds)
-            z=p.z+math.cos(theta)*(flare*.60*for_width+folds)
+            depth_room=.083*math.sin(.51*math.pi*t)**.81
+            z=p.z+math.cos(theta)*(flare*.69*for_width+folds+depth_room)
             row.append(Vector((x,y,z)))
         bottom.append(row)
     grid('Continuous bodice waist and skirt',upper+hips+bottom,cloth,'dress')
@@ -430,9 +457,11 @@ def dress(shape):
             start=body_point(fangle,top(fangle)-.012,.025)
             endp=body_point(bangle,top(bangle)-.012,.026)
             x=sign*(.059 if neck=='halter' else .106)
-            width=.025 if neck in ('wide','square') else .016
-            strap=[[center+Vector((d*width,0,0)) for d in (-.5,.5)] for center in projected_strap(start,endp,x)]
-            grid('Tailored shoulder strap',strap,edge,closed=False)
+            width=.037 if neck in ('wide','square') else .024
+            strap=dress_strap(start,endp,x,width)
+            grid('Soft fitted fabric shoulder strap',strap,cloth,'skin',closed=False)
+            for k in (0,4):
+                pipe('Fine sewn strap binding',[row[k] for row in strap],.00135,edge,'skin')
 
 BIKINIS={
  'boardwalk':('813c6f','eab99d','halter'),
@@ -605,7 +634,11 @@ jobs=[('clothing-shirt-1',bomber),
       ('clothing-costume-2',harlequin),('clothing-shoes-9',deck_boots)]
 jobs.extend((shape,lambda shape=shape:dress(shape)) for shape in DRESSES)
 jobs.extend((shape,lambda shape=shape:swim(shape)) for shape in BIKINIS)
+requested=set(sys.argv[sys.argv.index('--')+2:])
 for id,build in jobs:
+    group='signature' if id.startswith('clothing-') else 'dresses' if id in DRESSES else 'swim'
+    if requested and group not in requested:
+        continue
     reset()
     build()
     fits[id]=export_fit()
@@ -619,6 +652,8 @@ def packing(batch):
     return packed
 
 for group, ids in [('signature',[key for key in fits if key.startswith('clothing-')]),('dresses',DRESSES),('swim',BIKINIS)]:
+    if requested and group not in requested:
+        continue
     recipes={key:{layer:packing(batch) for layer,batch in fits[key].items()} for key in ids}
     payload=json.dumps({'joints':joints,'fits':recipes},separators=(',',':'))
     (ROOT/f'assets/wardrobe/fit-{group}.json.gz').write_bytes(gzip.compress(payload.encode(),compresslevel=9,mtime=0))

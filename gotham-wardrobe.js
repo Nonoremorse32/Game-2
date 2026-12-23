@@ -34,6 +34,34 @@ async function loadGothamFits(items){
   }));
 }
 
+function gothamCoverage(source,hidden){
+  function apply(cut){
+    if(!cut.rules.size){
+      source.setIndices(cut.indices);
+      gothamBodyCuts.delete(source);
+      return;
+    }
+    const visible=[], rules=[...cut.rules];
+    for(let i=0;i<cut.indices.length;i+=3){
+      const a=cut.indices[i],b=cut.indices[i+1],c=cut.indices[i+2];
+      if(!rules.some(rule=>rule[a]&&rule[b]&&rule[c]))visible.push(a,b,c);
+    }
+    source.setIndices(visible);
+  }
+  let cut=gothamBodyCuts.get(source);
+  if(!cut){
+    cut={indices:source.getIndices(),rules:new Set()};
+    source.makeGeometryUnique();
+    gothamBodyCuts.set(source,cut);
+  }
+  cut.rules.add(hidden);
+  apply(cut);
+  return ()=>{
+    if(source.isDisposed()||!cut.rules.delete(hidden))return;
+    apply(cut);
+  };
+}
+
 function buildTailoredGotham(B,scene,mount,item){
   const key=GOTHAM_SIGNATURE.has(item.id)?item.id:item.shape;
   const recipe=gothamFitData.get(key);
@@ -91,22 +119,9 @@ function buildTailoredGotham(B,scene,mount,item){
   const dressHem={gown:-.71,swing:-.46,pinafore:-.36,velvet:-.56,sheath:-.53}[item.shape];
   const boots=item.shape==='deck';
   const sleeves=item.id==='clothing-shirt-1'||item.id==='clothing-costume-2';
-  let bodyCut=null;
-  function applyCuts(source,cut){
-    if(!cut.rules.size){
-      source.setIndices(cut.indices);
-      gothamBodyCuts.delete(source);
-      return;
-    }
-    const visible=[], rules=[...cut.rules];
-    for(let i=0;i<cut.indices.length;i+=3){
-      const a=cut.indices[i],b=cut.indices[i+1],c=cut.indices[i+2];
-      if(!rules.some(rule=>rule[a]&&rule[b]&&rule[c]))visible.push(a,b,c);
-    }
-    source.setIndices(visible);
-  }
+  let restoreCoverage=null;
   function update(){
-    if((dressHem===undefined&&!boots&&!sleeves)||bodyCut)return;
+    if((dressHem===undefined&&!boots&&!sleeves)||restoreCoverage)return;
     const VK=B.VertexBuffer;
     const positions=source.getVerticesData(VK.PositionKind);
     const weights=source.getVerticesData(VK.MatricesWeightsKind);
@@ -118,29 +133,16 @@ function buildTailoredGotham(B,scene,mount,item){
       let arm=0;
       for(let k=0;k<4;k++)if(armIndices.has(joints[i*4+k]))arm+=weights[i*4+k];
       hidden[i]=boots ? y<-.702
-        : sleeves ? y>.108&&y<.447&&arm>.47
-        : y<=.080&&y>=dressHem+.125&&arm<.16;
+        : sleeves ? y>.095&&y<.475&&arm>.42
+        : y<=.080&&y>=dressHem+.034&&arm<.16;
     }
-    bodyCut=hidden;
-    let cut=gothamBodyCuts.get(source);
-    if(!cut){
-      const indices=source.getIndices();
-      source.makeGeometryUnique();
-      cut={indices,rules:new Set()};
-      gothamBodyCuts.set(source,cut);
-    }
-    cut.rules.add(hidden);
-    applyCuts(source,cut);
+    restoreCoverage=gothamCoverage(source,hidden);
   }
   return {
     count:meshes.length,tailored:true,update,
     showLayers(top,bottom){for(const mesh of meshes)mesh.setEnabled(mesh.metadata.layer==='upper'?top:bottom);},
     dispose(){
-      const cut=gothamBodyCuts.get(source);
-      if(cut&&bodyCut&&!source.isDisposed()){
-        cut.rules.delete(bodyCut);
-        applyCuts(source,cut);
-      }
+      restoreCoverage?.();
       for(const mesh of meshes)mesh.dispose();
       cloth.dispose();
     },
@@ -168,7 +170,8 @@ function buildGothamFit(B,scene,mount,actor,stature,item){
   cloth.backFaceCulling=false;
   const base=B.Color3.FromHexString(item.color).toLinearSpace();
   const edge=B.Color3.FromHexString(item.accent).toLinearSpace();
-  const meshes=[];
+  const meshes=[], coverages=[];
+  let restoreSleeves=null;
   const line=(d,w)=>1-B.Scalar.SmoothStep(0,1,B.Scalar.Clamp((Math.abs(d)-w*.65)/(w*.45),0,1));
   function tint(x,y,z,detail=false){
     const u=Math.abs(x), front=z>.024;
@@ -209,7 +212,7 @@ function buildGothamFit(B,scene,mount,actor,stature,item){
   const p=new B.Vector3(), scratch=new B.Vector3();
   for(const source of pieces){
     const pos=source.getVerticesData(VK.PositionKind), normals=source.getVerticesData(VK.NormalKind);
-    const ids=source.getIndices(), jw=source.getVerticesData(VK.MatricesWeightsKind), ji=source.getVerticesData(VK.MatricesIndicesKind);
+    const ids=gothamBodyCuts.get(source)?.indices??source.getIndices(), jw=source.getVerticesData(VK.MatricesWeightsKind), ji=source.getVerticesData(VK.MatricesIndicesKind);
     if(!pos||!normals||!ids||!jw||!ji)continue;
     const local=source.computeWorldMatrix(true).multiply(bare);
     const inverse=local.clone().invert();
@@ -234,6 +237,14 @@ function buildGothamFit(B,scene,mount,actor,stature,item){
     for(let i=0;i<armWeights.length;i++){
       armWeights[i]=inRegion(i,/Arm|Hand|Finger|Index|Middle|Ring|Little|Thumb/i);
       legWeights[i]=inRegion(i,/Thigh|Shin|Foot|Toe|Hip/i);
+    }
+    if(shirt&&!sleeveless&&!isDress){
+      const hidden=new Uint8Array(armWeights.length);
+      for(let i=0;i<hidden.length;i++){
+        const y=coords[i*3+1];
+        hidden[i]=armWeights[i]>.34&&y>topEnd+.009&&y<.816;
+      }
+      coverages.push({source,hidden});
     }
     const parts=baseLayer?['upper','lower']:[item.slot];
     for(const layer of parts){
@@ -294,7 +305,8 @@ function buildGothamFit(B,scene,mount,actor,stature,item){
         const volume=item.shape==='hood'?.010:item.shape==='jacket'?.013:item.shape==='rain'?.021:
           item.shape==='diver'?.020:item.shape==='patrol'&&shoulder?.023:
           ['blouse','harlequin'].includes(item.shape)&&y>.65&&Math.abs(x)>.11?.017:0;
-        const swell=(shoes?.015:baseLayer?.023:hips?.026:isDress?.024:.022)+volume;
+        const sleeveEase=shirt&&!sleeveless&&y>topEnd&&y<.819?.013*B.Scalar.Lerp(armWeights[a],armWeights[b],t):0;
+        const swell=(shoes?.015:baseLayer?.023:hips?.026:isDress?.024:.022)+volume+sleeveEase;
         const nx=v(normals,0),ny=v(normals,1),nz=v(normals,2);
         p.set(v(pos,0)+nx*swell,v(pos,1)+ny*swell,v(pos,2)+nz*swell);
         const flare=item.shape==='flare'?Math.max(0,.34-y)*.118:item.shape==='wide'&&y<.45?.012:0;
@@ -393,6 +405,7 @@ function buildGothamFit(B,scene,mount,actor,stature,item){
   let rig=null;
   const pose={hip:0,hipZ:0,left:0,right:0,shoulder:0,shoulderZ:0};
   function update(character){
+    if(!restoreSleeves&&coverages.length)restoreSleeves=coverages.map(({source,hidden})=>gothamCoverage(source,hidden));
     rig=character;
     if(!components.length)return;
     actor.computeWorldMatrix(true);
@@ -440,6 +453,6 @@ function buildGothamFit(B,scene,mount,actor,stature,item){
     showLayers(top,bottom){
       if(baseLayer)for(const mesh of meshes)mesh.setEnabled(mesh.metadata.layer==='upper'?top:bottom);
     },
-    dispose(){for(const mesh of meshes)mesh.dispose();cloth.dispose();},
+    dispose(){for(const restore of restoreSleeves??[])restore();for(const mesh of meshes)mesh.dispose();cloth.dispose();},
   };
 }

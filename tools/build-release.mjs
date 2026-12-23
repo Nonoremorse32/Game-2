@@ -1,5 +1,6 @@
 import { gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
+import { polishChloeLook } from './chloe-look349.mjs';
 import { repairChloeNeck } from './chloe-neck242.mjs';
 import { finishHarley25 } from './harley-finish25.mjs';
 import { fairHarleyPosterior } from './harley-fair152.mjs';
@@ -97,7 +98,8 @@ characters = replaceMarker(characters, "'assets/barbara-head.glb'", `'${barbaraH
 const victoriaHead = await readFile('assets/victoria-head.glb').catch(e=>{if(e.code==='ENOENT')return null;throw e;});
 const victoriaHeadPath = victoriaHead ? 'assets/' + digestName('victoria-head','glb',victoriaHead) : null;
 if(victoriaHeadPath)characters=replaceMarker(characters,"'assets/victoria-head.glb'",`'${victoriaHeadPath}'`);
-const chloeBlender = repairChloeNeck(await readFile('assets/chloe-blender.glb'),oldHarleyV2);
+const chloeBlender = polishChloeLook(repairChloeNeck(await readFile('assets/chloe-blender.glb'),oldHarleyV2),
+  await readFile('assets/chloe-expression-atlas.png'));
 const chloeBlenderPath = 'assets/' + digestName('chloe-blender','glb',chloeBlender);
 characters = replaceMarker(characters, "'assets/chloe-blender.glb'", "'"+chloeBlenderPath+"'");
 const swimDraft = await readFile('assets/swim-draft.glb');
