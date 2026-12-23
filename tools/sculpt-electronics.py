@@ -135,7 +135,7 @@ def make(entry):
             sx=-w*.085 if crt else 0
             box('Molded screen bezel',sx,-d*.465,h*.557,sw+.028,.039,sh+.036,ink,.02)
             box('Recessed optical glass',sx,-d*.492,h*.557,sw,.012,sh,glass,.012)
-            screen(sx,-d*.501,h*.557,sw*.961,sh*.948)
+            screen(sx,-d*.492-.008,h*.557,sw*.961,sh*.948)
             if crt:
                 cyl('Knurled channel dial',w*.385,-d*.464,h*.74,w*.070,.034,trim,'y',16)
                 for i in range(8):
@@ -420,8 +420,9 @@ def make(entry):
         badge(w*.29,-d*.535,h*.16,min(w,h)*.117)
 
 
-def export():
-    for group in catalog:
+def export(only=None):
+    for index,group in enumerate(catalog,1):
+        if only is not None and index!=only:continue
         bpy.ops.object.select_all(action='SELECT')
         bpy.ops.object.delete(use_global=False)
         for item in group['items']:
@@ -446,4 +447,5 @@ def export():
 
 
 if __name__=='__main__':
-    export()
+    import sys
+    export(int(sys.argv[-1]) if '--' in sys.argv else None)

@@ -1,6 +1,6 @@
 /* Battery-powered props own their screen, moving parts and short-lived effects. */
 function createElectronics(B,scene){
-  const devices=new Set(), ticking=new Set();
+  const ticking=new Set();
   const frontChannels=['GOTHAM NEWS','MONARCH MATINEE','PIER WEATHER','WAYNE SECURITY'];
   const palettes=[['#8de4df','#172a40'],['#e4ae82','#4b2540'],['#b4e1a4','#263c4b'],['#ecc778','#26314a']];
   const powered=new Set(['lamp','tv','phone','console']);
@@ -45,10 +45,9 @@ function createElectronics(B,scene){
     const indicator=parts.find(n=>match('led',n));
     const moves=parts.filter(n=>match('motion',n)||match('secondary',n))
       .map(node=>({node,origin:node.position.clone(),turn:copy(node)}));
-    const data={item,root,indicator,moves,screen,source:screen?.material,t:-1,mode:-1,frame:-1,light:null,bits:[],next:0,game:null};
+    const data={item,root,indicator,moves,screen,source:screen?.material,t:-1,mode:-1,frame:-1,light:null,bits:[],game:null};
     for(const {node} of moves)if(['toast','camera','vcr'].includes(item.style))node.setEnabled(false);
     indicator?.setEnabled(false);
-    devices.add(data);
     item.electronics=data;
   }
   function display(data){
@@ -58,7 +57,8 @@ function createElectronics(B,scene){
     data.texture=new B.DynamicTexture('Playable display '+data.item.id,{width:256,height:128},scene,false);
     const material=new B.StandardMaterial('Backlit '+data.item.id,scene);
     material.diffuseColor.set(0,0,0);
-    material.emissiveColor.set(1,1,1);
+    material.emissiveColor.set(0,0,0);
+    material.specularColor.set(0,0,0);
     material.emissiveTexture=data.texture;
     material.useAlphaFromDiffuseTexture=false;
     material.disableLighting=true;
@@ -71,7 +71,7 @@ function createElectronics(B,scene){
     const ctx=data.consoleCanvas?.getContext('2d')??data.texture?.getContext();
     if(!ctx)return;
     const [bright,night]=palettes[Math.max(0,mode)%palettes.length];
-    if(t<0&&!data.on){ctx.fillStyle='#18202a';ctx.fillRect(0,0,256,128);data.texture?.update();return;}
+    if(t<0&&!data.on){ctx.fillStyle='#18202a';ctx.fillRect(0,0,256,128);data.texture?.update(false);return;}
     ctx.fillStyle=night;ctx.fillRect(0,0,256,128);ctx.fillStyle=bright;
     if(game){
       at(ctx,item.style==='wide'?'PIER RACER':item.style==='cartridge'?'LAUGHING PIER':'ROOFTOP RUN',12,21);
@@ -108,7 +108,7 @@ function createElectronics(B,scene){
       const lines=labels[item.style]??['GOTHAM ELECTRIC','READY',''];
       at(ctx,lines[0],13,30,17);at(ctx,lines[1],13,69,26);at(ctx,lines[2],13,101,14);
     }
-    data.texture?.update();
+    data.texture?.update(false);
   }
   function brightness(data,shown){
     data.indicator?.setEnabled(shown);
@@ -268,7 +268,7 @@ function createElectronics(B,scene){
     const d=item.electronics;
     if(!d)return;
     if(consolePanel?.data===d&&consolePanel.dialog.open)consolePanel.dialog.close();
-    devices.delete(d);ticking.delete(d);
+    ticking.delete(d);
     if(d.screen&&!d.screen.isDisposed())d.screen.material=d.source;
     d.light?.dispose();d.texture?.dispose();d.material?.dispose();
     for(const p of d.bits)p.dispose();
