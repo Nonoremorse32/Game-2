@@ -52,18 +52,20 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   const arcadeStart=electronicsStart+ELECTRONICS_CATALOG.length;
   const wallStart=arcadeStart+2;
   const arcadeGroup=document.createElement('optgroup'), wallGroup=document.createElement('optgroup');
-  arcadeGroup.label='Game racks';wallGroup.label='Gotham wall décor';
+  arcadeGroup.label='Game unlocks';wallGroup.label='Gotham wall décor';
   for(const [i,set] of ARCADE_DECOR.entries())(i<2?arcadeGroup:wallGroup).append(new Option(set.title,String(arcadeStart+i)));
   selector.prepend(arcadeGroup,wallGroup,electronicGroup,homeGroup,storageGroup,wardrobe,toys);
   const electronics=createElectronics(B,scene);
   const bulky=item=>item?.kind==='storage'||item?.kind==='electronic'&&item.heavy;
   const storage=createStorageShowroom(B,scene);
+  let hudPickup=null;
   const carryControls=toolbar.querySelector('[data-carry]');
   const toyUse=toolbar.querySelector('[data-toy-use]');
   const toyThrow=toolbar.querySelector('[data-throw]');
   const wornControls=toolbar.querySelector('[data-worn]');
   const status=toolbar.querySelector('small');
   selector.onchange=()=>selectPage(Number(selector.value));
+  window.mountGameDisplay?.(selector,toolbar);
   toolbar.querySelector('[data-drop]').onclick=()=>release('drop');
   toolbar.querySelector('[data-throw]').onclick=()=>release('throw');
   const inspectButton=toolbar.querySelector('[data-inspect]');
@@ -203,10 +205,6 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       electronics.interact(item);
       return;
     }
-    if(item.kind==='gameMedia'){
-      pocketHeldGame();
-      return;
-    }
     if(item.kind==='wallDecor'&&item.form==='light'){
       toggleWallLight(item);
       return;
@@ -236,7 +234,6 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   toyUse.onclick=useToy;
   addEventListener('keydown',event=>{
     if(!active||inspection||journal.open||storage.active||document.getElementById('media-drive')?.open||event.repeat||event.target?.tagName==='SELECT')return;
-    if(event.code==='KeyU')useToy();
     if(!held)return;
     if(event.code==='KeyT')release('throw');
     if(event.code==='KeyY')release('drop');
@@ -366,7 +363,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       item.wallLight?.dispose();
     }
     const materials=new Set(discarded.filter(item=>item.shape!=='water')
-      .flatMap(item=>item.meshes.map(mesh=>mesh.material)));
+      .flatMap(item=>item.meshes.filter(mesh=>!mesh.metadata?.gothamPrint).map(mesh=>mesh.material)));
     for(const item of discarded){featured.delete(item);item.anchor.dispose();}
     for(const material of materials)if(material&&!retained.has(material))material.dispose();
   }
@@ -379,7 +376,6 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     const serial=++loadSerial;
     page=index;
     if(held?.shape==='water')waterToy('release');
-    if(held?.kind==='gameMedia')pocketHeldGame();
     held=null;
     usable=null;
     inspectedCandidate=null;
@@ -479,10 +475,15 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
           velocity:B.Vector3.Zero(),spin:B.Vector3.Zero(),bodyCenter:new B.Vector3(0,definition.kind==='plush'?.177:.138,0),
           yaw:0,tilt:0,roll:0,age:0,bounces:0,settle:null};
         anchor.metadata={collectible:item.id,kind:item.kind};
+        polishGothamProp(item.meshes);
+        if(item.kind==='wallDecor'){
+          const print=applyGothamWallPrint(B,scene,item.anchor,item);
+          if(print)item.meshes.push(print);
+        }
         playroom.prepare(item);
         if(item.kind==='electronic')electronics.prepare(item);
         display(item);
-        if(item.kind==='gameMedia'&&ownsCartridge(item.id)){item.state='pocket';item.anchor.setEnabled(false);}
+        if(item.kind==='gameMedia'&&ownsGame(item.id)){item.state='unlocked';item.anchor.setEnabled(false);}
         if(item.kind==='storage'){
           item.storageOpenings=storageOpeningController(B,item.prop,item);
           item.storageSamples=[];
@@ -638,18 +639,6 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     lastWearPosition.copyFrom(actor.position);
   }
 
-  function pocketHeldGame(){
-    if(held?.kind!=='gameMedia')return;
-    const item=held;
-    pocketCartridge(item);
-    item.state='pocket';
-    item.anchor.setEnabled(false);
-    held=null;
-    usable=null;toyUse.hidden=true;
-    message(item.name+' added to cartridge case');
-    controls();
-  }
-
   function toggleWallLight(item){
     if(!item.wallLight){
       const light=new B.PointLight(item.name+' bulb',new B.Vector3(0,item.size[1]*.61,.10),scene);
@@ -664,6 +653,12 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     if(inspection||journal.open)return;
     if(item.boxed){toggleFeature(item);return;}
     record(item);
+    if(item.kind==='gameMedia'){
+      unlockGame(item);
+      item.state='unlocked';item.anchor.setEnabled(false);
+      message(item.name+' unlocked');
+      return;
+    }
     if(item.features?.stand){
       item.features.stand.node.setEnabled(false);
       item.prop.position.y=0;
@@ -764,7 +759,8 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   function release(mode){
     if(!held)return;
     const item=held;
-    if((['storage','electronic','wallDecor','gameMedia'].includes(item.kind)||item.kind==='toy'&&item.action!=='bounce')&&mode==='throw')return;
+    if(mode==='throw'&&bulky(item))return;
+    if(mode==='throw'&&item.shape==='water')mode='drop';
     if(item.kind==='wallDecor'&&mode==='place'){
       const near=places.filter(place=>place.wall.isEnabled()&&!items.some(other=>other!==item&&other.place===place&&other.state==='display'))
         .sort((a,b)=>B.Vector3.DistanceSquared(actor.position,a.stand.position)-B.Vector3.DistanceSquared(actor.position,b.stand.position))[0];
@@ -827,7 +823,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       controls();
       return;
     }
-    if(mode==='place'||item.shape==='water'||['electronic','wallDecor','gameMedia'].includes(item.kind)){
+    if(mode==='place'||item.shape==='water'||mode==='drop'&&['electronic','wallDecor'].includes(item.kind)){
       item.state='floor';
       item.anchor.position.copyFrom(groundedPoint());
       const visibleScreen=item.kind==='electronic'&&['tv','phone','handheld'].includes(item.form);
@@ -952,7 +948,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
 
   function step(dt,gp){
     updateWearables();
-    if(!active)return null;
+    if(!active){hudPickup=null;return null;}
     const delta=Math.min(dt,.045);
     playroom.step(delta);
     electronics.step(delta);
@@ -961,7 +957,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       updateFeature(item);
       if(Math.abs(item.featureAmount-item.featureTarget)<.004)featured.delete(item);
     }
-    if(inspection||journal.open||storage.active)return null;
+    if(inspection||journal.open||storage.active){hudPickup=null;return null;}
     if(held?.shape==='water'&&!waterToy('ready'))release('drop');
     if(held){
       const movement=actor.position.subtract(previousActor).scale(1/Math.max(delta,.008));
@@ -997,10 +993,10 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     const electronicUse=candidate?.kind==='electronic'&&(!bulky(candidate)||candidate!==held);
     const furnitureUse=candidate?.kind==='storage'&&
       (candidate.rug?(candidate===held||candidate.state==='floor'):candidate!==held&&candidate.compartments.length);
-    if(candidate===held&&candidate?.kind==='gameMedia'||candidate?.kind==='wallDecor'&&candidate.form==='light'){
+    if(candidate?.kind==='wallDecor'&&candidate.form==='light'){
       usable=candidate;
       toyUse.hidden=false;
-      toyUse.textContent=candidate.kind==='gameMedia'?'Pocket cartridge':candidate.wallOn?'Switch wall light off':'Switch wall light on';
+      toyUse.textContent=candidate.wallOn?'Switch wall light off':'Switch wall light on';
     }else if(electronicUse){
       usable=candidate;
       toyUse.hidden=false;
@@ -1017,7 +1013,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       if(next)toyUse.textContent=next.boxed?'Unbox '+next.name:next.features?.locket?'Open or close locket':next.features?.clasp?'Open or close clasp':next.kind==='figure'?'Toggle display base':next.kind==='clothing'?'Wear '+next.name:playroom.label(next);
     }
     const usePressed=!!gp?.buttons[12]?.pressed;
-    if(usePressed&&!useHeld)useToy();
+    if(usePressed&&!useHeld)window.gameHudAction?.('interact');
     useHeld=usePressed;
     const pressed=!!gp?.buttons[10]?.pressed;
     if(pressed&&!menuHeld)action?.run();
@@ -1027,6 +1023,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     if(throwing&&!throwHeld)release('throw');
     dropHeld=dropping;
     throwHeld=throwing;
+    hudPickup=action;
     return action;
   }
 
@@ -1034,11 +1031,10 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   const initial=galleryView==='games'?arcadeStart:galleryView==='walls'?wallStart:galleryView==='electronics'?electronicsStart:galleryView==='furniture'?homeStart:galleryView==='storage'?storageStart:galleryView==='collectibles'?0:galleryView==='toys'?6:10;
   selector.value=String(initial);
   const loaded=selectPage(initial);
-  return { get heavy(){return active&&bulky(held);}, get heldFurniture(){return active&&bulky(held)?held:null;}, get stands(){return page===5?(original?.stands??[]):places.filter(place=>place.stand.isEnabled()).map(place=>place.stand.position);},loaded,step,selectPage,
+  return {get holding(){return active&&!!held;},get pickup(){return active?hudPickup:null;},get interaction(){return active&&usable&&!toyUse.hidden?{label:toyUse.textContent,run:useToy}:null;},throwHeld(){release('throw');},get heavy(){return active&&bulky(held);}, get heldFurniture(){return active&&bulky(held)?held:null;}, get stands(){return page===5?(original?.stands??[]):places.filter(place=>place.stand.isEnabled()).map(place=>place.stand.position);},loaded,step,selectPage,
     setActive(value){
       active=value;
       if(!active){endInspection();storage.close();if(journal.open)journal.close();}
-      if(!active&&held?.kind==='gameMedia')pocketHeldGame();
       if(!active&&held){
         if(held.shape==='water')waterToy('release');
         display(held);

@@ -67,6 +67,7 @@ function createLootShowcase(B, scene, island, sculpturesOnly=false) {
     const split = url.lastIndexOf('/')+1;
     try {
       const result = await B.SceneLoader.ImportMeshAsync('',url.slice(0,split),url.slice(split),scene);
+      polishGothamProp(result.meshes);
       const nodes = new Set([...result.meshes,...result.transformNodes]);
       for (const node of nodes) if (!nodes.has(node.parent)) node.parent = model;
       for (const mesh of result.meshes) {

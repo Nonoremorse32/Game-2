@@ -1263,11 +1263,11 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
       }
     }
   }
-  // Harley's dedicated walk uses a periodic, rig-relative ankle trajectory.
-  // Stance has constant backward velocity; swing joins with matching slopes.
-  // Dense quaternion keys replace the over-damped inherited clip only for Harley.
+  // Stance travels backward at the speed of the scene root. The swing is
+  // solved from the ankle position, with pitch at heel contact and toe-off.
+  const playerGait=prefix==='player-'&&actor.metadata?.victoria===true;
   let naturalWalkSpeed=null;
-  if(prefix==='third-'){
+  if(prefix==='third-'||playerGait){
     const walk=clips.get('walk'),idle=clips.get('idle');
     const tracks=new Map((walk?.targetedAnimations||[]).map(t=>[t.target.name.slice(prefix.length)+':'+t.animation.targetProperty,t]));
     const neutralTracks=new Map((idle?.targetedAnimations||[]).map(t=>[t.target.name.slice(prefix.length)+':'+t.animation.targetProperty,t.animation.getKeys()[0]?.value]));
@@ -1277,7 +1277,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     if(pelvis&&legs.every(l=>l.thigh&&l.shin&&l.foot&&l.arm&&l.forearm)){
       const pk=pelvis.animation.getKeys(),first=pk[0].frame,last=pk[pk.length-1].frame,span=last-first;
       const base=(neutralTracks.get('Pelvis:position')||pelvis.target.position).clone();
-      const stance=.62,half=.255,cycleSeconds=span/pelvis.animation.framePerSecond;
+      const stance=playerGait?.612:.62,half=playerGait?.386:.255,cycleSeconds=span/pelvis.animation.framePerSecond;
       const clamp=B.Scalar.Clamp,TAU=2*Math.PI;
       for(const leg of legs){
         const a=leg.shin.target.position,b=leg.foot.target.position;
@@ -1291,8 +1291,8 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
           const a=track.animation.clone();a.setKeys(values.map((value,i)=>({frame:frame(i),value})));track.animation=a;
         }
         const phaseOf=i=>i===samples?0:i/samples;
-        const bob=p=>-.024-.008*Math.cos(2*TAU*p);
-        replaceTrack(pelvis,Array.from({length:samples+1},(_,i)=>{const p=phaseOf(i),v=base.clone();v.x+=.008*Math.sin(TAU*p);v.y+=bob(p);return v}));
+        const bob=p=>playerGait?-.047-.012*Math.cos(2*TAU*p-.25):-.024-.008*Math.cos(2*TAU*p);
+        replaceTrack(pelvis,Array.from({length:samples+1},(_,i)=>{const p=phaseOf(i),v=base.clone();v.x+=(playerGait?.020:.008)*Math.sin(TAU*p-.48);v.y+=bob(p);if(playerGait)v.z+=.009*Math.cos(2*TAU*p);return v}));
         function orient(name,pitch,twist=0,roll=0){
           const q=neutralTracks.get(name+':rotationQuaternion')||B.Quaternion.Identity();
           return q.multiply(B.Quaternion.FromEulerAngles(pitch,twist,roll)).normalize();
@@ -1307,7 +1307,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
           for(let i=0;i<=samples;i++){
             const p0=phaseOf(i),p=(p0+l.phase)%1,onGround=p<stance,u=clamp((p-stance)/(1-stance),0,1);
             const z=l.forward+(onGround?half-2*half*p/stance:swingZ(u));
-            const lift=onGround?0:.112*Math.sin(Math.PI*u)**2;
+            const lift=onGround?0:(playerGait?.114:.112)*Math.sin(Math.PI*u)**2;
             const down=l.down+bob(p0)-lift,distance=clamp(Math.hypot(down,z),Math.abs(l.l1-l.l2)+.006,l.l1+l.l2-.008);
             const theta=Math.atan2(z,down);
             const geometricFlex=Math.acos(clamp((distance*distance-l.l1*l.l1-l.l2*l.l2)/(2*l.l1*l.l2),-1,1));
@@ -1319,12 +1319,15 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
               ? .105+.24*pulse(t,0,.48)+.17*pulse(t,.70,1)
               : .105+1.02*pulse(t,0,1);
             const weight=onGround?.66:.66+.16*Math.sin(Math.PI*u)**2;
-            const flex=clamp(geometricFlex*(1-weight)+phaseFlex*weight,.075,1.27);
+            const flex=playerGait?clamp(geometricFlex,.06,1.36):clamp(geometricFlex*(1-weight)+phaseFlex*weight,.075,1.27);
             // Keep the leg aimed at the existing foot path when bending the knee.
             const knee=theta+Math.atan2(l.l2*Math.sin(flex),l.l1+l.l2*Math.cos(flex));
             const lower=knee-flex;
-            const a=l.a0-knee,b=l.b0-lower-a,toe=onGround?0:.10*Math.sin(TAU*u)*Math.sin(Math.PI*u)**2;
-            const arm=.32*Math.cos(TAU*p),elbow=-.16-.13*Math.cos(TAU*p-.55);
+            const a=l.a0-knee,b=l.b0-lower-a;
+            const toe=playerGait?(onGround?.109*(1-clamp(p/(stance*.30),0,1))-.18*pulse(t,.56,1):
+              -.15*(1-u)+.109*u+.116*Math.sin(TAU*u)):onGround?0:.10*Math.sin(TAU*u)*Math.sin(Math.PI*u)**2;
+            const arm=playerGait?.29*Math.cos(TAU*p+.22):.32*Math.cos(TAU*p);
+            const elbow=playerGait?-.125-.105*Math.cos(TAU*p-.65):-.16-.13*Math.cos(TAU*p-.55);
             const qx=v=>B.Quaternion.FromEulerAngles(v,0,0);
             values.thigh.push(qx(a));values.shin.push(qx(b));values.foot.push(qx(-a-b+toe));
             values.arm.push(orient('UpperArm.'+l.side,arm,0,(l.side==='R'?-1:1)*.015));
@@ -1333,9 +1336,39 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
           for(const name of Object.keys(values))replaceTrack(l[name],values[name]);
         }
         const spine=rot('Spine');
-        if(spine)replaceTrack(spine,Array.from({length:samples+1},(_,i)=>{const p=phaseOf(i);return orient('Spine',.015*Math.cos(2*TAU*p),-.055*Math.sin(TAU*p),.014*Math.sin(TAU*p))}));
+        if(spine)replaceTrack(spine,Array.from({length:samples+1},(_,i)=>{const p=phaseOf(i);return orient('Spine',.015*Math.cos(2*TAU*p)+(playerGait?.028:0),-.055*Math.sin(TAU*p),.014*Math.sin(TAU*p))}));
+        if(playerGait){
+          for(const [name,tilt,twist,roll] of [['Pelvis',.015,.058,.033],['Spine1',.017,-.031,-.012],['Neck',-.013,.023,-.009],['Head',-.012,.014,.006]]){
+            const track=rot(name);
+            if(track)replaceTrack(track,Array.from({length:samples+1},(_,i)=>{
+              const p=phaseOf(i),a=TAU*p;
+              return orient(name,tilt*Math.cos(2*a),twist*Math.sin(a),roll*Math.sin(a-.35));
+            }));
+          }
+          const lowOffsets={Pelvis:0,Spine:.21,Spine1:.08,Neck:-.11,Head:-.07,
+            'Thigh.L':-.35,'Thigh.R':-.35,'Shin.L':.62,'Shin.R':.62,'Foot.L':-.27,'Foot.R':-.27,
+            'UpperArm.L':-.10,'UpperArm.R':-.10,'Forearm.L':-.14,'Forearm.R':-.14};
+          for(const [state,source] of [['crouch',walk],['crouch-idle',idle]]){
+            if(!source)continue;
+            const group=new B.AnimationGroup(prefix+state,s);
+            instance.animationGroups.push(group);
+            for(const track of source.targetedAnimations){
+              const name=track.target.name.slice(prefix.length);
+              const animation=track.animation.clone();
+              animation.setKeys(animation.getKeys().map(key=>{
+                const value=key.value.clone();
+                if(name==='Pelvis'&&animation.targetProperty==='position')value.y-=state==='crouch'?.115:.153;
+                const offset=lowOffsets[name];
+                return {...key,value:offset&&animation.targetProperty==='rotationQuaternion'?
+                  value.multiply(B.Quaternion.FromEulerAngles(offset,0,0)).normalize():value};
+              }));
+              group.addTargetedAnimation(animation,track.target);
+            }
+            clips.set(state,group);
+          }
+        }
         naturalWalkSpeed=2*half*depth/(stance*cycleSeconds);
-        console.info('Harley walk 161',{cycleSeconds,referenceSpeed:naturalWalkSpeed,samples,kneeArticulation:'stance-flex and swing-flex'});
+        console.info(prefix+' walk cycle',{cycleSeconds,referenceSpeed:naturalWalkSpeed,samples});
       }
     }
   }
@@ -1452,7 +1485,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
         next.setWeightForAllAnimatables(0);
         playing.set(next, 0);
       }
-      next.speedRatio += (cadence - next.speedRatio) * (1 - Math.exp(-dt * (naturalWalkSpeed!==null&&state==='walk'?4:10)));
+      next.speedRatio += (cadence - next.speedRatio) * (1 - Math.exp(-dt * (playerGait&&state==='walk'?17:naturalWalkSpeed!==null&&state==='walk'?4:10)));
       for (const [clip, oldWeight] of playing) {
         const rate = state==='hug' || clip.name.endsWith('hug') ? 3.7 : naturalWalkSpeed!==null ? 4.2 : 7;
         const weight = clip === next ? Math.min(1, oldWeight + dt*rate) : Math.max(0, oldWeight - dt*rate);

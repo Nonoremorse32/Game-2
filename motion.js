@@ -676,7 +676,7 @@ function moveOnGround(root, dx, dz) {
   return Math.hypot(x - previousX, z - previousZ);
 }
 
-function walk(root, visual, dx, dz, speed, dt, sprinting = speed > 2) {
+function walk(root, visual, dx, dz, speed, dt, sprinting = speed > 2, low=false) {
   const distance = Math.hypot(dx, dz);
   let state = 'idle', cadence = 1;
   const smoothHarley = root===thirdRoot;
@@ -770,12 +770,13 @@ function walk(root, visual, dx, dz, speed, dt, sprinting = speed > 2) {
       const step = root.gaitSpeed * dt * Math.max(.25, Math.cos(delta));
       const moved = moveOnGround(root, Math.sin(root.rotation.y)*step, Math.cos(root.rotation.y)*step);
       if (moved > dt*(smoothHarley?.018:.035)) {
-        state = sprinting ? 'run' : 'walk';
+        state = low?'crouch':sprinting?'run':'walk';
         const clipSpeed = state === 'run' ? 2.45 : (visual.character?.walkSpeed ?? 1.17);
         cadence = B.Scalar.Clamp(moved / Math.max(.0001,dt) / clipSpeed, .35, root === player ? 2.6 : 2.0);
       }
     }
   }
+  if(low&&state==='idle')state='crouch-idle';
   if(root===player&&!jumpTime){airMove=null;vaultMove=null;}
   if (root === player && distance > .10) dancing = false;
   if(root===player){

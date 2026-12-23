@@ -7,7 +7,7 @@ function createElectronics(B,scene){
   const motors=new Set(['blend','mix','fan','record','discman','projector','cassette']);
   const steamStyles=new Set(['rice','kettle','coffee','toast']);
   let audio=null;
-  const mediaPlayer=createCartridgePlayer();
+  const mediaPlayer=createArcadePlayer();
   const match=(key,node)=>new RegExp('(?:^|[. ])device-'+key+'(?:\\.\\d+)?$').test(node.name);
   const copy=node=>node.rotationQuaternion?.clone()??B.Quaternion.FromEulerVector(node.rotation);
   const at=(ctx,text,x,y,size=17)=>{ctx.font='bold '+size+'px monospace';ctx.fillText(text,x,y);};
@@ -49,9 +49,8 @@ function createElectronics(B,scene){
     const data={item,root,indicator,moves,screen,source:screen?.material,t:-1,mode:-1,frame:-1,light:null,bits:[]};
     for(const {node} of moves)if(['toast','camera','vcr'].includes(item.style))node.setEnabled(false);
     indicator?.setEnabled(false);
-    data.slot=parts.find(n=>match('slot',n));
+    data.gameDevice=['console','handheld'].includes(item.form);
     item.electronics=data;
-    if(data.slot)loadCartridge(data);
 
   }
   function display(data){
@@ -78,7 +77,7 @@ function createElectronics(B,scene){
     if(t<0&&!data.on){ctx.fillStyle='#18202a';ctx.fillRect(0,0,256,128);data.texture?.update(false);return;}
     ctx.fillStyle=night;ctx.fillRect(0,0,256,128);ctx.fillStyle=bright;
     if(item.form==='handheld'){
-      at(ctx,insertedCartridge(item)?.name.toUpperCase()??'NO GAME INSERTED',12,68,16);
+      at(ctx,playableGames(item).length+' GAMES UNLOCKED',12,68,16);
     }else if(item.form==='tv'){
       at(ctx,mode<0?'':frontChannels[mode%4],13,22,15);
       for(let i=0;i<12;i++){
@@ -135,48 +134,22 @@ function createElectronics(B,scene){
   }
   function label(item){
     const data=item.electronics;
-    if(data.slot)return 'Open cartridge slot';
+    if(data.gameDevice)return 'Open game library';
     if((item.form==='lamp'||item.style==='torch'||motors.has(item.style))&&data.on)return 'Switch off '+item.name;
     if(item.style==='waffle'&&data.on)return 'Close waffle iron';
     if(item.style==='vcr'&&data.on)return 'Load VHS tape';
     return item.use;
   }
-  function loadCartridge(data){
-    const media=insertedCartridge(data.item);
-    if(!data.slot)return;
-    if(data.mediaId!==media?.id){
-      data.mediaId=media?.id;
-      data.card?.dispose(false,true);
-      data.card=null;
-      if(media){
-        const handheld=data.item.form==='handheld';
-        const casing=B.MeshBuilder.CreateBox('Inserted '+media.name,{
-          width:handheld?.047:.106,height:handheld?.034:.038,depth:.016,
-        },scene);
-        casing.parent=data.slot;
-        casing.position.set(0,handheld?.009:.013,0);
-        const shell=new B.StandardMaterial(media.name+' cartridge shell',scene);
-        shell.diffuseColor=B.Color3.FromHexString(media.color);
-        casing.material=shell;
-        const trim=B.MeshBuilder.CreateBox('Visible cartridge label',{width:handheld?.037:.086,height:.016,depth:.002},scene);
-        trim.parent=casing;trim.position.z=-.0085;
-        const paper=new B.StandardMaterial(media.name+' cartridge label',scene);
-        paper.diffuseColor=B.Color3.FromHexString(media.accent);
-        trim.material=paper;
-        casing.isPickable=trim.isPickable=false;
-        data.card=casing;
-      }
-    }
-    data.on=!!media;data.t=0;brightness(data,data.on);
-    if(data.screen)pixels(data);
-  }
   function interact(item){
     const data=item.electronics;
     if(!data)return;
     const {style,form}=item;
-    if(data.slot){
-      loadCartridge(data);
-      mediaPlayer.open(item,()=>{if(!data.root.isDisposed())loadCartridge(data);},canvas=>{
+    if(data.gameDevice){
+      mediaPlayer.open(item,playing=>{
+        if(data.root.isDisposed())return;
+        data.on=playing;data.t=playing?0:-1;brightness(data,playing);
+        if(data.screen&&!playing)pixels(data);
+      },canvas=>{
         if(!data.screen||data.root.isDisposed())return;
         display(data);
         const ctx=data.texture.getContext();
@@ -242,7 +215,6 @@ function createElectronics(B,scene){
     const d=item.electronics;
     if(!d)return;
     mediaPlayer.close(item);
-    d.card?.dispose(false,true);
     ticking.delete(d);
     if(d.screen&&!d.screen.isDisposed())d.screen.material=d.source;
     d.light?.dispose();d.texture?.dispose();d.material?.dispose();

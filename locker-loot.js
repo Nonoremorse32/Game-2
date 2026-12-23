@@ -225,14 +225,12 @@ const GatesLoot = (() => {
       if(!unit||taken(locker,item.id)||data(locker).some(other=>other.support===item.id&&!taken(locker,other.id))||item.sections.some(section=>
         !searched(locker,section.id)||section.children.some(child=>!taken(locker,child.id))))return false;
       unit.taken.push(item.id);
-      state.totals.items++;
-      state.totals.value+=item.price;
+      if(item.definition.kind==='gameMedia')unlockGame(item.definition);
+      else{state.totals.items++;state.totals.value+=item.price;}
       persist();
       return true;
     }
     function nextDay(){
-      for(const key of Object.keys(cartridgeCase.slots))if(key.startsWith('locker:'+state.day+':'))delete cartridgeCase.slots[key];
-      saveCartridges();
       const totals=state.totals;
       state={...newDay(state.day+1),totals};
       cache.clear();
@@ -259,7 +257,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     visual.node.position.set(position.x,position.y,position.z);
     if(visual.rug)setFurnitureRug(visual.node,!!position.flat);
   }
-  const units=new Map(), paints=new Map();
+  const units=new Map(), paints=new Map(), tossing=new Map();
   const dark='#262631', brass='#ceaa61', tape='#c5b797', screen='#477c84';
   function paint(hex){
     if(!paints.has(hex)){
@@ -274,7 +272,6 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     const {shape,family,size,color,themed,tier}=item.definition;
     const [w,h,d]=size;
     const node=new B.TransformNode(item.definition.name,scene);
-    if(item.slotKey)node.metadata={arcadeSlot:item.slotKey};
     node.parent=parent;
     const openings=[];
     const worldRug=!!item.definition.rug;
@@ -308,7 +305,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
         fallback.dispose();
         if(worldRug)setFurnitureRug(node,!!node.metadata?.rugFlat);
         if(item.definition.kind==='electronic'){
-          item.electronicProp={...item.definition,anchor:node,slotKey:node.metadata?.arcadeSlot??item.definition.id};
+          item.electronicProp={...item.definition,anchor:node};
           electronics.prepare(item.electronicProp);
         }
         opened.forEach((open,i)=>real[i](open));
@@ -433,6 +430,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     if(!unit)return;
     if(carried?.locker===locker)carried=null;
     for(const {item,visual} of unit.props){
+      tossing.delete(visual);
       if(item.electronicProp)electronics.dispose(item.electronicProp);
       item.electronicProp=null;
       visual.node.dispose();
@@ -484,7 +482,6 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     node.parent=root;
     node.position.set(locker.x,.027,locker.z);
     const props=contents.map(item=>{
-      item.slotKey='locker:'+loot.day+':'+locker.label+':'+item.id;
       const visual=prop(item,node);
       const location=loot.moved(locker,item.id);
       if(location)setPosition(visual,location);
@@ -496,7 +493,18 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     refresh(locker);
   }
   function step(x,z){
-    electronics.step(scene.getEngine().getDeltaTime()/1000);
+    const delta=Math.min(.05,scene.getEngine().getDeltaTime()/1000);
+    electronics.step(delta);
+    for(const [visual,flight] of tossing){
+      if(visual.node.isDisposed()){tossing.delete(visual);continue;}
+      flight.t=Math.min(1,flight.t+delta/.44);
+      const a=flight.t;
+      visual.node.position.set(B.Scalar.Lerp(flight.start.x,flight.end.x,a),
+        B.Scalar.Lerp(flight.start.y,flight.end.y,a)+Math.sin(a*Math.PI)*.36,
+        B.Scalar.Lerp(flight.start.z,flight.end.z,a));
+      visual.node.rotation.x=Math.sin(a*Math.PI)*.47;
+      if(a===1)tossing.delete(visual);
+    }
     for(const locker of lockers){
       const closeEnough=Math.hypot(x-locker.x,z-locker.z)<24;
       const keep=carried?.locker===locker||loot.hasMoved(locker,x,z);
@@ -534,17 +542,20 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     show(locker);
     const entry=units.get(locker)?.props.find(part=>part.item===item);
     if(!entry)return false;
+    tossing.delete(entry.visual);
     carried={locker,...entry};
     entry.visual.node.setParent(root);
     refresh(locker);
     return true;
   }
-  function place(position){
+  function place(position,toss=false){
     if(!carried)return;
     const {locker,item,visual}=carried;
     carried=null;
+    const start=toss?visual.node.position.clone():null;
     loot.move(locker,item.id,position);
     setPosition(visual,position);
+    if(start)tossing.set(visual,{start,end:position,t:0});
     refresh(locker);
   }
   function nearest(x,z,y){
@@ -633,7 +644,7 @@ function createGatesLootDialog(liftFurniture) {
         });
       }
       const price=dollars(item.price);
-      const detail=[item.condition,GatesLoot.rarityNames[item.definition.tier],price].join(' · ');
+      const detail=item.definition.kind==='gameMedia'?'Unlocks a '+item.definition.platform+' game':[item.condition,GatesLoot.rarityNames[item.definition.tier],price].join(' · ');
       if(item.electronicProp)button(island.furniture.electronicLabel(item),null,()=>{
         island.furniture.useElectronic(item);
         dialog.close();
@@ -643,11 +654,10 @@ function createGatesLootDialog(liftFurniture) {
           if(liftFurniture(island,locker,item))dialog.close();
         },stacked);
       }
-      button(stacked?'Clear items stacked on top':hasContents?'Empty this item first':item.definition.kind==='gameMedia'?'Pocket cartridge':'Take item',detail,()=>{
+      button(stacked?'Clear items stacked on top':hasContents?'Empty this item first':item.definition.kind==='gameMedia'?'Unlock game':'Take item',detail,()=>{
         if(!loot.collect(locker,item))return;
-        if(item.definition.kind==='gameMedia')pocketCartridge(item.definition);
         island.refreshLocker(locker);
-        announcement='Took '+item.definition.family;
+        announcement=(item.definition.kind==='gameMedia'?'Unlocked ':'Took ')+item.definition.family;
         back();
       },stacked||hasContents);
       (list.children[1]?.disabled?list.children[0]:list.children[1])?.focus({preventScroll:true});

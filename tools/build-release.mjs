@@ -136,7 +136,7 @@ const arcadeDecor=await Promise.all(arcadeSources.map(async (source,index)=>{
   return {source,bytes,path:'assets/'+digestName('arcade-decor-'+(index+1),'glb',bytes),sha256:digest(bytes)};
 }));
 for(const model of arcadeDecor)arcadeCatalog=replaceMarker(arcadeCatalog,model.source,model.path);
-const lockerLoot = arcadeCatalog+'\n'+await readFile('arcade.js','utf8')+'\n'+electronicsSource+'\n'+storageFurnitureSource+'\n'+await readFile('locker-loot.js','utf8');
+const lockerLoot = arcadeCatalog+'\n'+await readFile('wall-portraits.js','utf8')+'\n'+await readFile('arcade.js','utf8')+'\n'+electronicsSource+'\n'+storageFurnitureSource+'\n'+await readFile('locker-loot.js','utf8');
 const lockerLootPath = digestName('locker-loot', 'js', lockerLoot);
 let lootShowcase = await readFile('loot-showcase.js','utf8');
 const showcaseSources = [...lootShowcase.matchAll(/'((?:assets\/loot-showcase\/)[a-z-]+\.glb)'/g)].map(match => match[1]);
@@ -150,6 +150,8 @@ const showcaseModels = await Promise.all(showcaseSources.map(async source=>{
 for(const model of showcaseModels)lootShowcase=replaceMarker(lootShowcase,model.source,model.path);
 const showcasePath=digestName('loot-showcase','js',lootShowcase);
 let interactiveCatalog=await readFile('interactive-loot-catalog.js','utf8');
+const compactControls=await readFile('compact-controls.js');
+const compactPath=digestName('compact-controls','js',compactControls);
 const interactiveSource=await readFile('interactive-loot.js');
 const interactivePath=digestName('interactive-loot','js',interactiveSource);
 const interactivePaths=[...interactiveCatalog.matchAll(/"(assets\/interactive-loot\/set-[1-5]\.glb\.gz)"/g)].map(match=>match[1]);
@@ -491,6 +493,7 @@ html = replaceMarker(html, 'src="playroom-catalog.js"', `src="${playroomCatalogP
 html = replaceMarker(html, 'src="playroom-toys.js"', `src="${playroomLogicPath}"`);
 html = replaceMarker(html, 'src="interactive-loot-catalog.js"', `src="${interactiveCatalogPath}"`);
 html = replaceMarker(html, 'src="island-one.js"', `src="${islandPath}"`);
+html = replaceMarker(html, 'src="compact-controls.js"', `src="${compactPath}"`);
 html = replaceMarker(html, 'src="motion.js"', `src="${motionPath}"`);
 html = replaceMarker(html, 'src="wall-comparison.js"', `src="${comparisonPath}"`);
 html = replaceMarker(html, '<button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button>',
@@ -516,6 +519,7 @@ await Promise.all([
   readFile('chloe-lab-model.js').then(bytes => writeFile('dist/chloe-lab-model.js', bytes)),
   writeFile('dist/' + characterPath, characters),
   writeFile('dist/' + motionPath, motion),
+  writeFile('dist/' + compactPath, compactControls),
   writeFile('dist/' + islandPath, islandOne),
   writeFile('dist/' + lockerLootPath, lockerLoot),
   ...[...storageFurniture,...electronics,...arcadeDecor].map(model=>writeFile('dist/'+model.path,model.bytes)),

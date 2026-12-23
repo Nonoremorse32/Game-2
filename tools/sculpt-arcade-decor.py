@@ -109,55 +109,9 @@ def make(item):
             inset(0,h*.50,w,h,accent,base)
             for x in (-w*.475,w*.475):
                 block('Raised wooden fillet',(x,-.021,h*.5),(.019,.018,h*.97),accent,.006)
-        y=-.029 if form=='poster' else -.035
-        z=h*.49
-        rim=w*.36
-        if style in ('botanic','orchid','flower','still'):
-            disk('Printed circular background',(0,y+.003,z),rim*.90,.003,ink)
-            path('Drawn central stem',[(.06*w,y,h*.26),(-.03*w,y,z),(-.14*w,y,h*.72)],.005,accent)
-            for i in range(10):
-                q=i*tau/10
-                x,r=(-.04+.20*math.cos(q))*w,z+.16*math.sin(q)*h
-                poly('Printed stylized petal',[(x-.039*w,r),(x-.016*w,r+.044*h),(x+.055*w,r+.038*h),(x+.035*w,r-.023*h)],y-.004,accent if i%2 else green)
-        elif style in ('gala','knights','jazz','relief'):
-            disk('Solid evening medallion',(0,y+.002,z),rim,.005,ink)
-            outline(0,z,rim*.95,rim*.95,y-.006,accent,.0027)
-            if style=='gala':
-                bat(0,z,rim*.89,y-.008,accent)
-            else:
-                for i in range(7):
-                    a=i*tau/7
-                    x,z2=math.cos(a)*rim*.55,z+math.sin(a)*rim*.55
-                    path('Art deco radial mark',[(0,y-.006,z),(x,y-.006,z2),(x*1.25,y-.006,z+(z2-z)*1.25)],.004,accent if i%2 else pale)
-        else:
-            disk('Printed wide moon',(-w*.12,y+.004,h*.63),w*(.11 if style in ('rain','factory') else .17),.006,accent)
-            for i in range(10):
-                x=w*(i*.080-.398)
-                rise=(.093+((i*5+jitter(style))%13)*.014)*h
-                if style in ('manor','snow') and i in (3,4,5):rise*=1.36
-                pts=[(x,h*.32),(x+w*.073,h*.32),(x+w*.073,h*.32+rise*.80),(x+w*.045,h*.32+rise),(x,h*.32+rise*.82)]
-                poly('Layered skyline ink',pts,y-.004,ink if i%3 else green)
-                if i%2==0:
-                    for k in range(2):
-                        block('Printed warm window',(x+w*.038,y-.006,h*.35+k*rise*.22),(w*.010,.002,h*.018),pale,.0006)
-            if style in ('transit','ferry','water','reflect','snow'):
-                for i in range(4):
-                    x=w*((i%2)*.11-.23)
-                    path('Printed broken reflections',[(x,y-.005,h*(.275+i*.009)),(x+w*(.42-i*.05),y-.005,h*(.271+i*.009))],.0033,accent)
-            if style=='carnival':
-                outline(w*.17,h*.58,w*.16,w*.16,y-.009,accent,.0038,28)
-                for i in range(8):
-                    a=i*tau/8
-                    path('Printed wheel spoke',[(w*.17,y-.010,h*.58),(w*(.17+.16*math.cos(a)),y-.010,h*.58+w*.16*math.sin(a))],.002,accent)
-        if form=='poster':
-            words=item['name'].upper().split()
-            split=2 if len(words)>3 else 1
-            label(' '.join(words[:split]),0,h*.84,w*.113,y-.006)
-            label(' '.join(words[split:]),0,h*.75,w*.080,y-.006,accent)
-            label('GOTHAM CITY',0,h*.126,w*.087,y-.008)
-            label('NIGHT EDITION',0,h*.079,w*.050,y-.008,accent)
-        else:
-            block('Engraved small gallery plate',(0,-.036,h*.061),(w*.32,.009,.020),accent,.003)
+        # The character image is fitted to this backing in the game.
+        if form=='art':
+            block('Inset gallery brass title plate',(0,-.032,h*.035),(w*.28,.008,.017),accent,.003)
         hanger(h*.83)
 
     elif form=='clock':

@@ -93,6 +93,8 @@ async function storageFurnitureClone(B,scene,root,definition){
   const prop=template.clone('Storage '+definition.id,transform,false);
   if(!prop){transform.dispose();return null;}
   for(const mesh of prop.getChildMeshes())mesh.isPickable=false;
+  polishGothamProp(prop.getChildMeshes());
+  if(definition.kind==='wallDecor')applyGothamWallPrint(B,scene,root,definition);
   if(definition.rug)setFurnitureRug(transform,false);
   return storageOpeningController(B,prop,definition);
 }

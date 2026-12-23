@@ -1,22 +1,21 @@
-/* Original games and cartridge inventory shared across the gallery and the Gates. */
+/* Discovered games are shared across all compatible devices on this save. */
 const ARCADE_TITLES=new Map(ARCADE_DECOR.slice(0,2).flatMap(pack=>pack.items.map(item=>[item.id,item])));
-const DEVICE_MEDIA_KEY='game2-cartridge-case-v1';
-let cartridgeCase;
-try{cartridgeCase=JSON.parse(localStorage.getItem(DEVICE_MEDIA_KEY));}catch{}
-if(!Array.isArray(cartridgeCase?.owned)||!cartridgeCase.slots||typeof cartridgeCase.slots!=='object'){
-  cartridgeCase={owned:[],slots:{}};
+const GAME_LIBRARY_KEY='game2-unlocked-games-v2';
+let gameLibrary=[];
+try{
+  const current=JSON.parse(localStorage.getItem(GAME_LIBRARY_KEY));
+  const previous=JSON.parse(localStorage.getItem('game2-cartridge-case-v1'));
+  gameLibrary=[...new Set([...(Array.isArray(current)?current:[]),...(Array.isArray(previous?.owned)?previous.owned:[])])]
+    .filter(id=>ARCADE_TITLES.has(id));
+}catch{}
+function unlockGame(item){
+  if(!ARCADE_TITLES.has(item.id)||gameLibrary.includes(item.id))return false;
+  gameLibrary.push(item.id);
+  try{localStorage.setItem(GAME_LIBRARY_KEY,JSON.stringify(gameLibrary));}catch{}
+  return true;
 }
-function saveCartridges(){
-  try{localStorage.setItem(DEVICE_MEDIA_KEY,JSON.stringify(cartridgeCase));}catch{}
-}
-function pocketCartridge(item){
-  if(!cartridgeCase.owned.includes(item.id)){
-    cartridgeCase.owned.push(item.id);
-    saveCartridges();
-  }
-}
-const ownsCartridge=id=>cartridgeCase.owned.includes(id);
-const insertedCartridge=device=>ARCADE_TITLES.get(cartridgeCase.slots[device.slotKey??device.id]);
+const ownsGame=id=>gameLibrary.includes(id);
+const playableGames=device=>[...ARCADE_TITLES.values()].filter(game=>game.platform===device.form&&ownsGame(game.id));
 
 const GAME_W=320,GAME_H=184;
 const limits=(x,low,high)=>Math.min(high,Math.max(low,x));
@@ -194,13 +193,13 @@ function arcadeSession(game){
   return {input,tick,paint,state:p};
 }
 
-function createCartridgePlayer(){
+function createArcadePlayer(){
   let panel=null,sequence=0;
   function open(item,onChange,onFrame){
     if(panel?.dialog.open)panel.dialog.close();
     const dialog=document.createElement('dialog');
     dialog.id='media-drive';
-    dialog.setAttribute('aria-label',item.name+' cartridge slot');
+    dialog.setAttribute('aria-label',item.name+' game library');
     dialog.style.cssText='color:#f3e5ca;background:#253541;border:1px solid #b5976d;border-radius:11px;width:min(86vw,29rem);padding:15px;font:15px system-ui;max-height:88dvh;overflow:auto';
     const heading=document.createElement('strong');heading.textContent=item.name;
     const status=document.createElement('p');
@@ -208,14 +207,13 @@ function createCartridgePlayer(){
     const screen=document.createElement('canvas');screen.width=GAME_W;screen.height=GAME_H;
     screen.style.cssText='width:100%;max-height:36dvh;object-fit:contain;image-rendering:pixelated;background:#141d2a;border-radius:4px';
     const description=document.createElement('p');
-    const slots=document.createElement('div'), buttons=document.createElement('div');
+    const titles=document.createElement('div'), buttons=document.createElement('div');
     const controls=document.createElement('div');
     controls.style.cssText='display:flex;gap:5px;justify-content:center;flex-wrap:wrap;margin:10px 0;touch-action:none';
     const controlNames={Left:'←',Up:'↑',Down:'↓',Right:'→',A:'A'};
     const keyMap={ArrowLeft:'Left',ArrowUp:'Up',ArrowDown:'Down',ArrowRight:'Right',Space:'A',Enter:'A'};
     const close=button('Close',()=>dialog.close());
     let game=null,session=null,chosen=null,last=0,frame=0,gamepad={};
-    const slotKey=item.slotKey??item.id;
     const token=++sequence;
     function button(name,action,parent=null){
       const b=document.createElement('button');
@@ -225,29 +223,18 @@ function createCartridgePlayer(){
       return b;
     }
     function draw(){
-      slots.replaceChildren();buttons.replaceChildren();
-      game=insertedCartridge(item);
-      status.textContent=game?'Inserted · '+game.name:'No cartridge inserted';
-      description.textContent=game?.help??'Pick up a cartridge in the game racks and pocket it to bring it here.';
+      titles.replaceChildren();buttons.replaceChildren();
+      const eligible=playableGames(item);
+      status.textContent=game?game.name:eligible.length?'Select a game':'No games unlocked';
+      description.textContent=game?.help??'Pick up a game unlock to add it to every compatible device.';
       screen.hidden=!session;
-      controls.hidden=!session;
       controls.style.display=session?'flex':'none';
       if(game){
-        button(session?'Restart':'Play',()=>{session=arcadeSession(game);draw();},buttons);
-        button('Eject cartridge',()=>{
-          delete cartridgeCase.slots[slotKey];saveCartridges();session=null;
-          onChange();draw();
-        },buttons);
-      }else{
-        const taken=new Set(Object.values(cartridgeCase.slots));
-        const compatible=[...ARCADE_TITLES.values()].filter(g=>g.platform===item.form&&ownsCartridge(g.id)&&!taken.has(g.id));
-        for(const g of compatible){
-          button('Insert '+g.name,()=>{
-            if(Object.values(cartridgeCase.slots).includes(g.id)||!ownsCartridge(g.id)||g.platform!==item.form)return;
-            cartridgeCase.slots[slotKey]=g.id;saveCartridges();onChange();draw();
-          },slots);
-        }
-      }
+        button('Restart',()=>{session=arcadeSession(game);draw();},buttons);
+        button('Game library',()=>{game=null;session=null;onChange(false);draw();},buttons);
+      }else for(const title of eligible)button('Play '+title.name,()=>{
+        game=title;session=arcadeSession(game);onChange(true);draw();
+      },titles);
       buttons.append(close);
     }
     function press(action,active){
@@ -294,8 +281,8 @@ function createCartridgePlayer(){
       last=now;
       requestAnimationFrame(loop);
     }
-    dialog.addEventListener('close',()=>{dialog.remove();onChange();});
-    dialog.append(heading,status,description,screen,slots,controls,buttons);
+    dialog.addEventListener('close',()=>{dialog.remove();onChange(false);});
+    dialog.append(heading,status,description,screen,titles,controls,buttons);
     document.body.append(dialog);
     panel={dialog,item};
     draw();dialog.showModal();requestAnimationFrame(loop);
