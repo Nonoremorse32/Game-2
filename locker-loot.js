@@ -498,33 +498,36 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
   }
   const sectionKey=(locker,section)=>locker.label+'/'+section.id;
   const isOpen=(locker,section)=>loot.searched(locker,section.id)&&!shut.has(sectionKey(locker,section));
-  function placeDrawerContents(item){
+  function placeDrawerContents(entry){
+    const {item,visual,revealed}=entry;
     const [w,,d]=item.definition.size;
-    for(const unit of units.values()){
-      const entry=unit.props.find(part=>part.item===item);
-      if(!entry)continue;
-      for(const [index,section] of item.sections.entries()){
-        const drawer=entry.visual.drawers[index];
-        if(!drawer)continue;
-        let ordinary=0, card=0;
-        for(const child of section.children){
-          const display=entry.revealed.get(child.id);
-          const paper=child.definition.kind==='cutieCard';
-          const slot=paper?card++:ordinary++;
-          if(!display||display.parent===drawer)continue;
-          display.setParent(drawer);
-          display.rotation.set(0,paper?(slot%3-1)*.13:0,0);
-          display.position.set(paper?(slot%3-1)*w*.23:(slot-1)*w*.24,
-            -.045+slot*.003,
-            paper?(Math.floor(slot/3)-.5)*d*.22:.15*d);
-        }
+    let inverse=null;
+    for(const [index,section] of item.sections.entries()){
+      const drawer=visual.drawers[index];
+      if(!drawer||!revealed.size)continue;
+      const tray=drawer.computeWorldMatrix(true);
+      inverse??=visual.node.computeWorldMatrix(true).clone().invert();
+      const toProp=tray.multiply(inverse);
+      let ordinary=0,card=0;
+      for(const child of section.children){
+        const display=revealed.get(child.id);
+        const paper=child.definition.kind==='cutieCard';
+        const slot=paper?card++:ordinary++;
+        if(!display?.isEnabled())continue;
+        // The GLB axes can be mirrored. Move with the tray while preserving the prop's upright world frame.
+        const x=paper?(slot%3-1)*w*.235:(slot-1)*w*.24;
+        const y=paper?-.035+Math.floor(slot/3)*.024:-.045;
+        const z=paper?(Math.floor(slot/3)-.5)*d*.24:-.11*d;
+        B.Vector3.TransformCoordinatesFromFloatsToRef(x,y,z,toProp,display.position);
+        if(paper)display.rotation.set(Math.floor(slot/3)===0?-.09:-.18,(slot%3-1)*.17,0);
       }
     }
   }
   function refresh(locker){
     const unit=units.get(locker);
     if(!unit)return;
-    for(const {item,visual,revealed} of unit.props){
+    for(const entry of unit.props){
+      const {item,visual,revealed}=entry;
       const moving=carried?.item===item;
       visual.compartments?.()?.forEach((motion,index)=>{
         const section=item.sections[index];
@@ -569,7 +572,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
           revealed.set(child.id,display);
         });
       });
-      placeDrawerContents(item);
+      placeDrawerContents(entry);
     }
   }
   function show(locker){
@@ -597,7 +600,10 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
   function step(x,z){
     const delta=Math.min(.05,scene.getEngine().getDeltaTime()/1000);
     electronics.step(delta);
-    for(const {props} of units.values())for(const {visual} of props)visual.step?.(delta);
+    for(const {props} of units.values())for(const entry of props){
+      entry.visual.step?.(delta);
+      if(entry.revealed.size)placeDrawerContents(entry);
+    }
     for(const [visual,flight] of tossing){
       if(visual.node.isDisposed()){tossing.delete(visual);continue;}
       flight.t=Math.min(1,flight.t+delta/.44);
@@ -687,9 +693,10 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
   }
   function nearbyLoot(x,z,y,yaw){
     let use=null,pickup=null;
+    const toLockerSpace=root.computeWorldMatrix(true).clone().invert();
     function consider(type,locker,item,node,section=null){
       if(!node.isEnabled()||loot.taken(locker,item.id))return;
-      const p=B.Vector3.TransformCoordinates(node.computeWorldMatrix(true).getTranslation(),root.getWorldMatrix().clone().invert());
+      const p=B.Vector3.TransformCoordinates(node.computeWorldMatrix(true).getTranslation(),toLockerSpace);
       const dx=p.x-x,dz=p.z-z,distance=Math.hypot(dx,dz);
       if(distance>1.45||p.y-y>1.72||p.y-y<-.55)return;
       const dot=(dx*Math.sin(yaw)+dz*Math.cos(yaw))/Math.max(distance,.001);
