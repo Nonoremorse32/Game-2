@@ -95,13 +95,13 @@ function layerGothamWaist(B,meshes,actor,height){
       }
       const tucked=Float32Array.from(p), visible=[];
       for(let i=0;i<heights.length;i++){
-        const overlap=B.Scalar.SmoothStep(0,.041,B.Scalar.Clamp((heights[i]-hem+.009)/.032,0,1));
+        const overlap=B.Scalar.SmoothStep(0,.056,B.Scalar.Clamp((heights[i]-hem+.009)/.025,0,1));
         tucked[i*3]-=n[i*3]*overlap;
         tucked[i*3+2]-=n[i*3+2]*overlap;
       }
       for(let i=0;i<indices.length;i+=3){
         const a=indices[i],b=indices[i+1],c=indices[i+2];
-        if(Math.min(heights[a],heights[b],heights[c])<hem+.037)visible.push(a,b,c);
+        if(Math.min(heights[a],heights[b],heights[c])<hem+.013)visible.push(a,b,c);
       }
       mesh.updateVerticesData(vk.PositionKind,tucked,true);
       mesh.setIndices(visible);
@@ -165,10 +165,11 @@ function buildTailoredGotham(B,scene,mount,actor,stature,item){
   }
   const dressHem={gown:-.71,swing:-.46,pinafore:-.36,velvet:-.56,sheath:-.53}[item.shape];
   const boots=item.shape==='deck';
+  const trousers=item.slot==='pants';
   const sleeves=item.id==='clothing-shirt-1'||item.id==='clothing-costume-2';
   let restoreCoverage=null;
   function update(){
-    if((dressHem===undefined&&!boots&&!sleeves)||restoreCoverage)return;
+    if((dressHem===undefined&&!boots&&!sleeves&&!trousers)||restoreCoverage)return;
     const VK=B.VertexBuffer;
     const positions=source.getVerticesData(VK.PositionKind);
     const weights=source.getVerticesData(VK.MatricesWeightsKind);
@@ -180,6 +181,7 @@ function buildTailoredGotham(B,scene,mount,actor,stature,item){
       let arm=0;
       for(let k=0;k<4;k++)if(armIndices.has(joints[i*4+k]))arm+=weights[i*4+k];
       hidden[i]=boots ? y<-.702
+        : trousers ? y<.093&&y>-.37&&Math.abs(positions[i*3])<.26&&arm<.14
         : sleeves ? y>.095&&y<.475&&arm>.42
         : y<=.080&&y>=dressHem+.034&&arm<.16;
     }
