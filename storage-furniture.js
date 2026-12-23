@@ -39,22 +39,33 @@ function storageOpeningController(B,model,definition){
   const nodes=model.getChildTransformNodes();
   return definition.motions.map((motion,index)=>{
     const moving=nodes.find(node=>new RegExp('(?:^|[. ])section-'+index+'(?:\\.\\d+)?$').test(node.name));
-    if(!moving||motion==='open')return ()=>{};
+    if(!moving)return ()=>{};
     const rest=moving.position.clone(), scale=moving.scaling.clone();
     const initial=moving.rotationQuaternion?.clone()??B.Quaternion.FromEulerVector(moving.rotation);
-    return open=>{
+    let amount=0,target=0;
+    function apply(t){
       moving.position.copyFrom(rest);
       moving.scaling.copyFrom(scale);
-      moving.rotationQuaternion=initial.clone();
-      if(!open)return;
-      if(motion==='slide')moving.position.z+=definition.size[2]*.58;
+      if(motion==='slide')moving.position.z+=definition.size[2]*.58*t;
       else if(motion==='roll'){
-        moving.position.y+=definition.size[1]*.59;
-        moving.scaling.y*=.15;
+        moving.position.y+=definition.size[1]*.59*t;
+        moving.scaling.y*=1-.85*t;
       }
-      else if(motion==='door')moving.rotationQuaternion=initial.multiply(B.Quaternion.RotationAxis(B.Axis.Y,-1.38));
-      else if(motion==='lid')moving.rotationQuaternion=initial.multiply(B.Quaternion.RotationAxis(B.Axis.X,-1.22));
+      moving.rotationQuaternion=motion==='door'?initial.multiply(B.Quaternion.RotationAxis(B.Axis.Y,-1.38*t)):
+        motion==='lid'?initial.multiply(B.Quaternion.RotationAxis(B.Axis.X,-1.22*t)):initial.clone();
+    }
+    function set(open,animate=false){
+      target=Number(open);
+      if(!animate){amount=target;apply(amount);}
+    }
+    set.meshes=moving.getChildMeshes();
+    if(motion==='slide')set.drawer=moving.getChildTransformNodes(true).find(node=>node.name.includes('content-'+index));
+    set.step=dt=>{
+      if(amount===target)return;
+      amount=target>amount?Math.min(target,amount+dt*4):Math.max(target,amount-dt*4);
+      apply(amount*amount*(3-2*amount));
     };
+    return set;
   });
 }
 

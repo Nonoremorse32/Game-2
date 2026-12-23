@@ -50,6 +50,13 @@ function createElectronics(B,scene){
     for(const {node} of moves)if(['toast','camera','vcr'].includes(item.style))node.setEnabled(false);
     indicator?.setEnabled(false);
     data.gameDevice=['console','handheld'].includes(item.form);
+    data.fault=item.condition==='Damaged'?(item.form==='tv'?'Bad picture':
+      ['handheld','phone'].includes(item.form)?'Dead battery':'No power'):null;
+    data.worn=item.condition==='Used';
+    if(screen&&(data.worn||data.fault)){
+      display(data);
+      pixels(data);
+    }
     item.electronics=data;
 
   }
@@ -74,7 +81,18 @@ function createElectronics(B,scene){
     const ctx=data.texture?.getContext();
     if(!ctx)return;
     const [bright,night]=palettes[Math.max(0,mode)%palettes.length];
-    if(t<0&&!data.on){ctx.fillStyle='#18202a';ctx.fillRect(0,0,256,128);data.texture?.update(false);return;}
+    if(!data.on){
+      ctx.fillStyle='#18202a';ctx.fillRect(0,0,256,128);
+      if(data.fault){
+        ctx.lineWidth=1.65;ctx.strokeStyle='#9caebc';
+        ctx.beginPath();ctx.moveTo(221,0);ctx.lineTo(204,24);ctx.lineTo(214,42);ctx.lineTo(179,74);
+        ctx.moveTo(204,24);ctx.lineTo(173,11);ctx.moveTo(214,42);ctx.lineTo(241,50);ctx.stroke();
+      }else if(data.worn){
+        ctx.strokeStyle='#b0bec350';ctx.beginPath();ctx.moveTo(17,101);ctx.lineTo(46,91);ctx.moveTo(220,23);ctx.lineTo(235,17);ctx.stroke();
+      }
+      data.texture.update(false);
+      return;
+    }
     ctx.fillStyle=night;ctx.fillRect(0,0,256,128);ctx.fillStyle=bright;
     if(item.form==='handheld'){
       at(ctx,playableGames(item).length+' GAMES UNLOCKED',12,68,16);
@@ -102,6 +120,16 @@ function createElectronics(B,scene){
         radio:['GOTHAM FM','93.7','MIDNIGHT SET'],cassette:['BURNSIDE TAPE','SIDE A','PLAYING']};
       const lines=labels[item.style]??['GOTHAM ELECTRIC','READY',''];
       at(ctx,lines[0],13,30,17);at(ctx,lines[1],13,69,26);at(ctx,lines[2],13,101,14);
+    }
+    if(data.fault==='Bad picture'){
+      const frame=Math.floor(Math.max(0,t)*16);
+      ctx.fillStyle='#070b1d99';
+      for(let y=0;y<128;y+=6)ctx.fillRect(0,(y+frame)%128,256,2);
+      for(let i=0;i<265;i++){
+        const x=(i*53+frame*29)%256,y=(i*47+frame*11)%128;
+        ctx.fillStyle=i%3===0?'#f1f9ff9a':'#83baa47d';ctx.fillRect(x,y,3+i%6,2);
+      }
+      ctx.fillStyle='#192535';ctx.fillRect(8,97,112,21);ctx.fillStyle='#f0cfac';at(ctx,'SIGNAL FAULT',13,112,13);
     }
     data.texture?.update(false);
   }
@@ -134,6 +162,9 @@ function createElectronics(B,scene){
   }
   function label(item){
     const data=item.electronics;
+    if(!data)return item.use;
+    if(data.result)return data.result;
+    if(data.fault)return 'Test '+item.name;
     if(data.gameDevice)return 'Open game library';
     if((item.form==='lamp'||item.style==='torch'||motors.has(item.style))&&data.on)return 'Switch off '+item.name;
     if(item.style==='waffle'&&data.on)return 'Close waffle iron';
@@ -143,6 +174,18 @@ function createElectronics(B,scene){
   function interact(item){
     const data=item.electronics;
     if(!data)return;
+    data.result=null;
+    if(data.fault&&data.fault!=='Bad picture'){
+      data.result=data.fault;
+      const existing=document.getElementById('electronics-test-result');
+      existing?.remove();
+      const report=document.createElement('output');
+      report.id='electronics-test-result';report.className='gates-find-notice';report.setAttribute('aria-live','polite');
+      report.textContent=item.name+' · '+data.result;
+      document.body.append(report);setTimeout(()=>report.remove(),1600);
+      pixels(data);
+      return;
+    }
     const {style,form}=item;
     if(data.gameDevice){
       mediaPlayer.open(item,playing=>{

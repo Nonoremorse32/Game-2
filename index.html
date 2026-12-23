@@ -70,6 +70,23 @@ body.island-driving #slide,body.tv-watching #slide,body:has(#pause-overlay:not([
 #pad{left:max(13px,env(safe-area-inset-left))!important;bottom:max(20px,env(safe-area-inset-bottom))!important}
 #emote-picker{background:#253c3d;color:#fff2d9;border:1px solid #96aa9a;border-radius:12px;padding:16px;min-width:min(72vw,260px)}
 #emote-picker button{display:block;min-height:42px;width:100%;margin:6px 0}
+
+#cutie-cards{width:min(92vw,420px);max-height:83dvh;color:#fff0d7;background:#22233d;border:1px solid #e5b285;border-radius:16px;padding:14px;overflow:auto;touch-action:pan-y}
+#cutie-cards::backdrop{background:#12121c9e}
+#cutie-cards header{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#cutie-cards h2{margin:0;font:800 25px system-ui}
+#cutie-cards p{margin:8px 0;color:#f5d4c5}
+#cutie-cards nav{display:flex;gap:5px;margin-bottom:9px;flex-wrap:wrap}
+#cutie-cards button{margin:0;min-height:40px;background:#4a3a58;touch-action:manipulation}
+#cutie-cards button[aria-pressed=true]{background:#74516b}
+#cutie-cards .cutie-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;touch-action:pan-y}
+#cutie-cards .cutie-grid button{min-width:0;min-height:86px;padding:4px;border:1px solid var(--trim);font:600 11px system-ui;touch-action:pan-y}
+#cutie-cards .cutie-grid button:disabled{opacity:.55}
+#cutie-cards .cutie-grid canvas{display:block;width:100%;height:auto;margin-bottom:4px;pointer-events:none}
+#cutie-cards .cutie-stage{width:min(64vw,250px);margin:auto;position:relative;border-radius:6%;overflow:hidden}
+#cutie-cards .cutie-stage canvas{width:100%;height:auto;display:block}
+#cutie-cards .cutie-foil::after{content:'';position:absolute;inset:12% 7% 25%;pointer-events:none;mix-blend-mode:screen;background:linear-gradient(119deg,transparent 28%,#54ccff65 43%,#f8a8ff80 51%,#fff3ae72 54%,transparent 72%);background-size:235% 100%;background-position:var(--glint,50%) 50%}
+#cutie-notice,.gates-find-notice{position:fixed;left:50%;bottom:max(174px,30dvh);transform:translateX(-50%);z-index:14;max-width:68vw;padding:8px 13px;border:1px solid #d3af79;border-radius:8px;background:#27233be8;color:#fff1ce;text-align:center;pointer-events:none;font:600 13px system-ui}
 </style></head><body><canvas id="view"></canvas><button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button><script>document.getElementById("release").addEventListener("click",function(){ /* Version badge never opens an overlay. */ });</script><div id="hud" hidden><b>GAME 2 · Character Lab · Bruce natural movement</b><div id="status">Loading character…</div><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import Chloe head GLB<input type="file" id="file" accept=".glb"></label><small id="victoria-import-status" style="display:block;color:#c4dacc">Chloe: select the supplied head model once.</small><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="bathroom-emote" type="button" title="Bathroom emote (U); clothing stays on">Bathroom</button><div id="bathroom-status" hidden role="status"><span id="bathroom-count">10 seconds</span><progress id="bathroom-progress" max="10" value="0" aria-label="Bathroom break progress"></progress></div><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="embrace" title="Friendly 10-second shoulder embrace (J)" disabled hidden>Embrace</button><button id="playtap" disabled>Slap</button><script src="gotham.js"></script><script src="locker-loot.js"></script><script src="island-one.js"></script><script src="loot-showcase.js"></script><script src="interactive-loot-catalog.js"></script><script src="playroom-catalog.js"></script><script src="playroom-toys.js"></script><script src="wardrobe-catalog.js"></script><script src="gotham-wardrobe.js"></script><script src="interactive-loot.js"></script><script>
 const B=BABYLON, canvas=document.getElementById('view'),engine=new B.Engine(canvas,true,{adaptToDeviceRatio:false});let densityLimit = 1.75;
 let sampleSeconds = 0, sampleFrames = 0, fastWindows = 0;
@@ -122,7 +139,7 @@ function showTestIslandCollectibles(){
     }
     aimArm(upper,elbow,hand,target,.90,player);
     const finger=character.joint('Middle1.R');
-    character.closeHand?.('R',.82);
+    character.closeHand?.('R',holdingToy==='soft'?.48:holdingToy==='edge'?.65:holdingToy==='figure'?.72:.82);
     const palm=finger?B.Vector3.Lerp(jointPoint(hand),jointPoint(finger),.38):jointPoint(hand);
     return {hand,palm};
   },(operation,displayParent,displayScale)=>{
@@ -1231,6 +1248,31 @@ furnitureAction.hidden=true;
 furnitureAction.style.cssText='position:absolute;right:18px;bottom:285px;z-index:7;background:#344a52;color:white';
 document.body.append(furnitureAction);
 let furnitureUseHeld=false;
+let collectNoticeTimeout;
+const cutieNotice=document.createElement('output');
+cutieNotice.id='cutie-notice';cutieNotice.hidden=true;
+cutieNotice.setAttribute('aria-live','polite');
+document.body.append(cutieNotice);
+function takeCutieCard(island,locker,item){
+  if(!island.lockerLoot.collect(locker,item))return;
+  island.refreshLocker(locker);
+  cutieNotice.textContent=item.definition.name+(item.definition.foil?' · Holographic':'')+' added to Cutie Cards';
+  cutieNotice.hidden=false;
+  clearTimeout(collectNoticeTimeout);
+  collectNoticeTimeout=setTimeout(()=>{cutieNotice.hidden=true;},1750);
+}
+let furnitureTouch=null;
+canvas.addEventListener('pointerdown',event=>{furnitureTouch={id:event.pointerId,x:event.clientX,y:event.clientY};});
+canvas.addEventListener('pointerup',event=>{
+  const from=furnitureTouch;furnitureTouch=null;
+  if(!from||from.id!==event.pointerId||Math.hypot(from.x-event.clientX,from.y-event.clientY)>9||
+    !onIslandOne||paused||document.querySelector('dialog[open]')||islandOne.furniture.carried)return;
+  const ray=s.pick(s.pointerX,s.pointerY,mesh=>mesh.isEnabled()&&!!mesh.metadata?.lockerCompartment);
+  const target=ray?.pickedMesh?.metadata?.lockerCompartment;
+  if(!target||!ray.pickedPoint||Math.hypot(player.position.x-ray.pickedPoint.x,player.position.z-ray.pickedPoint.z)>1.55)return;
+  islandOne.furniture.toggleSection(target.locker,target.section);
+});
+
 
 lootDialog.dialog.addEventListener('close',()=>{keys={};});
 const gatesTestMode=new URLSearchParams(location.search).get('island')==='storage';
@@ -1496,7 +1538,11 @@ function stepIsland(dt,gp,x,y,movePlayer){
     const station=i.nearbyStation(px,pz);
     const city=i.cityAction(px,pz,player.position.y);
     const moving=i.furniture.carried;
+    const nearby=moving?null:i.furniture.nearbyLoot(px,pz,player.position.y,player.rotation.y);
     const furniture=moving?null:i.furniture.nearest(px,pz,player.position.y);
+    function useFurniture(label,run){
+      furnitureAction.hidden=false;furnitureAction.textContent=label;furnitureAction.onclick=run;
+    }
     furnitureAction.hidden=true;
     if(moving){
       const name=moving.item.definition.name;
@@ -1510,6 +1556,24 @@ function stepIsland(dt,gp,x,y,movePlayer){
         furnitureAction.textContent='Place rug unrolled';
         furnitureAction.onclick=()=>placeLockerFurniture(i,true);
       }
+    }else if(nearby?.pickup){
+      const {locker,item}=nearby.pickup;
+      if(item.definition.kind==='cutieCard'){
+        updateIslandAction('Pick up '+item.definition.name,()=>takeCutieCard(i,locker,item),'Cutie Cards');
+        useFurniture('Inspect '+item.definition.name,()=>{
+          clearLockerInput();CUTIE_CARDS.inspect(item.definition);
+        });
+      }else{
+        updateIslandAction('Pick up '+item.definition.name,()=>i.furniture.lift(locker,item),item.condition);
+        if(item.electronicProp)useFurniture(i.furniture.electronicLabel(item),()=>i.furniture.useElectronic(item));
+        else useFurniture('Inspect '+item.definition.name,()=>{clearLockerInput();lootDialog.show(i,locker,item);});
+      }
+    }else if(nearby?.use){
+      const {locker,item}=nearby.use;
+      updateIslandAction('Pick up '+item.definition.name,()=>i.furniture.lift(locker,item),'Carry furniture');
+      const front=item.sections.find(section=>!i.lockerLoot.searched(locker,section.id))??item.sections[0];
+      const open=i.furniture.isOpen(locker,front);
+      useFurniture((open?'Close ':'Open ')+front.label.toLowerCase(),()=>i.furniture.toggleSection(locker,front));
     }else if(furniture){
       const {locker,item,position}=furniture;
       updateIslandAction('Pick up '+item.definition.name,()=>i.furniture.lift(locker,item),'Two-handed carry');
@@ -1627,14 +1691,16 @@ function stepIsland(dt,gp,x,y,movePlayer){
 function heavyFurnitureHeld(){
   if(!onIslandOne)return !!lootShowcase?.heavy;
   const definition=islandOne?.furniture.carried?.item.definition;
-  return !!definition&&(definition.kind==='electronic'?definition.heavy:definition.kind!=='wallDecor');
+  return !!definition&&(definition.kind==='electronic'?definition.heavy:
+    definition.kind!=='wallDecor'&&(definition.furnitureSculpt||['seat','table','cabinet','case'].includes(definition.shape)));
 }
 function poseFurnitureLift(anchor,item){
   const character=visuals[0]?.character;
   const fighter=fighters[0];
   if(fighter?.gun)dropGun(fighter);
   const [w,h,d]=item.size;
-  if(item.kind==='wallDecor'||item.kind==='electronic'&&!item.heavy){
+  const small=onIslandOne&&!heavyFurnitureHeld();
+  if(small||item.kind==='wallDecor'||item.kind==='electronic'&&!item.heavy){
     const forward=waterForward(player),side=waterRight(player);
     const handGoal=player.position.add(forward.scale(.29)).add(side.scale(.215));
     handGoal.y+=1.00;
@@ -1647,16 +1713,18 @@ function poseFurnitureLift(anchor,item){
     const facesPlayer=['tv','handheld','phone'].includes(item.form);
     anchor.rotationQuaternion=null;anchor.rotation.set(facesPlayer?-.09:.03,player.rotation.y+(facesPlayer?Math.PI:0),0);
     anchor.setAbsolutePosition((hand?jointPoint(hand):handGoal).add(forward.scale(.05)));
-    if(grip){
-      const offset=grip.computeWorldMatrix(true).getTranslation().subtract(anchor.getAbsolutePosition());
+    if(grip||small){
+      const gripPosition=grip?grip.computeWorldMatrix(true).getTranslation():
+        B.Vector3.TransformCoordinates(new B.Vector3(w*.20,h*.56,d*.22),anchor.computeWorldMatrix(true));
+      const offset=gripPosition.subtract(anchor.getAbsolutePosition());
       anchor.setAbsolutePosition(anchor.getAbsolutePosition().subtract(offset));
     }
     return;
   }
   const slim=['lamp','coat','stool'].includes(item.form);
-  const handSpan=Math.min(slim?.11:.235,w*.43);
+  const handSpan=Math.min(slim?.12:.30,w*.61);
   const liftY=item.rug?.91:Math.max(.83,1.02-Math.max(0,h-1)*.10);
-  const handY=item.rug?h*.48:Math.max(.10,Math.min(.73,h*.52));
+  const handY=item.rug?h*.48:Math.max(.075,Math.min(.72,h*(['sofa','armchair','bench','cedar','trunk'].includes(item.form)?.32:.53)));
   const nearFace=slim?d*.17:d*.51;
   const forward=waterForward(player),side=waterRight(player);
   const center=player.position.add(forward.scale(.30+nearFace));
@@ -1670,8 +1738,8 @@ function poseFurnitureLift(anchor,item){
     const upper=character?.joint('UpperArm.'+suffix), elbow=character?.joint('Forearm.'+suffix);
     const hand=character?.joint('Hand.'+suffix);
     if(!upper||!elbow||!hand)continue;
-    const target=grip.add(side.scale(sign*handSpan)).subtract(forward.scale(.075));
-    target.y-=.032;
+    const target=grip.add(side.scale(sign*handSpan)).add(forward.scale(.015));
+    target.y-=.045;
     aimArm(upper,elbow,hand,target,1,player,sign,.80,.97);
     character.closeHand?.(suffix,.49);
   }
@@ -1734,7 +1802,7 @@ function walkPlayer(gp,dt,x,y){
   forward.normalize();
   const right=B.Vector3.Cross(B.Vector3.Up(),forward);
   const heavy=heavyFurnitureHeld();
-  const sprinting=Boolean(running||keys.shift||gp?.buttons[0]?.pressed);
+  const sprinting=!heavy&&Boolean(running||keys.shift||gp?.buttons[0]?.pressed);
   const pressed=!!gp?.buttons[11]?.pressed;
   const request=slideRequested||(pressed&&!slideHeld);slideHeld=pressed;slideRequested=false;
   slideCooldown=Math.max(0,slideCooldown-dt);
@@ -1756,10 +1824,12 @@ function walkPlayer(gp,dt,x,y){
     return;
   }
   const low=crouching&&!sprinting&&!heavy&&!blocked;
+  const carried=onIslandOne?islandOne?.furniture.carried?.item.definition:lootShowcase?.heldFurniture;
+  const drag=heavy?Math.max(.63,.86-(carried?.size[0]??.8)*.13):1;
   walk(player,visuals[0],right.x*x-forward.x*y,right.z*x-forward.z*y,
-    (sprinting?8.4:low?.87:1.78)*(heavy?.82:1),dt,sprinting,low);
+    (sprinting?8.4:low?.87:1.78)*drag,dt,sprinting,low,heavy);
 }
-engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;if(bathroomActive){stepBathroom(performance.now(),Math.min(.05,frameSeconds));return;}trackRenderTime(frameSeconds);let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);const pausePressed=!!gp?.buttons[8]?.pressed;if(pausePressed&&!pauseHeld)setPaused(!paused);pauseHeld=pausePressed;if(paused)return;if(document.getElementById('media-drive')?.open||document.getElementById('emote-picker')?.open){s.render();return;}if(directory.open||lootDialog.dialog.open){handleLockerMenuPad(gp,directory.open?directory:lootDialog.dialog);return;}lockerMenuHeld=false;bathroomButton.disabled=!bathroomAvailable();let dt=Math.min(.05,frameSeconds);time+=dt;
+engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;if(bathroomActive){stepBathroom(performance.now(),Math.min(.05,frameSeconds));return;}trackRenderTime(frameSeconds);let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);const pausePressed=!!gp?.buttons[8]?.pressed;if(pausePressed&&!pauseHeld)setPaused(!paused);pauseHeld=pausePressed;if(paused)return;if(document.getElementById('media-drive')?.open||document.getElementById('emote-picker')?.open||document.getElementById('cutie-cards')?.open){s.render();return;}if(directory.open||lootDialog.dialog.open){handleLockerMenuPad(gp,directory.open?directory:lootDialog.dialog);return;}lockerMenuHeld=false;bathroomButton.disabled=!bathroomAvailable();let dt=Math.min(.05,frameSeconds);time+=dt;
 if(!heavyFurnitureHeld()&&window.stepTestBatmobile?.(dt,gp)){s.render();return;}
 if(onIslandOne){
   lootShowcase?.step(dt,gp);

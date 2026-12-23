@@ -133,6 +133,16 @@ function buildTailoredGotham(B,scene,mount,actor,stature,item){
   for(const [layer,part] of Object.entries(recipe.parts)){
     const positions=Float32Array.from(decode(part.p,Int16Array),p=>p*.0001);
     const normals=Float32Array.from(decode(part.n,Int16Array),n=>n*.0001);
+    if(item.slot==='dress'){
+      for(let i=0;i<positions.length;i+=3){
+        const y=positions[i+1],x=positions[i],z=positions[i+2]+.025;
+        // Keep the sculpted waist intact and open up the lower skirt around the stride.
+        const skirt=B.Scalar.SmoothStep(0,1,B.Scalar.Clamp((-.095-y)/.27,0,1));
+        const radius=Math.hypot(x,z)||1;
+        positions[i]+=.027*skirt*x/radius;
+        positions[i+2]+=.046*skirt*z/radius;
+      }
+    }
     const raw=decode(part.c,Uint8Array), colors=new Float32Array(raw.length/3*4);
     for(let i=0;i<raw.length/3;i++){
       for(let k=0;k<3;k++)colors[i*4+k]=gray?.46:raw[i*3+k]/255;
@@ -182,8 +192,8 @@ function buildTailoredGotham(B,scene,mount,actor,stature,item){
       for(let k=0;k<4;k++)if(armIndices.has(joints[i*4+k]))arm+=weights[i*4+k];
       hidden[i]=boots ? y<-.702
         : trousers ? y<.093&&y>-.37&&Math.abs(positions[i*3])<.26&&arm<.14
-        : sleeves ? y>.095&&y<.475&&arm>.42
-        : y<=.080&&y>=dressHem+.034&&arm<.16;
+        : sleeves ? y>.076&&y<.491&&arm>.34
+        : y<=.097&&y>=dressHem+.018&&arm<.20;
     }
     restoreCoverage=gothamCoverage(source,hidden);
   }
@@ -292,7 +302,7 @@ function buildGothamFit(B,scene,mount,actor,stature,item){
       const hidden=new Uint8Array(armWeights.length);
       for(let i=0;i<hidden.length;i++){
         const y=coords[i*3+1];
-        hidden[i]=armWeights[i]>.34&&y>topEnd+.009&&y<.816;
+        hidden[i]=armWeights[i]>.31&&y>topEnd+.007&&y<.825;
       }
       coverages.push({source,hidden});
     }
@@ -354,7 +364,7 @@ function buildGothamFit(B,scene,mount,actor,stature,item){
         const volume=item.shape==='hood'?.010:item.shape==='jacket'?.013:item.shape==='rain'?.021:
           item.shape==='diver'?.020:item.shape==='patrol'&&shoulder?.023:
           ['blouse','harlequin'].includes(item.shape)&&y>.65&&Math.abs(x)>.11?.017:0;
-        const sleeveEase=shirt&&!sleeveless&&y>topEnd&&y<.819?.013*B.Scalar.Lerp(armWeights[a],armWeights[b],t):0;
+        const sleeveEase=shirt&&!sleeveless&&y>topEnd&&y<.819?.022*B.Scalar.Lerp(armWeights[a],armWeights[b],t):0;
         const hemEase=item.slot==='shirt'?.013*Math.max(0,1-Math.abs(y-gothamShirtHem(item))/.091):0;
         const swell=(shoes?.015:baseLayer?.023:hips?.026:isDress?.024:.022)+volume+sleeveEase+hemEase;
         const nx=v(normals,0),ny=v(normals,1),nz=v(normals,2);
@@ -479,7 +489,8 @@ function buildGothamFit(B,scene,mount,actor,stature,item){
     const flare={gown:.083,swing:.109,pinafore:.078,velvet:.067,sheath:.046}[item.shape]??.07;
     flexible('Worn '+item.name+' skirt',11,36,true,(t,u)=>{
       const a=u*Math.PI*2;
-      const stride=(Math.cos(a)>0?pose.left:pose.right)*t*t*.70;
+      const legTravel=Math.sin(a)>=0?Math.max(0,pose.left,pose.right):Math.min(0,pose.left,pose.right);
+      const stride=legTravel*Math.sin(a)**2*t*t*.84;
       const ripples=(.007+t*.015)*Math.cos(a*9);
       const hipEase=Math.sin(Math.min(1,t*3.4)*Math.PI*.5)*.025;
       const radii=.127+hipEase+t*flare+ripples;

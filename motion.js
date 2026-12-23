@@ -621,10 +621,10 @@ function greet() {
 greetButton.onclick = greet;
 addEventListener('keydown', event => { if (event.code === 'KeyE' && !event.repeat) greet(); });
 
-function face(root, dx, dz, dt) {
+function face(root, dx, dz, dt, rate=5.5) {
   const target = Math.atan2(dx, dz);
   const delta = Math.atan2(Math.sin(target - root.rotation.y), Math.cos(target - root.rotation.y));
-  root.rotation.y += B.Scalar.Clamp(delta, -5.5 * dt, 5.5 * dt);
+  root.rotation.y += B.Scalar.Clamp(delta, -rate * dt, rate * dt);
   return delta;
 }
 
@@ -676,7 +676,7 @@ function moveOnGround(root, dx, dz) {
   return Math.hypot(x - previousX, z - previousZ);
 }
 
-function walk(root, visual, dx, dz, speed, dt, sprinting = speed > 2, low=false) {
+function walk(root, visual, dx, dz, speed, dt, sprinting = speed > 2, low=false, loaded=false) {
   const distance = Math.hypot(dx, dz);
   let state = 'idle', cadence = 1;
   const smoothHarley = root===thirdRoot;
@@ -763,7 +763,7 @@ function walk(root, visual, dx, dz, speed, dt, sprinting = speed > 2, low=false)
     const delta = face(root, other.position.x-root.position.x, other.position.z-root.position.z, dt);
     state = Math.abs(delta) > .4 ? (delta > 0 ? 'turnright' : 'turnleft') : 'greet';
   } else if (distance > .10) {
-    const delta = face(root, dx, dz, dt);
+    const delta = face(root, dx, dz, dt,loaded?2.8:5.5);
     if (Math.abs(delta) > (smoothHarley?1.5:1.15)) {
       state = delta > 0 ? 'turnright' : 'turnleft';
     } else {

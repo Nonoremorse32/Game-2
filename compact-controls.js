@@ -28,7 +28,10 @@
     button.onclick=()=>{setPaused(false);openLockerDirectory();};
     inventory.append(button);
   }
-  byId('resume-game').before(inventory);
+  const album=document.createElement('button');
+  album.type='button';album.textContent='Cutie Cards';
+  album.onclick=()=>CUTIE_CARDS.album();
+  byId('resume-game').before(album,inventory);
 
   window.mountGameDisplay=(selector,tools)=>{
     display.replaceChildren(label,selector);
@@ -138,6 +141,7 @@
     interact.disabled=!use;
     pickup.disabled=!hand&&!hold;
     interact.title=use?.label??'Interact';
+    interact.setAttribute('aria-label',use?.label?'Interact · '+use.label:'Interact');
     pickup.title=hand?.label??'Pick up';
     pickup.textContent=carrying?'Put down':'Pick up';
     crouch.textContent=running||keys.shift||slideRemaining>0?'Slide':'Crouch';

@@ -54,6 +54,8 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   const arcadeGroup=document.createElement('optgroup'), wallGroup=document.createElement('optgroup');
   arcadeGroup.label='Game unlocks';wallGroup.label='Gotham wall décor';
   for(const [i,set] of ARCADE_DECOR.entries())(i<2?arcadeGroup:wallGroup).append(new Option(set.title,String(arcadeStart+i)));
+  const cardPage=arcadeStart+ARCADE_DECOR.length;
+  selector.add(new Option('Cutie Cards showcase',String(cardPage)));
   selector.prepend(arcadeGroup,wallGroup,electronicGroup,homeGroup,storageGroup,wardrobe,toys);
   const electronics=createElectronics(B,scene);
   const bulky=item=>item?.kind==='storage'||item?.kind==='electronic'&&item.heavy;
@@ -194,6 +196,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     featured.add(item);
   }
   function useToy(){
+    if(usable?.kind==='cutieCard'){CUTIE_CARDS.inspect(usable);return;}
     const item=usable;
     if(storage.active)return;
     if(!active||paused||!item||inspection||journal.open)return;
@@ -296,11 +299,17 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     }
   }
 
+  const foldedProfile={shirt:[1.08,.91],pants:[.83,1.15],dress:[.99,1.08],costume:[1.06,1.03]};
   function clothingForm(item,messy){
     if(!item.clothParts)return;
     item.messy=messy;
-    item.clothParts.folded.setEnabled(!messy);
-    item.clothParts.messy.setEnabled(messy);
+    const {folded,foldRest}=item.clothParts;
+    if(folded&&foldRest){
+      const [width,length]=foldedProfile[item.slot]??[1,1];
+      folded.scaling.set(foldRest.x*width,foldRest.y,foldRest.z*length);
+    }
+    item.clothParts.folded?.setEnabled(!messy);
+    item.clothParts.messy?.setEnabled(messy);
   }
 
   function display(item){
@@ -362,14 +371,14 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       if(item.kind==='electronic')electronics.dispose(item);
       item.wallLight?.dispose();
     }
-    const materials=new Set(discarded.filter(item=>item.shape!=='water')
+    const materials=new Set(discarded.filter(item=>item.shape!=='water'&&item.kind!=='cutieCard')
       .flatMap(item=>item.meshes.filter(mesh=>!mesh.metadata?.gothamPrint).map(mesh=>mesh.material)));
     for(const item of discarded){featured.delete(item);item.anchor.dispose();}
     for(const material of materials)if(material&&!retained.has(material))material.dispose();
   }
 
   async function selectPage(index) {
-    if(!Number.isInteger(index)||index<0||index>=arcadeStart+ARCADE_DECOR.length||index===page)return;
+    if(!Number.isInteger(index)||index<0||index>cardPage||index===page)return;
     endInspection();
     storage.close();
     selector.value=String(index);
@@ -396,6 +405,22 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       return;
     }
     original?.setActive(false);
+    if(index===cardPage){
+      const samples=[0,1,20,21,40,41];
+      for(const [i,place] of places.entries()){
+        const card=CUTIE_CARDS.variants[samples[i]];
+        place.stand.setEnabled(!!card);
+        if(!card)continue;
+        const anchor=CUTIE_CARDS.model(B,scene,card,place.stand);
+        anchor.position.set(0,place.y+.042,-.07);
+        anchor.scaling.setAll(2.55);
+        anchor.rotation.x=-.39;
+        items.push({...card,anchor,place,meshes:anchor.getChildMeshes(),joints:[],state:'display'});
+        addLabel(place,card.name+(card.foil?' · Holo':''));
+      }
+      message('');
+      return;
+    }
     message(index>=wallStart?'Loading wall décor…':index>=arcadeStart?'Loading cartridges…':index>=electronicsStart?'Loading electronics…':index>=storageStart?'Loading furniture…':index>=10?'Loading Gotham wardrobe…':index>=6?'Loading playroom toys…':'Loading collectibles…');
     const set=index>=arcadeStart?ARCADE_DECOR[index-arcadeStart]:index>=electronicsStart?ELECTRONICS_CATALOG[index-electronicsStart]:index>=storageStart?FURNITURE_SETS[index-storageStart]:index>=10?GOTHAM_WARDROBE[index-10]:index>=6?PLAYROOM_CATALOG[index-6]:INTERACTIVE_LOOT_CATALOG[index];
     for(const [i,place] of places.entries()){
@@ -471,6 +496,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
           folded:nodes.find(node=>/^folded(?:\.\d+)?$/.test(node.name)),
           messy:nodes.find(node=>/^messy(?:\.\d+)?$/.test(node.name)),
         }:null;
+        if(clothParts?.folded)clothParts.foldRest=clothParts.folded.scaling.clone();
         const item={...definition,anchor,prop,meshes,place,joints,earParts,grip,clothParts,features,boxed,featureAmount:0,featureTarget:0,state:'display',
           velocity:B.Vector3.Zero(),spin:B.Vector3.Zero(),bodyCenter:new B.Vector3(0,definition.kind==='plush'?.177:.138,0),
           yaw:0,tilt:0,roll:0,age:0,bounces:0,settle:null};
@@ -481,7 +507,14 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
           if(print)item.meshes.push(print);
         }
         playroom.prepare(item);
-        if(item.kind==='electronic')electronics.prepare(item);
+        if(item.kind==='electronic'){
+          item.condition={
+            'electronic-tv-portable':'Damaged',
+            'electronic-game-pier':'Damaged',
+            'electronic-radio':'Used',
+          }[item.id]??item.condition??'Good';
+          electronics.prepare(item);
+        }
         display(item);
         if(item.kind==='gameMedia'&&ownsGame(item.id)){item.state='unlocked';item.anchor.setEnabled(false);}
         if(item.kind==='storage'){
@@ -693,7 +726,9 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       const nozzle=item.toyNodes?.find(part=>part.node.name.startsWith('toy-nozzle'))?.node;
       if(nozzle)nozzleOffset=nozzle.computeWorldMatrix(true).getTranslation().subtract(item.grip.computeWorldMatrix(true).getTranslation());
     }
-    const binding=getCarryGrip(item.kind==='toy'?item.shape:null,nozzleOffset);
+    const gripStyle=item.kind==='toy'?item.shape:item.kind==='plush'?'soft':
+      item.kind==='electronic'&&['phone','handheld'].includes(item.form)?'edge':item.kind==='figure'?'figure':null;
+    const binding=getCarryGrip(gripStyle,nozzleOffset);
     if(!binding)return;
     const {hand,palm}=binding;
     const world=hand.computeWorldMatrix(true);
@@ -706,12 +741,15 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     const frontScreen=item.kind==='electronic'&&['tv','phone','handheld'].includes(item.form);
     const upright=item.kind==='electronic'?B.Quaternion.FromEulerAngles(frontScreen?-.09:.05,actor.rotation.y+(frontScreen?Math.PI:.28),.02):item.kind==='toy'?
       B.Quaternion.FromEulerAngles(.06+tilt*.27,actor.rotation.y+.20,roll*.30):
-      B.Quaternion.FromEulerAngles(tilt,actor.rotation.y,roll);
+      B.Quaternion.FromEulerAngles(item.kind==='plush'?-.37+tilt*.48:tilt,actor.rotation.y,item.kind==='plush'?-.48+roll*.47:roll);
     item.anchor.rotationQuaternion=handTurn.conjugate().multiply(upright);
     item.anchor.computeWorldMatrix(true);
     const localPalm=B.Vector3.TransformCoordinates(palm,inverse);
-    const localGrip=item.grip?
-      B.Vector3.TransformCoordinates(item.grip.computeWorldMatrix(true).getTranslation(),inverse):item.anchor.position;
+    const fallback=item.size?new B.Vector3(item.kind==='plush'?item.size[0]*.23:0,
+      item.size[1]*(item.kind==='plush'?.62:.53),item.size[2]*.08):B.Vector3.Zero();
+    const gripWorld=item.grip?item.grip.computeWorldMatrix(true).getTranslation():
+      B.Vector3.TransformCoordinates(fallback,item.anchor.getWorldMatrix());
+    const localGrip=B.Vector3.TransformCoordinates(gripWorld,inverse);
     item.anchor.position.addInPlace(localPalm.subtract(localGrip));
     item.anchor.computeWorldMatrix(true);
   }
@@ -982,9 +1020,9 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     }).filter(([,distance])=>distance<1.45)
       .sort((a,b)=>a[1]-b[1])[0]?.[0];
     const action=held?{label:held.rug?'Place rolled rug':held.kind==='wallDecor'?'Hang '+held.name:'Place '+held.name,run:()=>release('place')}:
-      near?{label:(near.boxed?'Unbox ':near.kind==='jewelry'?'Wear ':'Pick up ')+near.name,run:()=>pick(near)}:null;
+      near&&near.kind!=='cutieCard'?{label:(near.boxed?'Unbox ':near.kind==='jewelry'?'Wear ':'Pick up ')+near.name,run:()=>pick(near)}:null;
     const candidate=held??near;
-    inspectedCandidate=(candidate?.meshes.length&&candidate.shape!=='water')?candidate:null;
+    inspectedCandidate=(candidate?.kind!=='cutieCard'&&candidate?.meshes.length&&candidate.shape!=='water')?candidate:null;
     inspectButton.hidden=!inspectedCandidate;
     const secondary=candidate&&(candidate.boxed||candidate.features?.locket||candidate.features?.clasp||
       candidate.kind==='figure'&&candidate!==held&&candidate.state==='floor');
@@ -993,7 +1031,9 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     const electronicUse=candidate?.kind==='electronic'&&(!bulky(candidate)||candidate!==held);
     const furnitureUse=candidate?.kind==='storage'&&
       (candidate.rug?(candidate===held||candidate.state==='floor'):candidate!==held&&candidate.compartments.length);
-    if(candidate?.kind==='wallDecor'&&candidate.form==='light'){
+    if(candidate?.kind==='cutieCard'){
+      usable=candidate;toyUse.hidden=false;toyUse.textContent='Inspect '+candidate.name;
+    }else if(candidate?.kind==='wallDecor'&&candidate.form==='light'){
       usable=candidate;
       toyUse.hidden=false;
       toyUse.textContent=candidate.wallOn?'Switch wall light off':'Switch wall light on';
@@ -1028,7 +1068,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   }
 
   const galleryView=new URLSearchParams(location.search).get('gallery');
-  const initial=galleryView==='games'?arcadeStart:galleryView==='walls'?wallStart:galleryView==='electronics'?electronicsStart:galleryView==='furniture'?homeStart:galleryView==='storage'?storageStart:galleryView==='collectibles'?0:galleryView==='toys'?6:10;
+  const initial=galleryView==='cards'?cardPage:galleryView==='games'?arcadeStart:galleryView==='walls'?wallStart:galleryView==='electronics'?electronicsStart:galleryView==='furniture'?homeStart:galleryView==='storage'?storageStart:galleryView==='collectibles'?0:galleryView==='toys'?6:10;
   selector.value=String(initial);
   const loaded=selectPage(initial);
   return {get holding(){return active&&!!held;},get pickup(){return active?hudPickup:null;},get interaction(){return active&&usable&&!toyUse.hidden?{label:toyUse.textContent,run:useToy}:null;},throwHeld(){release('throw');},get heavy(){return active&&bulky(held);}, get heldFurniture(){return active&&bulky(held)?held:null;}, get stands(){return page===5?(original?.stands??[]):places.filter(place=>place.stand.isEnabled()).map(place=>place.stand.position);},loaded,step,selectPage,

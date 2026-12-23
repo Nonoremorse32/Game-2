@@ -136,7 +136,7 @@ const arcadeDecor=await Promise.all(arcadeSources.map(async (source,index)=>{
   return {source,bytes,path:'assets/'+digestName('arcade-decor-'+(index+1),'glb',bytes),sha256:digest(bytes)};
 }));
 for(const model of arcadeDecor)arcadeCatalog=replaceMarker(arcadeCatalog,model.source,model.path);
-const lockerLoot = arcadeCatalog+'\n'+await readFile('wall-portraits.js','utf8')+'\n'+await readFile('arcade.js','utf8')+'\n'+electronicsSource+'\n'+storageFurnitureSource+'\n'+await readFile('locker-loot.js','utf8');
+const lockerLoot = await readFile('cutie-cards.js','utf8')+'\n'+arcadeCatalog+'\n'+await readFile('wall-portraits.js','utf8')+'\n'+await readFile('arcade.js','utf8')+'\n'+electronicsSource+'\n'+storageFurnitureSource+'\n'+await readFile('locker-loot.js','utf8');
 const lockerLootPath = digestName('locker-loot', 'js', lockerLoot);
 let lootShowcase = await readFile('loot-showcase.js','utf8');
 const showcaseSources = [...lootShowcase.matchAll(/'((?:assets\/loot-showcase\/)[a-z-]+\.glb)'/g)].map(match => match[1]);

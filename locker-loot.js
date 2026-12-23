@@ -169,6 +169,29 @@ const GatesLoot = (() => {
         }
       }
     }
+    // Independent random stream keeps previously opened lockers and their saves stable.
+    const cards=randomFrom(seed,locker.label+':cutie');
+    const cardCache=cards();
+    const makeCard=(id)=>({id,definition:CUTIE_CARDS.roll(cards),condition:'Good',price:0,sections:[]});
+    if(cardCache>=.53&&placed.length){
+      const rootItems=[...placed];
+      const drawers=rootItems.flatMap(item=>item.sections.map(section=>({item,section})));
+      const count=int(cards,1,cardCache>.88?5:2);
+      if(drawers.length&&cards()<.83){
+        const target=choose(drawers,cards).section;
+        const total=cardCache>.88?6:count;
+        for(let n=0;n<total;n++)target.children.push(makeCard(target.id+'/card-'+n));
+      }else{
+        const slot=choose(rootItems,cards);
+        const stack=['case','table'].includes(slot.definition.shape);
+        for(let n=0;n<count;n++){
+          const x=slot.x+(stack?0:-Math.sign(slot.x)*slot.halfW)+(n-(count-1)/2)*.085;
+          const z=slot.z+(stack?0:slot.halfL+.11)+Math.sin(n*2)*.046;
+          placed.push({...makeCard('loose-cutie-'+n),x,z,y:stack?slot.definition.size[1]+.009*n:.003+n*.002,
+            halfW:.045,halfL:.063,support:stack?slot.id:undefined});
+        }
+      }
+    }
     return placed;
   }
 
@@ -225,7 +248,9 @@ const GatesLoot = (() => {
       if(!unit||taken(locker,item.id)||data(locker).some(other=>other.support===item.id&&!taken(locker,other.id))||item.sections.some(section=>
         !searched(locker,section.id)||section.children.some(child=>!taken(locker,child.id))))return false;
       unit.taken.push(item.id);
-      if(item.definition.kind==='gameMedia')unlockGame(item.definition);
+      if(item.definition.kind==='cutieCard'){
+        CUTIE_CARDS.collect(item.definition,[state.day,state.seed,locker.label,item.id].join('/'));
+      }else if(item.definition.kind==='gameMedia')unlockGame(item.definition);
       else{state.totals.items++;state.totals.value+=item.price;}
       persist();
       return true;
@@ -240,17 +265,18 @@ const GatesLoot = (() => {
       get day(){return state.day;},get count(){return state.selected.length;},get totals(){return state.totals;}};
   }
 
-  return {catalog, rarityNames, start};
+  return {catalog:[...catalog,...CUTIE_CARDS.variants], rarityNames, start};
 })();
 
 function isLockerFurniture(item){
   const def=item.definition;
-  return def.kind!=='gameMedia'&&(def.furnitureSculpt||['seat','table','cabinet'].includes(def.shape)||def.family==='Floor lamp');
+  return !['gameMedia','cutieCard'].includes(def.kind)&&(def.furnitureSculpt||['seat','table','cabinet'].includes(def.shape)||def.family==='Floor lamp');
 }
 
 function createGatesLootProps(B, scene, root, lockers, loot) {
   let carried=null;
   const electronics=createElectronics(B,scene);
+  const shut=new Set();
   function setPosition(visual,position){
     visual.node.parent=root;
     visual.node.rotation.set(0,position.yaw,0);
@@ -269,16 +295,22 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     return paints.get(hex);
   }
   function prop(item,parent){
+    if(item.definition.kind==='cutieCard'){
+      const angle=([...item.id].reduce((sum,c)=>sum+c.charCodeAt(0),0)%31-15)*.025;
+      return {node:CUTIE_CARDS.model(B,scene,item.definition,parent,angle),openings:[],drawers:[]};
+    }
     const {shape,family,size,color,themed,tier}=item.definition;
     const [w,h,d]=size;
     const node=new B.TransformNode(item.definition.name,scene);
     node.parent=parent;
-    const openings=[];
+    const openings=[],drawers=[];
     const worldRug=!!item.definition.rug;
     function place(mesh, x,y,z,hex){
       mesh.parent=node;
       mesh.position.set(x*w,y*h,z*d);
-      mesh.material=paint(hex);
+      const faded=item.condition==='Damaged'?.32:item.condition==='Used'?.14:0;
+      const finish=faded?B.Color3.Lerp(B.Color3.FromHexString(hex),B.Color3.FromHexString('#6d6258'),faded).toHexString():hex;
+      mesh.material=paint(finish);
       mesh.isPickable=false;
       return mesh;
     }
@@ -297,29 +329,51 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
       const opened=item.definition.motions.map(()=>false);
       item.definition.motions.forEach((_,i)=>openings.push(open=>{
         opened[i]=open;
-        real?.[i](open);
+        real?.[i](open,true);
       }));
       storageFurnitureClone(B,scene,node,item.definition).then(controller=>{
         if(!controller||node.isDisposed())return;
         real=controller;
+        for(const [index,motion] of controller.entries())drawers[index]=motion.drawer;
         fallback.dispose();
         if(worldRug)setFurnitureRug(node,!!node.metadata?.rugFlat);
         if(item.definition.kind==='electronic'){
-          item.electronicProp={...item.definition,anchor:node};
+          item.electronicProp={...item.definition,anchor:node,condition:item.condition};
           electronics.prepare(item.electronicProp);
         }
         opened.forEach((open,i)=>real[i](open));
+        for(const unit of units.values())if(unit.props.some(entry=>entry.item===item))refresh(unit.locker);
       }).catch(error=>console.warn('Storage art could not load',item.definition.id,error));
-      return {node,openings,rug:worldRug};
+      return {node,openings,drawers,rug:worldRug,step:dt=>real?.forEach(motion=>motion.step?.(dt)),compartments:()=>real};
     }
     if(shape==='cabinet'){
-      box(0,.48,0,1,.92,1);
+      box(-.464,.50,0,.072,.94,.98);box(.464,.50,0,.072,.94,.98);
+      box(0,.50,-.45,.86,.94,.08,dark);box(0,.06,0,.89,.12,.98);
       box(0,.96,0,1.04,.08,1.04,tier?brass:dark);
       for(let index=0;index<3;index++){
-        const y=.76-index*.27;
-        const front=box(0,y,.50,.87,.23,.06);
-        const handle=box(0,y,.55,.21,.047,.045,brass);
-        openings.push(open=>{front.position.z=d*(open?.83:.50);handle.position.z=d*(open?.88:.55);});
+        const y=(.765-index*.267)*h;
+        const drawer=new B.TransformNode('Working drawer '+index,scene);drawer.parent=node;drawer.position.y=y;
+        const parts=[
+          box(0,0,.45,.86,.235,.062),
+          box(0,-.10,.085,.80,.029,.76,dark),
+          box(-.395,0,.075,.039,.212,.72),
+          box(.395,0,.075,.039,.212,.72),
+          box(0,0,-.29,.78,.205,.039),
+          box(0,.004,.506,.26,.045,.057,brass),
+        ];
+        for(const mesh of parts)mesh.parent=drawer;
+        let amount=0,target=0;
+        const open=value=>{target=Number(value);};
+        open.meshes=parts;
+        open.step=dt=>{
+          if(amount===target)return;
+          amount=target>amount?Math.min(target,amount+dt*4):Math.max(target,amount-dt*4);
+          drawer.position.z=d*.66*amount*amount*(3-2*amount);
+        };
+        const content=new B.TransformNode('Drawer lining '+index,scene);
+        content.parent=drawer;content.position.set(0,-h*.038,d*.09);
+        drawers[index]=content;
+        openings.push(open);
       }
     }else if(shape==='case'){
       const safe=/safe/i.test(family), carton=family==='Moving carton';
@@ -423,7 +477,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
       mark.rotation.z=.13;
       for(const x of [-.063,.063])box(x,.77,.57,.058,.107,.021,dark).rotation.z=x<0?-.42:.42;
     }
-    return {node,openings};
+    return {node,openings,drawers,step:dt=>openings.forEach(motion=>motion.step?.(dt)),compartments:()=>openings};
   }
   function clear(locker){
     const unit=units.get(locker);
@@ -433,16 +487,49 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
       tossing.delete(visual);
       if(item.electronicProp)electronics.dispose(item.electronicProp);
       item.electronicProp=null;
+      for(const {children} of item.sections)for(const child of children){
+        if(child.electronicProp)electronics.dispose(child.electronicProp);
+        child.electronicProp=null;
+      }
       visual.node.dispose();
     }
     unit.node.dispose();
     units.delete(locker);
+  }
+  const sectionKey=(locker,section)=>locker.label+'/'+section.id;
+  const isOpen=(locker,section)=>loot.searched(locker,section.id)&&!shut.has(sectionKey(locker,section));
+  function placeDrawerContents(item){
+    const [w,,d]=item.definition.size;
+    for(const unit of units.values()){
+      const entry=unit.props.find(part=>part.item===item);
+      if(!entry)continue;
+      for(const [index,section] of item.sections.entries()){
+        const drawer=entry.visual.drawers[index];
+        if(!drawer)continue;
+        let ordinary=0, card=0;
+        for(const child of section.children){
+          const display=entry.revealed.get(child.id);
+          const paper=child.definition.kind==='cutieCard';
+          const slot=paper?card++:ordinary++;
+          if(!display||display.parent===drawer)continue;
+          display.setParent(drawer);
+          display.rotation.set(0,paper?(slot%3-1)*.13:0,0);
+          display.position.set(paper?(slot%3-1)*w*.23:(slot-1)*w*.24,
+            -.045+slot*.003,
+            paper?(Math.floor(slot/3)-.5)*d*.22:.15*d);
+        }
+      }
+    }
   }
   function refresh(locker){
     const unit=units.get(locker);
     if(!unit)return;
     for(const {item,visual,revealed} of unit.props){
       const moving=carried?.item===item;
+      visual.compartments?.()?.forEach((motion,index)=>{
+        const section=item.sections[index];
+        if(section)for(const mesh of motion.meshes??[])mesh.metadata={...mesh.metadata,lockerCompartment:{locker,section}};
+      });
       visual.node.setEnabled(!loot.taken(locker,item.id)&&(locker.open||locker.lift>.025||loot.moved(locker,item.id)||moving));
       if(visual.rug){
         visual.node.metadata={rugFlat:!moving&&!!loot.moved(locker,item.id)?.flat};
@@ -450,28 +537,39 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
       }
       const [w,h,d]=item.definition.size;
       item.sections.forEach((section,index)=>{
-        const open=loot.searched(locker,section.id);
+        const open=isOpen(locker,section);
         visual.openings[index]?.(open&&!moving);
-        if(moving){for(const child of section.children)revealed.get(child.id)?.setEnabled(false);return;}
-        if(!open)return;
+        if(moving||!open){for(const child of section.children)revealed.get(child.id)?.setEnabled(false);return;}
         section.children.forEach((child,position)=>{
           const existing=revealed.get(child.id);
-          if(loot.taken(locker,child.id)){
+          if(loot.taken(locker,child.id)||unit.props.some(part=>part.item===child)){
+            if(existing&&child.electronicProp){electronics.dispose(child.electronicProp);child.electronicProp=null;}
             existing?.dispose();
             revealed.delete(child.id);
             return;
           }
           if(existing){existing.setEnabled(true);return;}
-          const display=prop(child,visual.node).node;
+          const part=prop(child,visual.node);
+          const display=part.node;
+          display.metadata={...display.metadata,lockerLootVisual:part};
           const [width,height,depth]=child.definition.size;
           const scale=Math.min(1,w*.28/width,h*.26/height,d*.42/depth);
           display.scaling.setAll(scale);
           const drawer=item.definition.motions?item.definition.motions[index]==='slide':item.definition.shape==='cabinet';
           const row=item.definition.furnitureSculpt?Math.max(.15,.76-index*(.62/item.sections.length)):.65-index*.27;
-          display.position.set((position-1)*w*.27,drawer?h*row:h*.16,drawer?d*.62:0);
+          const card=child.definition.kind==='cutieCard';
+          const cardIndex=section.children.slice(0,position).filter(entry=>entry.definition.kind==='cutieCard').length;
+          const heightAt=drawer?h*row:h*.16;
+          if(card){
+            display.position.set((cardIndex%3-1)*w*.21,heightAt+.012+(cardIndex%2)*.002,
+              (drawer?d*.62:d*.19)+(Math.floor(cardIndex/3)-.5)*d*.27);
+          }else{
+            display.position.set((position-1)*w*.27,heightAt,drawer?d*.62:0);
+          }
           revealed.set(child.id,display);
         });
       });
+      placeDrawerContents(item);
     }
   }
   function show(locker){
@@ -481,20 +579,25 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     const node=new B.TransformNode('contents of '+locker.label,scene);
     node.parent=root;
     node.position.set(locker.x,.027,locker.z);
-    const props=contents.map(item=>{
+    function movedContents(items){
+      return items.flatMap(item=>item.sections.flatMap(section=>section.children).flatMap(child=>
+        [...(loot.moved(locker,child.id)?[child]:[]),...movedContents([child])]));
+    }
+    const props=[...contents,...movedContents(contents)].map(item=>{
       const visual=prop(item,node);
       const location=loot.moved(locker,item.id);
       if(location)setPosition(visual,location);
       else visual.node.position.set(item.x,item.y??0,-locker.face*item.z);
-      if(!location)visual.node.rotation.y=locker.face===1?0:Math.PI;
+      if(!location)visual.node.rotation.y+=locker.face===1?0:Math.PI;
       return {item,visual,revealed:new Map()};
     });
-    units.set(locker,{node,props});
+    units.set(locker,{node,props,locker});
     refresh(locker);
   }
   function step(x,z){
     const delta=Math.min(.05,scene.getEngine().getDeltaTime()/1000);
     electronics.step(delta);
+    for(const {props} of units.values())for(const {visual} of props)visual.step?.(delta);
     for(const [visual,flight] of tossing){
       if(visual.node.isDisposed()){tossing.delete(visual);continue;}
       flight.t=Math.min(1,flight.t+delta/.44);
@@ -537,10 +640,22 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     return false;
   }
   function lift(locker,item){
-    if(carried||!isLockerFurniture(item)||loot.taken(locker,item.id)||
+    if(carried||['cutieCard','gameMedia'].includes(item.definition.kind)||loot.taken(locker,item.id)||
         loot.data(locker)?.some(other=>other.support===item.id&&!loot.taken(locker,other.id)))return false;
     show(locker);
-    const entry=units.get(locker)?.props.find(part=>part.item===item);
+    const unit=units.get(locker);
+    let entry=unit?.props.find(part=>part.item===item);
+    if(!entry&&unit){
+      const container=unit.props.find(part=>part.revealed.has(item.id));
+      const node=container?.revealed.get(item.id);
+      const visual=node?.metadata?.lockerLootVisual;
+      if(visual){
+        container.revealed.delete(item.id);
+        node.setParent(root);node.scaling.setAll(1);
+        entry={item,visual,revealed:new Map()};
+        unit.props.push(entry);
+      }
+    }
     if(!entry)return false;
     tossing.delete(entry.visual);
     carried={locker,...entry};
@@ -563,17 +678,53 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     for(const [locker,{props}] of units){
       for(const {item} of props){
         const p=loot.moved(locker,item.id);
-        if(!p||loot.taken(locker,item.id)||Math.abs(p.y-y)>.7)continue;
+        if(!p||loot.taken(locker,item.id)||Math.abs(p.y-y)>.7||item.definition.kind==='cutieCard')continue;
         const distance=Math.hypot(p.x-x,p.z-z);
         if(distance<best){best=distance;target={locker,item,position:p};}
       }
     }
     return target;
   }
-  return {show,step,refresh,blocked,lift,place,nearest,
+  function nearbyLoot(x,z,y,yaw){
+    let use=null,pickup=null;
+    function consider(type,locker,item,node,section=null){
+      if(!node.isEnabled()||loot.taken(locker,item.id))return;
+      const p=B.Vector3.TransformCoordinates(node.computeWorldMatrix(true).getTranslation(),root.getWorldMatrix().clone().invert());
+      const dx=p.x-x,dz=p.z-z,distance=Math.hypot(dx,dz);
+      if(distance>1.45||p.y-y>1.72||p.y-y<-.55)return;
+      const dot=(dx*Math.sin(yaw)+dz*Math.cos(yaw))/Math.max(distance,.001);
+      if(distance>.39&&dot<.18)return;
+      const score=distance-.24*dot;
+      const match={locker,item,section,score};
+      if(type==='use'&&(!use||score<use.score))use=match;
+      if(type==='pickup'&&(!pickup||score<pickup.score))pickup=match;
+    }
+    for(const [locker,{props}] of units){
+      for(const {item,visual,revealed} of props){
+        if(item.definition.kind==='cutieCard')consider('pickup',locker,item,visual.node);
+        else if(item.sections.length)consider('use',locker,item,visual.node);
+        else if(item.electronicProp||item.definition.size[1]<.52&&item.definition.kind!=='gameMedia')consider('pickup',locker,item,visual.node);
+        for(const section of item.sections){
+          if(!isOpen(locker,section))continue;
+          for(const child of section.children){
+            const node=revealed.get(child.id);
+            if(node&&child.definition.kind!=='gameMedia')consider('pickup',locker,child,node,section);
+          }
+        }
+      }
+    }
+    return {use,pickup};
+  }
+  function toggleSection(locker,section,open=!isOpen(locker,section)){
+    const key=sectionKey(locker,section);
+    if(open){loot.search(locker,section);shut.delete(key);}
+    else shut.add(key);
+    refresh(locker);
+  }
+  return {show,step,refresh,blocked,lift,place,nearest,nearbyLoot,toggleSection,isOpen,
     useElectronic(item){if(item.electronicProp)electronics.interact(item.electronicProp);},
     electronicLabel(item){return item.electronicProp?electronics.label(item.electronicProp):item.definition.use;},
-    get carried(){return carried;},clearAll:()=>{for(const locker of units.keys())clear(locker);}};
+    get carried(){return carried;},clearAll:()=>{for(const locker of units.keys())clear(locker);shut.clear();}};
 }
 
 function createGatesLootDialog(liftFurniture) {
@@ -634,17 +785,24 @@ function createGatesLootDialog(liftFurniture) {
       const hasContents=item.sections.some(section=>!loot.searched(locker,section.id)||
         section.children.some(child=>!loot.taken(locker,child.id)));
       button('Back',null,back);
+      if(item.definition.kind==='cutieCard'){
+        const card=item.definition;
+        button('Inspect card',card.variant,()=>CUTIE_CARDS.inspect(card));
+      }
       const label=item.definition.shape==='cabinet'?'Search ':'Open ';
       for(const section of item.sections){
-        const searched=loot.searched(locker,section.id);
-        button(searched?'Look inside '+section.label:label+section.label,searched?'Already opened':null,()=>{
-          loot.search(locker,section);
-          island.refreshLocker(locker);
+        const open=island.furniture.isOpen(locker,section);
+        if(open)button('Close '+section.label,null,()=>{island.furniture.toggleSection(locker,section,false);inspect(item,back);});
+        button(open?'Look inside '+section.label:label+section.label,open?'Open':null,()=>{
+          island.furniture.toggleSection(locker,section,true);
           listItems(section.children,section.label,()=>inspect(item,back),'Container');
         });
       }
       const price=dollars(item.price);
-      const detail=item.definition.kind==='gameMedia'?'Unlocks a '+item.definition.platform+' game':[item.condition,GatesLoot.rarityNames[item.definition.tier],price].join(' · ');
+      const card=item.definition.kind==='cutieCard';
+      const detail=card?CUTIE_CARDS.tiers[item.definition.tier].name+' · '+item.definition.variant:
+        item.definition.kind==='gameMedia'?'Unlocks a '+item.definition.platform+' game':
+        [item.condition,GatesLoot.rarityNames[item.definition.tier],price].join(' · ');
       if(item.electronicProp)button(island.furniture.electronicLabel(item),null,()=>{
         island.furniture.useElectronic(item);
         dialog.close();
@@ -654,7 +812,7 @@ function createGatesLootDialog(liftFurniture) {
           if(liftFurniture(island,locker,item))dialog.close();
         },stacked);
       }
-      button(stacked?'Clear items stacked on top':hasContents?'Empty this item first':item.definition.kind==='gameMedia'?'Unlock game':'Take item',detail,()=>{
+      button(stacked?'Clear items stacked on top':hasContents?'Empty this item first':item.definition.kind==='gameMedia'?'Unlock game':card?'Add to Cutie Cards':'Take item',detail,()=>{
         if(!loot.collect(locker,item))return;
         island.refreshLocker(locker);
         announcement=(item.definition.kind==='gameMedia'?'Unlocked ':'Took ')+item.definition.family;

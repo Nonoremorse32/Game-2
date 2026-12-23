@@ -95,6 +95,21 @@ function createPlayroomToys(B, scene, island, player, places) {
       node,base:node.position.clone(),rest:node.rotationQuaternion?.clone()??B.Quaternion.FromEulerVector(node.rotation),
     }));
     item.toyPose=0;
+    if(item.id==='toy-5'){
+      item.condition='Scuffed · Rolls well';
+      const paint=new Map();
+      for(const mesh of item.meshes){
+        const source=mesh.material;
+        if(!source?.albedoColor||source.albedoColor.r<.19)continue;
+        if(!paint.has(source)){
+          const worn=source.clone(source.name+' rubbed paint');
+          worn.albedoColor=B.Color3.Lerp(source.albedoColor,new B.Color3(.34,.32,.28),.23);
+          worn.roughness=Math.max(.78,worn.roughness);
+          paint.set(source,worn);
+        }
+        mesh.material=paint.get(source);
+      }
+    }
     if(item.action==='spring')updateSpring(item);
     if(item.action==='pop')part(item,'toy-action')?.node.setEnabled(false);
   }
