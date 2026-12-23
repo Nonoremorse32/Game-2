@@ -19,6 +19,15 @@ export function polishChloeLook(glb,atlas){
   const smooth=t=>{const x=clamp(t,0,1);return x*x*(3-2*x);};
   const gaussian=(x,y,rx,ry)=>Math.exp(-((x/rx)**2+(y/ry)**2));
   const palette=[.777,.597,.625];
+  function faceRelief(x,y){
+    const brow=gaussian(Math.abs(x)-.23,y-.35,.22,.11);
+    const eye=gaussian(Math.abs(x)-.227,y-.257,.130,.104);
+    const cheeks=gaussian(Math.abs(x)-.242,y-.084,.151,.112);
+    const nose=gaussian(x,y-.041,.076,.135);
+    const smile=gaussian(x,y+.075,.148,.073);
+    return .062-.024*(x/.50)**2-.011*((y-.18)/.48)**2
+      +.013*brow+.018*eye+.018*cheeks+.033*nose+.010*smile;
+  }
   const bodyColor=accessor(body.attributes.COLOR_0,4);
   const bodyPosition=accessor(body.attributes.POSITION,3);
   for(let v=0;v<bodyColor.count;v++){
@@ -49,16 +58,20 @@ export function polishChloeLook(glb,atlas){
     const chin=gaussian(x,y+.255,.23,.080);
     const nose=gaussian(x,y-.070,.116,.089);
     const smile=gaussian(Math.abs(x)-.137,y+.068,.053,.058);
-    pos.set(v,0,pos.get(v,0)*(1-.042*chin));
+    const inside=(1-smooth((Math.abs(x)-.31)/.15))*smooth((y+.27)/.12)*(1-smooth((y-.475)/.106));
+    const relief=faceRelief(x,y);
+    pos.set(v,0,pos.get(v,0)*(1-.036*chin));
     pos.set(v,1,pos.get(v,1)+.0048*chin+.0035*smile);
-    pos.set(v,2,pos.get(v,2)-.008*upper-.0045*nose+.0048*cheek);
+    pos.set(v,2,pos.get(v,2)+.76*inside*(relief-pos.get(v,2)));
     const [nx,ny,nz]=[0,1,2].map(k=>normal.get(v,k));
-    if(nz>.21){
-      const softness=.28*Math.max(upper,cheek,nose*.70);
-      const n=[nx*(1-softness),ny*(1-softness),nz*(1-softness)+softness];
-      const size=Math.hypot(...n);
-      for(let k=0;k<3;k++)normal.set(v,k,n[k]/size);
-    }
+    const dx=(faceRelief(x+.003,y)-faceRelief(x-.003,y))/.00204;
+    const dy=(faceRelief(x,y+.003)-faceRelief(x,y-.003))/.00204;
+    const delta=.87*inside;
+    const norm=Math.hypot(dx,dy,1);
+    const n=[nx*(1-delta)-dx/norm*delta,ny*(1-delta)-dy/norm*delta,nz*(1-delta)+delta/norm];
+    const size=Math.hypot(...n);
+    for(let k=0;k<3;k++)normal.set(v,k,n[k]/size);
+
   }
   const material=doc.materials[head.material];
   material.pbrMetallicRoughness.roughnessFactor=.91;
