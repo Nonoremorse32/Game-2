@@ -20,7 +20,7 @@ tau = math.tau
 def empty(name,parent=None,xyz=(0,0,0)):
     obj=bpy.data.objects.new(name,None)
     bpy.context.collection.objects.link(obj)
-    obj.parent=obj.parent if parent is None else parent
+    obj.parent=parent
     obj.location=xyz
     return obj
 
@@ -55,7 +55,7 @@ def make(item):
     def label(text,x,z,size,y,mat=pale):
         data=bpy.data.curves.new('Letterpress '+text,'FONT')
         data.body=text
-        data.size=size;data.space_character=1.08;data.align_x='CENTER'
+        data.size=min(size,w*.79/(max(1,len(text))*.64));data.space_character=1.08;data.align_x='CENTER'
         ob=bpy.data.objects.new('Letterpress '+text,data);bpy.context.collection.objects.link(ob)
         mount(ob)
         ob.location=(x,y,z);ob.rotation_euler.x=math.pi/2
@@ -132,7 +132,7 @@ def make(item):
         else:
             disk('Printed wide moon',(-w*.12,y+.004,h*.63),w*(.11 if style in ('rain','factory') else .17),.006,accent)
             for i in range(10):
-                x=w*(i/10-.449)
+                x=w*(i*.080-.398)
                 rise=(.093+((i*5+jitter(style))%13)*.014)*h
                 if style in ('manor','snow') and i in (3,4,5):rise*=1.36
                 pts=[(x,h*.32),(x+w*.073,h*.32),(x+w*.073,h*.32+rise*.80),(x+w*.045,h*.32+rise),(x,h*.32+rise*.82)]
@@ -266,8 +266,9 @@ def jitter(key):
     return sum(ord(c) for c in key)%13
 
 
-def export():
-    for group in sets:
+def export(only=None):
+    for number,group in enumerate(sets,1):
+        if only and number not in only:continue
         bpy.ops.object.select_all(action='SELECT')
         bpy.ops.object.delete(use_global=False)
         for entry in group['items']:
@@ -292,4 +293,5 @@ def export():
 
 
 if __name__=='__main__':
-    export()
+    import sys
+    export(set(map(int,sys.argv[sys.argv.index('--')+1:])) if '--' in sys.argv else None)

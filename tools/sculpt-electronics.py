@@ -162,7 +162,11 @@ def make(entry):
             else:
                 box('Bolted center stand neck',0,.043,.077,w*.18,.098,.125,steel,.010)
                 box('Cast flat stand',0,.036,.022,w*.56,d*.76,.036,trim,.016)
-            pilot(w*.37,-d*.504,h*.105,.008)
+            if style=='wide':
+                box('Integrated lower status strip',0,-d*.465,bottom+.016,w*.92,.037,.031,main,.012)
+                pilot(w*.37,-d*.465-.020,bottom+.018,.008)
+            else:
+                pilot(w*.37,-d*.478,max(bottom+.022,z-sh*.5-.018),.008)
         else:
             if style=='cube':
                 empty('device-slot',root,(0,0,h*.99))
