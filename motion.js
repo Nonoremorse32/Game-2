@@ -594,11 +594,13 @@ function toggleDrag() {
 }
 dragButton.onclick = toggleDrag;
 function jump() {
+  if(heavyFurnitureHeld())return;
   if(typeof waterBusy==='function'&&waterBusy())return;
   if (!tapSession && !hugSession && !jumpTime&&!paused&&!drivingIslandCar) { jumpTime = .001;airMove=null;vaultMove=null; }
   dancing = false;
 }
 function toggleDance() {
+  if(heavyFurnitureHeld())return;
   if(typeof waterBusy==='function'&&waterBusy())return;
   if (!tapSession && !hugSession && !jumpTime) { dancing = !dancing; }
 }

@@ -1,5 +1,5 @@
 /* Test Island props use articulated spring joints and a cheap airborne body. */
-function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGrip, waterToy) {
+function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGrip, waterToy, poseFurniture) {
   const gallery = new B.TransformNode('Interactive collectible gallery', scene);
   gallery.parent = island;
   const carriedProps = new B.TransformNode('Carried and worn collectibles', scene);
@@ -41,7 +41,11 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   const storageGroup=document.createElement('optgroup');
   storageGroup.label='Storage workshop';
   for(const [i,set] of STORAGE_FURNITURE.entries())storageGroup.append(new Option(set.title,String(storageStart+i)));
-  selector.prepend(storageGroup,wardrobe,toys);
+  const homeStart=storageStart+STORAGE_FURNITURE.length;
+  const homeGroup=document.createElement('optgroup');
+  homeGroup.label='Gotham furniture';
+  for(const [i,set] of HOME_FURNITURE.entries())homeGroup.append(new Option(set.title,String(homeStart+i)));
+  selector.prepend(homeGroup,storageGroup,wardrobe,toys);
   const storage=createStorageShowroom(B,scene);
   const carryControls=toolbar.querySelector('[data-carry]');
   const toyUse=toolbar.querySelector('[data-toy-use]');
@@ -53,7 +57,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   toolbar.querySelector('[data-throw]').onclick=()=>release('throw');
   const inspectButton=toolbar.querySelector('[data-inspect]');
   const journalButton=toolbar.querySelector('[data-journal]');
-  const allItems=[...INTERACTIVE_LOOT_CATALOG,...PLAYROOM_CATALOG,...GOTHAM_WARDROBE,...STORAGE_FURNITURE].flatMap(set=>set.items);
+  const allItems=[...INTERACTIVE_LOOT_CATALOG,...PLAYROOM_CATALOG,...GOTHAM_WARDROBE,...FURNITURE_SETS].flatMap(set=>set.items);
   const indexed=new Map(allItems.map(item=>[item.id,item]));
   let found=new Set();
   try{
@@ -183,6 +187,18 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     if(item.boxed||item.features?.locket||item.features?.clasp||item.kind==='figure'){
       toggleFeature(item);return;
     }
+    if(item.kind==='storage'){
+      if(item.rug){
+        if(item===held)release('unroll');
+        else if(item.state==='floor'){
+          item.laidFlat=!item.laidFlat;
+          setFurnitureRug(item.prop,item.laidFlat);
+          item.anchor.position.y+=.012-groundOffset(item,true);
+          usable=null;
+        }
+      }else if(item!==held&&item.compartments.length)storage.show(item);
+      return;
+    }
     if(item.kind==='clothing'){
       if(item===held)wearClothing(item);
       return;
@@ -235,7 +251,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   }
   function controls(){
     carryControls.hidden=!active||!held;
-    toyThrow.hidden=held?.kind==='toy';
+    toyThrow.hidden=held?.kind==='toy'||held?.kind==='storage';
     wornControls.hidden=worn.size===0;
     toolbar.hidden=!active&&worn.size===0;
     selector.closest('label').hidden=!active;
@@ -278,7 +294,14 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       item.anchor.position.y+=item.place.y+.007-bottom;
     }
     if(item.kind==='clothing')clothingForm(item,item.messy);
-    if(item.kind==='storage')item.anchor.scaling.setAll(Math.min(.96,.85/item.size[0],1.12/item.size[1]));
+    if(item.kind==='storage'){
+      if(item.storageOpenings)storage.restore(item);
+      item.anchor.scaling.setAll(Math.min(.96,.91/item.size[0],1.12/item.size[1],.85/item.size[2]));
+      if(item.rug){
+        item.laidFlat=false;
+        setFurnitureRug(item.prop,false);
+      }
+    }
     if(item.kind==='toy'||item.kind==='clothing'||item.kind==='storage')item.anchor.position.y+=item.place.y+.009-groundOffset(item,true);
     resetPose(item);
     playroom.reset(item);
@@ -310,7 +333,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   }
 
   async function selectPage(index) {
-    if(!Number.isInteger(index)||index<0||index>=storageStart+STORAGE_FURNITURE.length||index===page)return;
+    if(!Number.isInteger(index)||index<0||index>=homeStart+HOME_FURNITURE.length||index===page)return;
     endInspection();
     storage.close();
     selector.value=String(index);
@@ -338,7 +361,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     }
     original?.setActive(false);
     message(index>=storageStart?'Loading storage furniture…':index>=10?'Loading Gotham wardrobe…':index>=6?'Loading playroom toys…':'Loading collectibles…');
-    const set=index>=storageStart?STORAGE_FURNITURE[index-storageStart]:index>=10?GOTHAM_WARDROBE[index-10]:index>=6?PLAYROOM_CATALOG[index-6]:INTERACTIVE_LOOT_CATALOG[index];
+    const set=index>=storageStart?FURNITURE_SETS[index-storageStart]:index>=10?GOTHAM_WARDROBE[index-10]:index>=6?PLAYROOM_CATALOG[index-6]:INTERACTIVE_LOOT_CATALOG[index];
     for(const [i,place] of places.entries())place.stand.setEnabled(i<set.items.length);
     let result;
     try {
@@ -589,7 +612,12 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     held.anchor.rotationQuaternion=null;
     held.anchor.position.copyFrom(actor.position);
     if(item.shape==='water')item.anchor.setEnabled(false);
-    else alignGrip(held,.21,.11);
+    else if(item.kind==='storage'){
+      if(item.rug){item.laidFlat=false;setFurnitureRug(item.prop,false);}
+      for(const move of item.storageOpenings)move(false);
+      for(const sample of item.storageSamples)sample?.setEnabled(false);
+      poseFurniture(item.anchor,item);
+    }else alignGrip(held,.21,.11);
     previousActor.copyFrom(actor.position);
     previousMotion.setAll(0);
     controls();
@@ -665,7 +693,35 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   function release(mode){
     if(!held)return;
     const item=held;
-    if(item.kind==='toy'&&item.action!=='bounce'&&mode==='throw')return;
+    if((item.kind==='storage'||item.kind==='toy'&&item.action!=='bounce')&&mode==='throw')return;
+    if(item.kind==='storage'){
+      const flat=mode==='unroll';
+      const point=furniturePlacement(B,actor,item,flat);
+      // Keep furniture beside the podiums when the space directly ahead is occupied.
+      const [w,,d]=flat?item.laid:item.size;
+      const clearance=Math.min(1.23,Math.hypot(w,d)*.5);
+      const yaw=actor.rotation.y+Math.PI;
+      const clear=target=>Math.abs(target.x)+clearance<13.75&&Math.abs(target.z)+clearance<13.75&&
+        !places.some(({stand})=>stand.isEnabled()&&Math.hypot(stand.position.x-target.x,stand.position.z-target.z)<.44+clearance)&&
+        !items.some(other=>other!==item&&other.kind==='storage'&&other.state==='floor'&&
+          Math.hypot(other.anchor.position.x-target.x,other.anchor.position.z-target.z)<
+            clearance+Math.min(1.23,Math.hypot(other.size[0],(other.laidFlat?other.laid:other.size)[2])*.5));
+      const forward=direction();
+      const targets=[point,point.add(new B.Vector3(forward.z,0,-forward.x).scale(.86)),point.add(new B.Vector3(-forward.z,0,forward.x).scale(.86))];
+      const target=targets.find(clear);
+      if(!target){message('Clear some floor space first');return;}
+      if(item.rug){item.laidFlat=flat;setFurnitureRug(item.prop,flat);}
+      item.anchor.position.set(target.x,.015,target.z);
+      item.anchor.rotationQuaternion=null;
+      item.anchor.rotation.set(0,yaw,0);
+      item.anchor.position.y+=.012-groundOffset(item,true);
+      storage.restore(item);
+      item.state='floor';
+      held=null;
+      message('');
+      controls();
+      return;
+    }
     held=null;
     if(item.shape==='water'){
       waterToy('release');
@@ -825,7 +881,8 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       const movement=actor.position.subtract(previousActor).scale(1/Math.max(delta,.008));
       const acceleration=movement.subtract(previousMotion);
       const wobble=held.kind==='plush'?1.0:.65;
-      if(held.shape!=='water')alignGrip(held,.21+.075*movement.length(),.11+acceleration.x*.029);
+      if(held.kind==='storage')poseFurniture(held.anchor,held);
+      else if(held.shape!=='water')alignGrip(held,.21+.075*movement.length(),.11+acceleration.x*.029);
       articulation(held,delta,new B.Vector3((movement.length()*13+acceleration.z*8)*wobble,0,
         (Math.sin(performance.now()*.013)*movement.length()*10+acceleration.x*9)*wobble));
       previousMotion.copyFrom(movement);
@@ -842,8 +899,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       return [item,Math.hypot(position.x-actor.position.x,position.z-actor.position.z)];
     }).filter(([,distance])=>distance<1.45)
       .sort((a,b)=>a[1]-b[1])[0]?.[0];
-    const action=held?{label:'Place '+held.name,run:()=>release('place')}:
-      near?.kind==='storage'?{label:'Use '+near.name,run:()=>{record(near);storage.show(near);}}:
+    const action=held?{label:held.rug?'Place rolled rug':'Place '+held.name,run:()=>release('place')}:
       near?{label:(near.boxed?'Unbox ':near.kind==='jewelry'?'Wear ':'Pick up ')+near.name,run:()=>pick(near)}:null;
     const candidate=held??near;
     inspectedCandidate=(candidate?.meshes.length&&candidate.shape!=='water')?candidate:null;
@@ -852,7 +908,15 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       candidate.kind==='figure'&&candidate!==held&&candidate.state==='floor');
     const next=secondary||candidate?.kind==='clothing'&&candidate===held||
       candidate?.kind==='toy'&&playroom.canUse(candidate,candidate===held)?candidate:null;
-    if(usable!==next){
+    const furnitureUse=candidate?.kind==='storage'&&
+      (candidate.rug?(candidate===held||candidate.state==='floor'):candidate!==held&&candidate.compartments.length);
+    if(furnitureUse){
+      usable=candidate;
+      toyUse.hidden=false;
+      toyUse.textContent=candidate.rug?
+        (candidate===held?'Place rug unrolled':candidate.laidFlat?'Roll up rug':'Unroll rug'):
+        'Search '+candidate.name;
+    }else if(usable!==next){
       usable=next;
       toyUse.hidden=!next;
       if(next)toyUse.textContent=next.boxed?'Unbox '+next.name:next.features?.locket?'Open or close locket':next.features?.clasp?'Open or close clasp':next.kind==='figure'?'Toggle display base':next.kind==='clothing'?'Wear '+next.name:playroom.label(next);
@@ -872,10 +936,10 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   }
 
   const galleryView=new URLSearchParams(location.search).get('gallery');
-  const initial=galleryView==='storage'?storageStart:galleryView==='collectibles'?0:galleryView==='toys'?6:10;
+  const initial=galleryView==='furniture'?homeStart:galleryView==='storage'?storageStart:galleryView==='collectibles'?0:galleryView==='toys'?6:10;
   selector.value=String(initial);
   const loaded=selectPage(initial);
-  return { get stands(){return page===5?(original?.stands??[]):places.filter(place=>place.stand.isEnabled()).map(place=>place.stand.position);},loaded,step,selectPage,
+  return { get heavy(){return active&&held?.kind==='storage';}, get heldFurniture(){return active&&held?.kind==='storage'?held:null;}, get stands(){return page===5?(original?.stands??[]):places.filter(place=>place.stand.isEnabled()).map(place=>place.stand.position);},loaded,step,selectPage,
     setActive(value){
       active=value;
       if(!active){endInspection();storage.close();if(journal.open)journal.close();}

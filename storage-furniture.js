@@ -32,7 +32,8 @@ const STORAGE_FURNITURE = [
   ]}
 ];
 
-const storageFurnitureById=new Map(STORAGE_FURNITURE.flatMap(group=>group.items.map(item=>[item.id,{group,item}])));
+const FURNITURE_SETS=[...STORAGE_FURNITURE,...HOME_FURNITURE];
+const storageFurnitureById=new Map(FURNITURE_SETS.flatMap(group=>group.items.map(item=>[item.id,{group,item}])));
 
 function storageOpeningController(B,model,definition){
   const nodes=model.getChildTransformNodes();
@@ -57,6 +58,19 @@ function storageOpeningController(B,model,definition){
   });
 }
 
+function setFurnitureRug(node,flat){
+  for(const part of node.getChildTransformNodes()){
+    if(/(?:^|[. ])rug-flat(?:\.\d+)?$/.test(part.name))part.setEnabled(flat);
+    if(/(?:^|[. ])rug-rolled(?:\.\d+)?$/.test(part.name))part.setEnabled(!flat);
+  }
+}
+
+function furniturePlacement(B,actor,definition,flat=false){
+  const [,,depth]=flat?definition.laid:definition.size;
+  const f=new B.Vector3(Math.sin(actor.rotation.y),0,Math.cos(actor.rotation.y));
+  return actor.position.add(f.scale(.47+depth*.5));
+}
+
 const storageFurnitureCache=new WeakMap();
 async function storageFurnitureClone(B,scene,root,definition){
   const {group}=storageFurnitureById.get(definition.id);
@@ -79,6 +93,7 @@ async function storageFurnitureClone(B,scene,root,definition){
   const prop=template.clone('Storage '+definition.id,transform,false);
   if(!prop){transform.dispose();return null;}
   for(const mesh of prop.getChildMeshes())mesh.isPickable=false;
+  if(definition.rug)setFurnitureRug(transform,false);
   return storageOpeningController(B,prop,definition);
 }
 
@@ -114,7 +129,7 @@ function createStorageShowroom(B,scene){
         sample=new B.TransformNode('Stored field notebook '+i,scene);
         sample.parent=item.anchor;
         const [w,h,d]=item.size;
-        const modelScale=item.anchor.scaling.x;
+        const modelScale=1;
         const height=item.motions[i]==='slide' ? (item.compartments.length>2 ? h*(.76-i*.18):h*.45) : h*.22;
         sample.position.set(0,height*modelScale,(item.motions[i]==='slide'?d*.57:0)*modelScale);
         const cover=B.MeshBuilder.CreateBox('Notebook cloth cover',{width:w*.28,height:.037,depth:d*.33},scene);

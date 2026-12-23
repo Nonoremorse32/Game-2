@@ -151,7 +151,7 @@ function showTestIslandCollectibles(){
     gun.owner=0;
     fighter.gun=gun;
     return true;
-  });
+  },poseFurnitureLift);
   lootShowcase.setActive(true);
 }
 let darkWaterToyPaint;
@@ -1200,7 +1200,22 @@ directory.setAttribute('aria-labelledby','directory-title');
 directory.innerHTML='<header><h2 id="directory-title">Locker directory</h2><form method="dialog"><button>Close</button></form></header><p></p><section aria-label="Today’s test lockers"></section><footer><button type="button">Next day</button></footer>';
 document.body.append(directory);
 
-const lootDialog=createGatesLootDialog();
+const lootDialog=createGatesLootDialog((island,locker,item)=>{
+  if(!island.furniture.lift(locker,item))return false;
+  clearLockerInput();
+  return true;
+});
+const furnitureAction=document.createElement('button');
+furnitureAction.id='furniture-action';
+furnitureAction.type='button';
+furnitureAction.hidden=true;
+furnitureAction.style.cssText='position:absolute;right:18px;bottom:285px;z-index:7;background:#344a52;color:white';
+document.body.append(furnitureAction);
+let furnitureUseHeld=false;
+addEventListener('keydown',event=>{
+  if(!paused&&onIslandOne&&!event.repeat&&event.code==='KeyU'&&!furnitureAction.hidden&&
+      !directory.open&&!lootDialog.dialog.open)furnitureAction.click();
+});
 lootDialog.dialog.addEventListener('close',()=>{keys={};});
 const gatesTestMode=new URLSearchParams(location.search).get('island')==='storage';
 const testDirectoryButton=document.createElement('button');
@@ -1218,6 +1233,7 @@ function clearLockerInput(){
   knob.style.transform='';
 }
 function openLockerDirectory(){
+  if(heavyFurnitureHeld())return;
   renderLockerDirectory();
   clearLockerInput();
   directory.showModal();
@@ -1325,7 +1341,7 @@ function changeIsland(side={axis:'z',sign:1},startInCity=false){
     player.position.set(from.axis==='x'?from.sign*11.4:0,0,from.axis==='z'?from.sign*11.4:0);
     player.rotation.y=from.axis==='x'?-from.sign*Math.PI/2:from.sign>0?Math.PI:0;
   }
-  if(!onIslandOne)testDirectoryButton.hidden=true;
+  if(!onIslandOne){testDirectoryButton.hidden=true;furnitureAction.hidden=true;}
   testIslandRoot.setEnabled(!onIslandOne);
   if(onIslandOne)lootShowcase?.setActive(false);
   else showTestIslandCollectibles();
@@ -1451,7 +1467,7 @@ function stepIsland(dt,gp,x,y,movePlayer){
       player.gaitSpeed=0;
     }else movePlayer();
     const px=player.position.x-i.origin,pz=player.position.z;
-    if(i.leavesForTestIsland(px,pz)){
+    if(i.leavesForTestIsland(px,pz)&&!heavyFurnitureHeld()){
       changeIsland();
       updateIslandAction('',null);
       return;
@@ -1460,7 +1476,41 @@ function stepIsland(dt,gp,x,y,movePlayer){
     const lockerInside=i.insideLocker(px,pz);
     const station=i.nearbyStation(px,pz);
     const city=i.cityAction(px,pz,player.position.y);
-    if(window.testBatmobileActionAvailable?.()){
+    const moving=i.furniture.carried;
+    const furniture=moving?null:i.furniture.nearest(px,pz,player.position.y);
+    furnitureAction.hidden=true;
+    if(moving){
+      const name=moving.item.definition.name;
+      updateIslandAction(moving.item.definition.rug?'Place rolled rug':'Place '+name,()=>placeLockerFurniture(i,false),'Two-handed carry');
+      if(moving.item.definition.rug){
+        furnitureAction.hidden=false;
+        furnitureAction.textContent='Place rug unrolled';
+        furnitureAction.onclick=()=>placeLockerFurniture(i,true);
+      }
+    }else if(furniture){
+      const {locker,item,position}=furniture;
+      updateIslandAction('Pick up '+item.definition.name,()=>i.furniture.lift(locker,item),'Two-handed carry');
+      if(item.definition.compartments.length||item.definition.rug){
+        furnitureAction.hidden=false;
+        furnitureAction.textContent=item.definition.rug?(position.flat?'Roll up rug':'Unroll rug'):'Search '+item.definition.name;
+        furnitureAction.onclick=()=>{
+          if(item.definition.rug){
+            const flat=!position.flat;
+            if(!i.furniture.lift(locker,item))return;
+            if(validFurnitureSpot(i,item.definition,position,flat)){
+              i.furniture.place({...position,flat});
+            }else{
+              i.furniture.place(position);
+              islandNotice='Clear some floor space first';
+              islandNoticeUntil=performance.now()+1800;
+            }
+          }else{
+            clearLockerInput();
+            lootDialog.show(i,locker,item);
+          }
+        };
+      }
+    }else if(window.testBatmobileActionAvailable?.()){
       window.testBatmobilePrompt?.(gp,true);
     }else if(city){
       updateIslandAction(city.title,()=>{
@@ -1517,6 +1567,9 @@ function stepIsland(dt,gp,x,y,movePlayer){
     }
   }
   if(actionDown&&!islandActionHeld&&!paused)islandActionHandler?.();
+  const secondaryDown=!!gp?.buttons[12]?.pressed;
+  if(secondaryDown&&!furnitureUseHeld&&!paused&&!furnitureAction.hidden)furnitureAction.click();
+  furnitureUseHeld=secondaryDown;
   islandActionHeld=actionDown;
   const xLocal=player.position.x-i.origin;
   const district=i.step(dt,xLocal,player.position.z,!firstPerson||drivingIslandCar,drivingIslandCar,player.position.y);
@@ -1544,6 +1597,70 @@ function stepIsland(dt,gp,x,y,movePlayer){
   sun.direction.set(exterior?-.73:-.6,exterior?-.42:-1,.50);
 }
 
+function heavyFurnitureHeld(){
+  return !!(onIslandOne?islandOne?.furniture.carried:lootShowcase?.heavy);
+}
+function poseFurnitureLift(anchor,item){
+  const character=visuals[0]?.character;
+  const fighter=fighters[0];
+  if(fighter?.gun)dropGun(fighter);
+  const [w,h,d]=item.size;
+  const slim=['lamp','coat','stool'].includes(item.form);
+  const handSpan=Math.min(slim?.11:.235,w*.43);
+  const liftY=item.rug?.91:Math.max(.83,1.02-Math.max(0,h-1)*.10);
+  const handY=item.rug?h*.48:Math.max(.10,Math.min(.73,h*.52));
+  const nearFace=slim?d*.17:d*.51;
+  const forward=waterForward(player),side=waterRight(player);
+  const center=player.position.add(forward.scale(.30+nearFace));
+  center.y+=liftY-handY;
+  anchor.rotationQuaternion=null;
+  anchor.rotation.set(0,player.rotation.y+Math.PI,0);
+  anchor.setAbsolutePosition(center);
+  const grip=center.subtract(forward.scale(nearFace));
+  grip.y=player.position.y+liftY;
+  for(const [suffix,sign] of [['R',1],['L',-1]]){
+    const upper=character?.joint('UpperArm.'+suffix), elbow=character?.joint('Forearm.'+suffix);
+    const hand=character?.joint('Hand.'+suffix);
+    if(!upper||!elbow||!hand)continue;
+    const target=grip.add(side.scale(sign*handSpan)).subtract(forward.scale(.075));
+    target.y-=.032;
+    aimArm(upper,elbow,hand,target,1,player,sign,.80,.97);
+    character.closeHand?.(suffix,.49);
+  }
+}
+s.onAfterAnimationsObservable.add(()=>{
+  const moving=onIslandOne?islandOne?.furniture.carried:null;
+  if(moving)poseFurnitureLift(moving.visual.node,moving.item.definition);
+  else if(!onIslandOne&&lootShowcase?.heldFurniture){
+    const item=lootShowcase.heldFurniture;
+    poseFurnitureLift(item.anchor,item);
+  }
+});
+function validFurnitureSpot(island,definition,position,flat){
+  const [w,,d]=flat?definition.laid:definition.size;
+  const {x,y,z,yaw}=position;
+  const c=Math.cos(yaw),s=Math.sin(yaw);
+  const probes=[[0,0],[-w*.45,-d*.45],[-w*.45,d*.45],[w*.45,-d*.45],[w*.45,d*.45]];
+  return probes.every(([u,v])=>{
+    const px=x+u*c+v*s,pz=z-u*s+v*c;
+    return !island.leavesForTestIsland(px,pz)&&island.canWalk(px,pz,.06,true,y)&&
+      Math.abs(island.floorHeight(px,pz,y)-y)<.16;
+  });
+}
+function placeLockerFurniture(island,flat){
+  const entry=island.furniture.carried;
+  if(!entry)return;
+  const definition=entry.item.definition;
+  const target=furniturePlacement(B,player,definition,flat);
+  const x=target.x-island.origin,z=target.z;
+  const p={x,z,y:island.floorHeight(x,z,player.position.y)+.025,yaw:player.rotation.y+Math.PI,flat};
+  if(validFurnitureSpot(island,definition,p,flat))island.furniture.place(p);
+  else{
+    islandNotice='Clear some floor space first';
+    islandNoticeUntil=performance.now()+1800;
+  }
+}
+
 function playerInput(gp){
   const axis=value=>Math.abs(value||0)>.10?value:0;
   return {
@@ -1563,11 +1680,12 @@ function walkPlayer(gp,dt,x,y){
   forward.y=0;
   forward.normalize();
   const right=B.Vector3.Cross(B.Vector3.Up(),forward);
+  const heavy=heavyFurnitureHeld();
   const sprinting=Boolean(running||keys.shift||gp?.buttons[0]?.pressed);
   const pressed=!!gp?.buttons[11]?.pressed;
   const request=slideRequested||(pressed&&!slideHeld);slideHeld=pressed;slideRequested=false;
   slideCooldown=Math.max(0,slideCooldown-dt);
-  const blocked=jumpTime||drivingIslandCar||greeting||dragging||hugSession||tapSession||(typeof waterBusy==='function'&&waterBusy());
+  const blocked=heavy||jumpTime||drivingIslandCar||greeting||dragging||hugSession||tapSession||(typeof waterBusy==='function'&&waterBusy());
   if(blocked)slideRemaining=0;
   if(request&&!blocked&&sprinting&&Math.hypot(x,y)>.2&&player.gaitSpeed>3&&slideCooldown===0){
     slideRemaining=.85;slideCooldown=1.5;
@@ -1584,10 +1702,10 @@ function walkPlayer(gp,dt,x,y){
     return;
   }
   walk(player,visuals[0],right.x*x-forward.x*y,right.z*x-forward.z*y,
-    sprinting?8.4:4.2,dt,sprinting);
+    (sprinting?8.4:4.2)*(heavy?.82:1),dt,sprinting);
 }
 engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;if(bathroomActive){stepBathroom(performance.now(),Math.min(.05,frameSeconds));return;}trackRenderTime(frameSeconds);let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);const pausePressed=!!gp?.buttons[8]?.pressed;if(pausePressed&&!pauseHeld)setPaused(!paused);pauseHeld=pausePressed;if(paused)return;if(directory.open||lootDialog.dialog.open){handleLockerMenuPad(gp,directory.open?directory:lootDialog.dialog);return;}lockerMenuHeld=false;bathroomButton.disabled=!bathroomAvailable();let dt=Math.min(.05,frameSeconds);time+=dt;
-if(window.stepTestBatmobile?.(dt,gp)){s.render();return;}
+if(!heavyFurnitureHeld()&&window.stepTestBatmobile?.(dt,gp)){s.render();return;}
 if(onIslandOne){
   lootShowcase?.step(dt,gp);
   if(gp&&!drivingIslandCar){
@@ -1652,7 +1770,7 @@ if(gp){
 const input=playerInput(gp);
 walkPlayer(gp,dt,input.x,input.y);
 const px=player.position.x,pz=player.position.z;
-if(Math.abs(px)>=14||Math.abs(pz)>=14){
+if((Math.abs(px)>=14||Math.abs(pz)>=14)&&!heavyFurnitureHeld()){
   const axis=Math.abs(px)>=Math.abs(pz)?'x':'z';
   changeIsland({axis,sign:Math.sign(axis==='x'?px:pz)});
   updateGameCamera();

@@ -108,13 +108,13 @@ characters = replaceMarker(characters,"'assets/swim-draft.glb'", "'"+swimDraftPa
 const characterPath = digestName('characters', 'js', characters);
 const motionPath = digestName('motion', 'js', motion);
 const islandPath = digestName('island-one', 'js', islandOne);
-let storageFurnitureSource=await readFile('storage-furniture.js','utf8');
-const storageSources=[...storageFurnitureSource.matchAll(/"(assets\/storage-furniture\/storage-[1-3]\.glb\.gz)"/g)].map(match=>match[1]);
-if(storageSources.length!==3||new Set(storageSources).size!==3)throw Error('Expected three storage furniture packs');
-const storageFurniture=await Promise.all(storageSources.map(async (source,index)=>{
+let storageFurnitureSource=await readFile('home-furniture.js','utf8')+'\n'+await readFile('storage-furniture.js','utf8');
+const storageSources=[...storageFurnitureSource.matchAll(/"(assets\/(?:storage-furniture\/storage-[1-3]|home-furniture\/home-[1-5])\.glb\.gz)"/g)].map(match=>match[1]);
+if(storageSources.length!==8||new Set(storageSources).size!==8)throw Error('Expected eight furniture packs');
+const storageFurniture=await Promise.all(storageSources.map(async source=>{
   const bytes=gunzipSync(await readFile(source));
   if(bytes.readUInt32LE(0)!==0x46546c67)throw Error('Invalid storage furniture GLB '+source);
-  return {source,bytes,path:'assets/'+digestName('storage-furniture-'+(index+1),'glb',bytes),sha256:digest(bytes)};
+  return {source,bytes,path:'assets/'+digestName(source.split('/').pop().split('.')[0]+'-furniture','glb',bytes),sha256:digest(bytes)};
 }));
 for(const model of storageFurniture)storageFurnitureSource=replaceMarker(storageFurnitureSource,model.source,model.path);
 const lockerLoot = storageFurnitureSource+'\n'+await readFile('locker-loot.js','utf8');
