@@ -18,12 +18,16 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   fill.setEnabled(false);
   const stands=[], flying=new Set(), worn=new Map(), fits=new Map();
   let fittedCharacter=null;
+  const discoveryKey='game2-test-island-finds';
+  const openedPackages=new Set();
   let items=[], held=null, active=true, original=null, page=-1, loadSerial=0;
+  let inspection=null, inspectedCandidate=null;
+  const featured=new Set();
   let previousActor=actor.position.clone(), previousMotion=B.Vector3.Zero();
   let menuHeld=false, dropHeld=false, throwHeld=false, useHeld=false, sound, usable=null;
   const toolbar=document.createElement('div');
   toolbar.id='collectible-tools';
-  toolbar.innerHTML='<label><span>Display</span><select aria-label="Collectible display"><option value="0">Set 1</option><option value="1">Set 2</option><option value="2">Set 3</option><option value="3">Set 4</option><option value="4">Set 5</option><option value="5">Original sculptures</option></select></label><button type="button" data-toy-use hidden></button><div data-carry hidden><button type="button" data-drop>Drop</button><button type="button" data-throw>Throw</button></div><div data-worn hidden></div><small aria-live="polite" hidden></small>';
+  toolbar.innerHTML='<label><span>Display</span><select aria-label="Collectible display"><option value="0">Set 1</option><option value="1">Set 2</option><option value="2">Set 3</option><option value="3">Set 4</option><option value="4">Set 5</option><option value="5">Original sculptures</option></select></label><button type="button" data-toy-use hidden></button><div data-carry hidden><button type="button" data-drop>Drop</button><button type="button" data-throw>Throw</button></div><div data-worn hidden></div><div><button type="button" data-inspect hidden>Inspect</button><button type="button" data-journal>Finds</button></div><small aria-live="polite" hidden></small>';
   toolbar.addEventListener('pointerdown',event=>event.stopPropagation());
   document.body.append(toolbar);
   const selector=toolbar.querySelector('select');
@@ -42,21 +46,150 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   selector.onchange=()=>selectPage(Number(selector.value));
   toolbar.querySelector('[data-drop]').onclick=()=>release('drop');
   toolbar.querySelector('[data-throw]').onclick=()=>release('throw');
+  const inspectButton=toolbar.querySelector('[data-inspect]');
+  const journalButton=toolbar.querySelector('[data-journal]');
+  const allItems=[...INTERACTIVE_LOOT_CATALOG,...PLAYROOM_CATALOG,...GOTHAM_WARDROBE].flatMap(set=>set.items);
+  const indexed=new Map(allItems.map(item=>[item.id,item]));
+  let found=new Set();
+  try{
+    const saved=JSON.parse(localStorage.getItem(discoveryKey)??'[]');
+    if(Array.isArray(saved))found=new Set(saved.filter(id=>indexed.has(id)));
+  }catch{}
+  function updateCount(){journalButton.textContent='Finds '+found.size+'/'+indexed.size;}
+  function record(item){
+    if(found.has(item.id))return;
+    found.add(item.id);
+    try{localStorage.setItem(discoveryKey,JSON.stringify([...found]));}catch{}
+    updateCount();
+  }
+  updateCount();
+  const journal=document.createElement('dialog');
+  journal.id='gotham-finds';
+  journal.style.cssText='max-width:min(82vw,31rem);max-height:74vh;color:#f4ebd8;background:#22353c;border:1px solid #ad8d5a;border-radius:10px;padding:18px;font:15px system-ui;overflow:auto';
+  journal.setAttribute('aria-label','Gotham Finds');
+  const title=document.createElement('h2');title.textContent='Gotham Finds';
+  const savedList=document.createElement('ul');savedList.style.paddingLeft='1.3em';
+  const closeJournal=document.createElement('button');closeJournal.textContent='Close';
+  closeJournal.onclick=()=>journal.close();
+  journal.append(title,closeJournal,savedList);document.body.append(journal);
+  journalButton.onclick=()=>{
+    savedList.replaceChildren();
+    for(const item of allItems.filter(item=>found.has(item.id))){
+      const row=document.createElement('li');
+      row.textContent=item.name;
+      savedList.append(row);
+    }
+    if(!found.size){const row=document.createElement('li');row.textContent='Inspect or try a find to record it here.';savedList.append(row);}
+    if(!journal.open)journal.showModal();
+  };
+
+  const inspectUI=document.createElement('div');
+  inspectUI.hidden=true;
+  inspectUI.style.cssText='position:absolute;inset:0;z-index:35;touch-action:none;color:white;user-select:none';
+  const inspectBar=document.createElement('div');
+  inspectBar.style.cssText='position:absolute;left:10px;right:10px;top:max(14px,env(safe-area-inset-top));display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px;background:#22353c;border:1px solid #ad8d5a;border-radius:9px;font:14px system-ui';
+  const inspectTitle=document.createElement('strong');inspectTitle.style.flex='1 1 160px';
+  const inspectTurn=document.createElement('button');inspectTurn.textContent='Turn';
+  const inspectClose=document.createElement('button');inspectClose.textContent='Close';
+  for(const b of [inspectTurn,inspectClose])b.style.cssText='padding:8px;border:1px solid #9c8b73;border-radius:6px;background:#334850;color:white';
+  inspectBar.append(inspectTitle,inspectTurn,inspectClose);inspectUI.append(inspectBar);document.body.append(inspectUI);
+  function endInspection(){
+    if(!inspection)return;
+    scene.activeCamera=inspection.previous;
+    inspection.camera.dispose();
+    inspection=null;inspectUI.hidden=true;
+  }
+  function inspect(item){
+    if(!item||inspection)return;
+    const visible=item.meshes.filter(mesh=>mesh.isEnabled());
+    if(!visible.length)return;
+    const min=new B.Vector3(Infinity,Infinity,Infinity);
+    const max=new B.Vector3(-Infinity,-Infinity,-Infinity);
+    for(const mesh of visible){
+      mesh.computeWorldMatrix(true);
+      const box=mesh.getBoundingInfo().boundingBox;
+      min.minimizeInPlace(box.minimumWorld);max.maximizeInPlace(box.maximumWorld);
+    }
+    const target=B.Vector3.Center(min,max);
+    const size=B.Vector3.Distance(min,max);
+    const camera=new B.ArcRotateCamera('Finds inspection',Math.PI/2,item.kind==='clothing'?1.00:1.35,Math.max(.27,size*2.65),target,scene);
+    camera.minZ=.016;camera.fov=.53;
+    const previous=scene.activeCamera;
+    scene.activeCamera=camera;
+    inspection={camera,previous};
+    inspectTitle.textContent=item.name+' · '+(item.boxed?'Boxed':item.kind==='clothing'?(item.messy?'Loose fold':'Neatly folded'):(item.condition==='Boxed'?'Unboxed':item.condition??'Loose'));
+    inspectUI.hidden=false;
+    record(item);
+  }
+  inspectButton.onclick=()=>inspect(inspectedCandidate);
+  inspectClose.onclick=endInspection;
+  inspectTurn.onclick=()=>{if(inspection)inspection.camera.alpha+=Math.PI/2;};
+  let drag=null;
+  inspectUI.addEventListener('pointerdown',event=>{
+    if(!inspection||inspectBar.contains(event.target))return;
+    drag={x:event.clientX,y:event.clientY,id:event.pointerId};
+    inspectUI.setPointerCapture(event.pointerId);
+  });
+  inspectUI.addEventListener('pointermove',event=>{
+    if(!inspection||drag?.id!==event.pointerId)return;
+    inspection.camera.alpha-=(event.clientX-drag.x)*.018;
+    inspection.camera.beta=B.Scalar.Clamp(inspection.camera.beta-(event.clientY-drag.y)*.015,.15,2.6);
+    drag={x:event.clientX,y:event.clientY,id:event.pointerId};
+  });
+  for(const type of ['pointerup','pointercancel'])inspectUI.addEventListener(type,()=>{drag=null;});
+  addEventListener('keydown',event=>{
+    if(!inspection)return;
+    if(event.key==='Escape'){event.preventDefault();endInspection();}
+    else if(event.key==='ArrowLeft'||event.key==='ArrowRight')inspection.camera.alpha+=event.key==='ArrowLeft'?-.25:.25;
+    else return;
+    event.stopImmediatePropagation();
+  },true);
+
+  function updateFeature(item){
+    const amount=item.featureAmount;
+    for(const key of ['locket','clasp']){
+      const part=item.features?.[key];
+      if(!part)continue;
+      const angle=amount*(key==='locket'?-2.15:1.10);
+      part.node.rotationQuaternion=part.rest.multiply(B.Quaternion.FromEulerAngles(key==='clasp'?angle:0,key==='locket'?angle:0,0));
+    }
+  }
+  function toggleFeature(item){
+    record(item);
+    if(item.boxed){
+      item.boxed=false;openedPackages.add(item.id);item.features.box.node.setEnabled(false);usable=null;toyUse.hidden=true;
+      item.anchor.position.y+=item.place.y+.009-groundOffset(item,true);
+      return;
+    }
+    if(item.features.stand){
+      const stand=item.features.stand.node;
+      const mounted=!stand.isEnabled();stand.setEnabled(mounted);
+      item.prop.position.y=mounted?.014:0;
+      if(item.state==='floor')item.anchor.position.y+=.012-groundOffset(item,true);
+      return;
+    }
+    item.featureTarget=item.featureTarget===1?0:1;
+    featured.add(item);
+  }
   function useToy(){
     const item=usable;
-    if(!active||paused||!item)return;
+    if(!active||paused||!item||inspection||journal.open)return;
+    if(item.boxed||item.features?.locket||item.features?.clasp||item.kind==='figure'){
+      toggleFeature(item);return;
+    }
     if(item.kind==='clothing'){
       if(item===held)wearClothing(item);
       return;
     }
     if(!playroom.canUse(item,item===held))return;
+    record(item);
     if(item.action==='bounce')release('throw');
     else if(item.shape==='water')waterToy('use');
     else playroom.interact(item);
   }
   toyUse.onclick=useToy;
   addEventListener('keydown',event=>{
-    if(!active||event.repeat||event.target?.tagName==='SELECT')return;
+    if(!active||inspection||journal.open||event.repeat||event.target?.tagName==='SELECT')return;
     if(event.code==='KeyU')useToy();
     if(!held)return;
     if(event.code==='KeyT')release('throw');
@@ -108,6 +241,11 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       b.title=item.name;
       b.onclick=()=>unequip(slot);
       wornControls.append(b);
+      if(item.features?.locket||item.features?.clasp){
+        const open=document.createElement('button');open.type='button';
+        open.textContent=item.features.locket?'Locket':'Clasp';
+        open.onclick=()=>toggleFeature(item);wornControls.append(open);
+      }
     }
   }
 
@@ -160,17 +298,20 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     const retained=new Set([...worn.values()].flatMap(item=>item.meshes.map(mesh=>mesh.material)));
     const materials=new Set(discarded.filter(item=>item.shape!=='water')
       .flatMap(item=>item.meshes.map(mesh=>mesh.material)));
-    for(const item of discarded)item.anchor.dispose();
+    for(const item of discarded){featured.delete(item);item.anchor.dispose();}
     for(const material of materials)if(material&&!retained.has(material))material.dispose();
   }
 
   async function selectPage(index) {
     if(!Number.isInteger(index)||index<0||index>=10+GOTHAM_WARDROBE.length||index===page)return;
+    endInspection();
     const serial=++loadSerial;
     page=index;
     if(held?.shape==='water')waterToy('release');
     held=null;
     usable=null;
+    inspectedCandidate=null;
+    inspectButton.hidden=true;
     toyUse.hidden=true;
     flying.clear();
     disposeItems(items.filter(item=>item.state!=='worn'));
@@ -243,14 +384,22 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
           node,rest:node.rotationQuaternion?.clone()??B.Quaternion.FromEulerVector(node.rotation),
           angleX:0,angleZ:0,speedX:0,speedZ:0,
         }));
-        const earParts=definition.slot==='earrings'?prop.getChildTransformNodes().filter(node=>node.name.startsWith('ear.')).map(node=>({node,rest:node.position.clone()})):null;
+        const earParts=definition.slot==='earrings'?prop.getChildTransformNodes().filter(node=>node.name.startsWith('ear.')).map(node=>({node,rest:node.position.clone(),rotation:node.rotationQuaternion?.clone()??B.Quaternion.FromEulerVector(node.rotation)})):null;
         const nodes=prop.getChildTransformNodes();
+        const features={};
+        for(const node of nodes){
+          const name=/^(?:feature\.(locket|clasp|stand)|condition\.(box))(?:\.\d+)?$/.exec(node.name);
+          if(name)features[name[1]??name[2]]={node,rest:node.rotationQuaternion?.clone()??B.Quaternion.FromEulerVector(node.rotation)};
+        }
+        const boxed=!!features.box&&definition.condition==='Boxed'&&!openedPackages.has(definition.id);
+        features.box?.node.setEnabled(boxed);
+        features.stand?.node.setEnabled(definition.kind==='figure'&&!boxed);
         const grip=nodes.find(node=>/^grip(?:\.\d+)?$/.test(node.name));
         const clothParts=definition.kind==='clothing'?{
           folded:nodes.find(node=>/^folded(?:\.\d+)?$/.test(node.name)),
           messy:nodes.find(node=>/^messy(?:\.\d+)?$/.test(node.name)),
         }:null;
-        const item={...definition,anchor,prop,meshes,place,joints,earParts,grip,clothParts,state:'display',
+        const item={...definition,anchor,prop,meshes,place,joints,earParts,grip,clothParts,features,boxed,featureAmount:0,featureTarget:0,state:'display',
           velocity:B.Vector3.Zero(),spin:B.Vector3.Zero(),bodyCenter:new B.Vector3(0,definition.kind==='plush'?.177:.138,0),
           yaw:0,tilt:0,roll:0,age:0,bounces:0,settle:null};
         anchor.metadata={collectible:item.id,kind:item.kind};
@@ -348,6 +497,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     controls();
   }
 
+  const lastWearPosition=actor.position.clone();
   function updateWearables(){
     const character=getCharacter();
     if(character!==fittedCharacter){
@@ -384,7 +534,14 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
         item.anchor.rotation.set(0,actor.rotation.y,0);
         if(slot==='earrings'){
           // The finding sits at the lobe. Its forward offset keeps the drop clear of the pigtails.
-          for(const part of item.earParts)part.node.position.x=Math.sign(part.rest.x)*1.41;
+          const t=performance.now()*.009;
+          const movement=Math.min(.27,actor.position.subtract(lastWearPosition).length()*4);
+          for(const part of item.earParts){
+            part.node.position.x=Math.sign(part.rest.x)*1.41;
+            part.node.rotationQuaternion=part.rotation.multiply(B.Quaternion.FromEulerAngles(
+              Math.sin(t)*(.036+movement),0,Math.cos(t*.75)*.034*Math.sign(part.rest.x),
+            ));
+          }
           item.anchor.position.copyFrom(head.add(new B.Vector3(0,.036,0)).add(forward.scale(.077)));
         }else{
           const collar=neck??head;
@@ -393,9 +550,17 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       }
       item.anchor.setEnabled(true);
     }
+    lastWearPosition.copyFrom(actor.position);
   }
 
   function pick(item){
+    if(inspection||journal.open)return;
+    if(item.boxed){toggleFeature(item);return;}
+    record(item);
+    if(item.features?.stand){
+      item.features.stand.node.setEnabled(false);
+      item.prop.position.y=0;
+    }
     if(item.kind==='jewelry'){wear(item);return;}
     if(item.shape==='water'&&!waterToy('hold'))return;
     if(item.kind==='toy')playroom.remove(item);
@@ -535,11 +700,12 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
 
   function articulation(item,dt,drive,impact=0){
     const soft=item.kind==='plush';
+    const weight=soft?(item.condition==='Repaired'?1.45:1.19):1;
     for(const [index,joint] of item.joints.entries()){
       const side=index%2===0?1:-1;
       const flex=joint.node.name.includes('forearm')||joint.node.name.includes('shin');
-      const spring=soft?32:56, damping=soft?5.8:8.5;
-      joint.speedX+=(drive.x*(flex?.88:.62)+impact*side-joint.angleX*spring-joint.speedX*damping)*dt;
+      const spring=soft?23/weight:item.condition==='Play-worn'&&flex?37:56, damping=soft?4.8:8.5;
+      joint.speedX+=(drive.x*(flex?.88:.62)*weight+impact*side-joint.angleX*spring-joint.speedX*damping)*dt;
       joint.speedZ+=(drive.z*side*.75-impact*.51-joint.angleZ*spring-joint.speedZ*damping)*dt;
       joint.angleX=B.Scalar.Clamp(joint.angleX+joint.speedX*dt,-(soft?1.25:.95),soft?1.25:.95);
       joint.angleZ=B.Scalar.Clamp(joint.angleZ+joint.speedZ*dt,-(soft?.90:.60),soft?.90:.60);
@@ -633,6 +799,12 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     if(!active)return null;
     const delta=Math.min(dt,.045);
     playroom.step(delta);
+    for(const item of featured){
+      item.featureAmount=B.Scalar.Lerp(item.featureAmount,item.featureTarget,Math.min(1,delta*12));
+      updateFeature(item);
+      if(Math.abs(item.featureAmount-item.featureTarget)<.004)featured.delete(item);
+    }
+    if(inspection||journal.open)return null;
     if(held?.shape==='water'&&!waterToy('ready'))release('drop');
     if(held){
       const movement=actor.position.subtract(previousActor).scale(1/Math.max(delta,.008));
@@ -656,14 +828,18 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     }).filter(([,distance])=>distance<1.45)
       .sort((a,b)=>a[1]-b[1])[0]?.[0];
     const action=held?{label:'Place '+held.name,run:()=>release('place')}:
-      near?{label:(near.kind==='jewelry'?'Wear ':'Pick up ')+near.name,run:()=>pick(near)}:null;
+      near?{label:(near.boxed?'Unbox ':near.kind==='jewelry'?'Wear ':'Pick up ')+near.name,run:()=>pick(near)}:null;
     const candidate=held??near;
-    const next=candidate?.kind==='clothing'&&candidate===held||
+    inspectedCandidate=(candidate?.meshes.length&&candidate.shape!=='water')?candidate:null;
+    inspectButton.hidden=!inspectedCandidate;
+    const secondary=candidate&&(candidate.boxed||candidate.features?.locket||candidate.features?.clasp||
+      candidate.kind==='figure'&&candidate!==held&&candidate.state==='floor');
+    const next=secondary||candidate?.kind==='clothing'&&candidate===held||
       candidate?.kind==='toy'&&playroom.canUse(candidate,candidate===held)?candidate:null;
     if(usable!==next){
       usable=next;
       toyUse.hidden=!next;
-      if(next)toyUse.textContent=next.kind==='clothing'?'Wear '+next.name:playroom.label(next);
+      if(next)toyUse.textContent=next.boxed?'Unbox '+next.name:next.features?.locket?'Open or close locket':next.features?.clasp?'Open or close clasp':next.kind==='figure'?'Toggle display base':next.kind==='clothing'?'Wear '+next.name:playroom.label(next);
     }
     const usePressed=!!gp?.buttons[12]?.pressed;
     if(usePressed&&!useHeld)useToy();
@@ -686,6 +862,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   return { get stands(){return page===5?(original?.stands??[]):places.filter(place=>place.stand.isEnabled()).map(place=>place.stand.position);},loaded,step,selectPage,
     setActive(value){
       active=value;
+      if(!active){endInspection();if(journal.open)journal.close();}
       if(!active&&held){
         if(held.shape==='water')waterToy('release');
         display(held);

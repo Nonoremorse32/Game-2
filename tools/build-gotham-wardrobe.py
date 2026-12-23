@@ -3,6 +3,7 @@ import gzip
 import importlib.util
 import json
 import math
+from mathutils import Vector
 import tempfile
 from pathlib import Path
 
@@ -112,23 +113,59 @@ def panel(name,center,w,d,h,shade,phase,crumpled):
     return item
 
 def shoe(side,profile,cloth,trim,sole,loose):
-    x=side*.097;y=side*.037 if loose else 0
-    toe=.151 if profile in ('oxford','pump','derby') else .169
+    x=side*.097
+    y=side*.037 if loose else 0
     boot=profile in ('chelsea','trail','engineer','deck','high')
-    rise=.139 if boot else .054
-    box('Rounded welt and tread',(x,y,.023),(.112,toe*1.8,.036 if profile!='platform' else .064),sole,.015)
-    art.ell('Cushioned suede toe',(x,y-.051,.063),(.058,.112,.042),cloth,segments=18)
-    art.ell('Stitched upper',(x,y+.042,.084),(.054,.091,.060+rise*.35),cloth,segments=18)
+    rise={'deck':.188,'trail':.170,'engineer':.216,'chelsea':.163,'high':.117}.get(profile,.058)
+    wide=profile in ('deck','trail','trainer','engineer','platform')
+    sole_w=.134 if wide else .112
+    depth=.315 if wide else .277
+    heel=.068 if profile in ('pump','platform') else .045 if boot else .027
+    lug=profile in ('deck','trail','engineer')
+    box('Rubber heel and shaped outsole',(x,y,.026),(sole_w,depth,.036 if lug else .026),sole,.019)
+    box('Contrasting stitched welt',(x,y-.007,.046),(sole_w*.95,depth*.96,.023),trim,.014)
+    if lug:
+        for k in range(5):
+            for sign in (-1,1):
+                box('Deep rubber outsole lug',(x+sign*sole_w*.37,y-.116+k*.053,.012),(.042,.028,.022),sole,.004)
+    if heel>.044:
+        box('Stacked heel block',(x,y+.091,heel*.47),(sole_w*.71,.082,heel),sole,.010)
+    art.ell('Rounded toe box',(x,y-.063,.075),(sole_w*.50,.097,.052 if boot else .039),cloth,segments=20)
+    art.ell('Sculpted instep and heel counter',(x,y+.043,.082),(sole_w*.46,.093,.058 if boot else .042),cloth,segments=18)
     if boot:
-        box('Shaped boot shaft',(x,y+.076,.087+rise*.49),(.094,.123,rise),cloth,.027)
-        art.ring('Bound boot opening',(x,y+.077,.084+rise),.047,.006,trim,False,(1,1.2,1),major=20)
-    if profile=='pump':
-        box('Stacked heel',(x,y+.110,.037),(.052,.053,.065),trim,.012)
-    for i in range(4):
-        z=.095+i*.009;y2=y-.034+i*.019
-        ribbon('Crossed lace',[(x-.045,y2,z),(x,y2+.008,z+.011),(x+.044,y2+.015,z)],trim,.0046)
-    for s in (-1,1):
-        ribbon('Reinforced quarter stitch',[(x+s*.044,y-.081,.063),(x+s*.056,y-.015,.073),(x+s*.048,y+.083,.076)],trim,.004)
+        z0=.108
+        vertices=[]
+        rows=[(z0,.047,.067),(z0+rise*.39,.050,.060),(z0+rise,.050,.060),
+              (z0+rise,.041,.050),(z0+rise-.057,.040,.049)]
+        for z,wx,wy in rows:
+            for i in range(24):
+                a=math.tau*i/24
+                vertices.append((x+wx*math.sin(a),y+.064+wy*math.cos(a),z-.007*math.cos(a)))
+        faces=[(j*24+i,j*24+(i+1)%24,(j+1)*24+(i+1)%24,(j+1)*24+i) for j in range(4) for i in range(24)]
+        data=bpy.data.meshes.new('Open lined shaft')
+        data.from_pydata(vertices,[],faces)
+        data.update()
+        shaft=bpy.data.objects.new('Open lined boot shaft',data)
+        bpy.context.collection.objects.link(shaft)
+        shaft.data.materials.append(cloth);shaft.data.materials.append(sole)
+        for face in data.polygons:
+            face.use_smooth=True
+            face.material_index=int(face.index>=72)
+        ribbon('Bound top edge',[vertices[48+i] for i in range(24)]+[vertices[48]],trim,.0035)
+        box('Heel pull tab',(x,y+.121,.10+rise),(.027,.016,.046),trim,.005)
+        if profile=='deck':
+            for sign in (-1,1):
+                ribbon('Deck boot rubber overlay',[(x+sign*.050,y-.059,.064),(x+sign*.055,y+.024,.080),(x+sign*.047,y+.084,.129)],trim,.0055)
+    if profile in ('oxford','derby','trail','high','trainer'):
+        for k in range(4):
+            py=y-.047+k*.019;kz=.105+k*.008
+            ribbon('Inset crossed lace',[(x-.040,py,kz),(x,py+.009,kz+.009),(x+.041,py+.015,kz)],trim,.004)
+    elif profile in ('chelsea','engineer','platform'):
+        box('Gore or keeper panel',(x,y+.008,.109),(.097,.021,.052),sole,.008)
+        if profile=='engineer':
+            box('Brushed buckle',(x+.040,y+.004,.132),(.021,.024,.030),trim,.004)
+    for sign in (-1,1):
+        ribbon('Reinforced quarter seam',[(x+sign*sole_w*.42,y-.096,.079),(x+sign*sole_w*.47,y-.010,.093),(x+sign*sole_w*.42,y+.080,.093)],trim,.0032)
 
 def piece(parent,kind,profile,cloth,detail,lining,pattern,index,loose):
     before=set(bpy.context.scene.objects)
@@ -248,6 +285,20 @@ def piece(parent,kind,profile,cloth,detail,lining,pattern,index,loose):
         if pattern in ('pin','rib','stripe'):
             for y in (-.089,-.065):
                 stitch('Woven stripe',[(-.136,y,.050),(-.054,y,.078),(.055,y,.078),(.135,y,.050)],.0038)
+    # Attach identifying details to the fabric in both folded and tossed forms.
+    if kind=='shirt':
+        seam_y=-.086 if loose else -.104
+        if profile=='jacket':
+            box('Folded jacket zipper pull',(0,seam_y,.068),(.020,.043,.012),detail,.004)
+            for x in (-.098,-.071,-.044,.044,.071,.098):
+                stitch('Rib-knit edge',[(x,-.129,.049),(x,-.101,.062)],.0032)
+        elif profile in ('hood','rain'):
+            for x in (-.036,.036):
+                stitch('Anchored hood drawcord',[(x,.060,.105),(x*.9,.020,.102),(x*1.22,-.004,.087)],.0037)
+    if loose and index%3==0 and kind!='swimwear':
+        stitch('Visible repaired seam',[(-.064,-.093,.072),(-.038,-.091,.076),(-.013,-.089,.077)],.003)
+    elif not loose and index%3==0:
+        fabric('Stockroom label tucked into fold',.073,-.096,.025,.080,.050,.022,detail,-.20)
     for o in set(bpy.context.scene.objects)-before:
         if o.type=='MESH':o.parent=parent
 

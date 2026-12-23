@@ -6,7 +6,7 @@ function createPlayroomToys(B, scene, island, player, places) {
   const V=(x,y,z)=>new B.Vector3(x,y,z);
   const direction=()=>V(Math.sin(player.rotation.y),0,Math.cos(player.rotation.y));
   const sounds={
-    waddle:[125,142,121], spin:[350,410], yo:[265,494,265], pop:[96,660],
+    windcar:[430,475,520,560,625], waddle:[125,142,121], spin:[350,410], yo:[265,494,265], pop:[96,660],
     music:[392,494,587,784,659,587], snow:[610,980], wind:[730,860,920], gyro:[175,265],
     color:[440,523,660], coin:[1020,1650,880], bubbles:[710,960,1330],
     radio:[361,481,542,301,453], drum:[155,90], wheel:[262,330,392,330],
@@ -15,7 +15,7 @@ function createPlayroomToys(B, scene, island, player, places) {
     carousel:[392,523,659,784,659,523], chatter:[165,204,168,215,190,246],
   };
   const actions={
-    bounce:'Throw',push:'Push',water:'Squirt',waddle:'Wind up',spin:'Spin',
+    bounce:'Throw',push:'Push',windcar:'Wind up',water:'Squirt',waddle:'Wind up',spin:'Spin',
     yo:'Try',pop:'Crank',music:'Play',snow:'Shake',wind:'Spin',gyro:'Spin',
     color:'Turn',coin:'Feed',bubbles:'Blow bubbles with',radio:'Tune',
     drum:'Tap',wheel:'Crank',signal:'Switch on',chirp:'Wind up',spring:'Tap',
@@ -23,7 +23,7 @@ function createPlayroomToys(B, scene, island, player, places) {
     chatter:'Wind up',
   };
   const handOnly=new Set(['bounce','water','wind','yo','color','bubbles']);
-  const surfaceOnly=new Set(['push','spin','wheel','gyro','music','pop','carousel','snow','frost']);
+  const surfaceOnly=new Set(['push','windcar','spin','wheel','gyro','music','pop','carousel','snow','frost']);
   const colorSet=['#f0b37b','#a5d8e4','#c7a5f5','#81bba5','#eb79a4'];
   function material(name,hex,alpha=1){
     const mat=new B.StandardMaterial(name,scene);
@@ -34,6 +34,7 @@ function createPlayroomToys(B, scene, island, player, places) {
     return mat;
   }
   const snow=material('Toy snow','#e6f8ff',.90);
+  const haze=material('Snow suspended in the glass','#c9e4ee',.24);
   const bubbles=colorSet.map((hex,i)=>material('Bubble sheen '+i,hex,.32));
   const frost=material('Toy frost','#8cefff',.80);
   const springSteel=new B.PBRMaterial('Flexible spring steel',scene);
@@ -158,7 +159,12 @@ function createPlayroomToys(B, scene, island, player, places) {
       const nozzle=part(item,'toy-nozzle')?.node;
       if(nozzle)point.copyFrom(nozzle.computeWorldMatrix(true).getTranslation());
     }
-    const count=shine?1:ring?16:22;
+    if(inGlobe){
+      const mesh=B.MeshBuilder.CreateSphere('Globe snow flurry',{diameter:.292*itemScale,segments:12},scene);
+      mesh.position.copyFrom(point);mesh.parent=root;mesh.material=haze;mesh.isPickable=false;
+      particles.push({mesh,style:'haze',age:0,lifetime:.78,item});
+    }
+    const count=shine?1:ring?16:34;
     for(let index=0;index<count;index++){
       if(particles.length>=88)break;
       const scale=Math.abs(item.anchor.absoluteScaling.x);
@@ -175,10 +181,10 @@ function createPlayroomToys(B, scene, island, player, places) {
       if(shine){
         mesh.position.copyFrom(point).addInPlace(V(0,.82,.14));
       }
-      const velocity=V(Math.cos(phase)*(ring?.12:.037),ring?.13+(index%3)*.05:icy?.045:.036,Math.sin(phase)*(ring?.15:.045));
+      const velocity=V(Math.cos(phase)*(ring?.12:.037),ring?.13+(index%3)*.05:inGlobe?.065+(index%7)*.023:.036,Math.sin(phase)*(ring?.15:.045));
       if(shine)velocity.setAll(0);
       if(ring)velocity.addInPlace(direction().scale(.26+(index%4)*.029));
-      particles.push({mesh,velocity,age:0,lifetime:shine?2.7:ring?1.8+(index%5)*.17:1.75,
+      particles.push({mesh,velocity,age:0,lifetime:shine?2.7:ring?1.8+(index%5)*.17:2.25+(index%5)*.23,
         style,center:point.clone(),phase,item,radius:.163*itemScale-r,globeBottom:.105*itemScale});
     }
   }
@@ -224,6 +230,7 @@ function createPlayroomToys(B, scene, island, player, places) {
     item.toyTime=0;
     item.toyMotion='effect';
     item.activation=(item.activation??0)+1;
+    if(action==='snow'||action==='frost')clearParticles(item);
     if(action==='snow'||action==='frost'||action==='signal')spawn(item,action);
     if(action==='bubbles')item.bubblesSent=0;
     active.add(item);
@@ -280,7 +287,7 @@ function createPlayroomToys(B, scene, island, player, places) {
       // Meshes point toward +Z after glTF import. Rotate them around their local axles.
       if(speed>.08)item.anchor.rotation.y=Math.atan2(vel.x,vel.z);
       item.toyPose+=speed*dt/.070;
-      for(const wheel of item.toyNodes)turn(wheel,item.toyPose,0,0);
+      for(const wheel of item.toyNodes)if(wheel.node.name.startsWith('toy-wheel'))turn(wheel,item.toyPose,0,0);
       if(speed<.09){
         item.state='floor';
         item.toyMotion=null;
@@ -293,6 +300,13 @@ function createPlayroomToys(B, scene, island, player, places) {
     const decay=Math.max(0,1-t/3.4);
     let end=3.4;
     switch(action){
+      case 'windcar': {
+        end=.91;
+        const clicks=Math.floor(t*14);
+        turn(part(item,'toy-key'),clicks*.49,0,0);
+        if(t>=end){item.toyMotion=null;push(item);return;}
+        break;
+      }
       case 'spin': turn(rotor,Math.sin(t*8)*.08*decay,t*19-t*t*2.6,0);break;
       case 'yo':
         end=1.65;
@@ -330,7 +344,7 @@ function createPlayroomToys(B, scene, island, player, places) {
           const phase=t*speed;
           const amount=action==='spring'?.37:.20;
           turn(animal,Math.sin(phase)*amount*decay,Math.sin(phase*.72)*.12,Math.cos(phase)*amount*decay);
-          animal.node.position.y=animal.base.y+Math.abs(Math.sin(phase))*(action==='chirp'?.076:.041)*decay;
+          animal.node.position.y=animal.base.y+(action==='spring'?-Math.cos(phase*.93)*.051:Math.abs(Math.sin(phase))*(action==='chirp'?.076:.041))*decay;
           animal.node.position.x=animal.base.x+Math.sin(phase*.51)*.083*decay;
           if(action==='spring')updateSpring(item);
         }
@@ -410,6 +424,10 @@ function createPlayroomToys(B, scene, island, player, places) {
         particles.splice(i,1);
         continue;
       }
+      if(p.style==='haze'){
+        p.mesh.visibility=Math.max(0,1-p.age/p.lifetime)**2;
+        continue;
+      }
       p.mesh.position.addInPlace(p.velocity.scale(dt));
       if(p.style==='bubble')p.mesh.position.x+=Math.sin(p.phase+p.age*4)*dt*.09;
       if(p.style==='snow'||p.style==='frost'){
@@ -421,10 +439,22 @@ function createPlayroomToys(B, scene, island, player, places) {
           const outward=B.Vector3.Dot(p.velocity,normal);
           if(outward>0)p.velocity.subtractInPlace(normal.scale(outward*1.35));
         }
-        p.mesh.position.y=Math.max(p.center.y-p.globeBottom,p.mesh.position.y);
+        const floor=p.center.y-p.globeBottom;
+        if(p.mesh.position.y<floor){
+          p.mesh.position.y=floor;
+          p.velocity.y=0;
+          p.velocity.x*=Math.exp(-12*dt);
+          p.velocity.z*=Math.exp(-12*dt);
+        }
       }
       const scale=Math.min(1,(p.lifetime-p.age)*4);
       if(p.style!=='signal')p.mesh.scaling.setAll(scale);
+    }
+  }
+  function clearParticles(item){
+    for(let i=particles.length-1;i>=0;i--)if(particles[i].item===item){
+      particles[i].mesh.dispose();
+      particles.splice(i,1);
     }
   }
   return {
@@ -437,10 +467,7 @@ function createPlayroomToys(B, scene, island, player, places) {
     remove(item){
       if(item.action==='yo')yoString?.setEnabled(false);
       active.delete(item);
-      for(let i=particles.length-1;i>=0;i--)if(particles[i].item===item){
-        particles[i].mesh.dispose();
-        particles.splice(i,1);
-      }
+      clearParticles(item);
       item.toyMotion=null;
       reset(item);
     },

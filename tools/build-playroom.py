@@ -21,7 +21,7 @@ SETS=[
         ('Foundry Superball','ball','bounce','c44451','ffc85b',.83),
         ('Harbor Foam Ball','ball','bounce','2e647a','eee3b6',.43),
         ('Gotham Moon Ball','ball','bounce','7985ad','e6ca8f',.66),
-        ('Burnside Soapbox','car','push','a94c4a','eed69d',1.65),
+        ('Burnside Soapbox','car','windcar','a94c4a','eed69d',2.85),
         ('Port Authority Pickup','truck','push','527770','f5ce84',2.70),
         ('Mini Batmobile','batcar','push','353747','c8a562',4.75),
         ('Joker Chattering Teeth','teeth','chatter','a5425d','e7d7ae',0),
@@ -165,6 +165,15 @@ def car(parent,key,paint,trim):
         for side in (-1,1):
             block('Folded steel bumper',(0,side*.390,.126),(.36,.045,.061),trim,.018)
     make(parent,None,(0,0,0),chassis)
+    if key=='car':
+        pivot=(.214,.153,.197)
+        def winding_key():
+            beam('Wind-up shaft',(.186,.153,.197),(.266,.153,.197),.015,trim)
+            for y in (.121,.185):
+                loop=art.ring('Key finger loop',(.267,y,.197),.036,.010,trim,True,major=18)
+                loop.rotation_euler.z=math.pi/2
+        make(parent,'toy-key',pivot,winding_key)
+
     for i,(x,y) in enumerate([(x,y) for x in (-.207,.207) for y in (-.242,.247)]):
         def wheel():
             tire=cyl('Rubber tire',(x,y,.09),.093,.077,dark,n=24)
@@ -273,6 +282,8 @@ def model(parent,shape,main,trim,action,param):
             art.sculpt('Continuous painted tin shell',parts,main,.019,1750)
             sphere('Inset bib',(0,-.105,z+.173),(.096,.030,.128),white)
             for s in (-1,1):
+                if shape=='cat':
+                    curve('Painted cheek whisker',[(s*.043,-.173,z+.332),(s*.077,-.153,z+.332),(s*.104,-.128,z+.343)],.006,trim)
                 sphere('Black inset eye',(s*.050,-.132,z+.373),(.024,.016,.024),dark,14)
                 sphere('Stamped foot',(s*.074,-.024,z+.034),(.059,.075,.035),trim)
                 if shape!='cat':sphere('Painted wing',(s*.128,.016,z+.191),(.047,.074,.122),main,16)
@@ -386,6 +397,10 @@ def model(parent,shape,main,trim,action,param):
             cyl('Snow diorama floor',(0,0,.126),.153,.039,white)
             if shape=='globe':
                 block('Clock tower silhouette',(0,0,.239),(.103,.109,.194),main,.021)
+                for x in (-.070,.070):
+                    block('Snow-capped row house',(x,.043,.179),(.053,.070,.085),trim,.012)
+                    sphere('Drift on row house',(x,.043,.222),(.034,.035,.013),white,12)
+                    block('Miniature warm window',(x,.004,.185),(.021,.008,.029),metal,.005)
                 cyl('Round tower clock',(0,-.064,.263),.033,.020,trim,True,18)
                 sphere('Snowed-in roof',(0,0,.343),(.078,.075,.046),white)
             else:
@@ -399,6 +414,9 @@ def model(parent,shape,main,trim,action,param):
             shader.inputs['Alpha'].default_value=.16
             sphere('Clear glass shell',(0,0,z),(.182,.182,.182),shell,30)
             art.ring('Machined base ferrule',(0,0,.129),.151,.017,trim,False,major=30)
+            for i in range(12):
+                a=i*TAU/12
+                cyl('Engraved base rivet',(.197*math.cos(a),.197*math.sin(a),.086),.009,.014,trim,n=10)
         make(parent,None,(0,0,0),dome)
     elif shape=='scope':
         def tube():
@@ -453,6 +471,14 @@ def run():
             b=antique_trim(name+' antique hardware',accent)
             parent=empty('prop-'+item_id,None)
             model(parent,shape,a,b,action,parameter)
+            if shape in ('jack','radio','bank','drum','signal','wheel','globe','ice','cat','cube','carousel','decoder','music'):
+                y={'radio':-.176,'bank':-.184,'jack':-.188,'cube':-.156}.get(shape,-.211)
+                z={'wheel':.054,'globe':.061,'ice':.061,'cat':.061,'carousel':.05,'decoder':.052}.get(shape,.099)
+                def maker_mark():
+                    block('Stamped Gotham maker plate',(0,y,z),(.125,.012,.038),b,.006)
+                    for x in (-.040,0,.040):
+                        block('Inset maker plate glyph',(x,y-.008,z),(.016,.005,.017),art.ink,.002)
+                make(parent,None,(0,0,0),maker_mark)
             if shape!='ball':
                 empty('grip',parent,GRIPS[shape])
             merge(parent)

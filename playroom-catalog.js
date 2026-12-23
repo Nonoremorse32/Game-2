@@ -35,9 +35,9 @@ const PLAYROOM_CATALOG = [
         "name": "Burnside Soapbox",
         "kind": "toy",
         "shape": "car",
-        "action": "push",
+        "action": "windcar",
         "batman": false,
-        "tuning": 1.65
+        "tuning": 2.85
       },
       {
         "id": "toy-5",

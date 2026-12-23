@@ -144,9 +144,9 @@ def linked_chain(name, curve, count, radius, wire, alloy):
 
 def jewelry(parent, entry):
     name,kind,metal,stone,motif=entry
-    alloy=material(name+' metal',metal,.27,.68)
-    accent=material(name+' enamel',stone,.31,.23)
-    light=material(name+' bright facets','dfebdc',.19,.35)
+    alloy=material(name+' polished metal',metal,.23,.78)
+    accent=material(name+' enamel or stone',stone,.31,.08)
+    light=material(name+' bright facets','dfebdc',.25,.08)
     theta=[n*math.tau/10 for n in range(10)]
     if kind=='necklace':
         def form():
@@ -158,8 +158,13 @@ def jewelry(parent, entry):
             if motif=='ribbon':
                 art.path('Velvet collar ribbon',[(.72*math.sin(i*math.tau/16),-.53*math.cos(i*math.tau/16),
                     .88-.37*math.cos(i*math.tau/16)) for i in range(16)],.052,accent,loop=True)
-            badge(motif,0,-.56,.24,.225,alloy)
-            if motif not in ('bat','ribbon'):
+            if motif=='locket':
+                art.drum('Deep locket body',(0,-.559,.232),.143,.042,alloy,32,True)
+                art.drum('Velvet photograph lining',(0,-.586,.232),.113,.010,accent,24,True)
+                mark('star',(0,-.598,.237),.078,light)
+            else:
+                badge(motif,0,-.56,.24,.225,alloy)
+            if motif not in ('bat','ribbon','locket'):
                 art.gem('Inset faceted centerpiece',(0,-.585,.24),.104,.119,theta,accent,light)
             elif motif=='bat':
                 mark('bat',(0,-.585,.24),.172,accent)
@@ -167,6 +172,15 @@ def jewelry(parent, entry):
                 for s in (-1,1):
                     rod('Compass needle',(0,-.635,.245),(s*.050,-.635,.245+s*.085),.015,alloy)
         parts(parent,(0,0,0),form)
+        if motif=='locket':
+            pivot=(-.139,-.592,.232)
+            lid=attach(parent,pivot,'feature.locket')
+            def cover():
+                art.drum('Engraved locket lid',(0,-.599,.232),.140,.022,alloy,32,True)
+                art.ring('Cloisonne border',(0,-.614,.232),.112,.009,accent,True,major=28)
+                art.gem('Raised glass cabochon',(0,-.620,.232),.070,.050,theta,accent,light)
+                rod('Hinge barrel',(-.139,-.590,.196),(-.139,-.590,.271),.016,alloy)
+            parts(lid,pivot,cover)
     elif kind=='earrings':
         for side in (-1,1):
             anchor=attach(parent,(side*.265,0,0),'ear.'+('L' if side>0 else 'R'))
@@ -211,6 +225,11 @@ def jewelry(parent, entry):
             if motif not in ('robin','card'):
                 art.gem('Inset bracelet stone',(0,-.32,.133),.105,.091,theta,accent,light)
         parts(parent,(0,0,0),bracelet)
+        clasp=attach(parent,(0,.270,.123),'feature.clasp')
+        def latch():
+            box('Cast fold-over clasp',(0,.294,.128),(.131,.081,.085),alloy,.016)
+            rod('Inset hinge pin',(-.062,.315,.129),(.062,.315,.129),.011,light)
+        parts(clasp,(0,.270,.123),latch)
 
 def toy(parent, entry, plush):
     name,key,primary,secondary,tertiary=entry
@@ -221,7 +240,7 @@ def toy(parent, entry, plush):
     is_bird=key in ('owl','raven','pigeon','robin') and plush
     ears=key in ('bear','raccoon','ferret','fox','bat','hare','cat','hyena','dragon','batman','batgirl','catwoman')
     cape=key in ('bat','batman','batgirl','robin','magician') or (plush and key=='dragon')
-    z_head=1.02 if plush else 1.105
+    z_head=(.994 if key=='bear' else 1.02) if plush else 1.105
     shape_key='wide' if key in ('octopus','frog','diver','lobster') else 'tall' if key in ('ferret','tech','guard','magician') else 'round'
     width={'wide':.294,'tall':.171,'round':.222}[shape_key]
     h=.27 if plush else .252
@@ -234,6 +253,15 @@ def toy(parent, entry, plush):
                  sphere('Connected lower body',(0,.004,.47),(width*.90,.154,.139),None)]
             art.sculpt('Continuous stuffed trunk',sph,primary,.022,1500)
             sphere('Sewn belly panel',(0,-.144,body_height-.025),(width*.56,.052,h*.68),secondary)
+            if key=='bear':
+                sphere('Faded patch over worn nap',(-.101,-.171,.602),(.057,.025,.079),detail,-.32)
+                for k in range(4):
+                    rod('Cross stitch repair',(-.130,-.196,.562+k*.025),(-.078,-.195,.578+k*.023),.005,art.thread)
+            if key in ('owl','raven','pigeon','robin'):
+                for z in (.57,.627,.685):
+                    art.path('Feather embroidery',[(-.085,-.163,z),(-.044,-.185,z-.019),(0,-.198,z-.023),(.044,-.185,z-.019),(.085,-.163,z)],.004,detail)
+            else:
+                art.path('Curved center stuffing seam',[(0,-.163,.776),(0,-.196,.706),(0,-.194,.620),(0,-.174,.552)],.0039,detail)
             patch_coords=[]
             for i in range(17):
                 a=i*math.tau/16
@@ -268,7 +296,7 @@ def toy(parent, entry, plush):
             neckmat=art.bone if key in ('joker','robin','magician','orderly','fox') else secondary
             art.drum('Visible articulated neck',(0,-.008,.90),.079,.183,neckmat,18)
             art.ring('Shaped costume collar',(0,-.008,.860),.094,.021,secondary,False,major=20)
-        if cape:
+        if cape and plush:
             poly=[(-.10,.84),(-.23,.68),(-.39,.36),(-.26,.41),(-.15,.33),(0,.38),(.19,.31),(.29,.40),(.39,.36),(.19,.68),(.10,.84)]
             patch('Scalloped cape',poly,.151,secondary)
             art.beam('Attached cape yoke',(-.12,.120,.837),(.12,.120,.837),.046,.047,secondary)
@@ -278,6 +306,21 @@ def toy(parent, entry, plush):
             art.path('Curled sewn tail',[(0,.105,.48),(.2,.223,.443),(.31,.31,.55),(.34,.29,.67)],.079,primary)
             sphere('Colored tail tip',(.335,.289,.663),(.082,.071,.091),secondary,.6)
     parts(parent,(0,0,0),body)
+    if cape and not plush:
+        hinge=(0,.126,.827)
+        cape_node=attach(parent,hinge,'joint.cape')
+        def cape_art():
+            patch('Hinged scalloped cape',[(-.11,.85),(-.25,.65),(-.37,.32),(-.22,.37),(0,.29),(.23,.37),(.37,.32),(.22,.65),(.11,.85)],.153,secondary)
+            rod('Cape hinge pin',(-.13,.129,.826),(.13,.129,.826),.039,detail)
+            for sign in (-1,1):
+                art.path('Molded cape creases',[(sign*.071,.170,.800),(sign*.133,.171,.570),(sign*.229,.170,.366)],.013,primary)
+        parts(cape_node,hinge,cape_art)
+    if not plush:
+        stand=attach(parent,(0,0,0),'feature.stand')
+        def stand_art():
+            art.drum('Display base',(0,0,.021),.253,.044,art.ink,28)
+            art.ring('Stamped base edge',(0,0,.027),.245,.009,detail,False,major=24)
+        parts(stand,(0,0,0),stand_art)
 
     head_origin=(0,-.018,.858 if plush else .906)
     head=attach(parent,head_origin,'joint.head')
@@ -344,7 +387,9 @@ def toy(parent, entry, plush):
     for side in (-1,1):
         suffix='L' if side>0 else 'R'
         shoulder=(side*width*.83,.0,.771 if plush else .805)
-        elbow=(shoulder[0]+side*(.14 if not is_bird else .185),-.025,shoulder[2]-.177)
+        pose={'skater':(.21,.092),'diver':(.099,-.121),'magician':(.19,-.105),'guard':(.092,.054),'rescue':(.16,-.11),'joker':(.207,-.10),'batman':(.175,-.09)}
+        spread,reach=pose.get(key,(.14,-.025)) if not plush else (.185 if is_bird else .14,-.025)
+        elbow=(shoulder[0]+side*spread,reach,shoulder[2]-(.115 if not plush and side>0 and key in ('magician','joker','rescue') else .177))
         hand=(elbow[0]+side*.059,-.075,elbow[2]-.108)
         arm=attach(parent,shoulder,'joint.arm.'+suffix)
         forearm=attach(arm,Vector(elbow)-Vector(shoulder),'joint.forearm.'+suffix)
@@ -355,6 +400,7 @@ def toy(parent, entry, plush):
             else:
                 art.beam('Upper sleeve',shoulder,elbow,.064,.068,primary)
                 sphere('Action figure hinge cap',elbow,(.058,.052,.058),secondary)
+                art.ring('Recessed elbow pin',Vector(elbow)+Vector((0,-.046,0)),.037,.008,detail,True,major=12)
         def lower():
             sphere('Continuous elbow joint',elbow,(.071,.067,.067),primary if plush else secondary)
             art.beam('Padded lower limb' if plush else 'Articulated forearm',elbow,hand,.066,.071,secondary)
@@ -366,7 +412,8 @@ def toy(parent, entry, plush):
         parts(arm,shoulder,upper)
         parts(forearm,elbow,lower)
         hip=(side*.115,.015,.464)
-        knee=(side*(.208 if plush else .132),-.029,.245)
+        stance=.175 if key in ('guard','diver','batman','skater') else .132
+        knee=(side*(.208 if plush else stance),-.073 if not plush and side>0 and key in ('scout','fox','skater') else -.029,.245)
         foot=(knee[0]+side*.015,-.059,.093)
         thigh=attach(parent,hip,'joint.leg.'+suffix)
         shin=attach(thigh,Vector(knee)-Vector(hip),'joint.shin.'+suffix)
@@ -408,6 +455,29 @@ def merge(root_item):
         bpy.context.view_layer.objects.active=group[0]
         bpy.ops.object.join()
 
+def condition_detail(node,category,index):
+    if category=='figure' and index%3==2:
+        backing=attach(node,(0,0,0),'condition.box')
+        def box_art():
+            box('Foil-backed Gotham toy shop card',(0,.265,.672),(.875,.056,1.337),art.ink,.035)
+            box('Embossed collector header',(0,.228,1.267),(.767,.023,.105),art.gold,.013)
+            for x in (-.414,.414):
+                rod('Clear blister flange',(x,.192,.095),(x,.192,1.170),.012,art.silver)
+            for z in (.093,1.170):
+                rod('Clear blister edge',(-.414,.192,z),(.414,.192,z),.012,art.silver)
+        parts(backing,(0,0,0),box_art)
+    elif category in ('plush','figure') and index%3==0:
+        backing=attach(node,(0,0,0),'condition.repair')
+        def marks():
+            if category=='plush':
+                for n in range(4):
+                    rod('Hand-sewn repair stitch',(-.096,-.190,.550+n*.026),(-.055,-.192,.563+n*.026),.004,art.thread)
+            else:
+                box('Old handwritten-price tag',(.081,-.158,.551),(.061,.008,.035),art.bone,.004)
+                for n in range(3):
+                    rod('Faded pencil line',(.059,-.164,.545+n*.007),(.095-n*.007,-.164,.545+n*.007),.002,art.ink)
+        parts(backing,(0,0,0),marks)
+
 def export():
     catalog=[]
     for page in range(5):
@@ -423,12 +493,13 @@ def export():
                     jewelry(node,entry)
                 else:
                     toy(node,entry,category=='plush')
+                condition_detail(node,category,index)
                 merge(node)
                 scale=.34 if category=='plush' else .225
                 if category=='jewelry':
                     scale={'necklace':.205,'earrings':.066,'bracelet':.115}[entry[1]]
                 node.scale=(scale,)*3
-                display.append(dict(id=key,name=entry[0],kind=category,slot=entry[1] if category=='jewelry' else None,batman=index>=10))
+                display.append(dict(id=key,name=entry[0],kind=category,slot=entry[1] if category=='jewelry' else None,batman=index>=10,condition=('Boxed' if category=='figure' and index in (2,8,14) else 'Repaired' if category=='plush' and index%3==0 else 'Play-worn' if category=='figure' and index%3==0 else 'Loose')))
         with tempfile.TemporaryDirectory() as tmp:
             glb=Path(tmp)/'page.glb'
             bpy.ops.export_scene.gltf(filepath=str(glb),export_format='GLB',export_texcoords=False,export_apply=True)

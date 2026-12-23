@@ -86,6 +86,20 @@ def weights(p,kind):
         return {k:v/total for k,v in ranked}
     if kind=='dress':
         kind='torso'
+    if kind.startswith('trouser'):
+        blend=max(0,min(1,(.020-p[1])/.20))
+        if abs(p[0]+.007)<.026 and p[1]>-.118:
+            blend=0
+        fit=weights(p,'torso')
+        leg=weights(p,kind[-1])
+        mixed={i:fit.get(i,0)*(1-blend)+leg.get(i,0)*blend for i in fit.keys()|leg.keys()}
+        selected=sorted(mixed.items(),key=lambda pair:-pair[1])[:4]
+        total=sum(w for _,w in selected)
+        return {i:w/total for i,w in selected}
+    if kind.startswith('boot'):
+        side=kind[-1]
+        blend=max(0,min(1,(p[1]+.800)/.185))
+        return {bone('Foot.'+side):1-blend,bone('Shin.'+side):blend}
     result = {}
     for _,i,d in nearby(kind).find_n(Vector(p),4):
         f = 1/(.00015+d*d)
@@ -219,11 +233,18 @@ def shoulder_gusset(side,mat):
 def sleeves(cut,mat,rib,panel=None):
     for side in sides:
         sign=1 if side=='L' else -1
-        shift=.012 if side=='L' else -.005
-        profile=[(.527,.105,-.056,.050,.061),(.505,.131,-.067,.071,.072),(.477,.157,-.074,.076,.074),(.442,.179,-.070,.068,.070),
-                 (.363,.200,-.062,.061,.062),(.263,.227,-.047,.054,.053),
-                 (.183,.244,-.030,.050,.045),(.11,.271,-.025,.042,.036),
-                 (.064,.279,-.019,.037,.033)]
+        shift=0
+        profile=[
+            (.527,.107,-.059,.054,.071),(.505,.132,-.050,.072,.076),
+            (.477,.153,-.050,.078,.108),(.442,.182,-.048,.071,.115),
+            (.363,.195,-.073,.056,.083),(.263,.212,-.096,.048,.058),
+            (.183,.229,-.087,.048,.054),(.110,.245,-.075,.042,.044),(.064,.264,-.070,.037,.037),
+        ] if side=='L' else [
+            (.527,.101,-.047,.053,.069),(.505,.133,-.045,.070,.079),
+            (.477,.148,-.059,.071,.098),(.442,.179,-.061,.069,.108),
+            (.363,.198,-.062,.067,.074),(.263,.222,-.074,.048,.056),
+            (.183,.234,-.055,.047,.049),(.110,.256,-.044,.038,.039),(.064,.278,-.036,.036,.037),
+        ]
         def sleeve_row(row,volume=0):
             y,x,z,rx,rz=row
             return [(sign*(x+shift)+(rx+volume)*math.sin(TAU*i/32),
@@ -234,8 +255,10 @@ def sleeves(cut,mat,rib,panel=None):
         fit='sleeve'+side
         grid('Set-in sleeve '+side,rows,cloth,fit)
         shoulder_gusset(side,cloth)
-        for y in (.064,.078,.092):
-            pipe('Rib cuff',sleeve_row((y,.279,-.020,.038,.034),.004),.0032,rib,fit,closed=True)
+        low,high=profile[-1],profile[-2]
+        for t in (0,.28,.58):
+            cuff=[a+(b-a)*t for a,b in zip(low,high)]
+            pipe('Rib cuff',sleeve_row(cuff,.003),.0032,rib,fit,closed=True)
         pipe('Raised sleeve seam',[row[8 if sign>0 else 24] for row in rows],.0027,rib,fit)
 
 def bomber():
@@ -262,12 +285,6 @@ def bomber():
 def pants(cloth,stitch,harlequin=False,opposite=None):
     # A full hip yoke overlaps both leg tops at the inner join. Lower
     # sections are sculpted around each leg instead of tracing skin.
-    yoke=[body_ring(y,.031) for y in (.135,.118,.080,.045,.014,-.021)]
-    for y in (-.052,-.085,-.115):
-        yoke.append([(-.007+math.sin(TAU*i/N)*(.228 if y>-.10 else .226),
-                      y+.020*abs(math.sin(TAU*i/N)),
-                      -.023+.158*math.cos(TAU*i/N)) for i in range(N)])
-    grid('Waist and full hip yoke',yoke,cloth,panel=opposite)
     trim_ring('Stitched waist band',.118,.034,stitch,.0045)
     for side in sides:
         sign=1 if side=='L' else -1
@@ -292,11 +309,26 @@ def pants(cloth,stitch,harlequin=False,opposite=None):
         def section(row,n=40):
             y,x,z,rx,rz=row
             return [(sign*(x+shift)+rx*math.sin(TAU*i/n),y+.007*math.cos(TAU*i/n*3),z+rz*math.cos(TAU*i/n)) for i in range(n)]
-        rows=[section(row) for row in profile]
+        leg_rows=[section(row) for row in profile]
+        rows=[]
+        for y,rx,front,back in [(.135,.170,.137,-.179),(.111,.190,.139,-.187),
+                                 (.069,.213,.137,-.197),(.025,.233,.133,-.201),(-.017,.242,.129,-.191),
+                                 (-.058,.246,.129,-.184),(-.099,.244,.135,-.175)]:
+            t=max(0,min(1,(-y-.034)/.112))
+            row=[]
+            for i in range(40):
+                angle=math.tau*i/40
+                radial=sign*math.sin(angle)
+                px=-.007+sign*max(0,radial)*rx
+                pz=(front+back)*.5+(front-back)*.5*math.cos(angle)
+                tx,_,tz=leg_rows[1][i]
+                row.append((px+(tx-px)*t,y,pz+(tz-pz)*t))
+            rows.append(row)
+        rows.extend(leg_rows[1:])
         tone=opposite if opposite and sign<0 else cloth
-        grid('Shaped trouser leg '+side,rows,tone,side)
+        grid('Continuous waist to shaped leg '+side,rows,tone,'trouser'+side)
         outer=10 if sign>0 else 30
-        pipe('Outer leg topstitch',[Vector(row[outer])+Vector((sign*.002,0,0)) for row in rows],.0028,stitch,side)
+        pipe('Outer leg topstitch',[Vector(row[outer])+Vector((sign*.002,0,0)) for row in rows],.0028,stitch,'trouser'+side)
         end=profile[-1]
         for lift in (0,.022,.036):
             pipe('Turned ankle cuff',section((end[0]+lift,*end[1:]),28),.0043,stitch,side,closed=True)
@@ -307,7 +339,12 @@ def pants(cloth,stitch,harlequin=False,opposite=None):
             patch=material('Double-knee washed indigo','465a77')
             grid('Sewn double-knee patch '+side,knee,patch,side,closed=False)
             pipe('Knee patch seam',knee[0]+[row[-1] for row in knee[1:]]+list(reversed(knee[-1][:-1]))+[knee[1][0],knee[0][0]],.0026,stitch,side)
-            surface_panel('Rear denim patch pocket',[(math.pi+sign*a,y) for y in (.069,.011,-.035) for a in (.37,.57,.78)],.037,patch)
+            pocket=[]
+            for y,rx,bz,width in [(.069,.219,-.203,.29),(.026,.239,-.207,.255),(-.026,.254,-.199,.204)]:
+                pocket.append([(-.007+math.sin(math.pi-sign*(.59+width*q))*rx,y,
+                                -.029+abs(bz+.029)*math.cos(math.pi-sign*(.59+width*q))) for q in [-1,-.5,0,.5,1]])
+            grid('Sewn back denim pocket',pocket,patch,'trouser'+side,closed=False)
+            pipe('Back pocket topstitch',pocket[0]+[r[-1] for r in pocket[1:]]+list(reversed(pocket[-1][:-1]))+[pocket[1][0],pocket[0][0]],.0026,stitch,'trouser'+side)
     for sign in (-1,1):
         pipe('Front pocket opening',[body_point(sign*(.70+i*.055),.090-i*.009,.035) for i in range(9)],.0037,stitch)
         pipe('Waist loop',[body_point(sign*.88,y,.039) for y in (.105,.124,.145)],.0046,stitch)
@@ -497,8 +534,35 @@ def swim(shape):
     bm.to_mesh(bottom.data)
     bm.free()
     bottom.data.update()
+    for face in bottom.data.polygons:
+        face.use_smooth=True
     trim_ring_swim=[body_point(theta,{'bandeau':.161,'sport':.145,'cross':.113,'ruffle':.104,'halter':.092}[cut]+.040*abs(math.sin(theta)),.029) for theta in angles]
     pipe('Swim waist stitching',trim_ring_swim,.0048,trim,'torso','lower',True)
+
+def deck_boots():
+    rubber=material('Deck boot deep slate rubber','25353d')
+    leather=material('Weathered harbor oilskin','426467')
+    stitch=material('Brushed welt edge','bd9d6d')
+    for side in sides:
+        sign=1 if side=='L' else -1
+        cx=.124 if sign>0 else -.091
+        cz=-.023 if sign>0 else -.046
+        kind='boot'+side
+        rows=[]
+        for y,rx,front,back in [(-.915,.081,.195,-.099),(-.891,.084,.193,-.100),(-.865,.084,.183,-.100),
+                                (-.837,.077,.143,-.102),(-.797,.075,.087,-.101),(-.741,.079,.074,-.101),
+                                (-.687,.085,.079,-.101),(-.666,.087,.082,-.103),(-.666,.080,.073,-.096)]:
+            mid=(front+back)*.5
+            depth=(front-back)*.5
+            rows.append([(cx+rx*math.sin(i*TAU/36),y,cz+mid+depth*math.cos(i*TAU/36)) for i in range(36)])
+        grid('Heavy lug outsole',rows[:3],rubber,kind)
+        grid('Sculpted toe and boot upper',rows[2:],leather,kind)
+        for at in (1,7):
+            pipe('Bound rubber or leather edge',rows[at],.004,stitch,kind,closed=True)
+        for i in range(0,36,3):
+            x,y,z=rows[0][i]
+            mesh('Traction lug',[(x-.009,y-.006,z-.010),(x+.009,y-.006,z-.010),(x+.009,y+.008,z+.006),(x-.009,y+.008,z+.006)],[(0,1,2,3)],rubber,kind)
+        pipe('Rear pull tab',[(cx,-.685,cz-.100),(cx,-.655,cz-.105),(cx+.020,-.653,cz-.104),(cx+.021,-.683,cz-.100)],.006,leather,kind)
 
 def export_fit():
     """Export Blender's actual triangulated geometry and normalized skin weights."""
@@ -538,7 +602,7 @@ def reset():
 fits={}
 jobs=[('clothing-shirt-1',bomber),
       ('clothing-pants-2',lambda: pants(material('Washed foundry denim','344763'),material('Tobacco topstitch','b38b60'))),
-      ('clothing-costume-2',harlequin)]
+      ('clothing-costume-2',harlequin),('clothing-shoes-9',deck_boots)]
 jobs.extend((shape,lambda shape=shape:dress(shape)) for shape in DRESSES)
 jobs.extend((shape,lambda shape=shape:swim(shape)) for shape in BIKINIS)
 for id,build in jobs:
