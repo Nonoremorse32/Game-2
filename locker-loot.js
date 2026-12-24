@@ -19,7 +19,8 @@ const GatesLoot = (() => {
     ['Workshop', ['#556a69', '#657f83', '#646c83']],
   ];
   const finishes = ['', 'Deluxe', 'Collector Grade'];
-  const rarityNames = ['Common', 'Rare', 'Exceptional'];
+  const rarityNames = ['Common', 'Rare', 'Exceptional', 'Antique', 'Legendary'];
+  const relics=GOTHAM_RELICS.slice(0,-1).flatMap(group=>group.items);
   const shapes = {
     scrap:[.44,.18,.33], soft:[.52,.31,.42], seat:[.92,.91,.81], table:[1.05,.72,.63],
     cabinet:[.90,1.00,.48], case:[.65,.47,.48], decor:[.42,.58,.30], display:[.31,.21,.25],
@@ -169,6 +170,38 @@ const GatesLoot = (() => {
         }
       }
     }
+    // A separate per-locker roll leaves earlier save layouts and card draws stable.
+    if(version>=5){
+      const relicRoll=randomFrom(seed,locker.label+':gotham-relics');
+      const chance=relicRoll();
+      if(chance<.08){
+        const tier=chance<.009?4:3;
+        const definition=choose(relics.filter(item=>item.tier===tier),relicRoll);
+        const [width,height,length]=definition.size;
+        const artifact={id:'gotham-relic',definition,condition:definition.condition,price:definition.price,sections:[]};
+        const containers=placed.flatMap(item=>item.sections.map((section,index)=>({item,section,index})))
+          .filter(({item,section,index})=>{
+            const [w,h,d]=item.definition.size;
+            const drawer=item.definition.motions?.[index]==='slide'||item.definition.shape==='cabinet'&&!item.definition.motions;
+            return section.children.length<3&&width<w*.53&&length<d*.50&&height<(drawer?Math.min(.14,h*.20):h*.42);
+          });
+        if(containers.length&&relicRoll()<.79){
+          const {section}=choose(containers,relicRoll);
+          section.children.push({...artifact,id:section.id+'/gotham-relic'});
+        }else{
+          const halfW=width/2+.032,halfL=length/2+.032;
+          for(let attempt=0;attempt<60;attempt++){
+            const side=relicRoll()<.5?-1:1;
+            const x=side*(.64+halfW+relicRoll()*Math.max(0,locker.width/2-.84-2*halfW));
+            const z=1.23+halfL+relicRoll()*(locker.depth-1.51-2*halfL);
+            if(Math.abs(x)+halfW>locker.width/2-.12)continue;
+            if(placed.some(other=>Math.abs(x-other.x)<halfW+(other.halfW??.19)&&Math.abs(z-other.z)<halfL+(other.halfL??.18)))continue;
+            placed.push({...artifact,x,z,halfW,halfL});
+            break;
+          }
+        }
+      }
+    }
     // Independent random stream keeps previously opened lockers and their saves stable.
     const cards=randomFrom(seed,locker.label+':cutie');
     const cardCache=cards();
@@ -205,7 +238,7 @@ const GatesLoot = (() => {
       const remaining=[...labels], selected=[];
       const count=int(next,2,5);
       while(selected.length<count) selected.push(remaining.splice(int(next,0,remaining.length-1),1)[0]);
-      return {day,seed,selected,units:{},storageVersion:4,totals:{items:0,value:0}};
+      return {day,seed,selected,units:{},storageVersion:5,totals:{items:0,value:0}};
     }
     let state=saved?.selected?.length&&saved.selected.every(label=>labels.includes(label))?saved:newDay(1);
     const cache=new Map();
@@ -265,7 +298,7 @@ const GatesLoot = (() => {
       get day(){return state.day;},get count(){return state.selected.length;},get totals(){return state.totals;}};
   }
 
-  return {catalog:[...catalog,...CUTIE_CARDS.variants], rarityNames, start};
+  return {catalog:[...catalog,...relics,...CUTIE_CARDS.variants], rarityNames, start};
 })();
 
 function isLockerFurniture(item){
@@ -711,7 +744,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
       for(const {item,visual,revealed} of props){
         if(item.definition.kind==='cutieCard')consider('pickup',locker,item,visual.node);
         else if(item.sections.length)consider('use',locker,item,visual.node);
-        else if(item.electronicProp||item.definition.size[1]<.52&&item.definition.kind!=='gameMedia')consider('pickup',locker,item,visual.node);
+        else if(item.electronicProp||item.definition.kind==='relic'||item.definition.size[1]<.52&&item.definition.kind!=='gameMedia')consider('pickup',locker,item,visual.node);
         for(const section of item.sections){
           if(!isOpen(locker,section))continue;
           for(const child of section.children){
@@ -777,7 +810,7 @@ function createGatesLootDialog(liftFurniture, liftCard) {
       if(back)button('Back',null,back);
       const present=items.filter(item=>!loot.taken(locker,item.id));
       for(const item of present){
-        const detail=item.definition.compartments.length?'Searchable':item.condition;
+        const detail=item.definition.kind==='relic'?item.condition+' · '+dollars(item.price):item.definition.compartments.length?'Searchable':item.condition;
         button(item.definition.name,detail,()=>inspect(item,()=>listItems(items,label,back,emptyLabel)));
       }
       if(!present.length){
@@ -816,7 +849,7 @@ function createGatesLootDialog(liftFurniture, liftCard) {
         dialog.close();
       });
       if(isLockerFurniture(item)&&inventory.includes(item)){
-        button(['electronic','wallDecor'].includes(item.definition.kind)?'Pick up item':'Lift furniture',stacked?'Clear items stacked on top':(['electronic','wallDecor'].includes(item.definition.kind)&&!item.definition.heavy)?'Carry it by hand':'Two hands · 18% slower while carrying',()=>{
+        button(['electronic','wallDecor','relic'].includes(item.definition.kind)?'Pick up item':'Lift furniture',stacked?'Clear items stacked on top':(['electronic','wallDecor','relic'].includes(item.definition.kind)&&!item.definition.heavy)?'Carry it by hand':'Two hands · 18% slower while carrying',()=>{
           if(liftFurniture(island,locker,item))dialog.close();
         },stacked);
       }

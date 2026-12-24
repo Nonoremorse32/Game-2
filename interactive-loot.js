@@ -65,10 +65,15 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     const start=i*6+1;
     cardGroup.append(new Option('Cutie Cards · '+start+'–'+Math.min(start+5,30),String(cardPage+i)));
   }
-  selector.prepend(cardGroup);
+  const relicStart=cardPage+cardPages;
+  const motorcarPage=relicStart+GOTHAM_RELICS.length-1;
+  const relicGroup=document.createElement('optgroup');
+  relicGroup.label='Gotham Relics and Motorcar';
+  for(const [i,set] of GOTHAM_RELICS.entries())relicGroup.append(new Option(set.title,String(relicStart+i)));
+  selector.prepend(cardGroup,relicGroup);
   selector.prepend(arcadeGroup,wallGroup,electronicGroup,homeGroup,storageGroup,wardrobe,toys);
   const electronics=createElectronics(B,scene);
-  const bulky=item=>item?.kind==='storage'||item?.kind==='electronic'&&item.heavy;
+  const bulky=item=>item?.kind==='storage'||['electronic','relic'].includes(item?.kind)&&item.heavy;
   const storage=createStorageShowroom(B,scene);
   let hudPickup=null;
   const carryControls=toolbar.querySelector('[data-carry]');
@@ -82,7 +87,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   toolbar.querySelector('[data-throw]').onclick=()=>release('throw');
   const inspectButton=toolbar.querySelector('[data-inspect]');
   const journalButton=toolbar.querySelector('[data-journal]');
-  const allItems=[...INTERACTIVE_LOOT_CATALOG,...PLAYROOM_CATALOG,...GOTHAM_WARDROBE,...FURNITURE_SETS,...ELECTRONICS_CATALOG,...ARCADE_DECOR].flatMap(set=>set.items);
+  const allItems=[...INTERACTIVE_LOOT_CATALOG,...PLAYROOM_CATALOG,...GOTHAM_WARDROBE,...FURNITURE_SETS,...ELECTRONICS_CATALOG,...ARCADE_DECOR,...GOTHAM_RELICS].flatMap(set=>set.items);
   const indexed=new Map(allItems.map(item=>[item.id,item]));
   let found=new Set();
   try{
@@ -126,11 +131,17 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   const inspectTurn=document.createElement('button');inspectTurn.textContent='Turn';
   const inspectClose=document.createElement('button');inspectClose.textContent='Close';
   for(const b of [inspectTurn,inspectClose])b.style.cssText='padding:8px;border:1px solid #9c8b73;border-radius:6px;background:#334850;color:white';
-  inspectBar.append(inspectTitle,inspectTurn,inspectClose);inspectUI.append(inspectBar);document.body.append(inspectUI);
+  const inspectNear=document.createElement('button'),inspectFar=document.createElement('button');
+  inspectNear.textContent='+';inspectNear.setAttribute('aria-label','Zoom in');
+  inspectFar.textContent='−';inspectFar.setAttribute('aria-label','Zoom out');
+  for(const button of [inspectNear,inspectFar])button.style.cssText=inspectTurn.style.cssText;
+  inspectBar.append(inspectTitle,inspectTurn,inspectNear,inspectFar,inspectClose);inspectUI.append(inspectBar);document.body.append(inspectUI);
   function endInspection(){
     if(!inspection)return;
     scene.activeCamera=inspection.previous;
     inspection.camera.dispose();
+    inspection.platform?.dispose();
+    for(const surface of inspection.surfaces??[])surface.dispose();
     inspection=null;inspectUI.hidden=true;
   }
   function inspect(item){
@@ -146,11 +157,40 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     }
     const target=B.Vector3.Center(min,max);
     const size=B.Vector3.Distance(min,max);
-    const camera=new B.ArcRotateCamera('Finds inspection',Math.PI/2,item.kind==='clothing'?1.00:1.35,Math.max(.27,size*2.65),target,scene);
+    const car=item.kind==='motorcar';
+    const museum=car||item.kind==='relic';
+    const engine=scene.getEngine();
+    const aspect=engine.getRenderWidth()/engine.getRenderHeight();
+    const radius=Math.max(.27,size*(car?Math.max(1.84,1.34/Math.max(.34,aspect)):item.kind==='relic'?2.06:2.65));
+    const camera=new B.ArcRotateCamera('Finds inspection',car?1.06:Math.PI/2,
+      car?1.20:item.kind==='clothing'?1.00:1.31,radius,target,scene);
     camera.minZ=.016;camera.fov=.53;
+    camera.lowerRadiusLimit=Math.max(.14,radius*.46);camera.upperRadiusLimit=radius*1.8;
     const previous=scene.activeCamera;
     scene.activeCamera=camera;
     inspection={camera,previous};
+    if(museum){
+      const mask=0x10000000;
+      camera.layerMask=mask;
+      const stage=new B.TransformNode('Find inspection dais',scene);
+      stage.position.set(target.x,min.y-.012,target.z);
+      const width=car?5.62:Math.max(max.x-min.x,max.z-min.z)*1.37;
+      const thickness=car?.13:width*.082;
+      const makeup=[
+        [width,thickness,-thickness*.60,'#34414b'],
+        [width*1.004,thickness*.17,-thickness*.46,'#b08c59'],
+        [width*.995,thickness*.155,-thickness*.11,'#4a555d'],
+      ];
+      const surfaces=makeup.map(([diameter,height,y,color],i)=>{
+        const mesh=B.MeshBuilder.CreateCylinder('Motorcar dais layer '+i,{diameter,height,tessellation:74},scene);
+        mesh.parent=stage;mesh.position.y=y;mesh.layerMask=mask;mesh.isPickable=false;
+        const material=new B.StandardMaterial('Private motorcar dais '+i,scene);
+        material.diffuseColor=B.Color3.FromHexString(color);material.specularColor.set(.07,.07,.07);
+        mesh.material=material;
+        return material;
+      });
+      Object.assign(inspection,{platform:stage,surfaces});
+    }
     inspectTitle.textContent=item.name+' · '+(item.boxed?'Boxed':item.kind==='clothing'?(item.messy?'Loose fold':'Neatly folded'):(item.condition==='Boxed'?'Unboxed':item.condition??'Loose'));
     inspectUI.hidden=false;
     record(item);
@@ -158,6 +198,16 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   inspectButton.onclick=()=>inspect(inspectedCandidate);
   inspectClose.onclick=endInspection;
   inspectTurn.onclick=()=>{if(inspection)inspection.camera.alpha+=Math.PI/2;};
+  const zoomInspection=scale=>{
+    const camera=inspection?.camera;
+    if(camera)camera.radius=B.Scalar.Clamp(camera.radius*scale,camera.lowerRadiusLimit,camera.upperRadiusLimit);
+  };
+  inspectNear.onclick=()=>zoomInspection(.81);
+  inspectFar.onclick=()=>zoomInspection(1.24);
+  inspectUI.addEventListener('wheel',event=>{
+    if(!inspection||inspectBar.contains(event.target))return;
+    event.preventDefault();zoomInspection(event.deltaY>0?1.12:.89);
+  },{passive:false});
   let drag=null;
   inspectUI.addEventListener('pointerdown',event=>{
     if(!inspection||inspectBar.contains(event.target))return;
@@ -210,6 +260,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     const item=usable;
     if(storage.active)return;
     if(!active||paused||!item||inspection||journal.open)return;
+    if(['relic','motorcar'].includes(item.kind)){inspect(item);return;}
     if(item.boxed||item.features?.locket||item.features?.clasp||item.kind==='figure'){
       toggleFeature(item);return;
     }
@@ -346,6 +397,13 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
         setFurnitureRug(item.prop,false);
       }
     }
+    if(item.kind==='relic')item.anchor.scaling.setAll(Math.min(2.6,.74/item.size[0],.84/item.size[1],.72/item.size[2]));
+    if(item.kind==='motorcar'){
+      item.anchor.parent=gallery;
+      item.anchor.position.set(4.4,.026,-3.5);
+      item.anchor.rotation.set(0,-.62,0);
+      item.anchor.scaling.setAll(1);
+    }
     if(item.kind==='gameMedia')item.anchor.scaling.setAll(item.platform==='handheld'?2.9:2.3);
     if(item.kind==='wallDecor'){
       const scale=Math.min(1.18,.862/item.size[0],.98/item.size[1]);
@@ -388,7 +446,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   }
 
   async function selectPage(index) {
-    if(!Number.isInteger(index)||index<0||index>=cardPage+cardPages||index===page)return;
+    if(!Number.isInteger(index)||index<0||index>motorcarPage||index===page)return;
     endInspection();
     storage.close();
     selector.value=String(index);
@@ -415,7 +473,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       return;
     }
     original?.setActive(false);
-    if(index>=cardPage){
+    if(index>=cardPage&&index<relicStart){
       const first=(index-cardPage)*6;
       for(const [i,place] of places.entries()){
         const pair=CUTIE_CARDS.variants.slice((first+i)*2,(first+i)*2+2);
@@ -435,11 +493,11 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       message('');
       return;
     }
-    message(index>=wallStart?'Loading wall décor…':index>=arcadeStart?'Loading cartridges…':index>=electronicsStart?'Loading electronics…':index>=storageStart?'Loading furniture…':index>=10?'Loading Gotham wardrobe…':index>=6?'Loading playroom toys…':'Loading collectibles…');
-    const set=index>=arcadeStart?ARCADE_DECOR[index-arcadeStart]:index>=electronicsStart?ELECTRONICS_CATALOG[index-electronicsStart]:index>=storageStart?FURNITURE_SETS[index-storageStart]:index>=10?GOTHAM_WARDROBE[index-10]:index>=6?PLAYROOM_CATALOG[index-6]:INTERACTIVE_LOOT_CATALOG[index];
+    message(index===motorcarPage?'Bringing out the motorcar…':index>=relicStart?'Unpacking the relics…':index>=wallStart?'Loading wall décor…':index>=arcadeStart?'Loading cartridges…':index>=electronicsStart?'Loading electronics…':index>=storageStart?'Loading furniture…':index>=10?'Loading Gotham wardrobe…':index>=6?'Loading playroom toys…':'Loading collectibles…');
+    const set=index>=relicStart?GOTHAM_RELICS[index-relicStart]:index>=arcadeStart?ARCADE_DECOR[index-arcadeStart]:index>=electronicsStart?ELECTRONICS_CATALOG[index-electronicsStart]:index>=storageStart?FURNITURE_SETS[index-storageStart]:index>=10?GOTHAM_WARDROBE[index-10]:index>=6?PLAYROOM_CATALOG[index-6]:INTERACTIVE_LOOT_CATALOG[index];
     for(const [i,place] of places.entries()){
-      place.stand.setEnabled(i<set.items.length);
-      place.wall.setEnabled(index>=wallStart&&i<set.items.length);
+      place.stand.setEnabled(index!==motorcarPage&&i<set.items.length);
+      place.wall.setEnabled(index>=wallStart&&index<cardPage&&i<set.items.length);
     }
     let result;
     try {
@@ -488,6 +546,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
         prop.parent=conversion;
         const meshes=prop.getChildMeshes().filter(mesh=>mesh.getTotalVertices()>0);
         for(const mesh of meshes){
+          if(['relic','motorcar'].includes(definition.kind))mesh.layerMask|=0x10000000;
           mesh.isPickable=false;
           mesh.metadata={...mesh.metadata,interactiveCollectible:true};
         }
@@ -1046,7 +1105,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
       const dot=(x*heading.x+z*heading.z)/Math.max(.001,distance);
       const score=item.kind==='cutieCard'?distance-.42*dot:distance;
       return [item,distance,score];
-    }).filter(([,distance])=>distance<1.45)
+    }).filter(([item,distance])=>distance<(item.kind==='motorcar'?4.65:1.45))
       .sort((a,b)=>a[2]-b[2])[0]?.[0];
     const pile=held?null:cardCarry.near();
     const sample=!held&&!pile&&near?.kind==='cutieCard'?near:null;
@@ -1068,7 +1127,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     const action=cardCarry.count?{label:'Place card stack',run:placeCards}:
       cardTarget?{label:pile?'Pick up card stack':'Pick up '+sample.name,run:pickCards}:
       held?{label:held.rug?'Place rolled rug':held.kind==='wallDecor'?'Hang '+held.name:'Place '+held.name,run:()=>release('place')}:
-      near&&near.kind!=='cutieCard'?{label:(near.boxed?'Unbox ':near.kind==='jewelry'?'Wear ':'Pick up ')+near.name,run:()=>pick(near)}:null;
+      near&&!['cutieCard','motorcar'].includes(near.kind)?{label:(near.boxed?'Unbox ':near.kind==='jewelry'?'Wear ':'Pick up ')+near.name,run:()=>pick(near)}:null;
     const candidate=held??near;
     inspectedCandidate=(candidate?.kind!=='cutieCard'&&candidate?.meshes.length&&candidate.shape!=='water')?candidate:null;
     inspectButton.hidden=!inspectedCandidate;
@@ -1080,6 +1139,8 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
     const furnitureUse=candidate?.kind==='storage'&&
       (candidate.rug?(candidate===held||candidate.state==='floor'):candidate!==held&&candidate.compartments.length);
     if(candidate?.kind==='cutieCard'){
+      usable=candidate;toyUse.hidden=false;toyUse.textContent='Inspect '+candidate.name;
+    }else if(['relic','motorcar'].includes(candidate?.kind)){
       usable=candidate;toyUse.hidden=false;toyUse.textContent='Inspect '+candidate.name;
     }else if(candidate?.kind==='wallDecor'&&candidate.form==='light'){
       usable=candidate;
@@ -1116,9 +1177,16 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
   }
 
   const galleryView=new URLSearchParams(location.search).get('gallery');
-  const initial=galleryView==='cards'?cardPage:galleryView==='games'?arcadeStart:galleryView==='walls'?wallStart:galleryView==='electronics'?electronicsStart:galleryView==='furniture'?homeStart:galleryView==='storage'?storageStart:galleryView==='collectibles'?0:galleryView==='toys'?6:10;
+  const rarePage=Number(new URLSearchParams(location.search).get('case')??1)-1;
+  const requested=Number.isInteger(rarePage)?Math.max(0,Math.min(2,rarePage)):0;
+  const initial=galleryView==='motorcar'?motorcarPage:galleryView==='antiques'?relicStart+requested:
+    galleryView==='legendary'?relicStart+3+requested:galleryView==='cards'?cardPage:galleryView==='games'?arcadeStart:galleryView==='walls'?wallStart:galleryView==='electronics'?electronicsStart:galleryView==='furniture'?homeStart:galleryView==='storage'?storageStart:galleryView==='collectibles'?0:galleryView==='toys'?6:10;
   selector.value=String(initial);
   const loaded=selectPage(initial);
+  if(galleryView==='motorcar'){
+    actor.position.set(4.3,0,.65);
+    actor.rotation.y=Math.PI;
+  }
   return {focusCard(node){
     selectedCard=items.find(item=>item.kind==='cutieCard'&&item.anchor===node&&item.state==='display')??null;
   },get holding(){return active&&(!!held||cardCarry.count>0);},get cardCount(){return active?cardCarry.count:0;},poseCards(){if(active)cardCarry.step();},get pickup(){return active?hudPickup:null;},get interaction(){return active?(cardUse??(usable&&!toyUse.hidden?{label:toyUse.textContent,run:useToy}:null)):null;},throwHeld(){release('throw');},get heavy(){return active&&bulky(held);}, get heldFurniture(){return active&&bulky(held)?held:null;}, get stands(){return page===5?(original?.stands??[]):places.filter(place=>place.stand.isEnabled()).map(place=>place.stand.position);},loaded,step,selectPage,

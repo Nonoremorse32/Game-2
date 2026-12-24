@@ -1724,7 +1724,7 @@ function stepIsland(dt,gp,x,y,movePlayer){
 function heavyFurnitureHeld(){
   if(!onIslandOne)return !!lootShowcase?.heavy;
   const definition=islandOne?.furniture.carried?.item.definition;
-  return !!definition&&(definition.kind==='electronic'?definition.heavy:
+  return !!definition&&(['electronic','relic'].includes(definition.kind)?definition.heavy:
     definition.kind!=='wallDecor'&&(definition.furnitureSculpt||['seat','table','cabinet','case'].includes(definition.shape)));
 }
 function poseFurnitureLift(anchor,item){

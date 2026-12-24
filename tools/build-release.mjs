@@ -136,7 +136,17 @@ const arcadeDecor=await Promise.all(arcadeSources.map(async (source,index)=>{
   return {source,bytes,path:'assets/'+digestName('arcade-decor-'+(index+1),'glb',bytes),sha256:digest(bytes)};
 }));
 for(const model of arcadeDecor)arcadeCatalog=replaceMarker(arcadeCatalog,model.source,model.path);
-const lockerLoot = await readFile('cutie-cards.js','utf8')+'\n'+arcadeCatalog+'\n'+await readFile('wall-portraits.js','utf8')+'\n'+await readFile('arcade.js','utf8')+'\n'+electronicsSource+'\n'+storageFurnitureSource+'\n'+await readFile('locker-loot.js','utf8');
+let relicCatalog=await readFile('gotham-relics.js','utf8');
+const relicSources=[...relicCatalog.matchAll(/"(assets\/gotham-relics\/(?:relics-[1-6]|motorcar)\.glb\.gz)"/g)].map(match=>match[1]);
+if(relicSources.length!==7||new Set(relicSources).size!==7)throw Error('Expected six Gotham relic packs and a motorcar');
+const gothamRelics=await Promise.all(relicSources.map(async source=>{
+  const bytes=gunzipSync(await readFile(source));
+  if(bytes.readUInt32LE(0)!==0x46546c67)throw Error('Invalid Gotham sculpt '+source);
+  const name=source.split('/').pop().split('.')[0];
+  return {source,name,bytes,path:'assets/'+digestName('gotham-'+name,'glb',bytes),sha256:digest(bytes)};
+}));
+for(const model of gothamRelics)relicCatalog=replaceMarker(relicCatalog,model.source,model.path);
+const lockerLoot = relicCatalog+'\n'+await readFile('cutie-cards.js','utf8')+'\n'+arcadeCatalog+'\n'+await readFile('wall-portraits.js','utf8')+'\n'+await readFile('arcade.js','utf8')+'\n'+electronicsSource+'\n'+storageFurnitureSource+'\n'+await readFile('locker-loot.js','utf8');
 const lockerLootPath = digestName('locker-loot', 'js', lockerLoot);
 let lootShowcase = await readFile('loot-showcase.js','utf8');
 const showcaseSources = [...lootShowcase.matchAll(/'((?:assets\/loot-showcase\/)[a-z-]+\.glb)'/g)].map(match => match[1]);
@@ -499,7 +509,7 @@ html = replaceMarker(html, 'src="wall-comparison.js"', `src="${comparisonPath}"`
 html = replaceMarker(html, '<button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button>',
   `<button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud" data-commit="${commit}" data-model="${digest(model)}" data-barbara="${digest(barbaraHead)}">${version}</button>`);
 
-const release = { version, commit, arcadeDecor:arcadeDecor.map(({path,sha256})=>({path,sha256})), electronics:electronics.map(({path,sha256})=>({path,sha256})), storageFurniture:storageFurniture.map(({path,sha256})=>({path,sha256})), tailoring:tailoringPacks.map(({path,sha256})=>({path,sha256})), wardrobe:wardrobeModels.map(({path,sha256})=>({path,sha256})), playroom:playroomModels.map(({path,sha256})=>({path,sha256})), interactiveLoot:interactiveModels.map(({path,sha256})=>({path,sha256})), lootShowcase:showcaseModels.map(({name,path,sha256})=>({name,path,sha256})), chloeBlenderPath, chloeBlenderSha256: digest(chloeBlender), barbaraHeadPath, barbaraHeadSha256: digest(barbaraHead), modelPath, modelSha256: digest(model), harleyV2Path, harleyV2Sha256: digest(harleyV2), ...(ivyPath ? {ivyPath,ivySha256:digest(ivy)} : {}), ...(victoriaHeadPath ? {victoriaHeadPath,victoriaHeadSha256:digest(victoriaHead)} : {}) };
+const release = { version, commit, gothamRelics:gothamRelics.map(({name,path,sha256})=>({name,path,sha256})), arcadeDecor:arcadeDecor.map(({path,sha256})=>({path,sha256})), electronics:electronics.map(({path,sha256})=>({path,sha256})), storageFurniture:storageFurniture.map(({path,sha256})=>({path,sha256})), tailoring:tailoringPacks.map(({path,sha256})=>({path,sha256})), wardrobe:wardrobeModels.map(({path,sha256})=>({path,sha256})), playroom:playroomModels.map(({path,sha256})=>({path,sha256})), interactiveLoot:interactiveModels.map(({path,sha256})=>({path,sha256})), lootShowcase:showcaseModels.map(({name,path,sha256})=>({name,path,sha256})), chloeBlenderPath, chloeBlenderSha256: digest(chloeBlender), barbaraHeadPath, barbaraHeadSha256: digest(barbaraHead), modelPath, modelSha256: digest(model), harleyV2Path, harleyV2Sha256: digest(harleyV2), ...(ivyPath ? {ivyPath,ivySha256:digest(ivy)} : {}), ...(victoriaHeadPath ? {victoriaHeadPath,victoriaHeadSha256:digest(victoriaHead)} : {}) };
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist/assets', { recursive: true });
 await Promise.all([
@@ -522,7 +532,7 @@ await Promise.all([
   writeFile('dist/' + compactPath, compactControls),
   writeFile('dist/' + islandPath, islandOne),
   writeFile('dist/' + lockerLootPath, lockerLoot),
-  ...[...storageFurniture,...electronics,...arcadeDecor].map(model=>writeFile('dist/'+model.path,model.bytes)),
+  ...[...storageFurniture,...electronics,...arcadeDecor,...gothamRelics].map(model=>writeFile('dist/'+model.path,model.bytes)),
   writeFile('dist/' + showcasePath,lootShowcase),
   writeFile('dist/' + interactivePath,interactiveSource),
   writeFile('dist/' + wardrobePath,wardrobeLogic),
