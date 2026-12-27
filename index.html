@@ -113,7 +113,13 @@ function trackRenderTime(seconds) {
   fastWindows = fps > 54 ? fastWindows + 1 : 0;
   perfTier=1;window.gameFPS=fps;
   const monitor=document.getElementById('game-perf-monitor');
-  if(monitor&&!monitor.hidden){const mesh=s.getActiveMeshes(),draws=engine._drawCalls?.current;monitor.textContent=Math.round(fps)+' FPS · '+(1000/Math.max(1,fps)).toFixed(1)+' ms/frame\n'+mesh.length+' active / '+s.meshes.length+' meshes · '+(Number.isFinite(draws)?draws+' draws':'draws unavailable')+'\n'+engine.getRenderWidth()+' × '+engine.getRenderHeight()+' render';}
+  if(monitor&&!monitor.hidden){
+    const mesh=s.getActiveMeshes(),draws=engine._drawCalls?.current,unique=new Set();
+    let bytes=0,verts=0;
+    for(const m of s.meshes){const g=m.geometry;if(!g||unique.has(g))continue;unique.add(g);const n=g.getTotalVertices?.()||0;verts+=n;for(const kind of g.getVerticesDataKinds?.()||[]){bytes+=n*(g.getVertexBuffer?.(kind)?.getSize?.()||3)*4;}bytes+=(g.getTotalIndices?.()||0)*4;}
+    const stream=window.gameWorldStreaming?.();
+    monitor.textContent=Math.round(fps)+' FPS · '+(1000/Math.max(1,fps)).toFixed(1)+' ms/frame\n'+mesh.length+' active / '+s.meshes.length+' meshes · '+(Number.isFinite(draws)?draws+' draws':'draws unavailable')+'\n'+Math.round(bytes/1048576)+' MB estimated geometry · '+Math.round(verts/1000)+'k vertices\n'+(stream?stream.loaded+'/'+stream.total+' streamed districts · '+stream.unloaded+' evictions\n':'')+engine.getRenderWidth()+' × '+engine.getRenderHeight()+' render';
+  }
 }
 const s=new B.Scene(engine);s.skipPointerMovePicking=true;s.clearColor=new B.Color4(.57,.72,.81,1);const cam=new B.ArcRotateCamera('camera',Math.PI*.43,1.31,4.6,new B.Vector3(0,1,0),s);cam.fov=.60;cam.lowerBetaLimit=.22;cam.upperBetaLimit=2.42;cam.lowerRadiusLimit=2.8;cam.upperRadiusLimit=8;cam.attachControl(canvas,true);const light=new B.HemisphericLight('sky',new B.Vector3(.2,1,.3),s);light.intensity=.9;const sun=new B.DirectionalLight('sun',new B.Vector3(-.6,-1,.5),s);sun.intensity=1.1;
 function mat(n,c){let m=new B.StandardMaterial(n,s);m.diffuseColor=B.Color3.FromHexString(c);m.specularColor=new B.Color3(.12,.12,.12);return m}
@@ -1894,8 +1900,10 @@ function walkPlayer(gp,dt,x,y){
 }
 engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;if(bathroomActive){stepBathroom(performance.now(),Math.min(.05,frameSeconds));return;}trackRenderTime(frameSeconds);let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);if(window.gameControlMode?.()==='phone')gp=null;const pausePressed=!!gp?.buttons[9]?.pressed||!!gp?.buttons[8]?.pressed;if(pausePressed&&!pauseHeld)setPaused(!paused);pauseHeld=pausePressed;if(paused)return;if(document.getElementById('media-drive')?.open||document.getElementById('emote-picker')?.open||document.getElementById('cutie-cards')?.open){s.render();return;}if(directory.open||lootDialog.dialog.open){handleLockerMenuPad(gp,directory.open?directory:lootDialog.dialog);return;}lockerMenuHeld=false;bathroomButton.disabled=!bathroomAvailable();let dt=Math.min(.05,frameSeconds);time+=dt;
 const sprintDown=!!gp?.buttons[10]?.pressed;if(sprintDown&&!controllerSprintHeld&&!drivingIslandCar)controllerSprint=!controllerSprint;controllerSprintHeld=sprintDown;if(!gp)controllerSprint=false;
+if(!onIslandOne)activeCharacters?.setLabActive?.(true);
 for(let i=1;i<actors.length;i++){const root=actors[i],char=visuals[i]?.character;if(!char)continue;const active=!onIslandOne;if(root.isEnabled(false)!==active)root.setEnabled(active);char.setRuntimeActive?.(active);}
 window.stepCityCitizens?.(dt);window.stepControllerCombat?.(gp,dt);window.stepPunch?.(dt);
+if(onIslandOne)activeCharacters?.setLabActive?.(false);
 const punchDown=!!gp?.buttons[2]?.pressed;if(punchDown&&!window.controllerPunchHeld&&!drivingIslandCar)window.cityAttack?.();window.controllerPunchHeld=punchDown;
 window.stepClothingY?.(!!gp?.buttons[3]?.pressed);
 const aDown=!!gp?.buttons[0]?.pressed;if(aDown){controllerASeconds+=dt;if(controllerASeconds>.42&&!controllerADrag){controllerADrag=true;window.cityDragToggle?.(true);}}else if(controllerAHeld){if(controllerADrag){window.cityDragToggle?.(false);if(!onIslandOne&&dragging)toggleDrag();}else window.gameHudAction?.('controller');controllerASeconds=0;controllerADrag=false;}controllerAHeld=aDown;

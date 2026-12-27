@@ -2170,21 +2170,22 @@ async function loadCharacters(url, custom = false) {
     }
     visuals = instances.map(character => ({parts: [], limbs: [], character}));
     const owned = container;
-    let partnerContainer=null,playerContainer=null,thirdContainer=null,thirdCharacter=null,barbaraContainer=null,barbaraCharacter=null,cityIvySpec=null,cityBarbaraSpec=null;
+    let partnerContainer=null,playerContainer=null,thirdContainer=null,thirdCharacter=null,barbaraContainer=null,barbaraCharacter=null,cityIvySpec=null,cityBarbaraSpec=null,thirdSpec=null,labActive=true;
     activeCharacters = {
+      usesAsset(asset){return !!asset&&[owned,partnerContainer,playerContainer,thirdContainer,barbaraContainer].includes(asset);},
       cityActor(root,kind){const asset=kind==='Barbara'?barbaraContainer:partnerContainer,spec=kind==='Barbara'?cityBarbaraSpec:cityIvySpec;if(!asset||!spec)return null;return instantiateActor(asset,root,...spec);},
-      replaceThird(character,asset){
+      replaceThird(character,asset,spec){thirdSpec=spec;
         const old=thirdCharacter,oldAsset=thirdContainer;
         if(actors.length===2){actors.push(thirdRoot);fighters.push(makeFighter(thirdRoot,2));}
         else {clearWet(fighters[2]);}
         thirdCharacter=character;thirdContainer=asset;visuals[2]={parts:[],limbs:[],character};thirdRoot.setEnabled(true);character.pose('idle');
-        old?.dispose();oldAsset?.dispose();
+        old?.dispose();if(oldAsset&&oldAsset!==asset&&oldAsset!==playerContainer)oldAsset.dispose();if(onIslandOne)this.setLabActive(false);
       },
       replaceBarbara(character,asset,spec){cityBarbaraSpec=spec;
         const old=barbaraCharacter,oldAsset=barbaraContainer;
         if(actors.length===3){actors.push(barbaraRoot);fighters.push(makeFighter(barbaraRoot,3));}else if(actors.length!==4)throw Error('Barbara requires the existing cast');
         if(old)clearWet(fighters[3]);
-        barbaraCharacter=character;barbaraContainer=asset;visuals[3]={parts:[],limbs:[],character};barbaraRoot.setEnabled(true);character.pose('idle');old?.dispose();oldAsset?.dispose();
+        barbaraCharacter=character;barbaraContainer=asset;visuals[3]={parts:[],limbs:[],character};barbaraRoot.setEnabled(true);character.pose('idle');old?.dispose();oldAsset?.dispose();if(onIslandOne)this.setLabActive(false);
       },
       removeBarbara(){
         if(actors[3]===barbaraRoot){const f=fighters[3];if(f.pick){f.pick.g.reserved=null;f.pick=null;}dropGun(f);clearWet(f);fighters.pop();actors.pop();visuals.pop();}
@@ -2193,28 +2194,41 @@ async function loadCharacters(url, custom = false) {
       removeThird(){
         this.removeBarbara();
         if(actors.length>2){const f=fighters[2];if(f.pick){f.pick.g.reserved=null;f.pick=null;}dropGun(f);clearWet(f);fighters.pop();actors.pop();visuals.pop();}
-        if(npc===thirdRoot)npc=actors[1];thirdRoot.setEnabled(false);thirdCharacter?.dispose();thirdContainer?.dispose();thirdCharacter=null;thirdContainer=null;
+        if(npc===thirdRoot)npc=actors[1];thirdRoot.setEnabled(false);thirdCharacter?.dispose();if(thirdContainer&&thirdContainer!==playerContainer)thirdContainer.dispose();thirdCharacter=null;thirdContainer=null;thirdSpec=null;
       },
       replacePlayer(character,asset){
         const old=instances[0],oldAsset=playerContainer;
         instances[0]=character;playerContainer=asset;visuals[0]={parts:[],limbs:[],character};character.pose('idle');
-        old?.dispose();oldAsset?.dispose();
+        old?.dispose();if(oldAsset&&oldAsset!==asset&&oldAsset!==thirdContainer)oldAsset.dispose();
       },
       resetPlayer(){void restoreHarleyCandidate();},
       replacePartner(character,asset,spec){cityIvySpec=spec;
         const old=instances[1],oldAsset=partnerContainer;
         instances[1]=character;partnerContainer=asset;
         visuals[1]={parts:[],limbs:[],character};character.pose('idle');
-        old?.dispose();oldAsset?.dispose();
+        old?.dispose();oldAsset?.dispose();if(onIslandOne)this.setLabActive(false);
       },
-      dispose(){this.removeThird();instances.forEach(i=>i.dispose());partnerContainer?.dispose();playerContainer?.dispose();owned.dispose();}
+      setLabActive(on){
+        // Keep only the asset templates while exploring. Do not retain the hidden cloned skeletal rigs, clothing fits or dynamic hair buffers.
+        if(!on){if(!labActive&&!visuals.slice(1).some(v=>v?.character))return;labActive=false;
+          for(let n=1;n<actors.length;n++){const f=fighters[n];if(f){if(f.pick){f.pick.g.reserved=null;f.pick=null;}dropGun(f);clearWet(f);f.down=0;f.groundOffset=0;}const char=visuals[n]?.character;if(char){char.dispose();visuals[n]={parts:[],limbs:[],character:null};}actors[n].setEnabled(false);}
+          instances[1]=null;thirdCharacter=null;barbaraCharacter=null;return;
+        }
+        if(labActive)return;labActive=true;
+        for(let n=1;n<actors.length;n++){if(visuals[n]?.character)continue;
+          const asset=n===1?(partnerContainer||owned):n===2?thirdContainer:barbaraContainer;
+          const spec=n===1?(cityIvySpec||['npc-',custom]):n===2?thirdSpec:cityBarbaraSpec;
+          if(!asset||!spec)continue;try{actors[n].setEnabled(true);const char=instantiateActor(asset,actors[n],...spec);char.setModelTest?.(game2ModelTest);visuals[n]={parts:[],limbs:[],character:char};char.pose('idle');if(n===1)instances[1]=char;else if(n===2)thirdCharacter=char;else barbaraCharacter=char;}catch(error){console.warn('Lab rig restore',error);}
+        }
+      },
+      dispose(){this.removeThird();instances.forEach(i=>i?.dispose());partnerContainer?.dispose();playerContainer?.dispose();owned.dispose();}
     };
     container = null;
     for (const actor of instances) actor.pose('idle');
     statusLine.textContent = 'Chloe · loading character setup';
     if(!custom){partnerRestoreStarted=false;partnerImportToken=0;void (async()=>{if(token===requestId)await restoreIvy().then(restoreHarleyCandidate);})();}
   } catch (error) {
-    instances.forEach(i => i.dispose());
+    instances.forEach(i => i?.dispose());
     if (token === requestId) statusLine.textContent = 'Character could not load · ' + error.message;
   } finally {
     container?.dispose();
@@ -2944,21 +2958,22 @@ async function loadHarleyCandidate(buffer,persist=true){
     if(!globalThis.__chloeHairReviewMode){
       let playerAsset=null,duplicate=null;
       try{
-        playerAsset=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');
+        // The two rigs clone the same source container; skeletons and animation state remain independent.
+        playerAsset=asset;
         if(token!==harleyCandidateToken||owner!==activeCharacters)return;
         actors[0].metadata={...actors[0].metadata,victoria:false,cleanWardrobe:false,harleyDuplicate:true};
         duplicate=instantiateActor(playerAsset,actors[0],'player-',true,false,true,stature,fit?.naturalStance===true,fit?.relaxedArms||false,fit?.groundedWalk===true,fit?.expressiveGait===true,fit?.plantedWalk===true);
         if(!duplicate.joint('Head')||!duplicate.joint('Hand.R')||!duplicate.joint('HairTip.L'))throw Error('Duplicate Harley rig missing');
         owner.replacePlayer(duplicate,playerAsset);duplicate=null;playerAsset=null;
-      }finally{duplicate?.dispose();playerAsset?.dispose();}
+      }finally{duplicate?.dispose();if(playerAsset&&playerAsset!==asset)playerAsset.dispose();}
     }
-    owner.replaceThird(candidate,asset);candidate=null;asset=null;
+    owner.replaceThird(candidate,asset,['third-',true,false,true,stature,fit?.naturalStance===true,fit?.relaxedArms||false,fit?.groundedWalk===true,fit?.expressiveGait===true,fit?.plantedWalk===true]);candidate=null;asset=null;
     statusLine.textContent=actors[0].metadata?.cleanWardrobe?'Harley · Wardrobe + Ivy + Harley ready':'Chloe setup + Ivy + Harley ready';
     victoriaDonor=sculpted;
     if(!actors[0].metadata?.harleyDuplicate)void restoreVictoria(sculpted,owner);
     void restoreBarbara(sculpted,owner);
     if(persist||fitted!==buffer)try{await savedPartner('put',fitted,'harley-v2');}catch(e){statusLine.textContent+=' · not saved on device';}
-  }finally{candidate?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
+  }finally{candidate?.dispose();if(asset&&!owner.usesAsset?.(asset))asset.dispose();if(url)URL.revokeObjectURL(url);}
 }
 document.getElementById('harley-v2-file').onchange=async event=>{
   const file=event.target.files[0];event.target.value='';if(!file)return;

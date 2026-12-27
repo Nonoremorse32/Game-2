@@ -605,8 +605,12 @@ function createGotham(B, scene, origin) {
     for(const list of g.by.values()){
       if(list.length<2)continue;
       const compatible=new Map();
+      // Huge static batches used to render every triangle of a material even if only a corner was visible.
+      // Build spatial batches so Babylon's normal camera-frustum culling can reject whole blocks.
+      const chunked=/^(Gotham islands|Wayne Manor mountain|Robinson Park|Wayne estate grounds|Finger Avenue municipal)/.test(g.root.name);
       for(const mesh of list){
-        const format=mesh.getVerticesDataKinds().sort().join(',');
+        let format=mesh.getVerticesDataKinds().sort().join(',');
+        if(chunked){mesh.computeWorldMatrix(true);const b=mesh.getBoundingInfo().boundingBox,center=b.centerWorld,span=b.maximumWorld.subtract(b.minimumWorld);const scale=64;format+=':'+((span.x>scale*2||span.z>scale*2)?'large':Math.floor(center.x/scale)+','+Math.floor(center.z/scale));}
         if(!compatible.has(format))compatible.set(format,[]);
         compatible.get(format).push(mesh);
       }
@@ -1459,7 +1463,7 @@ function createGotham(B, scene, origin) {
     b.h=Math.round((downtown?56:45)+(downtown?63:28)*random());
     highRises.push(b);
   }
-  function buildArkhamMountain(g){
+  function createArkhamRockMaterial(){
     const rockMaterial=materials.rock.clone('Arkham exposed slate beds');
     rockMaterial.backFaceCulling=false;rockMaterial.diffuseColor.set(.60,.63,.70);
     rockMaterial.specularColor.set(.018,.021,.029);
@@ -1494,7 +1498,9 @@ function createGotham(B, scene, origin) {
       normalImg.data.set([128+dx/t*125,128+dy/t*125,128+125/t,255],(y*size+x)*4);
     }
     normalCtx.putImageData(normalImg,0,0);normal.update(false);normal.level=.38;
-    rockMaterial.diffuseTexture=stone;rockMaterial.bumpTexture=normal;
+    rockMaterial.diffuseTexture=stone;rockMaterial.bumpTexture=normal;return rockMaterial;
+  }
+  function buildArkhamMountain(g){const rockMaterial=arkhamRockMaterial;
     // One connected, closed shoreline with separate normals at the visible
     // ledges. Rendering and collision use the same surveyed cross-sections.
     const layerGroups=[[0,2],[2,4],[4,6],[6,8],[8,10],[10,12],[12,14],[14,16],[16,17]];
@@ -1594,8 +1600,7 @@ function createGotham(B, scene, origin) {
         [u+2.3,arkhamRamp(u+2.3)+.041,arkhamLane(u+2.3)],.085,.016,'yellowPaint');
   }
   const landGroup=group('Gotham islands, boulevards and causeways');
-  const arkhamTerrainGroup=group('Completely rebuilt Arkham island terrain and roadway');
-  buildArkhamMountain(arkhamTerrainGroup);finish(arkhamTerrainGroup);
+  const arkhamRockMaterial=createArkhamRockMaterial();let arkhamTerrainGroup=null;
   surface(landGroup,'Gotham grass',main,-.02,'sod');
   function buildGothamShore(){
     const slate=scene.getMaterialByName('Arkham exposed slate beds');
@@ -7662,8 +7667,11 @@ function createGotham(B, scene, origin) {
   }
   function buildOuterRail(){
     const chunk=100;
-    for(let i=0;i<railLoopPoints.length-1;i+=chunk){const end=Math.min(railLoopPoints.length-1,i+chunk),path=railLoopPoints.slice(i,end+1),mid=path[Math.floor(path.length/2)],g=group('Gotham elevated perimeter rail section '+i);buildRailRibbon(g,path,railLoopPoints[i===0?railLoopPoints.length-2:i-1],railLoopPoints[end===railLoopPoints.length-1?1:end+1]);finish(g);railDevelopments.push({g,u:mid[0],v:mid[1],range:390});}
-    console.info('Gotham elevated perimeter closed route length',railLoopLength.toFixed(1));
+    for(let i=0;i<railLoopPoints.length-1;i+=chunk){
+      const end=Math.min(railLoopPoints.length-1,i+chunk),path=railLoopPoints.slice(i,end+1),mid=path[Math.floor(path.length/2)];
+      const before=railLoopPoints[i===0?railLoopPoints.length-2:i-1],after=railLoopPoints[end===railLoopPoints.length-1?1:end+1];
+      railDevelopments.push({name:'Gotham elevated perimeter rail section '+i,build:g=>buildRailRibbon(g,path,before,after),g:null,u:mid[0],v:mid[1],range:390});
+    }
   }
   function buildCentralPlaza(g){
     const [u,v]=[754.1,460];
@@ -7759,7 +7767,7 @@ function createGotham(B, scene, origin) {
         }
       }
     }
-    materials.dockHull=new B.StandardMaterial('Red oxide workboat hull',scene);
+    materials.dockHull??=new B.StandardMaterial('Red oxide workboat hull',scene);
     materials.dockHull.diffuseColor=B.Color3.FromHexString('#773e37');
     materials.dockHull.specularColor.set(.18,.16,.15);
     materials.dockHull.backFaceCulling=false;
@@ -9320,22 +9328,63 @@ function createGotham(B, scene, origin) {
   }
 
   const developments=[
-    {g:group('South Quay connected promenade'),build:buildSouthQuayPromenade,u:597,v:911,range:285},
-    {g:group('South Quay elevated station'),build:buildQuayStation,u:602,v:871,range:290},
-    {g:group('Gotham Bat-Signal yard'),build:buildSignalYard,u:663,v:915,range:235},
-    {g:group('Gotham Botanical Conservatory'),build:buildConservatory,u:550,v:921,range:240},
-    {g:group('The Laughing Pier amusement park'),build:buildLaughingPier,u:590,v:989,range:330},
-    {g:group('Burnside Ridge road and terraces'),build:buildRidge,u:375,v:302,range:395},
-    {g:group('Burnside gardens and public stairs'),build:buildBurnsideGardens,u:376,v:306,range:220},
-    {g:group('Burnside Heights elevated station'),build:buildBurnsideStation,u:427,v:346,range:270},
-    {g:group('Gotham Central ground level plaza'),build:buildCentralPlaza,u:754,v:460,range:438},
-    {g:group('Gotham Port quays and ferry terminal'),build:buildPort,u:885,v:825,range:355},
-    {g:group('Gotham service and pedestrian cut-throughs'),build:buildCutThroughs,u:526,v:670,range:393},
-    {g:group('New Arkham high security rear courtyard'),build:arkhamCourtyard,u:1107,v:534,range:300},
-    {g:group('Continuous Arkham summit security enclosure'),build:arkhamPerimeter,u:1080,v:534,range:350},
-    {g:group('Arkham main arrival gate and forecourt'),build:arkhamArrival,u:1006,v:534,range:320}
+    {name:'South Quay connected promenade',g:null,build:buildSouthQuayPromenade,u:597,v:911,range:285},
+    {name:'South Quay elevated station',g:null,build:buildQuayStation,u:602,v:871,range:290},
+    {name:'Gotham Bat-Signal yard',g:null,persistent:true,build:buildSignalYard,u:663,v:915,range:235},
+    {name:'Gotham Botanical Conservatory',g:null,persistent:true,build:buildConservatory,u:550,v:921,range:240},
+    {name:'The Laughing Pier amusement park',g:null,persistent:true,build:buildLaughingPier,u:590,v:989,range:330},
+    {name:'Burnside Ridge road and terraces',g:null,build:buildRidge,u:375,v:302,range:395},
+    {name:'Burnside gardens and public stairs',g:null,build:buildBurnsideGardens,u:376,v:306,range:220},
+    {name:'Burnside Heights elevated station',g:null,build:buildBurnsideStation,u:427,v:346,range:270},
+    {name:'Gotham Central ground level plaza',g:null,build:buildCentralPlaza,u:754,v:460,range:438},
+    {name:'Gotham Port quays and ferry terminal',g:null,build:buildPort,u:885,v:825,range:355},
+    {name:'Gotham service and pedestrian cut-throughs',g:null,build:buildCutThroughs,u:526,v:670,range:393},
+    {name:'New Arkham high security rear courtyard',g:null,build:arkhamCourtyard,u:1107,v:534,range:300},
+    {name:'Continuous Arkham summit security enclosure',g:null,build:arkhamPerimeter,u:1080,v:534,range:350},
+    {name:'Arkham main arrival gate and forecourt',g:null,build:arkhamArrival,u:1006,v:534,range:320}
   ];
-  for(const {g,build} of developments){const before=districtObstacles.length;build(g);finish(g);if(build===arkhamCourtyard||build===arkhamArrival||build===arkhamPerimeter){g.root.position.y=arkhamY;for(const o of districtObstacles.slice(before)){o.bottom+=arkhamY;o.top+=arkhamY;}}}
+  function ensureDevelopment(d){
+    if(d.g)return;
+    const groupNow=group(d.name),before=districtObstacles.length;let completed=false;
+    try{
+      d.build(groupNow);finish(groupNow);
+      if(d.build===arkhamCourtyard||d.build===arkhamArrival||d.build===arkhamPerimeter){groupNow.root.position.y=arkhamY;for(let j=before;j<districtObstacles.length;j++){districtObstacles[j].bottom+=arkhamY;districtObstacles[j].top+=arkhamY;}}
+      if(d.collisionSaved)districtObstacles.splice(before);else d.collisionSaved=true;
+      d.g=groupNow;completed=true;
+    }finally{if(!completed){districtObstacles.splice(before);release(groupNow);}}
+  }
+  function unloadDevelopment(d){if(!d.g||d.persistent)return;release(d.g);d.g=null;d.lastVisible=undefined;}
+  const streamedDevelopmentStats={loaded:0,total:0,meshVertices:0,unloaded:0};
+  window.gameWorldStreaming=()=>{let vertices=0,meshes=0;for(const d of [...developments,...railDevelopments])if(d.g){for(const m of d.g.root.getChildMeshes()){vertices+=m.getTotalVertices();meshes++;}}if(arkhamTerrainGroup)for(const m of arkhamTerrainGroup.root.getChildMeshes()){vertices+=m.getTotalVertices();meshes++;}return {...streamedDevelopmentStats,meshVertices:vertices,meshCount:meshes};};
+  let districtScan=-100,districtU=Infinity,districtV=Infinity,districtAngle=Infinity;
+  function streamDevelopments(u,v,t,force=false){
+    const camera=scene.activeCamera,ray=camera?.getForwardRay?.(),f=ray?.direction,fx=f?-f.x:0,fz=f?f.z:0,angle=Math.atan2(fx,fz);
+    const moved=Math.hypot(u-districtU,v-districtV),turned=Math.abs(Math.atan2(Math.sin(angle-districtAngle),Math.cos(angle-districtAngle)));
+    if(!force&&t-districtScan<.14&&moved<4&&turned<.25)return;
+    districtScan=t;districtU=u;districtV=v;districtAngle=angle;
+    const candidates=[];let total=0,loaded=0;
+    for(const list of [developments,railDevelopments])for(const d of list){
+      total++;const du=d.u-u,dv=d.v-v,dist=Math.hypot(du,dv),dot=dist>.001?(du*fx+dv*fz)/dist:1;
+      // Full 360-degree safety bubble around the player; beyond it stream in the view direction.
+      const nearby=dist<145,forward=dot>-.45,show=dist<d.range;
+      const wanted=nearby||show&&forward||d.persistent&&Math.hypot(u-594,v-968)<355;
+      if(wanted)d.lastVisible=t;
+      if(d.g){
+        const discard=!d.persistent&&(dist>d.range+100||!wanted&&dist>210&&t-(d.lastVisible??t)>10);
+        if(discard){unloadDevelopment(d);streamedDevelopmentStats.unloaded++;continue;}
+        if(d.g.root.isEnabled(false)!==show)d.g.root.setEnabled(show);loaded++;
+      }else if(wanted)candidates.push({d,dist,priority:dist-(nearby?180:0)-(d.persistent?70:0)});
+    }
+    candidates.sort((a,b)=>a.priority-b.priority);
+    const deadline=performance.now()+6;let built=0;
+    for(const q of candidates){if(built>=1&&performance.now()>deadline&&q.dist>=100)break;if(built>=2&&q.dist>=100)break;
+      try{ensureDevelopment(q.d);q.d.g.root.setEnabled(q.dist<q.d.range);loaded++;built++;}catch(error){console.warn('District streaming',q.d.name,error);}
+    }
+    const arkhamDist=Math.hypot(u-arkhamCenterU,v-arkhamCenterV);
+    if(arkhamDist<460&&!arkhamTerrainGroup&&(built===0||arkhamDist<160)){arkhamTerrainGroup=group('Completely rebuilt Arkham island terrain and roadway');buildArkhamMountain(arkhamTerrainGroup);finish(arkhamTerrainGroup);}
+    else if(arkhamTerrainGroup&&arkhamDist>570){release(arkhamTerrainGroup);arkhamTerrainGroup=null;streamedDevelopmentStats.unloaded++;}
+    streamedDevelopmentStats.loaded=loaded+(arkhamTerrainGroup?1:0);streamedDevelopmentStats.total=total+1;
+  }
   buildOuterRail();
   createBurnsideTrain();
   buildCrows();
@@ -9365,6 +9414,8 @@ function createGotham(B, scene, origin) {
   function setActive(on){
     if(!on){boardingTransit=null;streamAt=-100;streamU=streamV=Infinity;detailActive=[];}
     if(!on){
+      for(const list of [developments,railDevelopments])for(const d of list)unloadDevelopment(d);
+      if(arkhamTerrainGroup){release(arkhamTerrainGroup);arkhamTerrainGroup=null;}districtScan=-100;districtU=districtV=Infinity;streamedDevelopmentStats.loaded=developments.filter(d=>!!d.g).length;
       for(const b of buildings){
         if(b.detail)unloadShell(b);
         if(b.proxy){release(b.proxy);b.proxy=null;}
@@ -9589,14 +9640,14 @@ function createGotham(B, scene, origin) {
     const inGarage=garageArea(u,v);
     const manorInterior=estateDoorOpen&&Math.hypot(u-514,v-85)<80;if(interiorGroup.root.isEnabled(false)!==manorInterior)interiorGroup.root.setEnabled(manorInterior);
     updateAttractions(dt,u,v);
-    if(!waterfrontSculptLoad&&Math.hypot(u-594,v-968)<287){
+    streamDevelopments(u,v,elapsed);
+    if(!waterfrontSculptLoad&&Math.hypot(u-594,v-968)<287&&developments.filter(d=>d.persistent).every(d=>!!d.g)){
       waterfrontSculptLoad=loadWaterfrontSculpts().catch(error=>console.warn('Waterfront sculpt fallback retained:',error));
     }
     animateCrows(dt,u,v,elapsed);
     activeRegion=boardingTransit?.kind==='train'?'Gotham Elevated · On board':underground?'Batcave':inGarage?
       'Finger Avenue Garage · Level '+(1+Math.max(0,Math.round(y/deck))):parkContains(u,v)?'Robinson Park':layout(u,v,y);
     if(elapsed-sceneryAt>.20||Math.hypot(u-sceneryU,v-sceneryV)>6){sceneryAt=elapsed;sceneryU=u;sceneryV=v;
-      for(const groups of [developments,railDevelopments])for(const {g,u:cu,v:cv,range} of groups){const visible=!underground&&Math.hypot(u-cu,v-cv)<range;if(g.root.isEnabled(false)!==visible)g.root.setEnabled(visible);}
       const garageVisible=!underground&&Math.hypot(u-(gl+gr)/2,v-(gn+gs)/2)<325;if(parkingGarage.root.isEnabled(false)!==garageVisible)parkingGarage.root.setEnabled(garageVisible);
       const estateVisible=Math.hypot(u-estateU,v-estateV)<600;if(estateGroup.root.isEnabled(false)!==estateVisible)estateGroup.root.setEnabled(estateVisible);
     }
@@ -9618,7 +9669,7 @@ function createGotham(B, scene, origin) {
     else dogShadow.setEnabled(false);
     const current=driving?null:spatialCandidates(buildings,u,v).find(b=>(cutoutHouse(b)||!usesSculptFacade(b))&&interiorPoint(u,v,b));
     if(estateIsHere(u,v)){ // The estate is self-contained. Unload the distant street simulation once.
-      if(detailActive.length||streetTiles.size){for(const b of buildings){if(b.detail)unloadShell(b);if(b.proxy){release(b.proxy);b.proxy=null;}}for(const tile of streetTiles.values())release(tile);streetTiles.clear();clearVegetation();detailActive=[];streamAt=-100;streamU=streamV=Infinity;}
+      if(detailActive.length||streetTiles.size||vegetationCells.size||vegetationPool.size){for(const b of buildings){if(b.detail)unloadShell(b);if(b.proxy){release(b.proxy);b.proxy=null;}}for(const tile of streetTiles.values())release(tile);streetTiles.clear();clearVegetation();detailActive=[];streamAt=-100;streamU=streamV=Infinity;}
       for(const car of traffic)if(car.g.root.isEnabled(false))car.g.root.setEnabled(false);
       return activeRegion;
     }
@@ -9630,6 +9681,7 @@ function createGotham(B, scene, origin) {
     projection.visibility=.76+Math.sin(elapsed*.47)*.2;
     const streamDue=elapsed-streamAt>(driving?.12:.16)||Math.hypot(u-streamU,v-streamV)>6||streamRoom!==current;
     if(streamDue){streamAt=elapsed;streamU=u;streamV=v;streamRoom=current;
+    const view=scene.activeCamera?.getForwardRay?.().direction,viewU=view?-view.x:0,viewV=view?view.z:0;
     const targets=buildings.map(b=>[b,Math.hypot(
       Math.max(0,b.u-u,u-b.u-b.w),Math.max(0,b.v-v,v-b.v-b.d))])
       .sort((a,b)=>a[1]-b[1]);
@@ -9657,7 +9709,10 @@ function createGotham(B, scene, origin) {
         loadShell(b,desired);shellBudget--;
       }
       const proxyRadius=low?(b.h>58?390:305):(b.h>58?760:600);
-      const showProxy=!b.detail&&d<proxyRadius;
+      const du=b.u+b.w*.5-u,dv=b.v+b.d*.5-v,len=Math.hypot(du,dv),lookDot=len>.001?(du*viewU+dv*viewV)/len:1;
+      const potentiallyVisible=d<180||lookDot>-.45||!view;
+      if(potentiallyVisible)b.proxySeen=elapsed;
+      const showProxy=!b.detail&&d<proxyRadius&&(potentiallyVisible||!!b.proxy&&elapsed-(b.proxySeen??elapsed)<7);
       if(showProxy&&!b.proxy&&proxyBudget>0&&canBuild()){
         b.proxy=farBuilding(b);proxyBudget--;
       }else if(b.proxy&&!showProxy){
