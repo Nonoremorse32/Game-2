@@ -751,7 +751,7 @@ function makeHarleyCostume(mount,prefix){
   let closetTop=true,closetBottom=true,closetSocks=true,closetBands=true;
   function applyModelTest(on){
     for(const mesh of layers){const slot=mesh.metadata?.wardrobeItem?.slot;const bikini=slot==='base-top'||slot==='base-bottom';
-      const visible=prefix==='player-'?(slot==='base-top'?closetTop:slot==='base-bottom'?closetBottom:slot==='feet'?closetSocks:true):(bikini?game2BikiniVisible:true);
+      const visible=(!bikini||game2BikiniVisible)&&(prefix!=='player-'||(slot==='base-top'?closetTop:slot==='base-bottom'?closetBottom:slot==='feet'?closetSocks:true));
       mesh.setEnabled(visible&&(bikini||!on||slot!=='feet'));}
     for(const mesh of cuffs)mesh.setEnabled(!on&&(prefix!=='player-'||closetBands));
   }
