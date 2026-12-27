@@ -593,12 +593,12 @@ function createGotham(B, scene, origin) {
     if(batched){if(!g.by.has(key))g.by.set(key,[]);g.by.get(key).push(mesh);}
     return mesh;
   }
-  function finish(g){
+  function* finishSteps(g){
     if(g.sculptedLeaves){
       for(const [key,{positions,indices,colors}] of g.sculptedLeaves){
         const leaf=organicMesh('Batched sculpted forest leaves · '+key,positions,indices,key,g.root);
         leaf.material=twoSidedFinish(key);
-        leaf.setVerticesData(B.VertexBuffer.ColorKind,colors);
+        leaf.setVerticesData(B.VertexBuffer.ColorKind,colors);yield;
       }
       g.sculptedLeaves.clear();
     }
@@ -619,11 +619,12 @@ function createGotham(B, scene, origin) {
         const merged=B.Mesh.MergeMeshes(meshes,true,true);
         if(!merged)continue;
         merged.bakeTransformIntoVertices(g.root.computeWorldMatrix(true).clone().invert());
-        merged.parent=g.root;merged.isPickable=false;
+        merged.parent=g.root;merged.isPickable=false;yield;
       }
     }
     g.by.clear();
   }
+  function finish(g){for(const _ of finishSteps(g)){} }
   function release(g){
     if(!g)return;
     g.root.dispose(false,false);
@@ -3310,6 +3311,25 @@ function createGotham(B, scene, origin) {
   }
 
   const streetTiles=new Map();
+  // Cooperative jobs: generate small pieces in separate render frames; keep unfinished tiles hidden.
+  let streetJob=null,plantJob=null,jobTurn=0,heavyAt=-Infinity,heavyFrame=-1,worldFrame=0;
+  function measure(name,fn){return window.gameFrameMeasure?window.gameFrameMeasure(name,fn):fn();}
+  function claimHeavy(urgent=false){const now=performance.now();if(heavyFrame===worldFrame||now-heavyAt<(urgent?40:90))return false;heavyFrame=worldFrame;heavyAt=now;return true;}
+  function cancelStreet(){streetJob?.iter.return();streetJob=null;}
+  function cancelPlants(){plantJob?.iter.return();plantJob=null;}
+  function advanceBuildJobs(){
+    const start=performance.now();if(heavyFrame===worldFrame)return;
+    let count=0;
+    while(count++<100&&performance.now()-start<2.5&&(streetJob||plantJob)){
+      const street=!!streetJob&&(!plantJob||jobTurn++%2===0),job=street?streetJob:plantJob;
+      let result;try{result=measure(street?'street construction':'vegetation construction',()=>job.iter.next());}
+      catch(error){console.warn('Streaming job failed',error);if(street)cancelStreet();else cancelPlants();continue;}
+      if(result.done){
+        if(street){streetTiles.set(job.key,result.value);streetJob=null;}
+        else{result.value.last=elapsed;vegetationCells.set(job.key,result.value);plantJob=null;}
+      }
+    }
+  }
   function foliage(g,name,u,y,v,w,h,d,key){
     const mesh=add(g,B.MeshBuilder.CreateIcoSphere(name,{radius:1,subdivisions:2,flat:false},scene),u,y,v,key);
     mesh.scaling.set(w*.5,h*.5,d*.5);
@@ -3775,13 +3795,14 @@ function createGotham(B, scene, origin) {
     sign(g,name,u-width/2+.57,2.3,v-2.4,3.04,.41,face,'#d1e1d8','post');
   }
 
-  function buildStreet(key,ux,vx){
-    const g=group('Street detail '+key);
+  function* buildStreetSteps(key,ux,vx){
+    const g=group('Street detail '+key);g.root.setEnabled(false);let finished=false;try{
     g.signalsOnStreet=[];
     const inCell=(u,v)=>Math.floor(u/115)===ux&&Math.floor(v/115)===vx;
     for(const seg of streetNetwork){
       if(seg.bridge||seg.l<13)continue;
       for(let k=5;k<seg.l-5;k+=9.4){
+        yield;
         for(const side of [-1,1]){
           const [u,v]=streetPoint(seg,k,side*(seg.w/2+1.45));
           const clear=(x,z,r)=>inCell(x,z)&&!inPlantRect(x,z,gardenGround,1)&&land(x,z,1.0)&&streetEdge(x,z)>.60&&!rampAt(x,z)&&
@@ -3817,12 +3838,12 @@ function createGotham(B, scene, origin) {
         }
       }
     }
-    for(const b of buildings)if(inCell(...b.plan.door))apron(g,b);
-    squareFurnishings(g,inCell);
-    for(const view of cityViewpoints)if(inCell(view.u,view.v))dressViewpoint(g,view);
-    for(const court of alleyCourts)if(inCell(court.u,court.v))decorateAlley(g,court);
-    for(const court of residentialCourts)if(inCell(court.u,court.v))decorateResidentialCourt(g,court);
-    for(const [u,v] of serviceSites)if(inCell(u,v))deliveryBay(g,u,v);
+    for(const b of buildings)if(inCell(...b.plan.door)){apron(g,b);yield;}
+    squareFurnishings(g,inCell);yield;
+    for(const view of cityViewpoints)if(inCell(view.u,view.v)){dressViewpoint(g,view);yield;}
+    for(const court of alleyCourts)if(inCell(court.u,court.v)){decorateAlley(g,court);yield;}
+    for(const court of residentialCourts)if(inCell(court.u,court.v)){decorateResidentialCourt(g,court);yield;}
+    for(const [u,v] of serviceSites)if(inCell(u,v)){deliveryBay(g,u,v);yield;}
     for(const subplot of parks){
       if(subplot===originalPark||subplot===botanicalParcel)continue;
       const [u,v,w,d]=subplot;
@@ -3832,7 +3853,7 @@ function createGotham(B, scene, origin) {
       }
       for(let i=0;i<10;i++){
         const x=u+6+(i%5)*(w-12)/4,z=v+7+Math.floor(i/5)*(d-14);
-        if(inCell(x,z))streetTree(g,x,z,.84+((i*7)%5)*.13);
+        if(inCell(x,z)){streetTree(g,x,z,.84+((i*7)%5)*.13);yield;}
       }
       if(inCell(u+w*.53,v+d*.55)){
         const x=u+w*.53,z=v+d*.55;
@@ -3852,18 +3873,19 @@ function createGotham(B, scene, origin) {
       if(junction.width<11||junction.approaches.length<3)continue;
       for(const leg of junction.approaches){
         const [dx,dz]=leg.heading,side=leg.seg.w/2+1.1;
-        if(inCell(leg.u+dz*side-dx*1.31,leg.v-dx*side-dz*1.31))trafficSignal(g,leg);
+        if(inCell(leg.u+dz*side-dx*1.31,leg.v-dx*side-dz*1.31)){trafficSignal(g,leg);yield;}
       }
     }
-    parked.forEach(([u,v,north,color],i)=>{if(inCell(u,v))parkVehicle(g,u,v,north,color,i);});
+    for(const [i,[u,v,north,color]] of parked.entries())if(inCell(u,v)){parkVehicle(g,u,v,north,color,i);yield;}
     for(const [u,v] of freightLots){
       if(inCell(u,v)&&!buildings.some(b=>overlap(b,{u:u-2,v:v-3,w:8,d:13},1)))freight(g,u,v);
     }
     for(const [u,v] of [[150,511.2],[303,632.7],[417,720],[521,593],[845,735]]){
       if(inCell(u,v))shelter(g,u,v);
     }
-    batchSignalFaces(g);
-    finish(g);return g;
+    batchSignalFaces(g);yield;
+    yield* finishSteps(g);g.root.setEnabled(true);finished=true;return g;
+    }finally{if(!finished)release(g);}
   }
 
   // Low-poly organic surface meshes: shared vertex layouts batch with the city geometry.
@@ -5153,10 +5175,11 @@ function createGotham(B, scene, origin) {
         [x+r2*Math.cos(b),y2,z+r2*Math.sin(b)],[x+r2*Math.cos(a),y2,z+r2*Math.sin(a)]],col);
     }
   }
-  function createVegetationCell(a,b){
+  function* createVegetationCell(a,b){
     const q=plantBatch(),originU=a*vegetationSize,originV=b*vegetationSize;
     const [wx,wz]=toWorld(originU,originV);
     for(let i=0;i<16;i++)for(let j=0;j<16;j++){
+      if(j%4===0)yield;
       const seed=i*16+j,rr=k=>vegetationRand(a,b,seed*43+k);
       const u=originU+(i+.19+rr(1)*.62)*1.5,v=originV+(j+.19+rr(2)*.62)*1.5;
       if(!vegetationGround(u,v))continue;
@@ -5182,7 +5205,7 @@ function createGotham(B, scene, origin) {
     for(let j=0,k=0;j<wind.length;j+=2,k+=4){const w=wind[j],phase=wind[j+1];wave[k]=w*Math.sin(phase)*.24;wave[k+1]=w*Math.cos(phase)*.24;wave[k+2]=w*Math.sin(phase*.7)*.10;wave[k+3]=w*Math.cos(phase*.7)*.10;cross[j]=w*Math.sin(phase)*.18;cross[j+1]=w*Math.cos(phase)*.18;}
     return {m,p:new Float32Array(q.p),work:new Float32Array(q.p),wave,cross,u:originU+12,v:originV+12,last:0};
   }
-  function clearVegetation(){for(const c of [...vegetationCells.values(),...vegetationPool.values()])c.m?.dispose();vegetationCells.clear();vegetationPool.clear();vegAt=-Infinity;vegU=vegV=Infinity;}
+  function clearVegetation(){cancelPlants();for(const c of [...vegetationCells.values(),...vegetationPool.values()])c.m?.dispose();vegetationCells.clear();vegetationPool.clear();vegAt=-Infinity;vegU=vegV=Infinity;}
   function updateVegetation(u,v,t){
     if(t-vegAt>.18||Math.hypot(u-vegU,v-vegV)>3){vegAt=t;vegU=u;vegV=v;
     const a=Math.floor(u/vegetationSize),b=Math.floor(v/vegetationSize),wanted=[];
@@ -5193,14 +5216,16 @@ function createGotham(B, scene, origin) {
     wanted.sort((a,b)=>a.d-b.d);
     const selected=wanted.slice(0,12),keep=new Set(selected.map(c=>c.key));
     for(const [key,c] of vegetationCells)if(!keep.has(key)){c.m?.setEnabled(false);vegetationCells.delete(key);vegetationPool.set(key,c);}
-    while(vegetationPool.size>4){const [key,c]=vegetationPool.entries().next().value;c.m?.dispose();vegetationPool.delete(key);}
+    if(vegetationPool.size>4){const [key,c]=vegetationPool.entries().next().value;c.m?.dispose();vegetationPool.delete(key);}
     const next=selected.find(c=>!vegetationCells.has(c.key));
-    if(next){const cell=vegetationPool.get(next.key)||createVegetationCell(next.i,next.j);vegetationPool.delete(next.key);cell.m?.setEnabled(true);vegetationCells.set(next.key,cell);}
+    if(plantJob&&!keep.has(plantJob.key))cancelPlants();
+    if(next&&!plantJob){const cell=vegetationPool.get(next.key);if(cell){vegetationPool.delete(next.key);cell.m?.setEnabled(true);vegetationCells.set(next.key,cell);}else plantJob={key:next.key,iter:createVegetationCell(next.i,next.j)};}
     }
-    for(const c of vegetationCells.values()){
+    let windUpdates=0;
+    for(const c of [...vegetationCells.values()].sort((a,b)=>a.last-b.last)){
       if(!c.m)continue;
       const d=Math.hypot(c.u-u,c.v-v),interval=d<25?.13:.32;
-      if(t-c.last<interval)continue;c.last=t;
+      if(t-c.last<interval)continue;if(windUpdates++>=1)break;c.last=t;
       const a=Math.cos(t*2),b=Math.sin(t*2),cos35=Math.cos(t*3.5),e=Math.sin(t*3.5),f=Math.cos(t*1.7),h=Math.sin(t*1.7);
       for(let i=0,j=0,k=0;i<c.p.length;i+=3,j+=2,k+=4){c.work[i]=c.p[i]+c.wave[k]*a+c.wave[k+1]*b+c.wave[k+2]*cos35+c.wave[k+3]*e;c.work[i+2]=c.p[i+2]+c.cross[j+1]*f-c.cross[j]*h;}
       c.m.updateVerticesData(B.VertexBuffer.PositionKind,c.work,false,false);
@@ -7195,7 +7220,7 @@ function createGotham(B, scene, origin) {
       for(const fish of tidePools)if(fish?.f&&!fish.f.isDisposed())poseFish(fish,t);
       for(const {crab,u:cu,v:cv,a} of shoreCrabs){const [x,z]=toWorld(cu+2.6*Math.cos(a)+.3*Math.sin(t*.7+a),cv+1.9*Math.sin(a)+.25*Math.cos(t*.8+a));crab.root.position.set(x,.11,z);}
     }
-    for(const {l,u:lu,v:lv} of gardenLights){const on=outside&&Math.hypot(u-lu,v-lv)<32;if(l.isEnabled(false)!==on)l.setEnabled(on);}
+    for(const {l,u:lu,v:lv} of gardenLights){const on=outside&&Math.hypot(u-lu,v-lv)<(l.isEnabled(false)?40:32);if(l.isEnabled(false)!==on)l.setEnabled(on);}
     const inHQ=!outside&&u>=449;
     if(inHQ){
       lakeMat.diffuseTexture.uOffset=(t*.027)%1;lakeMat.diffuseTexture.vOffset=(t*.014)%1;
@@ -9371,17 +9396,17 @@ function createGotham(B, scene, origin) {
       if(wanted)d.lastVisible=t;
       if(d.g){
         const discard=!d.persistent&&(dist>d.range+100||!wanted&&dist>210&&t-(d.lastVisible??t)>10);
-        if(discard){unloadDevelopment(d);streamedDevelopmentStats.unloaded++;continue;}
+        if(discard&&claimHeavy()){measure('district disposal',()=>unloadDevelopment(d));streamedDevelopmentStats.unloaded++;continue;}
         if(d.g.root.isEnabled(false)!==show)d.g.root.setEnabled(show);loaded++;
       }else if(wanted)candidates.push({d,dist,priority:dist-(nearby?180:0)-(d.persistent?70:0)});
     }
     candidates.sort((a,b)=>a.priority-b.priority);
-    const deadline=performance.now()+6;let built=0;
-    for(const q of candidates){if(built>=1&&performance.now()>deadline&&q.dist>=100)break;if(built>=2&&q.dist>=100)break;
-      try{ensureDevelopment(q.d);q.d.g.root.setEnabled(q.dist<q.d.range);loaded++;built++;}catch(error){console.warn('District streaming',q.d.name,error);}
+    let built=0;
+    for(const q of candidates){if(!claimHeavy(q.dist<100))break;
+      try{measure('district construction',()=>ensureDevelopment(q.d));q.d.g.root.setEnabled(q.dist<q.d.range);loaded++;built++;}catch(error){console.warn('District streaming',q.d.name,error);}
     }
     const arkhamDist=Math.hypot(u-arkhamCenterU,v-arkhamCenterV);
-    if(arkhamDist<460&&!arkhamTerrainGroup&&(built===0||arkhamDist<160)){arkhamTerrainGroup=group('Completely rebuilt Arkham island terrain and roadway');buildArkhamMountain(arkhamTerrainGroup);finish(arkhamTerrainGroup);}
+    if(arkhamDist<460&&!arkhamTerrainGroup&&claimHeavy(arkhamDist<160)){arkhamTerrainGroup=group('Completely rebuilt Arkham island terrain and roadway');buildArkhamMountain(arkhamTerrainGroup);finish(arkhamTerrainGroup);}
     else if(arkhamTerrainGroup&&arkhamDist>570){release(arkhamTerrainGroup);arkhamTerrainGroup=null;streamedDevelopmentStats.unloaded++;}
     streamedDevelopmentStats.loaded=loaded+(arkhamTerrainGroup?1:0);streamedDevelopmentStats.total=total+1;
   }
@@ -9421,7 +9446,7 @@ function createGotham(B, scene, origin) {
         if(b.proxy){release(b.proxy);b.proxy=null;}
       }
       for(const g of streetTiles.values())release(g);
-      streetTiles.clear();
+      streetTiles.clear();cancelStreet();
       clearVegetation();
     }
     root.setEnabled(on);
@@ -9632,7 +9657,7 @@ function createGotham(B, scene, origin) {
   let streamAt=-100,streamU=Infinity,streamV=Infinity,streamRoom=null,detailActive=[],sceneryAt=-100,sceneryU=Infinity,sceneryV=Infinity,lastFountainAt=-100,lastFallsAt=-100;
   function step(dt,x,z,cutaway,driving=false,y=0){
     const [u,v]=toCity(x,z);
-    elapsed+=dt;
+    worldFrame++;elapsed+=dt;
     railClock+=dt;
     animateBurnsideTrain(u,v,railClock);
     harborMotion.root.position.x=Math.sin(elapsed*.084)*24;
@@ -9652,16 +9677,16 @@ function createGotham(B, scene, origin) {
       const estateVisible=Math.hypot(u-estateU,v-estateV)<600;if(estateGroup.root.isEnabled(false)!==estateVisible)estateGroup.root.setEnabled(estateVisible);
     }
     animatePark(u,v);
-    if(elapsed-lastFountainAt>=1/30){lastFountainAt=elapsed;animateEstateFountain(u,v,elapsed);}
+    if(elapsed-lastFountainAt>=1/30){lastFountainAt=elapsed;measure('manor fountain',()=>animateEstateFountain(u,v,elapsed));}
     if(elapsed-lastFallsAt>=1/24){lastFallsAt=elapsed;animateCaveFalls(u,v,elapsed);}
     const hqVisible=y<15&&u<579&&(u>=425&&Math.abs(v-caveV)<32||u>=406&&Math.abs(v-caveV)<9.3);
     if(hq.root.isEnabled()!==hqVisible)hq.root.setEnabled(hqVisible);
-    for(const light of hqLights){const [lx,lz]=toCity(light.position.x,light.position.z);const d=Math.hypot(u-lx,v-lz);const on=hqVisible&&d<42;if(light.isEnabled(false)!==on)light.setEnabled(on);light.intensity=on?.48*Math.max(.18,1-d/48):0;}
-    animateEstateExpansion(u,v,y,elapsed,dt);
+    for(const light of hqLights){const [lx,lz]=toCity(light.position.x,light.position.z);const d=Math.hypot(u-lx,v-lz);const on=hqVisible&&d<(light.isEnabled(false)?49:42);if(light.isEnabled(false)!==on)light.setEnabled(on);light.intensity=on?.48*Math.max(.18,1-d/48):0;}
+    measure('estate animation',()=>animateEstateExpansion(u,v,y,elapsed,dt));
     if(!underground)for(const tile of streetTiles.values())for(const fish of tile.fish||[])
       if(Math.hypot(u-fish.cu,v-fish.cv)<65)poseFish(fish,elapsed);
     const showShadows=!underground&&u>20;if(actorShadows.root.isEnabled(false)!==showShadows)actorShadows.root.setEnabled(showShadows);
-    if(underground)return activeRegion;
+    if(underground){cancelStreet();cancelPlants();return activeRegion;}
     positionActorShadow(playerShadow,x,y,z,!driving);
     const dog=typeof window!=='undefined'?window.game2Bruce:null;
     if(dog?.root)positionActorShadow(dogShadow,dog.root.position.x-origin,dog.root.position.y,dog.root.position.z,
@@ -9669,7 +9694,7 @@ function createGotham(B, scene, origin) {
     else dogShadow.setEnabled(false);
     const current=driving?null:spatialCandidates(buildings,u,v).find(b=>(cutoutHouse(b)||!usesSculptFacade(b))&&interiorPoint(u,v,b));
     if(estateIsHere(u,v)){ // The estate is self-contained. Unload the distant street simulation once.
-      if(detailActive.length||streetTiles.size||vegetationCells.size||vegetationPool.size){for(const b of buildings){if(b.detail)unloadShell(b);if(b.proxy){release(b.proxy);b.proxy=null;}}for(const tile of streetTiles.values())release(tile);streetTiles.clear();clearVegetation();detailActive=[];streamAt=-100;streamU=streamV=Infinity;}
+      if(detailActive.length||streetTiles.size||vegetationCells.size||vegetationPool.size||streetJob||plantJob){for(const b of buildings){if(b.detail)unloadShell(b);if(b.proxy){release(b.proxy);b.proxy=null;}}for(const tile of streetTiles.values())release(tile);streetTiles.clear();cancelStreet();clearVegetation();detailActive=[];streamAt=-100;streamU=streamV=Infinity;}
       for(const car of traffic)if(car.g.root.isEnabled(false))car.g.root.setEnabled(false);
       return activeRegion;
     }
@@ -9686,7 +9711,7 @@ function createGotham(B, scene, origin) {
       Math.max(0,b.u-u,u-b.u-b.w),Math.max(0,b.v-v,v-b.v-b.d))])
       .sort((a,b)=>a[1]-b[1]);
     const low=(window.gamePerformanceTier?.()??1)>=2;
-    let shellBudget=1,proxyBudget=10,interiorBudget=1;const buildDeadline=performance.now()+5;const canBuild=()=>performance.now()<buildDeadline;
+    let shellBudget=1,proxyBudget=2,interiorBudget=1;const buildDeadline=performance.now()+5;const canBuild=()=>performance.now()<buildDeadline;
     for(let rank=0;rank<targets.length;rank++){
       const [b,d]=targets[rank];
       const local=b===current;
@@ -9701,27 +9726,27 @@ function createGotham(B, scene, origin) {
         ?rank<5&&d<(b.detail?.full?36:29)
         :local||urgent||b.open&&distanceToDoor<18||rank<fullSlots&&d<fullRange+(b.detail?.full?27:0);
       const exterior=local||d<64||rank<shellSlots&&d<mediumRange+(b.detail?30:0);
-      if(b.detail&&!exterior&&canBuild()){if(!b.proxy){b.proxy=farBuilding(b);proxyBudget--;}unloadShell(b);}
-      if(b.detail&&!local&&(b.style||modular)&&!b.room&&b.detail.full!==desired&&shellBudget>0&&(urgent||canBuild())){
+      if(b.detail&&!exterior&&canBuild()&&claimHeavy()){if(!b.proxy){b.proxy=measure('building proxy',()=>farBuilding(b));proxyBudget--;}unloadShell(b);}
+      if(b.detail&&!local&&(b.style||modular)&&!b.room&&b.detail.full!==desired&&shellBudget>0&&(urgent||canBuild())&&elapsed-(b.detailChangedAt??-Infinity)>3&&claimHeavy(urgent)){
         const old=b.detail;
-        try{const replacement=detailed(b,desired);b.detail=replacement;release(old.upper);release(old.shell);shellBudget--;}catch(error){b.detail=old;console.warn('Retaining building detail',error);}
-      }else if(!b.detail&&exterior&&(local||shellBudget>0&&(urgent||canBuild()))){
-        loadShell(b,desired);shellBudget--;
+        try{const replacement=measure('building detail',()=>detailed(b,desired));b.detail=replacement;b.detailChangedAt=elapsed;release(old.upper);release(old.shell);shellBudget--;}catch(error){b.detail=old;console.warn('Retaining building detail',error);}
+      }else if(!b.detail&&exterior&&(local||shellBudget>0&&(urgent||canBuild())&&claimHeavy(urgent))){
+        measure('building shell',()=>loadShell(b,desired));b.detailChangedAt=elapsed;shellBudget--;
       }
       const proxyRadius=low?(b.h>58?390:305):(b.h>58?760:600);
       const du=b.u+b.w*.5-u,dv=b.v+b.d*.5-v,len=Math.hypot(du,dv),lookDot=len>.001?(du*viewU+dv*viewV)/len:1;
       const potentiallyVisible=d<180||lookDot>-.45||!view;
       if(potentiallyVisible)b.proxySeen=elapsed;
       const showProxy=!b.detail&&d<proxyRadius&&(potentiallyVisible||!!b.proxy&&elapsed-(b.proxySeen??elapsed)<7);
-      if(showProxy&&!b.proxy&&proxyBudget>0&&canBuild()){
-        b.proxy=farBuilding(b);proxyBudget--;
+      if(showProxy&&!b.proxy&&proxyBudget>0&&canBuild()&&claimHeavy()){
+        b.proxy=measure('building proxy',()=>farBuilding(b));proxyBudget--;
       }else if(b.proxy&&!showProxy){
         release(b.proxy);b.proxy=null;
       }
       if(!b.detail)continue;
       const interiorRange=b.room?19:14;
-      if(!modular&&(local||(!current&&!driving&&distanceToDoor<interiorRange&&(b.room||interiorBudget>0&&canBuild())))){
-        loadInterior(b);interiorBudget--;
+      if(!modular&&(local||(!current&&!driving&&distanceToDoor<interiorRange&&(b.room||interiorBudget>0&&canBuild()&&claimHeavy(true))))){
+        measure('interior construction',()=>loadInterior(b));interiorBudget--;
       }else unloadInterior(b);
       const upper=cutoutHouse(b)||!local||!cutaway;
       if(b.detail.upper.root.isEnabled(false)!==upper)b.detail.upper.root.setEnabled(upper);
@@ -9740,13 +9765,11 @@ function createGotham(B, scene, origin) {
     for(const [key,g] of streetTiles){
       if(!keep.has(key)){release(g);streetTiles.delete(key);}
     }
-    if(u>-35){
-      const next=wanted.find(tile=>!streetTiles.has(tile.key));
-      if(next&&(canBuild()||streetTiles.size<2))
-        streetTiles.set(next.key,buildStreet(next.key,next.x,next.z));
-    }
+    if(streetJob&&(!keep.has(streetJob.key)||u<=-35))cancelStreet();
+    if(u>-35&&!streetJob){const next=wanted.find(tile=>!streetTiles.has(tile.key));if(next)streetJob={key:next.key,iter:buildStreetSteps(next.key,next.x,next.z)};}
     detailActive=buildings.filter(b=>b.detail);
     }
+    if(current)cancelPlants();advanceBuildJobs();
     for(const b of detailActive){if(!b.detail)continue;for(const leaf of b.detail.cutoutLeaves||[]){const angle=b.cutoutOpen.has(leaf.key)?-1.27:0;leaf.hinge.rotation.y=B.Scalar.Lerp(leaf.hinge.rotation.y,angle,Math.min(1,dt*9));}for(let k=0;k<b.detail.marquee.length;k++){const visible=((Math.floor(elapsed*7)+k)%7)<5?1:.32;if(b.detail.marquee[k].visibility!==visible)b.detail.marquee[k].visibility=visible;}}
     return activeRegion;
   }
