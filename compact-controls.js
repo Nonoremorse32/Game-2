@@ -80,6 +80,47 @@
   function blocked(){
     return paused||document.body.classList.contains('tv-watching')||!!document.querySelector('dialog[open]');
   }
+  // Physical wardrobe on Test Island. The narrow cabinet is clear of the central path.
+  const closetBounds={x:-3.6,z:-3.3,halfX:.83,halfZ:.49};
+  window.game2ClosetBounds=closetBounds;
+  const cabinet=new B.TransformNode('Harley wardrobe',s);cabinet.parent=testIslandRoot;cabinet.position.set(closetBounds.x,0,closetBounds.z);
+  const woodMat=new B.StandardMaterial('Wardrobe walnut',s);woodMat.diffuseColor=new B.Color3(.19,.075,.09);
+  const panelMat=new B.StandardMaterial('Wardrobe painted wine',s);panelMat.diffuseColor=new B.Color3(.34,.075,.13);
+  const goldMat=new B.StandardMaterial('Wardrobe brass',s);goldMat.diffuseColor=new B.Color3(.76,.49,.19);
+  function piece(name,w,h,d,x,y,z,mat,parent=cabinet){const mesh=B.MeshBuilder.CreateBox(name,{width:w,height:h,depth:d},s);mesh.parent=parent;mesh.position.set(x,y,z);mesh.material=mat;return mesh;}
+  piece('Wardrobe back',1.5,2.1,.1,0,1.08,-.39,woodMat);
+  for(const sign of [-1,1])piece('Wardrobe side',.09,2.1,.74,sign*.72,1.08,0,woodMat);
+  piece('Wardrobe plinth',1.62,.14,.84,0,.09,0,woodMat);piece('Wardrobe crown',1.62,.15,.84,0,2.11,0,woodMat);
+  piece('Wardrobe interior',1.35,.09,.74,0,.22,0,woodMat);
+  const doors=[];
+  for(const sign of [-1,1]){const pivot=new B.TransformNode('Wardrobe hinge',s);pivot.parent=cabinet;pivot.position.set(sign*.70,0,.37);doors.push({pivot,sign});const x=-sign*.345;
+    piece('Wardrobe door',.68,1.86,.095,x,1.10,0,woodMat,pivot);
+    for(const y of [.66,1.53]){piece('Raised door panel',.53,.69,.04,x,y,.06,panelMat,pivot);piece('Gold door moulding',.45,.015,.015,x,y+.29,.09,goldMat,pivot);piece('Gold door moulding',.45,.015,.015,x,y-.29,.09,goldMat,pivot);}
+    piece('Brass handle',.055,.15,.075,-sign*.61,1.10,.09,goldMat,pivot);
+  }
+  const signTex=new B.DynamicTexture('Wardrobe sign',{width:512,height:128},s,true);signTex.drawText('CLOSET',null,85,'bold 68px Georgia','#fce3a4','#34121d',true,true);
+  const signMat=new B.StandardMaterial('Wardrobe sign material',s);signMat.diffuseTexture=signTex;signMat.emissiveColor=new B.Color3(.25,.19,.18);signMat.backFaceCulling=false;
+  const sign=B.MeshBuilder.CreatePlane('Closet sign',{width:.92,height:.23,sideOrientation:B.Mesh.DOUBLESIDE},s);sign.parent=cabinet;sign.position.set(0,2.28,.41);sign.rotation.y=Math.PI;sign.material=signMat;
+  const wardrobe=document.createElement('dialog');wardrobe.id='harley-closet';wardrobe.setAttribute('aria-label','Closet');
+  wardrobe.style.cssText='width:min(300px,86vw);max-height:80dvh;overflow:auto;padding:16px;border:1px solid #b87d52;border-radius:16px;background:#221522;color:#fff;box-shadow:0 10px 36px #0009;margin:auto;';
+  const title=document.createElement('h2');title.textContent='Closet';title.style.margin='0 0 10px';wardrobe.append(title);
+  const choices=document.createElement('div');choices.style.cssText='display:grid;gap:6px;';wardrobe.append(choices);
+  const note=document.createElement('div');note.style.cssText='font-size:13px;margin:8px 0;color:#e9c3ce;';wardrobe.append(note);
+  const close=button('Close',()=>wardrobe.close(),wardrobe);close.style.cssText='width:100%;margin-top:4px;';
+  document.body.append(wardrobe);
+  function refreshWardrobe(){
+    const char=visuals[0]?.character;choices.replaceChildren();
+    for(const look of window.game2ClosetLooks??[]){const active=char?.closetOutfit===look.id;
+      const b=button(look.label,()=>{if(char?.setClosetOutfit(look.id))refreshWardrobe();},choices);
+      b.dataset.outfit=look.id;b.setAttribute('aria-pressed',String(active));b.disabled=!char?.closetOutfit;
+      b.style.cssText='text-align:left;padding:10px 12px;border-radius:8px;color:white;border:1px solid '+(active?'#e6b667':'#784457')+';background:'+(active?'#79384c':'#392638')+';font-weight:'+(active?'700':'500');
+    }
+    note.textContent=char?.closetOutfit==='base'?'Outer clothing removed. Fitting layers remain.':char?.closetOutfit?'Choose any outfit to change instantly.':'Wardrobe is available when Harley loads.';
+  }
+  function openWardrobe(){joy.x=joy.y=0;knob.style.transform='';keys={};running=false;refreshWardrobe();for(const {pivot,sign} of doors)pivot.rotation.y=sign*1.05;wardrobe.showModal();}
+  wardrobe.addEventListener('close',()=>{for(const {pivot} of doors)pivot.rotation.y=0;});
+  function closetUse(){if(onIslandOne||!cabinet.isEnabled()||!visuals[0]?.character?.closetOutfit)return null;const p=player.position;return Math.hypot(p.x-closetBounds.x,p.z-(closetBounds.z+.65))<1.65?{label:'Open closet',run:openWardrobe}:null;}
+  window.game2ClosetInteraction=closetUse;
   const physical=/^(?:Pick up|Place|Hang|Wear|Unlock game)/i;
   function targets(){
     const legacy=byId('island-action');
@@ -87,7 +128,7 @@
     const worldAction=legacy&&!legacy.hidden&&islandActionHandler?{label:legacy.textContent,run:islandActionHandler}:null;
     let hand=onIslandOne?(physical.test(worldAction?.label??'')?worldAction:null):lootShowcase?.pickup;
     const sceneUse=onIslandOne?(!extra.hidden?{label:extra.textContent,run:()=>extra.click()}:null):lootShowcase?.interaction;
-    let use=sceneUse??(worldAction&&!physical.test(worldAction.label)?worldAction:null);
+    let use=closetUse()??sceneUse??(worldAction&&!physical.test(worldAction.label)?worldAction:null);
     if(!onIslandOne){
       if(!use&&!byId('greet').disabled)use={label:'Talk',run:greet};
       if(!use&&fighters[0]?.gun)use={label:'Use water blaster',run:useProp};

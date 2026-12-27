@@ -666,6 +666,8 @@ function moveOnGround(root, dx, dz) {
   }
   for (const tree of obstacles) slide(tree, .41);
   for (const stand of lootShowcase?.stands??[]) slide(stand,.72);
+  const closet=window.game2ClosetBounds;
+  if(closet){const hx=closet.halfX+.20,hz=closet.halfZ+.20;if(Math.abs(x-closet.x)<hx&&Math.abs(z-closet.z)<hz){if(Math.abs(previousX-closet.x)>=hx)x=closet.x+Math.sign(previousX-closet.x)*hx;else z=closet.z+(Math.sign(previousZ-closet.z)||1)*hz;}}
   for(const other of actors)if(other!==root)slide(other.position,.52);
   if(typeof window.tvResolveGround==='function'){const resolved=window.tvResolveGround(x,z,previousX,previousZ);x=resolved.x;z=resolved.z;}
   if(typeof window.testBatmobileResolve==='function'){const resolved=window.testBatmobileResolve(x,z,previousX,previousZ);x=resolved.x;z=resolved.z;}

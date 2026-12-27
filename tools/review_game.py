@@ -51,10 +51,17 @@ def review(url, output, release):
         if release.get("midnightCarnivalPath"):
             page.wait_for_function("""() => {
                 const c=visuals[0]?.character;
-                return actors[0]?.metadata?.midnightCarnival===true && c?.coverageCount>=3 && !!c.joint("HairTip.L") && s.meshes.filter(m=>m.name.startsWith('player-')&&m.material?.name?.startsWith('Midnight Carnival · ')&&m.isEnabled()&&m.skeleton).length>=3;
+                return actors[0]?.metadata?.midnightCarnival===true && c?.coverageCount>=29 && !!c.joint("HairTip.L") && c.closetOutfit==="midnight" && s.meshes.some(m=>m.material?.name?.startsWith('ClosetLook|midnight|')&&m.isEnabled()&&m.skeleton);
             }""", timeout=120_000)
             page.wait_for_function("actors.length>=4 && !!visuals[3]?.character", timeout=120_000)
-            print("Midnight Carnival player rig and clothing loaded", flush=True)
+            page.evaluate("""() => {const p=window.game2ClosetBounds; player.position.x=p.x; player.position.z=p.z+1.2; window.gameHudAction('interact');}""")
+            expect(page.locator("#harley-closet")).to_be_visible()
+            expect(page.locator("#harley-closet [data-outfit]")).to_have_count(7)
+            for look in ("base", "riot", "sugar", "neon", "velvet", "bandit", "midnight"):
+                page.locator(f'#harley-closet [data-outfit="{look}"]').click()
+                assert page.evaluate("""id => visuals[0].character.closetOutfit===id && s.meshes.some(m=>m.material?.name?.startsWith('ClosetLook|'+id+'|')&&m.isEnabled()) && !s.meshes.some(m=>m.material?.name?.startsWith('ClosetLook|')&&!m.material.name.startsWith('ClosetLook|'+id+'|')&&m.isEnabled())""", look)
+            page.locator("#harley-closet").get_by_text("Close", exact=True).click()
+            print("Harley wardrobe: seven choices switched through physical closet", flush=True)
         elif release.get("victoriaHeadPath"):
             page.wait_for_function("""() => {
               try {

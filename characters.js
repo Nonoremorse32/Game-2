@@ -789,8 +789,29 @@ function addHarlequinPickupUI(){
   anchor.after(panel);document.addEventListener('game2-clothing-settings',render);render();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',addHarlequinPickupUI,{once:true});else addHarlequinPickupUI();
+const HARLEY_CLOSET_LOOKS=[{"id":"base","label":"Remove clothing","zones":{"chest_center":"coal","chest_l":"coal","chest_r":"coal","waist_center":"coal","waist_l":"coal","waist_r":"coal","hip_l":"coal","hip_r":"coal","short_l":"coal","short_r":"coal","thigh_l":null,"thigh_r":null,"calf_l":null,"calf_r":null,"ankle_l":null,"ankle_r":null,"foot_l":null,"foot_r":null,"sleeve_cap_l":null,"sleeve_cap_r":null,"sleeve_upper_l":null,"sleeve_upper_r":null,"sleeve_lower_l":null,"sleeve_lower_r":null,"wrist_l":null,"wrist_r":null,"hand_l":null,"hand_r":null,"neck":null}},{"id":"midnight","label":"Midnight Carnival","zones":{"chest_center":"ivory","chest_l":"wine","chest_r":"wine","waist_center":"plum","waist_l":"wine","waist_r":"wine","hip_l":"coal","hip_r":"coal","short_l":"coal","short_r":"coal","thigh_l":"coal","thigh_r":"coal","calf_l":"coal","calf_r":"coal","ankle_l":"black","ankle_r":"black","foot_l":"black","foot_r":"black","sleeve_cap_l":"wine","sleeve_cap_r":"wine","sleeve_upper_l":"wine","sleeve_upper_r":"wine","sleeve_lower_l":"wine","sleeve_lower_r":"wine","wrist_l":"plum","wrist_r":"plum","hand_l":null,"hand_r":null,"neck":null}},{"id":"riot","label":"Riot Parade","zones":{"chest_center":"coal","chest_l":"cherry","chest_r":"black","waist_center":"coal","waist_l":"cherry","waist_r":"coal","hip_l":"teal","hip_r":"black","short_l":"teal","short_r":"black","thigh_l":"teal","thigh_r":"black","calf_l":"black","calf_r":"coal","ankle_l":"black","ankle_r":"black","foot_l":"black","foot_r":"black","sleeve_cap_l":"cherry","sleeve_cap_r":"black","sleeve_upper_l":"cherry","sleeve_upper_r":"black","sleeve_lower_l":null,"sleeve_lower_r":"black","wrist_l":null,"wrist_r":"black","hand_l":null,"hand_r":null,"neck":null}},{"id":"sugar","label":"Sugar Rush","zones":{"chest_center":"violet","chest_l":"ice","chest_r":"rose","waist_center":"violet","waist_l":"ice","waist_r":"rose","hip_l":"violet","hip_r":"violet","short_l":"violet","short_r":"violet","thigh_l":null,"thigh_r":null,"calf_l":"ice","calf_r":"rose","ankle_l":"violet","ankle_r":"violet","foot_l":"violet","foot_r":"violet","sleeve_cap_l":"ice","sleeve_cap_r":"rose","sleeve_upper_l":"ice","sleeve_upper_r":"rose","sleeve_lower_l":"ice","sleeve_lower_r":"rose","wrist_l":"violet","wrist_r":"violet","hand_l":null,"hand_r":null,"neck":null}},{"id":"neon","label":"Neon Acrobat","zones":{"chest_center":"black","chest_l":"teal","chest_r":"cherry","waist_center":"black","waist_l":"teal","waist_r":"cherry","hip_l":"teal","hip_r":"plum","short_l":"teal","short_r":"plum","thigh_l":"teal","thigh_r":"plum","calf_l":"coal","calf_r":"coal","ankle_l":"black","ankle_r":"black","foot_l":"black","foot_r":"black","sleeve_cap_l":"teal","sleeve_cap_r":"cherry","sleeve_upper_l":"teal","sleeve_upper_r":"cherry","sleeve_lower_l":"teal","sleeve_lower_r":"cherry","wrist_l":"black","wrist_r":"black","hand_l":null,"hand_r":null,"neck":null}},{"id":"velvet","label":"Velvet Ringmaster","zones":{"chest_center":"wine","chest_l":"plum","chest_r":"wine","waist_center":"black","waist_l":"wine","waist_r":"wine","hip_l":"plum","hip_r":"plum","short_l":"plum","short_r":"plum","thigh_l":null,"thigh_r":null,"calf_l":"black","calf_r":"black","ankle_l":"black","ankle_r":"black","foot_l":"black","foot_r":"black","sleeve_cap_l":"wine","sleeve_cap_r":"wine","sleeve_upper_l":null,"sleeve_upper_r":null,"sleeve_lower_l":null,"sleeve_lower_r":null,"wrist_l":"black","wrist_r":"black","hand_l":null,"hand_r":null,"neck":null}},{"id":"bandit","label":"Boardwalk Bandit","zones":{"chest_center":"cream","chest_l":"blue","chest_r":"cherry","waist_center":"cream","waist_l":"blue","waist_r":"cherry","hip_l":"blue","hip_r":"blue","short_l":"blue","short_r":"blue","thigh_l":null,"thigh_r":null,"calf_l":"teal","calf_r":"rose","ankle_l":"teal","ankle_r":"rose","foot_l":"cream","foot_r":"cream","sleeve_cap_l":"teal","sleeve_cap_r":"cherry","sleeve_upper_l":null,"sleeve_upper_r":null,"sleeve_lower_l":null,"sleeve_lower_r":null,"wrist_l":null,"wrist_r":null,"hand_l":null,"hand_r":null,"neck":null}}];
+const HARLEY_CLOSET_PALETTE={"wine":[0.31,0.025,0.045],"cherry":[0.56,0.034,0.073],"coal":[0.035,0.041,0.055],"ivory":[0.78,0.66,0.49],"brass":[0.7,0.38,0.12],"plum":[0.12,0.026,0.09],"black":[0.018,0.023,0.033],"silver":[0.52,0.56,0.6],"teal":[0.025,0.32,0.39],"pink":[0.8,0.12,0.32],"rose":[0.65,0.235,0.35],"ice":[0.11,0.46,0.67],"pale":[0.88,0.72,0.75],"violet":[0.27,0.12,0.39],"cream":[0.86,0.78,0.59],"red":[0.53,0.021,0.036],"white":[0.87,0.86,0.79],"orange":[0.65,0.25,0.065],"blue":[0.055,0.15,0.36]};
+window.game2ClosetLooks=HARLEY_CLOSET_LOOKS.map(({id,label})=>({id,label}));
+function createHarleyClosetFit(mount,actor){
+  const meshes=mount.getChildMeshes().filter(m=>m.skeleton&&m.material);
+  const zones=meshes.filter(m=>m.material.name.startsWith('ClosetZone|')).map(m=>({m,zone:m.material.name.split('|')[1]}));
+  const details=meshes.filter(m=>m.material.name.startsWith('ClosetLook|')).map(m=>({m,id:m.material.name.split('|')[1]}));
+  const skin=zones.find(z=>z.zone==='hand_l')?.m.material||zones.find(z=>z.zone==='neck')?.m.material;
+  const materials=new Map();let selected='midnight';
+  function fabric(color){
+    if(!materials.has(color)){const m=new B.PBRMaterial('Harley fabric '+color,s);m.albedoColor=B.Color3.FromArray(HARLEY_CLOSET_PALETTE[color]);m.metallic=0;m.roughness=.68;m.backFaceCulling=false;materials.set(color,m);}
+    return materials.get(color);
+  }
+  function choose(id){const look=HARLEY_CLOSET_LOOKS.find(l=>l.id===id);if(!look||!skin||zones.length<20)return false;
+    for(const {m,zone} of zones){const color=look.zones[zone];m.material=color?fabric(color):skin;m.useVertexColors=!color;m.setEnabled(true);}
+    for(const {m,id:lookId} of details)m.setEnabled(lookId===id);
+    selected=id;actor.metadata.closetOutfit=id;try{localStorage.setItem('game2-harley-closet-v1',id);}catch{}return true;
+  }
+  let saved;try{saved=localStorage.getItem('game2-harley-closet-v1')}catch{}if(!choose(saved))choose('midnight');
+  return {count:zones.length+details.length,choose,current:()=>selected,set(){},setModelTest(){},showGothamCoverage(){},dispose(){for(const m of materials.values())m.dispose();}};
+}
 function fixedBaseClothing(mount,actor,prefix,stature,fittedPartner=false){
-  if(prefix==='player-'&&actor.metadata?.midnightCarnival===true){const layers=mount.getChildMeshes().filter(m=>m.skeleton&&m.material?.name?.startsWith('Midnight Carnival · '));return {count:layers.length,set(){},setModelTest(){},showGothamCoverage(){},dispose(){}};}
+  if(prefix==='player-'&&actor.metadata?.midnightCarnival===true)return createHarleyClosetFit(mount,actor);
   if(prefix==='third-'||prefix==='barbara-'||(prefix==='npc-'&&fittedPartner))return makeHarleyCostume(mount,prefix);
   const overlays=[],playerSwim=[],lowerCoverage=[];
   let baseTop=true,baseShorts=true;
@@ -1424,6 +1445,8 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     get glassesCount(){return barbaraGlasses.length;},
     coverageCount:coverage.count,
     showGothamCoverage(top,shorts) { coverage.showGothamCoverage?.(top,shorts); },
+    get closetOutfit(){return coverage.current?.()??null;},
+    setClosetOutfit(id){return coverage.choose?.(id)??false;},
     get outfitLocked(){return prefix==='player-'&&actor.metadata?.midnightCarnival===true;},
     fitGotham(item) { return this.outfitLocked?null:buildGothamFit(B,s,mount,actor,stature,item); },
     get hairCollisionContacts(){return hairCollision?.contacts||0;},
@@ -1988,7 +2011,7 @@ async function loadIvyPartner(buffer,persist=true){
     if(!character.joint('Hand.R')||!character.joint('Head')||!character.joint('HairTip.L'))throw Error('Fitted joints did not bind');
     owner.replacePartner(character,container);
     character=null;container=null;
-    statusLine.textContent=(actors[0].metadata?.midnightCarnival?'Harley · Midnight Carnival':'Chloe (player)')+' + Ivy ready · shared mechanics';
+    statusLine.textContent=(actors[0].metadata?.midnightCarnival?'Harley · Wardrobe':'Chloe (player)')+' + Ivy ready · shared mechanics';
     if(persist)try{await savedPartner('put',buffer);}catch(e){console.warn('Ivy save failed',e);statusLine.textContent+=' · not saved on device';}
   }catch(e){console.error('Ivy import',e);if(token===partnerImportToken)statusLine.textContent='Ivy import failed · '+e.message;}
   finally{character?.dispose();container?.dispose();if(objectURL)URL.revokeObjectURL(objectURL);}
@@ -2776,7 +2799,7 @@ async function loadHarleyCandidate(buffer,persist=true){
     candidate=instantiateActor(asset,thirdRoot,'third-',true,false,true,stature,fit?.naturalStance === true,fit?.relaxedArms || false,fit?.groundedWalk === true,fit?.expressiveGait === true,fit?.plantedWalk === true);
     if(!candidate.joint('Hand.R')||!candidate.joint('Head')||!candidate.joint('HairTip.L'))throw Error('Candidate joints missing');
     owner.replaceThird(candidate,asset);candidate=null;asset=null;
-    statusLine.textContent=actors[0].metadata?.midnightCarnival?'Harley · Midnight Carnival + Ivy + Harley ready':'Chloe setup + Ivy + Harley ready';
+    statusLine.textContent=actors[0].metadata?.midnightCarnival?'Harley · Wardrobe + Ivy + Harley ready':'Chloe setup + Ivy + Harley ready';
     victoriaDonor=sculpted;
     if(!actors[0].metadata?.midnightCarnival)void restoreVictoria(sculpted,owner);
     void restoreBarbara(sculpted,owner);
@@ -3487,7 +3510,7 @@ async function restoreBarbara(donor,owner){
     character=instantiateActor(asset,barbaraRoot,'barbara-',true,true,true,1,fit.naturalStance===true,fit.relaxedArms||false,fit.groundedWalk===true,fit.expressiveGait===true);
     if(!character.joint('Head')||!character.joint('Hand.R'))throw Error('Barbara rig not bound');
     owner.replaceBarbara(character,asset);character=null;asset=null;
-    statusLine.textContent=(actors[0].metadata?.midnightCarnival?'Harley · Midnight Carnival':'Chloe (player)')+' + Ivy + Harley + Barbara ready';
+    statusLine.textContent=(actors[0].metadata?.midnightCarnival?'Harley · Wardrobe':'Chloe (player)')+' + Ivy + Harley + Barbara ready';
     return true;
   }catch(e){console.warn('Barbara preview failed',e);if(owner===activeCharacters)statusLine.textContent='Cast ready · Barbara preview failed: '+e.message;return false;}
   finally{character?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
@@ -4029,9 +4052,9 @@ async function restoreMidnightCarnival(owner){
     if(token!==victoriaRevision||owner!==activeCharacters)return false;
     actors[0].metadata={...actors[0].metadata,victoria:false,midnightCarnival:true};
     character=instantiateActor(asset,actors[0],'player-',true,false,true,1,true,fit.relaxedArms||false,fit.groundedWalk===true,fit.expressiveGait===true,fit.plantedWalk===true);
-    if(!character.joint('Head')||!character.joint('Hand.R')||!character.joint('HairTip.L')||character.coverageCount<3)throw Error('Midnight Carnival rig or outfit incomplete');
+    if(!character.joint('Head')||!character.joint('Hand.R')||!character.joint('HairTip.L')||character.coverageCount<20)throw Error('Harley wardrobe rig incomplete');
     owner.replacePlayer(character,asset);character=null;asset=null;
-    statusLine.textContent='Harley · Midnight Carnival ready';
+    statusLine.textContent='Harley · Wardrobe ready';
     return true;
   }catch(e){
     if(token===victoriaRevision&&owner===activeCharacters){actors[0].metadata={...actors[0].metadata,victoria:true,midnightCarnival:false};statusLine.textContent='Midnight Carnival failed · '+e.message;console.warn(e);}
