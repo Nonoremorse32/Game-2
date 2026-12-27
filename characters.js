@@ -749,7 +749,7 @@ function makeHarleyCostume(mount,prefix){
     cuff.material=mat;cuff.isPickable=false;cuffs.push(cuff);materials.push(mat);
   }
   function applyModelTest(on){
-    for(const mesh of layers){const slot=mesh.metadata?.wardrobeItem?.slot;const bikini=slot==='base-top'||slot==='base-bottom';mesh.setEnabled(bikini?game2BikiniVisible:(!on||slot!=='feet'));}
+    for(const mesh of layers){const slot=mesh.metadata?.wardrobeItem?.slot;const bikini=slot==='base-top'||slot==='base-bottom';mesh.setEnabled(bikini?(prefix==='player-'?false:game2BikiniVisible):(!on||slot!=='feet'));}
     for(const mesh of cuffs)mesh.setEnabled(!on);
   }
   applyModelTest(game2ModelTest);
@@ -791,20 +791,8 @@ function addHarlequinPickupUI(){
   anchor.after(panel);document.addEventListener('game2-clothing-settings',render);render();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',addHarlequinPickupUI,{once:true});else addHarlequinPickupUI();
-const HARLEY_CLOSET_ITEMS=[{"slot":"top","id":"midnight","label":"Midnight tailored jacket","index":0},{"slot":"top","id":"riot","label":"Riot asymmetric jacket","index":1},{"slot":"top","id":"sugar","label":"Sugar bomber","index":2},{"slot":"top","id":"neon","label":"Neon racing top","index":3},{"slot":"top","id":"velvet","label":"Velvet ringmaster bodice","index":4},{"slot":"top","id":"bandit","label":"Boardwalk cropped vest","index":5},{"slot":"bottom","id":"midnight","label":"Midnight fitted trousers","index":6},{"slot":"bottom","id":"riot","label":"Riot two-tone trousers","index":7},{"slot":"bottom","id":"sugar","label":"Sugar pleated skirt","index":8},{"slot":"bottom","id":"neon","label":"Neon racing leggings","index":9},{"slot":"bottom","id":"velvet","label":"Velvet layered skirt","index":10},{"slot":"bottom","id":"bandit","label":"Boardwalk high-waisted shorts","index":11},{"slot":"shoes","id":"midnight","label":"Midnight ankle boots","index":12},{"slot":"shoes","id":"riot","label":"Riot tall boots","index":13},{"slot":"shoes","id":"sugar","label":"Sugar satin boots","index":14},{"slot":"shoes","id":"neon","label":"Neon sport shoes","index":15},{"slot":"shoes","id":"velvet","label":"Velvet tall boots","index":16},{"slot":"shoes","id":"bandit","label":"Boardwalk low-top sneakers","index":17},{"slot":"head","id":"star","label":"Gold star hair clip","index":18},{"slot":"head","id":"spark","label":"Silver spark hair clip","index":19}];
-window.game2ClosetItems=HARLEY_CLOSET_ITEMS;
-function createHarleyClosetFit(mount,actor){
-  const parts=mount.getChildMeshes().filter(m=>m.skeleton&&m.material?.name?.startsWith('ClosetItem|')).map(m=>{const [,slot,id]=m.material.name.split('|');return {m,slot,id}});
-  const defaults={top:'base',bottom:'base',shoes:'none',head:'none'};
-  let selected={...defaults};
-  function apply(){for(const {m,slot,id} of parts)m.setEnabled(selected[slot]===id);actor.metadata.closetItems={...selected};try{localStorage.setItem('game2-harley-closet-items-v1',JSON.stringify(selected));}catch{}}
-  function choose(slot,id){if(!Object.hasOwn(defaults,slot)||typeof id!=='string'||(id!==defaults[slot]&&!HARLEY_CLOSET_ITEMS.some(it=>it.slot===slot&&it.id===id)))return false;selected[slot]=id;apply();return true;}
-  try{const saved=JSON.parse(localStorage.getItem('game2-harley-closet-items-v1')||'null');if(saved)for(const slot of Object.keys(defaults))if(saved[slot]===defaults[slot]||HARLEY_CLOSET_ITEMS.some(it=>it.slot===slot&&it.id===saved[slot]))selected[slot]=saved[slot];}catch{}
-  apply();
-  return {count:parts.length,choose,current:()=>({...selected}),set(){},setModelTest(){},showGothamCoverage(){},dispose(){}};
-}
 function fixedBaseClothing(mount,actor,prefix,stature,fittedPartner=false){
-  if(prefix==='player-'&&actor.metadata?.cleanWardrobe===true)return createHarleyClosetFit(mount,actor);
+  if(prefix==='player-'&&actor.metadata?.harleyDuplicate===true)return makeHarleyCostume(mount,prefix);
   if(prefix==='third-'||prefix==='barbara-'||(prefix==='npc-'&&fittedPartner))return makeHarleyCostume(mount,prefix);
   const overlays=[],playerSwim=[],lowerCoverage=[];
   let baseTop=true,baseShorts=true;
@@ -1284,7 +1272,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
   const cleanGait=prefix==='player-'&&actor.metadata?.cleanWardrobe===true;
   const playerGait=prefix==='player-'&&(actor.metadata?.victoria===true||cleanGait);
   let naturalWalkSpeed=null;
-  if(prefix==='third-'||playerGait){
+  if(prefix==='third-'||actor.metadata?.harleyDuplicate===true||playerGait){
     const walk=clips.get('walk'),idle=clips.get('idle');
     const tracks=new Map((walk?.targetedAnimations||[]).map(t=>[t.target.name.slice(prefix.length)+':'+t.animation.targetProperty,t]));
     const neutralTracks=new Map((idle?.targetedAnimations||[]).map(t=>[t.target.name.slice(prefix.length)+':'+t.animation.targetProperty,t.animation.getKeys()[0]?.value]));
@@ -1442,7 +1430,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     showGothamCoverage(top,shorts) { coverage.showGothamCoverage?.(top,shorts); },
     get closetOutfit(){return coverage.current?.()??null;},
     setClosetItem(slot,id){return coverage.choose?.(slot,id)??false;},
-    get outfitLocked(){return prefix==='player-'&&actor.metadata?.cleanWardrobe===true;},
+    get outfitLocked(){return false;},
     fitGotham(item) { return this.outfitLocked?null:buildGothamFit(B,s,mount,actor,stature,item); },
     get hairCollisionContacts(){return hairCollision?.contacts||0;},
     walkSpeed: naturalWalkSpeed ?? (custom ? 1.17 : 0.66),
@@ -2006,7 +1994,7 @@ async function loadIvyPartner(buffer,persist=true){
     if(!character.joint('Hand.R')||!character.joint('Head')||!character.joint('HairTip.L'))throw Error('Fitted joints did not bind');
     owner.replacePartner(character,container);
     character=null;container=null;
-    statusLine.textContent=(actors[0].metadata?.cleanWardrobe?'Harley · Wardrobe':'Chloe (player)')+' + Ivy ready · shared mechanics';
+    statusLine.textContent=(actors[0].metadata?.harleyDuplicate?'Harley (player)':'Chloe (player)')+' + Ivy ready · shared mechanics';
     if(persist)try{await savedPartner('put',buffer);}catch(e){console.warn('Ivy save failed',e);statusLine.textContent+=' · not saved on device';}
   }catch(e){console.error('Ivy import',e);if(token===partnerImportToken)statusLine.textContent='Ivy import failed · '+e.message;}
   finally{character?.dispose();container?.dispose();if(objectURL)URL.revokeObjectURL(objectURL);}
@@ -2086,7 +2074,7 @@ async function loadCharacters(url, custom = false) {
         instances[0]=character;playerContainer=asset;visuals[0]={parts:[],limbs:[],character};character.pose('idle');
         old?.dispose();oldAsset?.dispose();
       },
-      resetPlayer(){void restoreVictoria(victoriaDonor,this);},
+      resetPlayer(){void restoreHarleyCandidate();},
       replacePartner(character,asset){
         const old=instances[1],oldAsset=partnerContainer;
         instances[1]=character;partnerContainer=asset;
@@ -2098,7 +2086,7 @@ async function loadCharacters(url, custom = false) {
     container = null;
     for (const actor of instances) actor.pose('idle');
     statusLine.textContent = 'Chloe · loading character setup';
-    if(!custom){partnerRestoreStarted=false;partnerImportToken=0;void (async()=>{if(!globalThis.__chloeHairReviewMode)await restoreCleanWardrobe(activeCharacters); if(token===requestId)await restoreIvy().then(restoreHarleyCandidate);})();}
+    if(!custom){partnerRestoreStarted=false;partnerImportToken=0;void (async()=>{if(token===requestId)await restoreIvy().then(restoreHarleyCandidate);})();}
   } catch (error) {
     instances.forEach(i => i.dispose());
     if (token === requestId) statusLine.textContent = 'Character could not load · ' + error.message;
@@ -2793,10 +2781,23 @@ async function loadHarleyCandidate(buffer,persist=true){
     const stature = fit?.petiteStature === .945 ? .945 : 1;
     candidate=instantiateActor(asset,thirdRoot,'third-',true,false,true,stature,fit?.naturalStance === true,fit?.relaxedArms || false,fit?.groundedWalk === true,fit?.expressiveGait === true,fit?.plantedWalk === true);
     if(!candidate.joint('Hand.R')||!candidate.joint('Head')||!candidate.joint('HairTip.L'))throw Error('Candidate joints missing');
+    // The player is an independent instance of the exact same loaded Harley GLB.
+    // No new model, sculpt, mesh edits or wardrobe asset.
+    if(!globalThis.__chloeHairReviewMode){
+      let playerAsset=null,duplicate=null;
+      try{
+        playerAsset=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');
+        if(token!==harleyCandidateToken||owner!==activeCharacters)return;
+        actors[0].metadata={...actors[0].metadata,victoria:false,cleanWardrobe:false,harleyDuplicate:true};
+        duplicate=instantiateActor(playerAsset,actors[0],'player-',true,false,true,stature,fit?.naturalStance===true,fit?.relaxedArms||false,fit?.groundedWalk===true,fit?.expressiveGait===true,fit?.plantedWalk===true);
+        if(!duplicate.joint('Head')||!duplicate.joint('Hand.R')||!duplicate.joint('HairTip.L'))throw Error('Duplicate Harley rig missing');
+        owner.replacePlayer(duplicate,playerAsset);duplicate=null;playerAsset=null;
+      }finally{duplicate?.dispose();playerAsset?.dispose();}
+    }
     owner.replaceThird(candidate,asset);candidate=null;asset=null;
     statusLine.textContent=actors[0].metadata?.cleanWardrobe?'Harley · Wardrobe + Ivy + Harley ready':'Chloe setup + Ivy + Harley ready';
     victoriaDonor=sculpted;
-    if(!actors[0].metadata?.cleanWardrobe)void restoreVictoria(sculpted,owner);
+    if(!actors[0].metadata?.harleyDuplicate)void restoreVictoria(sculpted,owner);
     void restoreBarbara(sculpted,owner);
     if(persist||fitted!==buffer)try{await savedPartner('put',fitted,'harley-v2');}catch(e){statusLine.textContent+=' · not saved on device';}
   }finally{candidate?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
@@ -3517,7 +3518,7 @@ function victoriaMessage(message){
   if(e)e.textContent=message;
 }
 function victoriaPlaceholder(root){
-  root.metadata={...root.metadata,victoria:true,cleanWardrobe:false};
+  root.metadata={...root.metadata,victoria:true,cleanWardrobe:false,harleyDuplicate:false};
   const v=placeholder(root);
   return {pose(){},joint(){return null;},setCoverage(){},setModelTest(){},setMaskWorn(){},
     openHand(){},closeHand(){},chestCenters(){return [];},impactState(){return null;},kick(){return false;},
@@ -4023,38 +4024,13 @@ async function restoreVictoria(donor,owner){
     url=URL.createObjectURL(new Blob([animated],{type:'model/gltf-binary'}));
     asset=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');
     if(token!==victoriaRevision||owner!==activeCharacters)return;
-    actors[0].metadata={...actors[0].metadata,victoria:true,cleanWardrobe:false};
+    actors[0].metadata={...actors[0].metadata,victoria:true,cleanWardrobe:false,harleyDuplicate:false};
     character=instantiateActor(asset,actors[0],'player-',true,true,true,1,true);
     if(!character.joint('Head')||!character.joint('Hand.R')||!character.coverageCount)throw Error('Victoria rig or opaque coverage unavailable');
     owner.replacePlayer(character,asset);character=null;asset=null;
     victoriaMessage('Chloe ready');statusLine.textContent='Chloe ready';
   }catch(e){console.warn('Chloe setup failed',e);victoriaMessage('Chloe setup failed: '+e.message);}
   finally{character?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
-}
-
-// The temporary default player uses the original Harley rig with a fitted opaque outfit.
-async function restoreCleanWardrobe(owner){
-  if(!owner||owner!==activeCharacters)return false;
-  const token=++victoriaRevision;let asset=null,character=null,url=null;
-  try{
-    const [fitted,rig]=await Promise.all([loadRigAsset('assets/harley-clean-player.glb'),loadRigAsset(harleyRigURL)]);
-    const fit=readRigGLB(fitted).json.extras;
-    if(fit?.cleanWardrobe!==361)throw Error('Clean wardrobe asset marker missing');
-    const animated=attachHarleyClips(fitted,rig);
-    if(token!==victoriaRevision||owner!==activeCharacters)return false;
-    url=URL.createObjectURL(new Blob([animated],{type:'model/gltf-binary'}));
-    asset=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');
-    if(token!==victoriaRevision||owner!==activeCharacters)return false;
-    actors[0].metadata={...actors[0].metadata,victoria:false,cleanWardrobe:true};
-    character=instantiateActor(asset,actors[0],'player-',true,false,true,1,true,fit.relaxedArms||false,fit.groundedWalk===true,fit.expressiveGait===true,fit.plantedWalk===true);
-    if(!character.joint('Head')||!character.joint('Hand.R')||!character.joint('HairTip.L')||character.coverageCount<20)throw Error('Harley wardrobe rig incomplete');
-    owner.replacePlayer(character,asset);character=null;asset=null;
-    statusLine.textContent='Harley · Wardrobe ready';
-    return true;
-  }catch(e){
-    if(token===victoriaRevision&&owner===activeCharacters){actors[0].metadata={...actors[0].metadata,victoria:true,cleanWardrobe:false};statusLine.textContent='Clean wardrobe failed · '+e.message;console.warn(e);}
-    return false;
-  }finally{character?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
 }
 
 loadCharacters('assets/character.glb');
