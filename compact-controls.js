@@ -37,7 +37,7 @@
     const button=document.createElement('button');button.type='button';
     let mode;try{mode=localStorage.getItem('game2-control-mode')}catch{}
     if(!['phone','controller'].includes(mode))mode=Array.from(navigator.getGamepads?.()||[]).some(Boolean)?'controller':'phone';
-    function sync(){button.textContent='Controls: '+(mode==='controller'?'Controller':'Phone');button.title='Controller: A interact/hold drag, X pickup, B jump, left stick click sprint/nitro, right stick click crouch, LT aim, RT attack/fire, RB reload';document.body.classList.toggle('controller-mode',mode==='controller');try{localStorage.setItem('game2-control-mode',mode)}catch{}}
+    function sync(){button.textContent='Controls: '+(mode==='controller'?'Controller':'Phone');button.title='Controller: A interact/hold drag, X punch, Y pickup, B jump, left stick click sprint/nitro, right stick click crouch, LT aim, RT attack/fire, RB reload';document.body.classList.toggle('controller-mode',mode==='controller');try{localStorage.setItem('game2-control-mode',mode)}catch{}}
     button.onclick=()=>{mode=mode==='controller'?'phone':'controller';sync();};
     window.gameControlMode=()=>mode;sync();return button;
   }
@@ -68,7 +68,7 @@
   stack.append(run);
   const crouch=button('Crouch',()=>{slideRequested=true;});
   const drag=button('Drag',()=>{if(onIslandOne)window.cityDragToggle?.();else toggleDrag();});
-  const attack=button('Attack',()=>window.cityAttack?.());
+  const attack=button('Punch',()=>window.cityAttack?.());
   const emote=button('Emote',openEmotes);
   document.body.append(stack);
   const picker=document.createElement('dialog');
@@ -226,7 +226,7 @@
     crouch.textContent=running||keys.shift||slideRemaining>0?'Slide':'Crouch';
     crouch.setAttribute('aria-pressed',String(crouching));
     run.setAttribute('aria-pressed',String(running));
-    drag.disabled=onIslandOne?!window.cityCanDrag?.():(!dragging&&byId('drag').disabled);attack.hidden=!onIslandOne;attack.disabled=!window.cityCanAttack?.();
+    drag.disabled=onIslandOne?!window.cityCanDrag?.():(!dragging&&byId('drag').disabled);attack.hidden=false;attack.disabled=!window.cityCanAttack?.();
     drag.setAttribute('aria-pressed',String(dragging));
   }
   refresh();

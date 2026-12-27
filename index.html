@@ -307,7 +307,7 @@ function applyCameraInversion(camera){if(camera)camera.angularSensibilityY=Math.
 applyCameraInversion(cam);
 const menuButton=document.createElement('button');menuButton.id='pause-menu-button';menuButton.textContent='Ⅱ  Menu';menuButton.style.cssText='position:fixed;top:max(10px,env(safe-area-inset-top));right:12px;z-index:12;margin:0;padding:11px 13px;touch-action:manipulation';document.body.append(menuButton);
 const pauseOverlay=document.createElement('div');pauseOverlay.id='pause-overlay';pauseOverlay.hidden=true;pauseOverlay.style.cssText='display:none;position:fixed;inset:0;z-index:30;background:#0b1918dc;align-items:center;justify-content:center;touch-action:manipulation;padding:20px';
-pauseOverlay.innerHTML='<div style="width:min(100%,340px);max-height:calc(100dvh - 40px);overflow-y:auto;-webkit-overflow-scrolling:touch;box-sizing:border-box;background:#223b30;border:1px solid #739181;border-radius:16px;padding:24px;text-align:center"><h2 style="margin:0 0 7px">Paused</h2><p style="color:#c2d9cb;margin:0 0 17px">Game 2 · Settings</p><button id="camera-toggle" style="display:block;width:100%;padding:15px">Camera: Third person</button><button id="invert-y" style="display:block;width:100%;padding:12px">Invert vertical look: ON</button><button id="game-audio-toggle" style="display:block;width:100%;padding:12px">Game audio: ON</button><button id="refresh-game" style="display:block;width:100%;padding:15px">Refresh game / latest update</button><div style="margin:10px 0"><button id="clothing-protection" type="button" aria-pressed="true" style="display:block;width:100%;padding:12px">Clothing Protection: ON</button><small id="clothing-protection-note" style="display:block;color:#c4dacc">Base layers stay equipped. Outer clothing spares can be collected.</small><button id="model-test-mode" type="button" aria-pressed="false" style="display:block;width:100%;padding:12px;margin-top:7px">Model Test Mode: OFF</button><small style="display:block;color:#c4dacc">Hide removable outer layers and accessories.</small><button id="bikini-toggle" type="button" aria-pressed="true" style="display:block;width:100%;padding:12px;margin-top:7px">Bikini: ON</button><small style="display:block;color:#c4dacc">Toggle swimwear for the main character, Harley, Barbara, Ivy and their world duplicates.</small></div><div id="radio-settings"><strong>TV radio</strong><div><button id="tv-prev" disabled>Back</button><button id="tv-toggle" disabled>Play / pause</button><button id="tv-skip" disabled>Next</button><button id="tv-off">Off</button></div><div><label for="tv-volume" style="margin:0;padding:0;background:none">Volume</label> <input id="tv-volume" type="range" min="0" max="100" value="15" aria-label="TV volume"></div><small style="display:block;color:#c4dacc">Audius radio: search for songs in Watch mode. Audio is independent of the camera.</small></div><div style="margin:10px 0"><button id="bruce-toggle" aria-pressed="true" type="button">Bruce: ON</button><small id="bruce-status" style="display:block;color:#c4dacc">Loading Bruce…</small><label style="font-size:11px">Import repaired Bruce GLB<input id="bruce-file" type="file" accept=".glb"></label></div><button id="resume-game" style="display:block;width:100%;padding:15px;background:#678f72">Resume game</button><small style="display:block;margin-top:12px;color:#c4dacc">Refreshing restarts the current play session.</small></div>';
+pauseOverlay.innerHTML='<div style="width:min(100%,340px);max-height:calc(100dvh - 40px);overflow-y:auto;-webkit-overflow-scrolling:touch;box-sizing:border-box;background:#223b30;border:1px solid #739181;border-radius:16px;padding:24px;text-align:center"><h2 style="margin:0 0 7px">Paused</h2><p style="color:#c2d9cb;margin:0 0 17px">Game 2 · Settings</p><button id="camera-toggle" style="display:block;width:100%;padding:15px">Camera: Third person</button><button id="invert-y" style="display:block;width:100%;padding:12px">Invert vertical look: ON</button><button id="game-audio-toggle" style="display:block;width:100%;padding:12px">Game audio: ON</button><label style="display:block;margin:8px 0">Music volume <input id="game-music-volume" type="range" min="0" max="100" value="32" style="width:100%"></label><label style="display:block;margin:8px 0">Sound effects volume <input id="game-effects-volume" type="range" min="0" max="100" value="70" style="width:100%"></label><button id="game-sfx-test" style="display:block;width:100%;padding:8px">Test sound effects</button><button id="refresh-game" style="display:block;width:100%;padding:15px">Refresh game / latest update</button><div style="margin:10px 0"><button id="clothing-protection" type="button" aria-pressed="true" style="display:block;width:100%;padding:12px">Clothing Protection: ON</button><small id="clothing-protection-note" style="display:block;color:#c4dacc">Base layers stay equipped. Outer clothing spares can be collected.</small><button id="model-test-mode" type="button" aria-pressed="false" style="display:block;width:100%;padding:12px;margin-top:7px">Model Test Mode: OFF</button><small style="display:block;color:#c4dacc">Hide removable outer layers and accessories.</small><button id="bikini-toggle" type="button" aria-pressed="true" style="display:block;width:100%;padding:12px;margin-top:7px">Bikini: ON</button><small style="display:block;color:#c4dacc">Toggle swimwear for the main character, Harley, Barbara, Ivy and their world duplicates.</small></div><div id="radio-settings"><strong>TV radio</strong><div><button id="tv-prev" disabled>Back</button><button id="tv-toggle" disabled>Play / pause</button><button id="tv-skip" disabled>Next</button><button id="tv-off">Off</button></div><div><label for="tv-volume" style="margin:0;padding:0;background:none">Volume</label> <input id="tv-volume" type="range" min="0" max="100" value="15" aria-label="TV volume"></div><small style="display:block;color:#c4dacc">Audius radio: search for songs in Watch mode. Audio is independent of the camera.</small></div><div style="margin:10px 0"><button id="bruce-toggle" aria-pressed="true" type="button">Bruce: ON</button><small id="bruce-status" style="display:block;color:#c4dacc">Loading Bruce…</small><label style="font-size:11px">Import repaired Bruce GLB<input id="bruce-file" type="file" accept=".glb"></label></div><button id="resume-game" style="display:block;width:100%;padding:15px;background:#678f72">Resume game</button><small style="display:block;margin-top:12px;color:#c4dacc">Refreshing restarts the current play session.</small></div>';
 document.body.append(pauseOverlay);
 const invertBtn=document.getElementById('invert-y');function showInvert(){invertBtn.textContent='Invert vertical look: '+(inverseLookY?'ON':'OFF');invertBtn.setAttribute('aria-pressed',String(inverseLookY));}showInvert();invertBtn.onclick=()=>{inverseLookY=!inverseLookY;try{localStorage.setItem('game2-invert-y',String(inverseLookY));}catch{}for(const camera of s.cameras)if(camera instanceof B.ArcRotateCamera)applyCameraInversion(camera);showInvert();};
 const gameHud=document.getElementById("hud");pauseOverlay.firstElementChild.insertBefore(gameHud,document.getElementById("resume-game"));gameHud.hidden=false;gameHud.style.cssText="position:static;width:100%;max-width:100%;margin:10px 0;text-align:left;background:transparent;padding:8px";
@@ -1891,16 +1891,17 @@ function walkPlayer(gp,dt,x,y){
   const low=crouching&&!sprinting&&!heavy&&!blocked;
   const carried=onIslandOne?islandOne?.furniture.carried?.item.definition:lootShowcase?.heldFurniture;
   const drag=heavy?Math.max(.63,.86-(carried?.size[0]??.8)*.13):1;
-  const pulling=!!window.cityDragged?.();
+  const pulling=!!window.cityDragged?.(),punching=!!window.punchActive?.();
   walk(player,visuals[0],right.x*x-forward.x*y,right.z*x-forward.z*y,
-    (sprinting&&!pulling?8.4:low?.87:1.78)*drag*(pulling?.62:1),dt,sprinting&&!pulling,low,heavy);
+    (sprinting&&!pulling?8.4:low?.87:1.78)*drag*(pulling?.62:punching?.32:1),dt,sprinting&&!pulling&&!punching,low,heavy);
   // The two-handed ankle grip is applied after animation evaluation.
 }
 engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;if(bathroomActive){stepBathroom(performance.now(),Math.min(.05,frameSeconds));return;}trackRenderTime(frameSeconds);let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);if(window.gameControlMode?.()==='phone')gp=null;const pausePressed=!!gp?.buttons[9]?.pressed||!!gp?.buttons[8]?.pressed;if(pausePressed&&!pauseHeld)setPaused(!paused);pauseHeld=pausePressed;if(paused)return;if(document.getElementById('media-drive')?.open||document.getElementById('emote-picker')?.open||document.getElementById('cutie-cards')?.open){s.render();return;}if(directory.open||lootDialog.dialog.open){handleLockerMenuPad(gp,directory.open?directory:lootDialog.dialog);return;}lockerMenuHeld=false;bathroomButton.disabled=!bathroomAvailable();let dt=Math.min(.05,frameSeconds);time+=dt;
 const sprintDown=!!gp?.buttons[10]?.pressed;if(sprintDown&&!controllerSprintHeld&&!drivingIslandCar)controllerSprint=!controllerSprint;controllerSprintHeld=sprintDown;if(!gp)controllerSprint=false;
 for(let i=1;i<actors.length;i++){const root=actors[i],char=visuals[i]?.character;if(!char)continue;const active=!onIslandOne;if(root.isEnabled(false)!==active)root.setEnabled(active);char.setRuntimeActive?.(active);}
-window.stepCityCitizens?.(dt);window.stepControllerCombat?.(gp,dt);
-const pickupDown=!!gp?.buttons[2]?.pressed;if(pickupDown&&!window.controllerPickupHeld&&onIslandOne&&!drivingIslandCar)window.gameHudAction?.('pickup');window.controllerPickupHeld=pickupDown;
+window.stepCityCitizens?.(dt);window.stepControllerCombat?.(gp,dt);window.stepPunch?.(dt);
+const punchDown=!!gp?.buttons[2]?.pressed;if(punchDown&&!window.controllerPunchHeld&&!drivingIslandCar)window.cityAttack?.();window.controllerPunchHeld=punchDown;
+const pickupDown=!!gp?.buttons[3]?.pressed;if(pickupDown&&!window.controllerPickupHeld&&onIslandOne&&!drivingIslandCar)window.gameHudAction?.('pickup');window.controllerPickupHeld=pickupDown;
 const aDown=!!gp?.buttons[0]?.pressed;if(aDown){controllerASeconds+=dt;if(controllerASeconds>.42&&!controllerADrag){controllerADrag=true;window.cityDragToggle?.(true);}}else if(controllerAHeld){if(controllerADrag){window.cityDragToggle?.(false);if(!onIslandOne&&dragging)toggleDrag();}else window.gameHudAction?.('controller');controllerASeconds=0;controllerADrag=false;}controllerAHeld=aDown;
 if(!heavyFurnitureHeld()&&window.stepTestBatmobile?.(drivingIslandCar?Math.min(.10,frameSeconds):dt,gp)){s.render();return;}
 if(onIslandOne){
@@ -1980,13 +1981,16 @@ else{
   updateIslandAction('',null,Math.max(Math.abs(px),Math.abs(pz))>11.5?'Walk to the edge to visit Island 1':'');
   window.testBatmobilePrompt?.(gp);
 }
-for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i-1)*2.6;let tx=5*Math.cos(time*.17+phase),tz=5*Math.sin(time*.17+phase);if(!rival.gun&&!rival.angry&&guns[i]?.owner===null){tx=guns[i].root.position.x+1.05*Math.cos(time*.45+phase);tz=guns[i].root.position.z+1.05*Math.sin(time*.45+phase)}else if(rival.angry&&!rival.gun){const free=guns.filter(g=>g.owner===null&&g.reserved===null).sort((a,b)=>B.Vector3.DistanceSquared(a.root.position,root.position)-B.Vector3.DistanceSquared(b.root.position,root.position))[0];if(free){tx=free.root.position.x;tz=free.root.position.z}}walk(root,visuals[i],tx-root.position.x,tz-root.position.z,1.1,dt);}updateGameCamera();drawProp(dt);s.render()});addEventListener('resize',resizeGame);
+for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i-1)*2.6;if(window.testPunchDown?.(root))continue;let tx=5*Math.cos(time*.17+phase),tz=5*Math.sin(time*.17+phase);if(!rival.gun&&!rival.angry&&guns[i]?.owner===null){tx=guns[i].root.position.x+1.05*Math.cos(time*.45+phase);tz=guns[i].root.position.z+1.05*Math.sin(time*.45+phase)}else if(rival.angry&&!rival.gun){const free=guns.filter(g=>g.owner===null&&g.reserved===null).sort((a,b)=>B.Vector3.DistanceSquared(a.root.position,root.position)-B.Vector3.DistanceSquared(b.root.position,root.position))[0];if(free){tx=free.root.position.x;tz=free.root.position.z}}walk(root,visuals[i],tx-root.position.x,tz-root.position.z,1.1,dt);}updateGameCamera();drawProp(dt);s.render()});addEventListener('resize',resizeGame);
 
 /* Original music and quiet, event-driven game audio. Audio starts only after a gesture. */
 (()=>{
- let ctx=null,music=null,musicGain=null,fx=null,noise=null,motor=null,motorGain=null,motorFilter=null,speed=0,enabled=true,footDistance=0,previous=null,wasJump=false,lastDoor=0;
+ let ctx=null,music=null,musicGain=null,fx=null,noise=null,foley=null,motor=null,motorGain=null,motorFilter=null,speed=0,enabled=true,footDistance=0,previous=null,wasJump=false,lastDoor=0;
  try{enabled=localStorage.getItem('game2-audio-enabled')!=='false'}catch{}
- const btn=document.getElementById('game-audio-toggle');
+ const btn=document.getElementById('game-audio-toggle'),musicVolume=document.getElementById('game-music-volume'),effectsVolume=document.getElementById('game-effects-volume');
+ let musicLevel=.32,effectsLevel=.70;try{musicLevel=Number(localStorage.getItem('game2-music-volume')??.32);effectsLevel=Number(localStorage.getItem('game2-effects-volume')??.70);}catch{}musicLevel=Math.max(0,Math.min(1,musicLevel));effectsLevel=Math.max(0,Math.min(1,effectsLevel));musicVolume.value=Math.round(musicLevel*100);effectsVolume.value=Math.round(effectsLevel*100);
+ function volume(input,which){const value=Number(input.value)/100;if(which==='music'){musicLevel=value;if(musicGain)musicGain.gain.value=value;else if(music)music.volume=value;}else{effectsLevel=value;if(fx)fx.gain.value=value;}try{localStorage.setItem('game2-'+which+'-volume',String(value))}catch{}}
+ musicVolume.oninput=()=>volume(musicVolume,'music');effectsVolume.oninput=()=>volume(effectsVolume,'effects');
  function label(){btn.textContent='Game audio: '+(enabled?'ON':'OFF');btn.setAttribute('aria-pressed',String(enabled));}
  label();
  function unlock(){
@@ -1994,12 +1998,12 @@ for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i
    if(!ctx){
      const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;
      try{
-       ctx=new Audio();fx=ctx.createGain();fx.gain.value=.46;fx.connect(ctx.destination);
-       music=new window.Audio('assets/gothic-city-loop.mp3');music.loop=true;music.preload='auto';
-       musicGain=ctx.createGain();musicGain.gain.value=.32;
-       const source=ctx.createMediaElementSource(music);source.connect(musicGain);musicGain.connect(ctx.destination);
+       ctx=new Audio();fx=ctx.createGain();fx.gain.value=effectsLevel;fx.connect(ctx.destination);
        noise=ctx.createBuffer(1,Math.round(ctx.sampleRate*.65),ctx.sampleRate);
        const data=noise.getChannelData(0);let sm=0;for(let i=0;i<data.length;i++){sm=.45*sm+.55*(Math.random()*2-1);data[i]=sm;}
+       fetch('assets/gothic-city-foley.mp3').then(r=>{if(!r.ok)throw Error('Foley unavailable');return r.arrayBuffer();}).then(bytes=>ctx.decodeAudioData(bytes)).then(decoded=>{foley=decoded;}).catch(()=>{});
+       music=new window.Audio('assets/gothic-city-loop.mp3');music.loop=true;music.preload='auto';
+       try{musicGain=ctx.createGain();musicGain.gain.value=musicLevel;const source=ctx.createMediaElementSource(music);source.connect(musicGain);musicGain.connect(ctx.destination);}catch{musicGain=null;music.volume=musicLevel;}
      }catch(e){console.warn('Game audio setup',e);return;}
    }
    if(ctx.state!=='running')ctx.resume().catch(()=>{});
@@ -2014,30 +2018,37 @@ for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i
  function rustle(duration,frequency,level,kind='lowpass'){
    if(!enabled||ctx?.state!=='running'||!noise)return;const t=ctx.currentTime,n=ctx.createBufferSource(),f=ctx.createBiquadFilter(),v=ctx.createGain();n.buffer=noise;f.type=kind;f.frequency.value=frequency;f.Q.value=.6;v.gain.setValueAtTime(.0001,t);v.gain.linearRampToValueAtTime(level,t+.008);v.gain.exponentialRampToValueAtTime(.0001,t+duration);n.connect(f);f.connect(v);v.connect(fx);n.start(t,Math.random()*.15,duration);n.onended=()=>{n.disconnect();f.disconnect();v.disconnect();};
  }
+ function impactSample(kind){
+   if(!foley||!enabled||ctx?.state!=='running')return;
+   const cues={step:[.69,.19],doorClose:[3.79,.30],attack:[5.32,.23],land:[6.72,.23]};const cue=cues[kind];if(!cue)return;
+   const t=ctx.currentTime,src=ctx.createBufferSource(),g=ctx.createGain();src.buffer=foley;g.gain.setValueAtTime(.001,t);g.gain.linearRampToValueAtTime(kind==='step'?.48:.8,t+.015);g.gain.setValueAtTime(kind==='step'?.48:.8,t+cue[1]-.04);g.gain.linearRampToValueAtTime(.001,t+cue[1]);src.connect(g);g.connect(fx);src.start(t,cue[0],cue[1]);src.onended=()=>{src.disconnect();g.disconnect();};
+ }
  window.gameSfx=kind=>{
+   if(kind!=='doorOpen'&&kind!=='doorClose')impactSample(kind);
    if(kind==='doorOpen'||kind==='doorClose'){
-     if(performance.now()-lastDoor<150)return;lastDoor=performance.now();
-     rustle(.27,kind==='doorOpen'?730:520,.10);tone(kind==='doorOpen'?145:106,72,.20,.035,'triangle');
-     if(kind==='doorClose')tone(93,45,.13,.07);
-   }else if(kind==='step'){rustle(.085,430+Math.random()*350,.065);tone(87+Math.random()*24,45,.07,.028);}
-   else if(kind==='jump'){rustle(.13,950,.045);tone(120,75,.11,.018);}
-   else if(kind==='land'){rustle(.15,480,.085);tone(82,39,.16,.05);}
-   else if(kind==='attack'){rustle(.12,1500,.10);tone(110,52,.12,.046);}
-   else if(kind==='pickup'){tone(500,720,.075,.025,'triangle');}
-   else if(kind==='nitro'){rustle(.38,1200,.055);}
+     if(performance.now()-lastDoor<150)return;lastDoor=performance.now();impactSample(kind);
+     rustle(.32,kind==='doorOpen'?1850:1400,.18);tone(kind==='doorOpen'?280:220,115,.23,.08,'triangle');
+     if(kind==='doorClose')tone(180,65,.15,.11,'triangle');
+   }else if(kind==='step'){rustle(.105,1500+Math.random()*500,.18);tone(170+Math.random()*35,75,.085,.085,'triangle');}
+   else if(kind==='jump'){rustle(.16,2000,.13);tone(250,110,.13,.06,'triangle');}
+   else if(kind==='land'){rustle(.18,1550,.18);tone(185,70,.18,.095,'triangle');}
+   else if(kind==='attack'){rustle(.13,2400,.25);tone(210,70,.15,.14,'triangle');}
+   else if(kind==='punchSwing'){rustle(.15,3100,.12,'bandpass');}else if(kind==='pickup'){tone(500,720,.10,.065,'triangle');}
+   else if(kind==='nitro'){rustle(.38,2400,.12);}
  };
  function stopMotor(){if(!motor)return;try{motor.stop();}catch{}motor.disconnect();motorGain.disconnect();motorFilter.disconnect();motor=motorGain=motorFilter=null;}
+ document.getElementById('game-sfx-test').onclick=()=>{unlock();setTimeout(()=>window.gameSfx('doorClose'),90);};
  window.gameAudioDrive=v=>{speed=Math.abs(v);};window.gameAudioPause=()=>{stopMotor();previous=null;};
  function engineSound(){
    if(!enabled||ctx?.state!=='running'||!drivingIslandCar||paused){stopMotor();return;}
-   if(!motor){motor=ctx.createOscillator();motor.type='triangle';motor.frequency.value=43;motorFilter=ctx.createBiquadFilter();motorFilter.type='lowpass';motorFilter.frequency.value=210;motorGain=ctx.createGain();motorGain.gain.value=.015;motor.connect(motorFilter);motorFilter.connect(motorGain);motorGain.connect(fx);motor.start();}
-   const t=ctx.currentTime;motor.frequency.setTargetAtTime(42+Math.min(speed,65)*2.1,t,.10);motorFilter.frequency.setTargetAtTime(130+Math.min(speed,50)*9,t,.13);motorGain.gain.setTargetAtTime(.024+Math.min(speed,50)*.0008,t,.15);
+   if(!motor){motor=ctx.createOscillator();motor.type='triangle';motor.frequency.value=43;motorFilter=ctx.createBiquadFilter();motorFilter.type='lowpass';motorFilter.frequency.value=520;motorGain=ctx.createGain();motorGain.gain.value=.015;motor.connect(motorFilter);motorFilter.connect(motorGain);motorGain.connect(fx);motor.start();}
+   const t=ctx.currentTime;motor.frequency.setTargetAtTime(75+Math.min(speed,65)*3.0,t,.10);motorFilter.frequency.setTargetAtTime(430+Math.min(speed,50)*13,t,.13);motorGain.gain.setTargetAtTime(.045+Math.min(speed,50)*.0014,t,.15);
  }
  let lastEngine=0,nitroWas=false;
  s.onAfterRenderObservable.add(()=>{
    if(!enabled||!ctx||paused||document.hidden)return;
    const now=performance.now(),p=player.position;
-   if(previous){const distance=Math.hypot(p.x-previous.x,p.z-previous.z);if(!drivingIslandCar&&!jumpTime&&distance<.9){footDistance+=distance;const stride=player.gaitSpeed>4?1.03:.73;if(footDistance>=stride){footDistance%=stride;window.gameSfx('step');}}else footDistance=0;}
+   if(previous){const distance=Math.hypot(p.x-previous.x,p.z-previous.z);if(!drivingIslandCar&&!jumpTime&&distance<1.4){footDistance+=distance;const stride=player.gaitSpeed>4?.92:.56;if(footDistance>=stride){footDistance%=stride;window.gameSfx('step');}}else footDistance=0;}
    previous=p.clone();
    const airborne=!!jumpTime;if(airborne&&!wasJump)window.gameSfx('jump');else if(!airborne&&wasJump)window.gameSfx('land');wasJump=airborne;
    if(now-lastEngine>90){lastEngine=now;engineSound();const boost=drivingIslandCar&&(boostPressed||keys.n);if(boost&&!nitroWas)window.gameSfx('nitro');nitroWas=boost;}
@@ -2074,15 +2085,41 @@ for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i
      occupied.set(cell,p);people.push(p);char.pose('idle');void dress(p,serial++);return;
    }
  }
- window.cityCanAttack=()=>onIslandOne&&!!near(2.0)&&!drivingIslandCar;
+ let punch=null,labDown=new Map(),spineRestore=null;
+ function targetForPunch(){
+   const forward=waterForward(player);
+   const candidates=onIslandOne?people.filter(p=>!p.loading&&!p.down).map(p=>({root:p.root,char:p.char,person:p})):actors.slice(1).map(root=>({root,char:visuals[actors.indexOf(root)]?.character})).filter(p=>p.char&&!labDown.has(p.root)&&p.root.isEnabled());
+   return candidates.map(p=>{const v=p.root.position.subtract(player.position);v.y=0;const d=v.length();return {...p,d,dot:d>.01?B.Vector3.Dot(v.scale(1/d),forward):1};}).filter(p=>p.d<1.65&&Math.abs(p.root.position.y-player.position.y)<.65&&p.dot>.15).sort((a,b)=>a.d-b.d)[0];
+ }
+ window.cityCanAttack=()=>!paused&&!drivingIslandCar&&!jumpTime&&!heavyFurnitureHeld()&&!dragged;
+ window.punchActive=()=>!!punch;
  window.cityAttack=()=>{
-   const p=near(2.0);if(!onIslandOne||drivingIslandCar||!p||p.down||attackClock>0)return false;
-   attackClock=.6;
-   const direction=p.root.position.subtract(player.position);direction.y=0;if(direction.lengthSquared()<.001)direction.copyFrom(waterForward(player));direction.normalize();
-   if(!p.char.beginRagdoll(direction.scale(2.2).add(new B.Vector3(0,.25,0))))return false;p.down=45;window.gameSfx?.('attack');
-   player.rotation.y=Math.atan2(direction.x,direction.z);visuals[0]?.character?.pose('greet',.05,2);
-   return true;
+   if(!window.cityCanAttack()||punch||attackClock>0)return false;
+   const char=visuals[0]?.character;if(!char?.joint('Hand.R'))return false;
+   if(fighters[0]?.gun)dropGun(fighters[0]);
+   const target=targetForPunch();if(target){const dx=target.root.position.x-player.position.x,dz=target.root.position.z-player.position.z;if(Math.hypot(dx,dz)>.01)player.rotation.y=Math.atan2(dx,dz);}
+   punch={t:0,hit:false,target};attackClock=.55;dancing=false;greeting=0;char.closeHand?.('R',1);window.gameSfx?.('punchSwing');return true;
  };
+ window.stepPunch=dt=>{
+   for(const [root,record] of labDown){if(onIslandOne||root.isDisposed()){record.char.endRagdoll?.();labDown.delete(root);continue;}record.ttl-=dt;record.char.updateRagdoll?.(dt,()=>0,null);if(record.ttl<=0){record.char.endRagdoll?.();labDown.delete(root);root.position.y=0;}}
+   if(!punch)return;
+   punch.t+=dt;
+   if(!punch.hit&&punch.t>=.21){punch.hit=true;const target=targetForPunch();if(target){const direction=target.root.position.subtract(player.position);direction.y=0;if(direction.lengthSquared()<.001)direction.copyFrom(waterForward(player));direction.normalize();if(target.char.beginRagdoll?.(direction.scale(2.2).add(new B.Vector3(0,.25,0)))){if(target.person)target.person.down=45;else{const fighter=fighters[actors.indexOf(target.root)];if(fighter?.gun)dropGun(fighter);labDown.set(target.root,{char:target.char,ttl:35});}window.gameSfx?.('attack');}}}
+   if(punch.t>=.52)punch=null;
+ };
+ window.testPunchDown=root=>labDown.has(root);
+ s.onBeforeAnimationsObservable?.add(()=>{if(spineRestore){spineRestore.node.rotationQuaternion=spineRestore.rotation;spineRestore=null;}});
+ s.onAfterAnimationsObservable.add(()=>{
+   if(!punch||drivingIslandCar)return;
+   const char=visuals[0]?.character;if(!char)return;const t=punch.t,f=waterForward(player),side=waterRight(player),base=player.position;
+   const ease=x=>{x=B.Scalar.Clamp(x,0,1);return x*x*(3-2*x);};
+   let reach,twist;
+   if(t<.12){const u=ease(t/.12);reach=.28-.18*u;twist=-.24*u;}
+   else if(t<.225){const u=ease((t-.12)/.105);reach=.10+.57*u;twist=-.24+.47*u;}
+   else{const u=ease((t-.225)/.295);reach=.67-.39*u;twist=.23*(1-u);}
+   const spine=char.joint('Spine');if(spine?.rotationQuaternion){spineRestore={node:spine,rotation:spine.rotationQuaternion.clone()};spine.rotationQuaternion=spine.rotationQuaternion.multiply(B.Quaternion.FromEulerAngles(-.045*Math.sin(Math.PI*t/.52),twist,0));spine.computeWorldMatrix(true);}
+   for(const suffix of ['R','L']){const upper=char.joint('UpperArm.'+suffix),elbow=char.joint('Forearm.'+suffix),hand=char.joint('Hand.'+suffix);if(!upper||!elbow||!hand)continue;const target=base.add(f.scale(suffix==='R'?reach:.25)).add(side.scale(suffix==='R'?.17:-.19)).add(new B.Vector3(0,suffix==='R'?1.28:1.32,0));const weight=t>.40?1-ease((t-.40)/.12):1;aimArm(upper,elbow,hand,target,weight,player,suffix==='R'?1:-1,.62,.99);char.closeHand?.(suffix,weight);}
+ });
  function nearFeet(){let best=null,dist=1.55;for(const p of people){if(!p.down||p.loading)continue;const feet=p.char.ragdollFeet?.();if(!feet)continue;const d=Math.min(...feet.map(f=>Math.hypot(f.x-player.position.x,f.z-player.position.z)));if(d<dist){dist=d;best=p;}}return best;}
  window.cityCanDrag=()=>!!dragged||!!nearFeet();
  window.cityDragged=()=>dragged;
@@ -2683,8 +2720,9 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    transferCooldown=Math.max(0,transferCooldown-dt);
    const target=throttle>=0?throttle*(carOnIsland?40:28)*(nitroActive(gp)?1.6:1):throttle*12.8;
    speed+=(target-speed)*Math.min(1,dt*(Math.abs(throttle)>.05?2.5:5.5));
-   const steeringLimit=.42/(1+.95*(Math.abs(speed)/20)**2);
-   steering+=(turn*steeringLimit-steering)*Math.min(1,dt*7);
+   const steerInput=Math.abs(turn)<.08?0:Math.sign(turn)*Math.pow((Math.abs(turn)-.08)/.92,1.45);
+   const steeringLimit=.49/(1+Math.pow(Math.abs(speed)/15,1.65));
+   steering+=(steerInput*steeringLimit-steering)*(1-Math.exp(-dt*(steerInput?4.4:6.3)));
    let traveled=0;
    const splits=Math.max(1,Math.ceil(Math.abs(speed*dt)/.20));
    const step=speed*dt/splits;

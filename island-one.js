@@ -1267,12 +1267,15 @@ function createIslandOne(B, scene) {
     const change = Math.abs(target) > Math.abs(car.speed) && car.speed*target >= 0 ? 13 : 24;
     const delta = target-car.speed;
     car.speed += Math.sign(delta)*Math.min(Math.abs(delta),change*dt);
+    const axis=Math.abs(steering)<.08?0:Math.sign(steering)*Math.pow((Math.abs(steering)-.08)/.92,1.48);
+    const steeringLimit=.54/(1+Math.pow(Math.abs(car.speed)/12,1.65));
+    car.steerAngle??=0;car.steerAngle+=(axis*steeringLimit-car.steerAngle)*(1-Math.exp(-dt*(axis?4.6:6.3)));
     const distance = car.speed*dt;
     // Integrate in short steps so thin jambs and other walls cannot be tunneled through.
     const count = Math.max(1, Math.ceil(Math.abs(distance)/.16));
     const step = distance/count;
     for (let i = 0; i < count; i++) {
-      const turn = Math.tan(steering*.60)*step/wheelbase;
+      const turn = Math.tan(car.steerAngle)*step/wheelbase;
       const yaw = car.yaw+turn, mid = car.yaw+turn/2;
       const x = car.x+Math.sin(mid)*step, z = car.z+Math.cos(mid)*step;
       if (!canDrive(x,z,yaw,car.y)) {

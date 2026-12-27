@@ -9382,8 +9382,16 @@ function createGotham(B, scene, origin) {
     const out=(u-p.door[0])*p.d[0]+(v-p.door[1])*p.d[1];
     return Math.abs(transverse)<(cutoutHouse(b)?cutoutDoorWidth*.305:doorWidth(b)/2)-radius&&Math.abs(out)<.63;
   }
+  const collisionGrid=new WeakMap(),cellSize=48;
+  function spatialCandidates(source,u,v,rx=0,rz=rx,bounds=x=>x){
+    let entry=collisionGrid.get(source);
+    if(!entry||entry.length!==source.length){const cells=new Map();for(const item of source){const b=bounds(item);if(!b||![b.u,b.v,b.w,b.d].every(Number.isFinite))continue;for(let x=Math.floor(b.u/cellSize);x<=Math.floor((b.u+b.w)/cellSize);x++)for(let z=Math.floor(b.v/cellSize);z<=Math.floor((b.v+b.d)/cellSize);z++){const k=x+':'+z;let bucket=cells.get(k);if(!bucket)cells.set(k,bucket=[]);bucket.push(item);}}entry={length:source.length,cells};collisionGrid.set(source,entry);}
+    const x0=Math.floor((u-rx)/cellSize),x1=Math.floor((u+rx)/cellSize),z0=Math.floor((v-rz)/cellSize),z1=Math.floor((v+rz)/cellSize);
+    if(x0===x1&&z0===z1)return entry.cells.get(x0+':'+z0)??[];
+    const result=new Set();for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++)for(const b of entry.cells.get(x+':'+z)??[])result.add(b);return [...result];
+  }
   function cityFloor(u,v,y=0){
-    const house=buildings.find(b=>cutoutHouse(b)&&interiorPoint(u,v,b));
+    const house=spatialCandidates(buildings,u,v).find(b=>cutoutHouse(b)&&interiorPoint(u,v,b));
     if(house)return cutoutFloor(house,u,v,y);
     if(u>643.8&&u<682.2&&v>=905.78&&v<928.5)return signalDeck;
     if(Math.abs(u-663)<5.6&&v>900.78&&v<905.79)return signalDeck*ecl((v-900.78)/5.0,0,1);
@@ -9424,10 +9432,11 @@ function createGotham(B, scene, origin) {
     if(!afterHours.opened&&Math.abs(u-607)<1.7+radius&&Math.abs(v-1005.81)<.23+radius)return false;
     if(Math.abs(u-550)>1.27&&Math.hypot((u-550)*.91,v-922.5)<3.96)return false;
     if(Math.abs(u-550)<1.23&&v>920.6&&v<925.4&&(!waterLift||waterLift.position.y<.07))return false;
-    const insideTestHouse=buildings.some(b=>cutoutHouse(b)&&interiorPoint(u,v,b));
+    const nearbyLots=spatialCandidates(buildings,u,v,radius);
+    const insideTestHouse=nearbyLots.some(b=>cutoutHouse(b)&&interiorPoint(u,v,b));
     if(!land(u,v,radius)||parkWalkBlocked(u,v,radius,y,air)||(!air&&!insideTestHouse&&raisedEdge(u,v,y)))return false;
     if(!air&&inside(u,v,arkham)&&(arkhamGrade(u,v)>.58||Math.abs(arkhamHeight(u,v)-y)>1.1||(u<1007&&Math.abs(v-arkhamLane(u))>7.50)))return false;
-    if(districtObstacles.some(b=>y>=b.bottom-.15&&y<b.top&&overlap(b,{u,v,w:0,d:0},radius)))return false;
+    if(spatialCandidates(districtObstacles,u,v,radius).some(b=>y>=b.bottom-.15&&y<b.top&&overlap(b,{u,v,w:0,d:0},radius)))return false;
     for(const court of [...alleyCourts,...residentialCourts]){
       if(u<court.rect.u-radius||u>court.rect.u+court.w+radius||v<court.rect.v-radius||v>court.rect.v+court.d+radius)continue;
       if(court.blockers.some(b=>overlap({u,v,w:0,d:0},b,radius)))return false;
@@ -9436,8 +9445,8 @@ function createGotham(B, scene, origin) {
       const level=parkingStatus(u,v,y,.73);
       if(level===null||garageWall(u,v,radius,level))return false;
     }else if(y>1&&garageArea(u,v,1.6))return false;
-    if(parked.some(spot=>overlap({u,v,w:0,d:0},parkingBounds(spot),radius)))return false;
-    for(const b of buildings){
+    if(spatialCandidates(parked,u,v,radius,radius,parkingBounds).some(spot=>overlap({u,v,w:0,d:0},parkingBounds(spot),radius)))return false;
+    for(const b of nearbyLots){
       if(u<b.u-radius||u>b.u+b.w+radius||v<b.v-radius||v>b.v+b.d+radius)continue;
       if(b.open&&nearEntrance(u,v,b,radius))continue;
       if(b.kind==='asylum'&&b.rearOpen&&Math.abs(u-b.u-b.w)<.79&&Math.abs(v-534)<1.84-radius)continue;
@@ -9471,8 +9480,8 @@ function createGotham(B, scene, origin) {
         Math.abs(dx*cc+dz*sc)<hw+w*c+d*s&&Math.abs(-dx*sc+dz*cc)<hd+w*s+d*c;
     };
     if(garage&&garageObstacles.some(b=>y+.42<b.top&&y+.24>=b.bottom&&hits(b)))return false;
-    if(districtObstacles.some(b=>y+1.05>=b.bottom&&y<b.top&&hits(b)))return false;
-    return !buildings.some(hits)&&!parked.some(p=>hits(parkingBounds(p)))&&
+    if(spatialCandidates(districtObstacles,u,v,xReach,zReach).some(b=>y+1.05>=b.bottom&&y<b.top&&hits(b)))return false;
+    return !spatialCandidates(buildings,u,v,xReach,zReach).some(hits)&&!spatialCandidates(parked,u,v,xReach,zReach,parkingBounds).some(p=>hits(parkingBounds(p)))&&
       !alleyCourts.some(c=>hits(c.rect)&&c.blockers.some(hits))&&!residentialCourts.some(c=>hits(c.rect));
   }
   function nearby(x,z,y=0){const [u,v]=toCity(x,z);
@@ -9501,7 +9510,7 @@ function createGotham(B, scene, origin) {
     if(y>15&&!estateDoorOpen&&Math.abs(u-514)<4.0&&Math.abs(v-102.57)<3.9)return {title:'Open Wayne Manor doors',kind:'door',run(){estateOpenDoor();interiorGroup.root.setEnabled(true);return {message:'Wayne Manor · Grand Hall'};}};
     return null;
   }
-    for(const b of buildings){
+    for(const b of spatialCandidates(buildings,u,v,6)){
       if(cutoutHouse(b)){
         const action=cutoutAction(b,u,v,y);
         if(action)return action;
@@ -9535,7 +9544,7 @@ function createGotham(B, scene, origin) {
         dz>0?(gs-v)/dz:dz<0?(v-gn)/-dz:Infinity];
       return Math.max(.82,Math.min(radius,y<e2-.30?3.7:7,...limits)-.23);
     }
-    const b=buildings.find(k=>interiorPoint(u,v,k));
+    const b=spatialCandidates(buildings,u,v).find(k=>interiorPoint(u,v,k));
     if(b){
       const limits=[dx>0?(u-b.u)/dx:dx<0?(b.u+b.w-u)/-dx:Infinity,
         dz>0?(b.v+b.d-v)/dz:dz<0?(v-b.v)/-dz:Infinity];
@@ -9543,7 +9552,7 @@ function createGotham(B, scene, origin) {
     }
     // Clip the camera against nearby street walls when orbiting in a narrow alley.
     let clearance=radius;
-    for(const lot of buildings){
+    for(const lot of spatialCandidates(buildings,u,v,radius)){
       if(u<lot.u-radius||u>lot.u+lot.w+radius||v<lot.v-radius||v>lot.v+lot.d+radius)continue;
       let enter=0,exit=clearance;
       for(const [p,d,min,max] of [[u,-dx,lot.u,lot.u+lot.w],[v,dz,lot.v,lot.v+lot.d]]){
@@ -9605,7 +9614,7 @@ function createGotham(B, scene, origin) {
     if(dog?.root)positionActorShadow(dogShadow,dog.root.position.x-origin,dog.root.position.y,dog.root.position.z,
       !driving&&dog.ready&&dog.root.isEnabled());
     else dogShadow.setEnabled(false);
-    const current=driving?null:buildings.find(b=>(cutoutHouse(b)||!usesSculptFacade(b))&&interiorPoint(u,v,b));
+    const current=driving?null:spatialCandidates(buildings,u,v).find(b=>(cutoutHouse(b)||!usesSculptFacade(b))&&interiorPoint(u,v,b));
     if(estateIsHere(u,v)){ // The estate is self-contained. Unload the distant street simulation once.
       if(detailActive.length||streetTiles.size){for(const b of buildings){if(b.detail)unloadShell(b);if(b.proxy){release(b.proxy);b.proxy=null;}}for(const tile of streetTiles.values())release(tile);streetTiles.clear();clearVegetation();detailActive=[];streamAt=-100;streamU=streamV=Infinity;}
       for(const car of traffic)if(car.g.root.isEnabled(false))car.g.root.setEnabled(false);

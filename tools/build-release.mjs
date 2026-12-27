@@ -517,8 +517,12 @@ await mkdir('dist/assets', { recursive: true });
 const gameMusic=await readFile('assets/gothic-city-loop.mp3');
 const gameMusicPath='assets/'+digestName('gothic-city-loop','mp3',gameMusic);
 html=replaceMarker(html,'assets/gothic-city-loop.mp3',gameMusicPath);
+const gameFoley=await readFile('assets/gothic-city-foley.mp3');
+const gameFoleyPath='assets/'+digestName('gothic-city-foley','mp3',gameFoley);
+html=replaceMarker(html,'assets/gothic-city-foley.mp3',gameFoleyPath);
 await Promise.all([
   writeFile('dist/index.html', html),
+  writeFile('dist/'+gameFoleyPath,gameFoley),
   writeFile('dist/'+gameMusicPath,gameMusic),
   writeFile('dist/'+comparisonDataPath,comparisonData),
   writeFile('dist/'+comparisonPath,comparisonScript),
