@@ -32,10 +32,12 @@ def verify(base_url, public, expected):
         digest = hashlib.sha256(read(urljoin(base_url, expected["harleyV2Path"]))).hexdigest()
         if digest != expected["harleyV2Sha256"]:
             raise ValueError("Preview Harley V2 differs from the fitted asset")
-    if expected.get("midnightCarnivalPath"):
-        outfit_digest = hashlib.sha256(read(urljoin(base_url, expected["midnightCarnivalPath"]))).hexdigest()
-        if outfit_digest != expected["midnightCarnivalSha256"]:
-            raise ValueError("Preview Midnight Carnival asset differs from this build")
+    if expected.get("cleanWardrobePath"):
+        outfit_digest = hashlib.sha256(read(urljoin(base_url, expected["cleanWardrobePath"]))).hexdigest()
+        if outfit_digest != expected["cleanWardrobeSha256"]:
+            raise ValueError("Preview clean player differs from this build")
+    if expected.get("wardrobeThumbsPath"):
+        if hashlib.sha256(read(urljoin(base_url, expected["wardrobeThumbsPath"]))).hexdigest()!=expected["wardrobeThumbsSha256"]: raise ValueError('Wardrobe thumbnails differ')
     if expected.get("barbaraHeadPath"):
         head_digest = hashlib.sha256(read(urljoin(base_url, expected["barbaraHeadPath"]))).hexdigest()
         if head_digest != expected["barbaraHeadSha256"]:

@@ -48,20 +48,47 @@ def review(url, output, release):
             expected_status = "Jade (player) + Ivy + Harley + Barbara ready"
         if release.get("victoriaHeadPath"):
             expected_status = "Chloe ready"
-        if release.get("midnightCarnivalPath"):
+        if release.get("cleanWardrobePath"):
             page.wait_for_function("""() => {
-                const c=visuals[0]?.character;
-                return actors[0]?.metadata?.midnightCarnival===true && c?.coverageCount>=29 && !!c.joint("HairTip.L") && c.closetOutfit==="midnight" && s.meshes.some(m=>m.material?.name?.startsWith('ClosetLook|midnight|')&&m.isEnabled()&&m.skeleton);
+                const c=visuals[0]?.character;const body=s.meshes.find(m=>m.name.startsWith('player-')&&m.material?.name==='Fitted body skin'&&m.isEnabled());
+                return actors[0]?.metadata?.cleanWardrobe===true && c?.coverageCount>=20 && !!c.joint("HairTip.L") && c.closetOutfit?.top==="base" && body?.getTotalIndices()===65164*3;
             }""", timeout=120_000)
             page.wait_for_function("actors.length>=4 && !!visuals[3]?.character", timeout=120_000)
             page.evaluate("""() => {const p=window.game2ClosetBounds; player.position.x=p.x; player.position.z=p.z+1.2; window.gameHudAction('interact');}""")
             expect(page.locator("#harley-closet")).to_be_visible()
-            expect(page.locator("#harley-closet [data-outfit]")).to_have_count(7)
-            for look in ("base", "riot", "sugar", "neon", "velvet", "bandit", "midnight"):
-                page.locator(f'#harley-closet [data-outfit="{look}"]').click()
-                assert page.evaluate("""id => visuals[0].character.closetOutfit===id && s.meshes.some(m=>m.material?.name?.startsWith('ClosetLook|'+id+'|')&&m.isEnabled()) && !s.meshes.some(m=>m.material?.name?.startsWith('ClosetLook|')&&!m.material.name.startsWith('ClosetLook|'+id+'|')&&m.isEnabled())""", look)
+            for slot,items in (("top",("midnight","riot","sugar","neon","velvet","bandit","base")),("bottom",("midnight","riot","sugar","neon","velvet","bandit","base")),("shoes",("midnight","riot","sugar","neon","velvet","bandit","none")),("head",("star","spark","none"))):
+                page.locator(f'#harley-closet [data-slot="{slot}"]').click()
+                for item in items:
+                    button=page.locator(f'#harley-closet [data-item-slot="{slot}"][data-item="{item}"]')
+                    if item not in ("none","base"): expect(button.locator('[role="img"]')).to_have_count(1)
+                    button.click()
+                    assert page.evaluate("""([slot,id]) => visuals[0].character.closetOutfit[slot]===id && (id==='none'||s.meshes.some(m=>m.material?.name?.startsWith('ClosetItem|'+slot+'|'+id+'|')&&m.isEnabled())) && !s.meshes.some(m=>m.material?.name?.startsWith('ClosetItem|'+slot+'|')&&!m.material.name.startsWith('ClosetItem|'+slot+'|'+id+'|')&&m.isEnabled())""",[slot,item])
+            page.locator('#harley-closet [data-slot="top"]').click()
+            page.locator('#harley-closet [data-item="riot"]').click()
+            page.locator('#harley-closet [data-slot="bottom"]').click()
+            page.locator('#harley-closet [data-item="sugar"]').click()
+            page.locator('#harley-closet [data-slot="shoes"]').click()
+            page.locator('#harley-closet [data-item="bandit"]').click()
+            assert page.evaluate("""() => {const a=visuals[0].character.closetOutfit;return a.top==='riot'&&a.bottom==='sugar'&&a.shoes==='bandit'}""")
             page.locator("#harley-closet").get_by_text("Close", exact=True).click()
-            print("Harley wardrobe: seven choices switched through physical closet", flush=True)
+            print("Clean source body and 20 independent clothing choices; mix and match verified", flush=True)
+            gait=page.evaluate("""() => {
+                const c=visuals[0].character;
+                c.pose('walk',.35,1);
+                const group=s.animationGroups.find(g=>g.name==='player-walk');
+                if(!group) return {missing:true};
+                const feet=['L','R'].map(side=>c.joint('Foot.'+side));
+                const samples=[];
+                for(let i=0;i<16;i++){
+                    group.goToFrame(group.from+(group.to-group.from)*i/16);
+                    samples.push(feet.map(j=>{j.computeWorldMatrix(true);const p=j.getAbsolutePosition();return [p.x,p.y,p.z]}));
+                }
+                c.pose('idle',.4,1);
+                return {samples,walkSpeed:c.walkSpeed,frames:group.to-group.from};
+            }""")
+            assert not gait.get("missing") and gait["frames"]>0 and gait["walkSpeed"]>0, gait
+            (output / "clean-gait-report.json").write_text(json.dumps(gait, indent=2))
+            print("Clean player gait clip sampled at 16 phases", flush=True)
         elif release.get("victoriaHeadPath"):
             page.wait_for_function("""() => {
               try {
@@ -111,7 +138,7 @@ def review(url, output, release):
                 for name, encoded in frames.items():
                     (output / f"chloe-{mode}-{name}.png").write_bytes(base64.b64decode(encoded))
                 check.close()
-        if release.get("victoriaHeadPath") and not release.get("midnightCarnivalPath"):
+        if release.get("victoriaHeadPath") and not release.get("cleanWardrobePath"):
             victoria = page.evaluate("""() => {
               const c=visuals[0]?.character;
               const neck=s.meshes.find(m=>m.name.startsWith("player-")&&m.material?.name==="Victoria original full-detail clay sculpt");

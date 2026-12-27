@@ -102,20 +102,29 @@
   const signMat=new B.StandardMaterial('Wardrobe sign material',s);signMat.diffuseTexture=signTex;signMat.emissiveColor=new B.Color3(.25,.19,.18);signMat.backFaceCulling=false;
   const sign=B.MeshBuilder.CreatePlane('Closet sign',{width:.92,height:.23,sideOrientation:B.Mesh.DOUBLESIDE},s);sign.parent=cabinet;sign.position.set(0,2.28,.41);sign.rotation.y=Math.PI;sign.material=signMat;
   const wardrobe=document.createElement('dialog');wardrobe.id='harley-closet';wardrobe.setAttribute('aria-label','Closet');
-  wardrobe.style.cssText='width:min(300px,86vw);max-height:80dvh;overflow:auto;padding:16px;border:1px solid #b87d52;border-radius:16px;background:#221522;color:#fff;box-shadow:0 10px 36px #0009;margin:auto;';
+  wardrobe.style.cssText='width:min(365px,90vw);max-height:84dvh;overflow:auto;padding:16px;border:1px solid #b87d52;border-radius:16px;background:#221522;color:#fff;box-shadow:0 10px 36px #0009;margin:auto;';
   const title=document.createElement('h2');title.textContent='Closet';title.style.margin='0 0 10px';wardrobe.append(title);
-  const choices=document.createElement('div');choices.style.cssText='display:grid;gap:6px;';wardrobe.append(choices);
+  const tabs=document.createElement('div');tabs.style.cssText='display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:10px';wardrobe.append(tabs);
+  const choices=document.createElement('div');choices.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;';wardrobe.append(choices);
   const note=document.createElement('div');note.style.cssText='font-size:13px;margin:8px 0;color:#e9c3ce;';wardrobe.append(note);
   const close=button('Close',()=>wardrobe.close(),wardrobe);close.style.cssText='width:100%;margin-top:4px;';
   document.body.append(wardrobe);
+  let activeSlot='top';const slots=[['top','Shirts'],['bottom','Pants'],['shoes','Shoes'],['head','Head']];
   function refreshWardrobe(){
-    const char=visuals[0]?.character;choices.replaceChildren();
-    for(const look of window.game2ClosetLooks??[]){const active=char?.closetOutfit===look.id;
-      const b=button(look.label,()=>{if(char?.setClosetOutfit(look.id))refreshWardrobe();},choices);
-      b.dataset.outfit=look.id;b.setAttribute('aria-pressed',String(active));b.disabled=!char?.closetOutfit;
-      b.style.cssText='text-align:left;padding:10px 12px;border-radius:8px;color:white;border:1px solid '+(active?'#e6b667':'#784457')+';background:'+(active?'#79384c':'#392638')+';font-weight:'+(active?'700':'500');
+    const char=visuals[0]?.character,state=char?.closetOutfit??{};tabs.replaceChildren();choices.replaceChildren();
+    for(const [slot,label] of slots){const active=activeSlot===slot;const b=button(label,()=>{activeSlot=slot;refreshWardrobe();},tabs);b.dataset.slot=slot;b.setAttribute('aria-pressed',String(active));b.style.cssText='padding:8px 2px;border-radius:6px;border:1px solid #875362;background:'+(active?'#79384c':'#392638')+';color:white;font-size:12px;';}
+    const noItem=activeSlot==='top'||activeSlot==='bottom'?'base':'none';
+    const available=[{id:noItem,label:activeSlot==='top'?'Remove shirt':activeSlot==='bottom'?'Remove pants':activeSlot==='shoes'?'Bare feet':'No accessory'},...(window.game2ClosetItems??[]).filter(it=>it.slot===activeSlot)];
+    for(const item of available){const active=state[activeSlot]===item.id;
+      const b=button('',()=>{if(char?.setClosetItem(activeSlot,item.id))refreshWardrobe();},choices);
+      b.dataset.item=item.id;b.dataset.itemSlot=activeSlot;b.setAttribute('aria-pressed',String(active));b.disabled=!char?.closetOutfit;
+      b.style.cssText='display:flex;flex-direction:column;align-items:stretch;gap:5px;text-align:center;padding:6px;border-radius:9px;color:white;border:1px solid '+(active?'#e6b667':'#784457')+';background:'+(active?'#79384c':'#392638')+';font-weight:'+(active?'700':'500')+';font-size:12px;min-width:0;';
+      const thumb=document.createElement('span');thumb.style.cssText='display:block;width:100%;aspect-ratio:1;background-color:#241b26;border-radius:6px;';
+      if(Number.isInteger(item.index)){thumb.setAttribute('role','img');thumb.setAttribute('aria-label',item.label);thumb.style.backgroundImage='url(assets/wardrobe-thumbs.png)';thumb.style.backgroundSize='500% 400%';thumb.style.backgroundPosition=(item.index%5)*25+'% '+Math.floor(item.index/5)*100/3+'%';}
+      else{thumb.textContent='—';thumb.style.display='grid';thumb.style.placeItems='center';thumb.style.fontSize='32px';}
+      const text=document.createElement('span');text.textContent=item.label;b.append(thumb,text);
     }
-    note.textContent=char?.closetOutfit==='base'?'Outer clothing removed. Fitting layers remain.':char?.closetOutfit?'Choose any outfit to change instantly.':'Wardrobe is available when Harley loads.';
+    note.textContent='Mix any shirt, pants, shoes or head accessory. Removing the top or bottom leaves a neutral fitting layer.';
   }
   function openWardrobe(){joy.x=joy.y=0;knob.style.transform='';keys={};running=false;refreshWardrobe();for(const {pivot,sign} of doors)pivot.rotation.y=sign*1.05;wardrobe.showModal();}
   wardrobe.addEventListener('close',()=>{for(const {pivot} of doors)pivot.rotation.y=0;});
@@ -187,7 +196,7 @@
     interact.setAttribute('aria-label',use?.label?'Interact · '+use.label:'Interact');
     pickup.title=hand?.label??'Pick up';
     pickup.textContent=cardCount?'Put down '+cardCount+'/20':carrying?'Put down':'Pick up';
-    interact.textContent=use?.label==='Stack cards'?'Stack cards':'Interact';
+    interact.textContent=use?.label==='Stack cards'?'Stack cards':use?.label==='Open closet'?'Closet':'Interact';
     crouch.textContent=running||keys.shift||slideRemaining>0?'Slide':'Crouch';
     crouch.setAttribute('aria-pressed',String(crouching));
     run.setAttribute('aria-pressed',String(running));
