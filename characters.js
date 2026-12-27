@@ -1022,8 +1022,9 @@ function createBackHairCollision(mount,prefix){
     if(failed||mount.isDisposed()||!body.isEnabled())return;
     const actor=mount.parent,ambient=actor?.metadata?.ambientCitizen===true;
     const distance=ambient?Math.hypot(actor.position.x-player.position.x,actor.position.z-player.position.z):0;
-    if(ambient&&distance>28)return;
-    const interval=ambient?(distance<7?.05:distance<16?.11:.22):.032;
+    if(ambient&&distance>10)return;
+    const low=(window.gamePerformanceTier?.()??1)>=2;
+    const interval=ambient?(distance<4?.075:.16):(low?.055:.032);
     tick+=Math.min(.15,engine.getDeltaTime()/1000);if(tick<interval)return;tick=0;
     try{
       const skeletons=new Set([body.skeleton,...hairs.map(h=>h.mesh.skeleton)]);

@@ -5183,7 +5183,7 @@ function createGotham(B, scene, origin) {
       if(d<49)wanted.push({i,j,d,key:i+':'+j});
     }
     wanted.sort((a,b)=>a.d-b.d);
-    const selected=wanted.slice(0,12),keep=new Set(selected.map(c=>c.key));
+    const selected=wanted.slice(0,(window.gamePerformanceTier?.()??1)>=2?6:12),keep=new Set(selected.map(c=>c.key));
     for(const [key,c] of vegetationCells)if(!keep.has(key)){c.m?.dispose();vegetationCells.delete(key);}
     const next=selected.find(c=>!vegetationCells.has(c.key));
     if(next)vegetationCells.set(next.key,createVegetationCell(next.i,next.j));
@@ -9628,10 +9628,10 @@ function createGotham(B, scene, origin) {
       const [b,d]=targets[rank];
       const local=b===current;
       const distanceToDoor=Math.hypot(u-b.plan.door[0],v-b.plan.door[1]);
-      const fullRange=current?36:driving?108:116;
-      const mediumRange=current?92:driving?175:185;
-      const fullSlots=b.detail?.full?15:12;
-      const shellSlots=b.detail?35:32;
+      const fullRange=current?36:low?66:driving?108:116;
+      const mediumRange=current?92:low?118:driving?175:185;
+      const fullSlots=low?(b.detail?.full?7:5):(b.detail?.full?15:12);
+      const shellSlots=low?(b.detail?18:15):(b.detail?35:32);
       const urgent=d<34;
       const modular=usesSculptFacade(b);
       const desired=cutoutHouse(b)?local||d<78:modular
@@ -9669,7 +9669,7 @@ function createGotham(B, scene, origin) {
       tiles.push({x,z,key,distance:Math.hypot(dx,dz)-(streetTiles.has(key)?9:0)});
     }
     tiles.sort((a,b)=>a.distance-b.distance);
-    const wanted=tiles.filter((tile,index)=>tile.distance<48||index<(current?4:7));
+    const wanted=tiles.filter((tile,index)=>tile.distance<(low?22:48)||index<(current?3:low?4:7));
     const keep=new Set(wanted.map(tile=>tile.key));
     for(const [key,g] of streetTiles){
       if(!keep.has(key)){release(g);streetTiles.delete(key);}

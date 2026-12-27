@@ -1263,8 +1263,8 @@ function createIslandOne(B, scene) {
     });
   }
   function drive(dt, steering, throttle, nitro=false) {
-    const target = throttle * (throttle > 0 ? (7 + 3.5*car.condition/100)*(nitro?1.65:1) : 4.2);
-    const change = Math.abs(target) > Math.abs(car.speed) && car.speed*target >= 0 ? 6 : 12;
+    const target = throttle * (throttle > 0 ? (14 + 7*car.condition/100)*(nitro?1.65:1) : 8.4);
+    const change = Math.abs(target) > Math.abs(car.speed) && car.speed*target >= 0 ? 13 : 24;
     const delta = target-car.speed;
     car.speed += Math.sign(delta)*Math.min(Math.abs(delta),change*dt);
     const distance = car.speed*dt;
@@ -1306,7 +1306,7 @@ function createIslandOne(B, scene) {
       if(locker.opening){
         locker.opening.elapsed+=dt;
         if(locker.opening.ready&&locker.opening.elapsed>=.20){
-          locker.opening=null;locker.open=true;lockerProps.refresh(locker);
+          locker.opening=null;locker.open=true;lockerProps.refresh(locker);window.gameSfx?.('doorOpen');
         }
       }
       // Block closing over either the car or the player before moving the shutter.
@@ -1346,7 +1346,7 @@ function createIslandOne(B, scene) {
 
   function toggleLocker(locker){
     if(locker.opening)return;
-    if(locker.open){ locker.open=false; return; }
+    if(locker.open){ locker.open=false;window.gameSfx?.('doorClose'); return; }
     if(!lockerLoot.open(locker))return;
     const token={ready:false,elapsed:0};
     locker.opening=token;
@@ -1464,7 +1464,7 @@ function createIslandOne(B, scene) {
       const door=station.door;
       if(Math.hypot(x-door.access.x,z-door.access.z)<(station.workshop?3.4:1.85)){
         const label=station.workshop?'garage':'office';
-        return {title:(door.open?'Close ':'Open ')+label,kind:'door',run(){door.open=!door.open;}};
+        return {title:(door.open?'Close ':'Open ')+label,kind:'door',run(){door.open=!door.open;window.gameSfx?.(door.open?'doorOpen':'doorClose');}};
       }
     }
     return null;

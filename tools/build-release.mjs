@@ -514,8 +514,12 @@ html = replaceMarker(html, '<button id="release" type="button" aria-label="Game 
 const release = { version, commit, harleyPlayerDuplicate:true, wardrobeThumbsPath, wardrobeThumbsSha256:digest(wardrobeThumbs), gothamRelics:gothamRelics.map(({name,path,sha256})=>({name,path,sha256})), arcadeDecor:arcadeDecor.map(({path,sha256})=>({path,sha256})), electronics:electronics.map(({path,sha256})=>({path,sha256})), storageFurniture:storageFurniture.map(({path,sha256})=>({path,sha256})), tailoring:tailoringPacks.map(({path,sha256})=>({path,sha256})), wardrobe:wardrobeModels.map(({path,sha256})=>({path,sha256})), playroom:playroomModels.map(({path,sha256})=>({path,sha256})), interactiveLoot:interactiveModels.map(({path,sha256})=>({path,sha256})), lootShowcase:showcaseModels.map(({name,path,sha256})=>({name,path,sha256})), chloeBlenderPath, chloeBlenderSha256: digest(chloeBlender), barbaraHeadPath, barbaraHeadSha256: digest(barbaraHead), modelPath, modelSha256: digest(model), harleyV2Path, harleyV2Sha256: digest(harleyV2), ...(ivyPath ? {ivyPath,ivySha256:digest(ivy)} : {}), ...(victoriaHeadPath ? {victoriaHeadPath,victoriaHeadSha256:digest(victoriaHead)} : {}) };
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist/assets', { recursive: true });
+const gameMusic=await readFile('assets/gothic-city-loop.mp3');
+const gameMusicPath='assets/'+digestName('gothic-city-loop','mp3',gameMusic);
+html=replaceMarker(html,'assets/gothic-city-loop.mp3',gameMusicPath);
 await Promise.all([
   writeFile('dist/index.html', html),
+  writeFile('dist/'+gameMusicPath,gameMusic),
   writeFile('dist/'+comparisonDataPath,comparisonData),
   writeFile('dist/'+comparisonPath,comparisonScript),
   readFile('assets/waterfront-sculpts-v1.bin.gz').then(bytes=>writeFile('dist/assets/waterfront-sculpts-v1.bin.gz',bytes)),
