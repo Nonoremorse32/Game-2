@@ -745,6 +745,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     const delta=Math.min(.05,scene.getEngine().getDeltaTime()/1000);
     electronics.step(delta);
     for(const {props} of units.values())for(const entry of props){
+      if(!entry.visual.node.isEnabled())continue;
       entry.visual.step?.(delta);
       if(entry.revealed.size)placeDrawerContents(entry);
     }

@@ -90,30 +90,32 @@ body.island-driving #slide,body.tv-watching #slide,body:has(#pause-overlay:not([
 @media(prefers-reduced-motion:no-preference){#cutie-cards .cutie-foil::after{animation:cutie-glint 6s ease-in-out infinite}}
 #cutie-notice,.gates-find-notice{position:fixed;left:50%;bottom:max(174px,30dvh);transform:translateX(-50%);z-index:14;max-width:68vw;padding:8px 13px;border:1px solid #d3af79;border-radius:8px;background:#27233be8;color:#fff1ce;text-align:center;pointer-events:none;font:600 13px system-ui}
 </style></head><body><script>try{for(const key of Object.keys(localStorage))if(/^game2-(?:gates-|wardrobe-v2|cutie|bathroom-complete|arcade-|unlocked-|city-loot)/.test(key))localStorage.removeItem(key)}catch{}</script><canvas id="view"></canvas><button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button><script>document.getElementById("release").addEventListener("click",function(){ /* Version badge never opens an overlay. */ });</script><div id="hud" hidden><b>GAME 2 · Character Lab · Bruce natural movement</b><div id="status">Loading character…</div><div id="tv-hint">TV off · tap Power or the TV cabinet.</div><small id="tv-status-compact">TV off</small><div id="tv-actions"><button id="tv-power" type="button">TV On</button><button id="tv-channel" type="button" disabled>CH +</button><button id="tv-watch" type="button">Watch</button></div><details id="tv-imports"><summary>Character imports</summary><label>Import Chloe head GLB<input type="file" id="file" accept=".glb"></label><small id="victoria-import-status" style="display:block;color:#c4dacc">Chloe: select the supplied head model once.</small><label>Import Ivy rig<input type="file" id="ivy-file" accept=".glb"></label><button id="ivy-reset" style="font-size:11px;padding:7px">Reset partner</button><label style="font-size:11px">Import Harley V2<input type="file" id="harley-v2-file" accept=".glb"></label><button id="harley-v2-reset" style="font-size:11px;padding:7px">Remove Harley V2</button></details></div><div id="pad"><div id="knob"></div></div><button id="greet" title="Greet the nearby character (E or Xbox X)">Greet</button><button id="run">RUN</button><button id="bathroom-emote" type="button" title="Bathroom emote (U); clothing stays on">Bathroom</button><div id="bathroom-status" hidden role="status"><span id="bathroom-count">10 seconds</span><progress id="bathroom-progress" max="10" value="0" aria-label="Bathroom break progress"></progress></div><button id="jump">Jump</button><button id="dance" disabled>Belly dance</button><button id="drag" disabled>Drag</button><button id="hug" disabled>Hug</button><button id="embrace" title="Friendly 10-second shoulder embrace (J)" disabled hidden>Embrace</button><button id="playtap" disabled>Slap</button><script src="gotham.js"></script><script src="locker-loot.js"></script><script src="island-one.js"></script><script src="loot-showcase.js"></script><script src="interactive-loot-catalog.js"></script><script src="playroom-catalog.js"></script><script src="playroom-toys.js"></script><script src="wardrobe-catalog.js"></script><script src="gotham-wardrobe.js"></script><script src="interactive-loot.js"></script><script>
-const B=BABYLON, canvas=document.getElementById('view'),engine=new B.Engine(canvas,true,{adaptToDeviceRatio:false});let densityLimit = 1.75;
-let sampleSeconds = 0, sampleFrames = 0, fastWindows = 0;
+const B=BABYLON, canvas=document.getElementById('view'),engine=new B.Engine(canvas,true,{adaptToDeviceRatio:false});let densityLimit = 1.55;
+let sampleSeconds = 0, sampleFrames = 0, fastWindows = 0,perfTier=1;
+window.gamePerformanceTier=()=>perfTier;
 function resizeGame() {
   const pixels = Math.max(1, canvas.clientWidth * canvas.clientHeight);
-  const density = Math.min(window.devicePixelRatio || 1, densityLimit, Math.sqrt(1100000 / pixels));
+  const density = Math.min(window.devicePixelRatio || 1, densityLimit, Math.sqrt(900000 / pixels));
   engine.setHardwareScalingLevel(1 / density);
   engine.resize();
 }
 resizeGame();
 function trackRenderTime(seconds) {
-  if (document.hidden || seconds <= 0 || seconds > .25) {
+  if (document.hidden || seconds <= 0 || seconds > 2) {
     sampleSeconds = sampleFrames = fastWindows = 0;
     return;
   }
-  sampleSeconds += seconds;
+  sampleSeconds += Math.min(.5,seconds);
   sampleFrames++;
-  if (sampleSeconds < 3) return;
+  if (sampleSeconds < 2.5) return;
   const fps = sampleFrames / sampleSeconds;
   sampleSeconds = sampleFrames = 0;
   fastWindows = fps > 54 ? fastWindows + 1 : 0;
   const previous = densityLimit;
-  if (fps < 31) densityLimit = Math.max(1, densityLimit - .25);
+  if(fps<27)perfTier=2;else if(fps>43&&fastWindows>=3)perfTier=0;else if(fps<39)perfTier=Math.max(1,perfTier);
+  if (fps < 31) densityLimit = Math.max(.72, densityLimit - .18);
   if (fastWindows >= 5) {
-    densityLimit = Math.min(1.75, densityLimit + .25);
+    densityLimit = Math.min(1.65, densityLimit + .12);
     fastWindows = 0;
   }
   if (previous !== densityLimit) resizeGame();
@@ -1891,6 +1893,7 @@ function walkPlayer(gp,dt,x,y){
 }
 engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;if(bathroomActive){stepBathroom(performance.now(),Math.min(.05,frameSeconds));return;}trackRenderTime(frameSeconds);let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);if(window.gameControlMode?.()==='phone')gp=null;const pausePressed=!!gp?.buttons[9]?.pressed||!!gp?.buttons[8]?.pressed;if(pausePressed&&!pauseHeld)setPaused(!paused);pauseHeld=pausePressed;if(paused)return;if(document.getElementById('media-drive')?.open||document.getElementById('emote-picker')?.open||document.getElementById('cutie-cards')?.open){s.render();return;}if(directory.open||lootDialog.dialog.open){handleLockerMenuPad(gp,directory.open?directory:lootDialog.dialog);return;}lockerMenuHeld=false;bathroomButton.disabled=!bathroomAvailable();let dt=Math.min(.05,frameSeconds);time+=dt;
 const sprintDown=!!gp?.buttons[10]?.pressed;if(sprintDown&&!controllerSprintHeld&&!drivingIslandCar)controllerSprint=!controllerSprint;controllerSprintHeld=sprintDown;if(!gp)controllerSprint=false;
+for(let i=1;i<actors.length;i++){const root=actors[i],char=visuals[i]?.character;if(!char)continue;const active=!onIslandOne;if(root.isEnabled(false)!==active)root.setEnabled(active);char.setRuntimeActive?.(active);}
 window.stepCityCitizens?.(dt);window.stepControllerCombat?.(gp,dt);
 const pickupDown=!!gp?.buttons[2]?.pressed;if(pickupDown&&!window.controllerPickupHeld&&onIslandOne&&!drivingIslandCar)window.gameHudAction?.('pickup');window.controllerPickupHeld=pickupDown;
 const aDown=!!gp?.buttons[0]?.pressed;if(aDown){controllerASeconds+=dt;if(controllerASeconds>.42&&!controllerADrag){controllerADrag=true;window.cityDragToggle?.(true);}}else if(controllerAHeld){if(controllerADrag){window.cityDragToggle?.(false);if(!onIslandOne&&dragging)toggleDrag();}else window.gameHudAction?.('controller');controllerASeconds=0;controllerADrag=false;}controllerAHeld=aDown;
@@ -1997,11 +2000,11 @@ for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i
    for(let attempt=0;attempt<28;attempt++){
      const angle=Math.random()*Math.PI*2,d=7+Math.random()*22,cx=Math.round((player.position.x+Math.cos(angle)*d)/9),cz=Math.round((player.position.z+Math.sin(angle)*d)/9),cell=cx+':'+cz,x=cx*9,z=cz*9,y=floor(x,z);if(occupied.has(cell))continue;
      if(Math.abs(y-player.position.y)>1.8||!legal(x,z,y)||people.some(p=>Math.hypot(p.root.position.x-x,p.root.position.z-z)<3.5))continue;
-     const root=new B.TransformNode('City citizen '+serial,s);root.position.set(x,y,z);root.rotation.y=angle;
+     const root=new B.TransformNode('City citizen '+serial,s);root.metadata={ambientCitizen:true};root.position.set(x,y,z);root.rotation.y=angle;
      const kind=(Math.abs(cx+cz)%2)?'Barbara':'Ivy';let char=null;
      try{char=activeCharacters.cityActor(root,kind);}catch(error){console.warn('Citizen rig',error);}
      if(!char){root.dispose();return;}
-     const p={root,char,kind,cell,fits:[],loading:true,down:0,stolen:false,turn:0,heading:angle,speed:.78+Math.random()*.35};
+     const p={root,char,kind,cell,fits:[],loading:true,down:0,stolen:false,turn:0,heading:angle,speed:.78+Math.random()*.35,logicTime:0,fitTime:0};
      occupied.set(cell,p);people.push(p);char.pose('idle');void dress(p,serial++);return;
    }
  }
@@ -2042,21 +2045,26 @@ for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i
    if(lastOwner!==activeCharacters){removeAll();lastOwner=activeCharacters;}
    if(drivingIslandCar)dragged=null;
    for(let i=people.length-1;i>=0;i--){const p=people[i];if(p!==dragged&&Math.hypot(p.root.position.x-player.position.x,p.root.position.z-player.position.z)>42){dispose(p);people.splice(i,1);}}
-   spawnClock-=dt;if(spawnClock<=0&&people.length<maxPeople){spawnClock=.8;spawn();}
+   spawnClock-=dt;const crowded=(window.gamePerformanceTier?.()??1)>=2?4:maxPeople;if(!drivingIslandCar&&spawnClock<=0&&people.length<crowded){spawnClock=1.5;spawn();}
    for(const p of people){
      if(p.loading)continue;
+     const d=Math.hypot(p.root.position.x-player.position.x,p.root.position.z-player.position.z),close=d<9||p===dragged;
+     p.logicTime+=dt;p.fitTime+=dt;
+     const interval=close?0:d<20?.05:.12;
+     if(p.logicTime<interval)continue;
+     const tick=Math.min(.16,p.logicTime);p.logicTime=0;
      if(p.down>0){
        const grab=dragged===p?ankleTargets():null;
-       p.char.updateRagdoll(dt,(x,z)=>floor(x,z,p.root.position.y),grab);
-       if(!grab)p.down=Math.max(0,p.down-dt);
+       p.char.updateRagdoll(tick,(x,z)=>floor(x,z,p.root.position.y),grab);
+       if(!grab)p.down=Math.max(0,p.down-tick);
        if(!p.down){p.char.endRagdoll();p.root.position.y=floor(p.root.position.x,p.root.position.z,p.root.position.y);}
      }else{
-       p.turn-=dt;if(p.turn<=0){p.turn=2+Math.random()*4;p.heading+=(Math.random()-.5)*1.7;}
-       const x=p.root.position.x+Math.sin(p.heading)*p.speed*dt,z=p.root.position.z+Math.cos(p.heading)*p.speed*dt,y=floor(x,z,p.root.position.y);
-       if(legal(x,z,y)&&Math.abs(y-p.root.position.y)<.18&&Math.hypot(x-player.position.x,z-player.position.z)>.85){p.root.position.set(x,y,z);face(p.root,Math.sin(p.heading),Math.cos(p.heading),dt,4);p.char.pose('walk',dt,p.speed/p.char.walkSpeed);}
-       else{p.heading+=1.4;p.turn=1;p.char.pose('idle',dt);}
+       p.turn-=tick;if(p.turn<=0){p.turn=2+Math.random()*4;p.heading+=(Math.random()-.5)*1.7;}
+       const x=p.root.position.x+Math.sin(p.heading)*p.speed*tick,z=p.root.position.z+Math.cos(p.heading)*p.speed*tick,y=floor(x,z,p.root.position.y);
+       if(legal(x,z,y)&&Math.abs(y-p.root.position.y)<.18&&Math.hypot(x-player.position.x,z-player.position.z)>.85){p.root.position.set(x,y,z);face(p.root,Math.sin(p.heading),Math.cos(p.heading),tick,4);p.char.pose('walk',tick,p.speed/p.char.walkSpeed);}
+       else{p.heading+=1.4;p.turn=1;p.char.pose('idle',tick);}
      }
-     for(const f of p.fits)f.fit.update(p.char);
+     if(p.fitTime>=(close?.025:d<20?.075:.16)){p.fitTime=0;for(const f of p.fits)f.fit.update(p.char);}
    }
  };
  let previousRT=false,previousRB=false,normalFov=null;

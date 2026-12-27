@@ -34,7 +34,7 @@ function secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expre
     {stiffness: 66, damping: 6.8, gain: .61, pitch: .50, twist: .34, outward: .36, inward: .12}
   ];
   const hairObserver = s.onAfterAnimationsObservable.add(() => {
-    if (!head) return;
+    if (!head||!actor.isEnabled()) return;
     head.computeWorldMatrix(true);
     for (const h of hair) {
       const a = h.segments[0].angle;
@@ -1020,7 +1020,11 @@ function createBackHairCollision(mount,prefix){
   let tick=.04,failed=false,contacts=0;
   const observer=s.onBeforeRenderObservable.add(()=>{
     if(failed||mount.isDisposed()||!body.isEnabled())return;
-    tick+=Math.min(.1,engine.getDeltaTime()/1000);if(tick<.032)return;tick=0;
+    const actor=mount.parent,ambient=actor?.metadata?.ambientCitizen===true;
+    const distance=ambient?Math.hypot(actor.position.x-player.position.x,actor.position.z-player.position.z):0;
+    if(ambient&&distance>28)return;
+    const interval=ambient?(distance<7?.05:distance<16?.11:.22):.032;
+    tick+=Math.min(.15,engine.getDeltaTime()/1000);if(tick<interval)return;tick=0;
     try{
       const skeletons=new Set([body.skeleton,...hairs.map(h=>h.mesh.skeleton)]);
       for(const sk of skeletons)sk.prepare(true);
@@ -1418,7 +1422,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     for(const mesh of barbaraGlasses)mesh.setEnabled(!maskWorn);
   }
   let blinkProgress=0;
-  const playing = new Map();
+  const playing = new Map();let runtimeActive=true;
   const animateSecondary = secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expressiveGait);
   const joints = new Map((instance.skeletons[0]?.bones || []).map(b => [b.name.replace(prefix, ''), b.getTransformNode()]));
   const footPlant = prefix!=='player-'&&plantedWalk&&naturalWalkSpeed===null ? plantWalkingFeet(s, actor, joints) : null;
@@ -1448,13 +1452,15 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     for(const [a,b] of [['Thigh.L','Thigh.R'],['UpperArm.L','UpperArm.R'],['Shoulder.L','Shoulder.R'],['Thigh.L','Spine'],['Thigh.R','Spine'],['UpperArm.L','Neck'],['UpperArm.R','Neck']])link(byName.get(a),byName.get(b),.85);
     const ordered=[...points.values()].sort((a,b)=>{const depth=q=>{let d=0,n=q.node;while(n.parent){d++;n=n.parent;}return d;};return depth(a)-depth(b);});
     for(const group of playing.keys())group.stop();playing.clear();
-    rag={points,byName,links,children,ordered,pelvis,feet,acc:0};
+    rag={points,byName,links,children,ordered,pelvis,feet,acc:0,quiet:0,sleeping:false};
     return true;
   }
   function updateRagdoll(dt,ground,grabs){
     if(!rag)return false;
     const {points,links,children,ordered,pelvis,feet}=rag;
-    const step=1/120;rag.acc=Math.min(.065,rag.acc+dt);
+    if(grabs){rag.sleeping=false;rag.quiet=0;}else if(rag.sleeping)return true;
+    const groundCache=new Map();const floorAt=(x,z)=>{const key=Math.round(x*4)+':'+Math.round(z*4);if(!groundCache.has(key))groundCache.set(key,ground(x,z));return groundCache.get(key);};
+    const step=1/120;rag.acc=Math.min(.16,rag.acc+dt);
     while(rag.acc>=step){
       rag.acc-=step;
       for(const q of points.values()){
@@ -1469,15 +1475,16 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
         }
         for(const q of points.values()){
           const radius=q.name==='Head'?.14:q.name==='Pelvis'||q.name.startsWith('Spine')?.115:.055;
-          const level=ground(q.p.x,q.p.z)+radius;
+          const level=floorAt(q.p.x,q.p.z)+radius;
           if(q.p.y<level){q.p.y=level;q.old.x+=(q.p.x-q.old.x)*.38;q.old.z+=(q.p.z-q.old.z)*.38;q.old.y=level;}
         }
         if(grabs)for(let i=0;i<2;i++){const q=feet[i];const goal=grabs[i];if(goal){q.p.copyFrom(B.Vector3.Lerp(q.p,goal,.68));q.old.copyFrom(B.Vector3.Lerp(q.old,q.p,.35));}}
       }
     }
+    if(!grabs){let speed=0;for(const q of points.values())speed=Math.max(speed,B.Vector3.DistanceSquared(q.p,q.old));rag.quiet=speed<.000006?rag.quiet+dt:0;if(rag.quiet>.9)rag.sleeping=true;}
     // Reconstruct in hierarchy order, resetting to the captured pose before
     // applying absolute orientation corrections. No repeated rotations on pelvis.
-    actor.position.set(pelvis.p.x,ground(pelvis.p.x,pelvis.p.z),pelvis.p.z);
+    actor.position.set(pelvis.p.x,floorAt(pelvis.p.x,pelvis.p.z),pelvis.p.z);
     for(const q of ordered){q.node.position.copyFrom(q.rest);q.node.rotationQuaternion=q.rotation.clone();}
     if(pelvis.node.parent){const inv=pelvis.node.parent.computeWorldMatrix(true).clone().invert();pelvis.node.position.copyFrom(B.Vector3.TransformCoordinates(pelvis.p,inv));}
     const direction=(node,child,inverse)=>{node.computeWorldMatrix(true);child.computeWorldMatrix(true);return B.Vector3.TransformNormal(child.getAbsolutePosition().subtract(node.getAbsolutePosition()),inverse).normalize();};
@@ -1534,7 +1541,9 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     chestCenters() { return animateSecondary.chestCenters?.() || []; },
     impactState(name,side) {return animateSecondary.impactState?.(name,side) || null;},
     kick(name, side, impulse) { return animateSecondary.kick?.(name, side, impulse) || false; },
+    setRuntimeActive(active){if(runtimeActive===active)return;runtimeActive=active;for(const clip of playing.keys()){if(active)clip.restart?.();else clip.pause?.();}},
     pose(state, dt = .05, cadence = 1) {
+      if(!runtimeActive)return;
       if(closetActive)for(const fit of closetFits.values())fit.update(this);
       if(barbaraGlasses.length && typeof actor.metadata?.maskWorn==='boolean' && actor.metadata.maskWorn!==maskWorn)setMaskWorn(actor.metadata.maskWorn);
       if (footPlant) footPlant.active = state === 'walk';

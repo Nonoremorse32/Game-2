@@ -207,9 +207,12 @@
   run.addEventListener('lostpointercapture',()=>{running=false;});
   addEventListener('blur',()=>{cancel();running=false;});
   let timer=0;
-  function refresh(){
+  let lastHudUpdate=0;
+  function refresh(now=performance.now()){
     timer=requestAnimationFrame(refresh);
-    stack.hidden=blocked();
+    if(now-lastHudUpdate<90)return;lastHudUpdate=now;
+    stack.hidden=blocked()||window.gameControlMode?.()==='controller';
+    if(stack.hidden)return;
     const {hand,use}=targets();
     const cardCount=onIslandOne?storageCards?.count:lootShowcase?.cardCount;
     const carrying=onIslandOne?!!islandOne?.furniture.carried||!!cardCount:!!lootShowcase?.holding;

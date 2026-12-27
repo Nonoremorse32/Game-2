@@ -1317,8 +1317,7 @@ function createIslandOne(B, scene) {
       }
       const delta = (locker.open ? 1 : 0) - locker.lift;
       locker.lift += Math.sign(delta)*Math.min(Math.abs(delta), dt*1.75);
-      locker.shutter.position.y = 4*locker.lift;
-      locker.shutter.scaling.y = Math.max(.025,1-locker.lift);
+      if(delta){locker.shutter.position.y = 4*locker.lift;locker.shutter.scaling.y = Math.max(.025,1-locker.lift);}
     }
     for(const door of movingDoors){
       // Keep an occupied doorway open, including a vehicle stopped in the bay threshold.
@@ -1326,12 +1325,13 @@ function createIslandOne(B, scene) {
         (Math.abs(car.x-door.x)<2.4&&Math.abs(car.z-door.z)<door.opening/2+1.1)))door.open=true;
       const delta=Number(door.open)-door.lift;
       door.lift+=Math.sign(delta)*Math.min(Math.abs(delta),dt*1.8);
+      if(!delta)continue;
       if(door.workshop){
         door.node.position.y=4*door.lift;
         door.node.scaling.y=Math.max(.025,1-door.lift);
       }else door.node.rotation.y=-Math.PI*.55*door.lift;
     }
-    for (const { roof, contains } of roofs) roof.setEnabled(!revealRoof || !contains(x,z));
+    for (const { roof, contains } of roofs){const visible=!revealRoof||!contains(x,z);if(roof.isEnabled(false)!==visible)roof.setEnabled(visible);}
     return gotham.step(dt,x,z,revealRoof,driving,y);
   }
   let storage;
@@ -1356,7 +1356,7 @@ function createIslandOne(B, scene) {
 
   function nextLockerDay(){
     for(const locker of lockers){
-      locker.open=false;locker.opening=null;locker.lift=0;
+      locker.open=false;locker.opening=null;locker.lift=0;locker.shutter.position.y=0;locker.shutter.scaling.y=1;
     }
     lockerLoot.nextDay();
     lockerProps.clearAll();

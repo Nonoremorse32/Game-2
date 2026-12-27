@@ -4474,7 +4474,7 @@ function createGotham(B, scene, origin) {
   }
   function animatePark(u,v){
     const visible=Math.hypot(u-fu,v-fv)<285&&!underground;
-    robinson.root.setEnabled(visible);
+    if(robinson.root.isEnabled(false)!==visible)robinson.root.setEnabled(visible);
     if(!visible||Math.hypot(u-fu,v-fv)>95)return;
     pondTexture.uOffset=(elapsed*.014)%1;
     pondTexture.vOffset=(elapsed*.008)%1;
@@ -5189,7 +5189,7 @@ function createGotham(B, scene, origin) {
     if(next)vegetationCells.set(next.key,createVegetationCell(next.i,next.j));
     for(const c of vegetationCells.values()){
       if(!c.m)continue;
-      const d=Math.hypot(c.u-u,c.v-v),interval=d<25?.085:.24;
+      const d=Math.hypot(c.u-u,c.v-v),interval=d<25?.13:.32;
       if(t-c.last<interval)continue;c.last=t;
       for(let i=0,j=0;i<c.p.length;i+=3,j+=2){
         const w=c.wind[j],phase=c.wind[j+1];
@@ -5264,22 +5264,30 @@ function createGotham(B, scene, origin) {
     const a=route.path[i],b=route.path[i+1],t=length/route.lengths[i];
     return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,Math.atan2(a[0]-b[0],b[1]-a[1])];
   }
+  let trafficClock=0,lastSignal=-1,lastSignalTileCount=-1;
   function updateCityMotion(dt,u,v,indoors){
     const show=u>20;
-    skydome.setEnabled(show);
+    if(skydome.isEnabled(false)!==show)skydome.setEnabled(show);
+    trafficClock+=dt;const checkTraffic=trafficClock>=.12;if(checkTraffic)trafficClock=0;
+    const renderRange=(window.gamePerformanceTier?.()??1)>=2?105:150;
     for(const car of traffic){
       const {g,route}=car;
       const [a,b]=progressOn(route,car.progress);
       const [c,d]=progressOn(route,car.progress+11);
-      const blocked=traffic.some(other=>other!==car&&other.route===route&&(other.progress-car.progress+route.total)%route.total<8.5);
-      if(!blocked&&distance(u,v,[a,b],[c,d])>4.7)car.progress=(car.progress+dt*car.speed)%route.total;
+      if(checkTraffic||car.blocked===undefined)car.blocked=traffic.some(other=>other!==car&&other.route===route&&(other.progress-car.progress+route.total)%route.total<8.5);
+      if(!car.blocked&&distance(u,v,[a,b],[c,d])>4.7)car.progress=(car.progress+dt*car.speed)%route.total;
       const [x,z,yaw]=progressOn(route,car.progress);
-      g.root.setEnabled(show&&!indoors&&Math.hypot(u-x,v-z)<150);
+      const visible=show&&!indoors&&Math.hypot(u-x,v-z)<renderRange;
+      if(g.root.isEnabled(false)!==visible)g.root.setEnabled(visible);
+      if(!visible)continue;
       const point=toWorld(x,z);
       g.root.position.set(point[0],.025,point[1]);
       g.root.rotation.y=yaw;
     }
     const direction=Math.floor(elapsed/10)%2,phase=elapsed%10;
+    const signalKey=direction*3+(phase<8.2?2:phase<9.4?1:0);
+    if(signalKey===lastSignal&&lastSignalTileCount===streetTiles.size&&!checkTraffic)return;
+    lastSignal=signalKey;lastSignalTileCount=streetTiles.size;
     for(const g of streetTiles.values())for(const {mesh,across,index} of g.signalsOnStreet){
       const active=Number(across)===direction?(phase<8.2?2:phase<9.4?1:0):0;
       mesh.material=materials[index===active?['red','amber','mint'][index]:'rubber'];
@@ -8913,7 +8921,7 @@ function createGotham(B, scene, origin) {
       if(photoFlash.isEnabled(false)!==flash)photoFlash.setEnabled(flash);
       if(flash)photoFlash.intensity=3.7*Math.exp(-12*age);
     }
-    for(const lamp of pierLamps)lamp.setEnabled(pierPower[0]||afterHours.lit);
+    for(const lamp of pierLamps){const on=!!(pierPower[0]||afterHours.lit);if(lamp.isEnabled(false)!==on)lamp.setEnabled(on);}
     if(signalProjector&&Math.hypot(u-663,v-914)<75)
       signalProjector.root.rotation.y+=((-.28+(signalDials[2]-signalDials[0])*.036)-signalProjector.root.rotation.y)*Math.min(1,dt*4);
     if(waterLift&&Math.hypot(u-550,v-923)<140)waterLift.position.y+=((waterRaised?.19:-.12)-waterLift.position.y)*Math.min(1,dt*2.3);
@@ -9356,7 +9364,7 @@ function createGotham(B, scene, origin) {
     return 'Downtown Gotham';
   }
   function setActive(on){
-    if(!on)boardingTransit=null;
+    if(!on){boardingTransit=null;streamAt=-100;streamU=streamV=Infinity;detailActive=[];}
     if(!on){
       for(const b of buildings){
         if(b.detail)unloadShell(b);
@@ -9562,6 +9570,7 @@ function createGotham(B, scene, origin) {
     release(b.detail.shell);
     b.detail=null;
   }
+  let streamAt=-100,streamU=Infinity,streamV=Infinity,streamRoom=null,detailActive=[];
   function step(dt,x,z,cutaway,driving=false,y=0){
     const [u,v]=toCity(x,z);
     elapsed+=dt;
@@ -9578,8 +9587,7 @@ function createGotham(B, scene, origin) {
     animateCrows(dt,u,v,elapsed);
     activeRegion=boardingTransit?.kind==='train'?'Gotham Elevated · On board':underground?'Batcave':inGarage?
       'Finger Avenue Garage · Level '+(1+Math.max(0,Math.round(y/deck))):parkContains(u,v)?'Robinson Park':layout(u,v,y);
-    for(const {g,u:cu,v:cv,range} of [...developments,...railDevelopments])
-      g.root.setEnabled(!underground&&Math.hypot(u-cu,v-cv)<range);
+    for(const {g,u:cu,v:cv,range} of [...developments,...railDevelopments]){const visible=!underground&&Math.hypot(u-cu,v-cv)<range;if(g.root.isEnabled(false)!==visible)g.root.setEnabled(visible);}
     parkingGarage.root.setEnabled(!underground&&Math.hypot(u-(gl+gr)/2,v-(gn+gs)/2)<325);
     animatePark(u,v);
     animateEstateFountain(u,v,elapsed);
@@ -9598,17 +9606,24 @@ function createGotham(B, scene, origin) {
       !driving&&dog.ready&&dog.root.isEnabled());
     else dogShadow.setEnabled(false);
     const current=driving?null:buildings.find(b=>(cutoutHouse(b)||!usesSculptFacade(b))&&interiorPoint(u,v,b));
-    if(estateIsHere(u,v))return activeRegion; // estate is self-contained; never stream city street tiles at waterfall or beach
+    if(estateIsHere(u,v)){ // The estate is self-contained. Unload the distant street simulation once.
+      if(detailActive.length||streetTiles.size){for(const b of buildings){if(b.detail)unloadShell(b);if(b.proxy){release(b.proxy);b.proxy=null;}}for(const tile of streetTiles.values())release(tile);streetTiles.clear();clearVegetation();detailActive=[];streamAt=-100;streamU=streamV=Infinity;}
+      for(const car of traffic)if(car.g.root.isEnabled(false))car.g.root.setEnabled(false);
+      return activeRegion;
+    }
     if(!current&&!inside(u,v,arkham))updateVegetation(u,v,elapsed);
     updateCityMotion(dt,u,v,!!current);
     signalGroup.root.setEnabled(!current&&Math.hypot(u-747,v-594)<305);
     projection.position.x=toWorld(747,594)[0]+Math.sin(elapsed*.31)*9;
     projection.position.y=77+Math.sin(elapsed*.18)*4;
     projection.visibility=.76+Math.sin(elapsed*.47)*.2;
+    const streamDue=elapsed-streamAt>(driving?.11:.19)||Math.hypot(u-streamU,v-streamV)>4||streamRoom!==current;
+    if(streamDue){streamAt=elapsed;streamU=u;streamV=v;streamRoom=current;
     const targets=buildings.map(b=>[b,Math.hypot(
       Math.max(0,b.u-u,u-b.u-b.w),Math.max(0,b.v-v,v-b.v-b.d))])
       .sort((a,b)=>a[1]-b[1]);
-    let shellBudget=2,proxyBudget=18,interiorBudget=3;
+    const low=(window.gamePerformanceTier?.()??1)>=2;
+    let shellBudget=low?1:2,proxyBudget=low?7:12,interiorBudget=low?1:2;
     for(let rank=0;rank<targets.length;rank++){
       const [b,d]=targets[rank];
       const local=b===current;
@@ -9630,7 +9645,7 @@ function createGotham(B, scene, origin) {
       }else if(!b.detail&&exterior&&(local||urgent||shellBudget>0)){
         loadShell(b,desired);shellBudget--;
       }
-      const proxyRadius=b.h>58?760:600;
+      const proxyRadius=low?(b.h>58?390:305):(b.h>58?760:600);
       const showProxy=!b.detail&&d<proxyRadius;
       if(showProxy&&!b.proxy&&proxyBudget>0){
         b.proxy=farBuilding(b);proxyBudget--;
@@ -9642,15 +9657,9 @@ function createGotham(B, scene, origin) {
       if(!modular&&(local||(!current&&!driving&&distanceToDoor<interiorRange&&interiorBudget>0))){
         loadInterior(b);interiorBudget--;
       }else unloadInterior(b);
-      b.detail.upper.root.setEnabled(cutoutHouse(b)||!local||!cutaway);
-      for(const leaf of b.detail.cutoutLeaves||[]){
-        const angle=b.cutoutOpen.has(leaf.key)?-1.27:0;
-        leaf.hinge.rotation.y=B.Scalar.Lerp(leaf.hinge.rotation.y,angle,Math.min(1,dt*9));
-      }
-      if(b.room)b.room.group.root.setEnabled(local||b.open);
-      for(let k=0;k<b.detail.marquee.length;k++){
-        b.detail.marquee[k].visibility=((Math.floor(elapsed*7)+k)%7)<5?1:.32;
-      }
+      const upper=cutoutHouse(b)||!local||!cutaway;
+      if(b.detail.upper.root.isEnabled(false)!==upper)b.detail.upper.root.setEnabled(upper);
+      if(b.room){const visible=local||b.open;if(b.room.group.root.isEnabled(false)!==visible)b.room.group.root.setEnabled(visible);}
     }
     const a=Math.floor(u/115),c=Math.floor(v/115);
     const tiles=[];
@@ -9670,6 +9679,9 @@ function createGotham(B, scene, origin) {
       if(next&&(next.distance<35||shellBudget>0||streetTiles.size<2||Math.floor(elapsed*60)%3===0))
         streetTiles.set(next.key,buildStreet(next.key,next.x,next.z));
     }
+    detailActive=buildings.filter(b=>b.detail);
+    }
+    for(const b of detailActive){if(!b.detail)continue;for(const leaf of b.detail.cutoutLeaves||[]){const angle=b.cutoutOpen.has(leaf.key)?-1.27:0;leaf.hinge.rotation.y=B.Scalar.Lerp(leaf.hinge.rotation.y,angle,Math.min(1,dt*9));}for(let k=0;k<b.detail.marquee.length;k++){const visible=((Math.floor(elapsed*7)+k)%7)<5?1:.32;if(b.detail.marquee[k].visibility!==visible)b.detail.marquee[k].visibility=visible;}}
     return activeRegion;
   }
   return {
