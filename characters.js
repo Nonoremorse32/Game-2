@@ -1421,15 +1421,78 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
   const playing = new Map();
   const animateSecondary = secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expressiveGait);
   const joints = new Map((instance.skeletons[0]?.bones || []).map(b => [b.name.replace(prefix, ''), b.getTransformNode()]));
-  const footPlant = plantedWalk && (naturalWalkSpeed===null||cleanGait) ? plantWalkingFeet(s, actor, joints) : null;
+  const footPlant = (prefix==='player-'||plantedWalk && (naturalWalkSpeed===null||cleanGait)) ? plantWalkingFeet(s, actor, joints) : null;
   const coverage=fixedBaseClothing(mount,actor,prefix,stature,fittedPartner);
   const closetActive=prefix==='player-'&&actor.metadata?.harleyDuplicate===true;
   const closetFits=new Map(),closetChoice={top:'base',bottom:'base',shoes:'none',head:'bands'};
   let closetChange=0;
   function syncClosetCoverage(){if(closetActive){coverage.showGothamCoverage?.(!closetFits.has('top'),!closetFits.has('bottom'));coverage.showClosetAccessories?.(!closetFits.has('shoes'),closetChoice.head==='bands');}}
+  // Joint-particle physics, fixed bone lengths and ground contact.
+  let rag=null;
+  function beginRagdoll(impulse){
+    if(rag)return;
+    const selected=[...joints].filter(([name,node])=>node&&/^(Pelvis|Spine.*|Chest|Neck|Head|Thigh\.[LR]|Shin\.[LR]|Foot\.[LR]|UpperArm\.[LR]|Forearm\.[LR]|Hand\.[LR]|Shoulder\.[LR])$/.test(name));
+    const points=new Map(selected.map(([name,node])=>{const p=node.getAbsolutePosition().clone();return [node,{name,node,p,old:p.subtract(impulse.scale(.016)),rest:node.position.clone(),rotation:node.rotationQuaternion?.clone()??B.Quaternion.FromEulerVector(node.rotation)}];}));
+    const links=[];
+    for(const point of points.values()){
+      let ancestor=point.node.parent;
+      while(ancestor&&!points.has(ancestor))ancestor=ancestor.parent;
+      if(ancestor){const parent=points.get(ancestor);links.push({parent,child:point,length:B.Vector3.Distance(parent.p,point.p)});}
+    }
+    if(points.size<8)return;
+    for(const group of playing.keys())group.stop();playing.clear();
+    rag={points,links,pelvis:[...points.values()].find(p=>p.name==='Pelvis'),hand:[...points.values()].find(p=>p.name==='Hand.R')};
+  }
+  function updateRagdoll(dt,ground,grab){
+    if(!rag)return false;
+    const {points,links,pelvis,hand}=rag;
+    const n=Math.max(1,Math.ceil(dt/.012)),step=dt/n;
+    for(let sub=0;sub<n;sub++){
+      for(const q of points.values()){
+        const v=q.p.subtract(q.old).scale(.965);q.old.copyFrom(q.p);
+        q.p.addInPlace(v);q.p.y-=9.81*step*step;
+      }
+      for(let iter=0;iter<7;iter++){
+        for(const link of links){
+          const d=link.child.p.subtract(link.parent.p),len=d.length();
+          if(len>.00001){const correction=d.scale((len-link.length)/len*.5);link.parent.p.addInPlace(correction);link.child.p.subtractInPlace(correction);}
+        }
+        for(const q of points.values()){
+          const radius=q.name==='Head'?.14:q.name==='Pelvis'?.14:.065;
+          const y=ground(q.p.x,q.p.z)+radius;
+          if(q.p.y<y){q.p.y=y;q.old.x+=(q.p.x-q.old.x)*.27;q.old.z+=(q.p.z-q.old.z)*.27;q.old.y=y;}
+        }
+        if(grab&&hand)hand.p.copyFrom(B.Vector3.Lerp(hand.p,grab,.56));
+      }
+    }
+    if(pelvis?.node.parent){
+      actor.position.x=pelvis.p.x;actor.position.z=pelvis.p.z;actor.position.y=ground(pelvis.p.x,pelvis.p.z);
+      const inv=pelvis.node.parent.computeWorldMatrix(true).clone().invert();
+      pelvis.node.position.copyFrom(B.Vector3.TransformCoordinates(pelvis.p,inv));
+    }
+    for(const link of links){
+      const node=link.parent.node,child=link.child.node;
+      const inverse=node.parent?.computeWorldMatrix(true).clone().invert()??B.Matrix.Identity();
+      node.computeWorldMatrix(true);child.computeWorldMatrix(true);
+      const current=B.Vector3.TransformNormal(child.getAbsolutePosition().subtract(node.getAbsolutePosition()),inverse).normalize();
+      const target=B.Vector3.TransformNormal(link.child.p.subtract(link.parent.p),inverse).normalize();
+      const dot=B.Scalar.Clamp(B.Vector3.Dot(current,target),-1,1),axis=B.Vector3.Cross(current,target);
+      if(axis.lengthSquared()>.000001){
+        const turn=B.Quaternion.RotationAxis(axis.normalize(),Math.acos(dot));
+        node.rotationQuaternion=turn.multiply(node.rotationQuaternion??B.Quaternion.FromEulerVector(node.rotation));node.computeWorldMatrix(true);
+      }
+    }
+    return true;
+  }
+  function endRagdoll(){
+    if(!rag)return;
+    for(const q of rag.points.values()){q.node.position.copyFrom(q.rest);q.node.rotationQuaternion=q.rotation.clone();}
+    rag=null;
+  }
   const chloe=prefix==='player-'&&actor.metadata?.victoria===true;
   const hairCollision=(!chloe||(globalThis.__chloeHairReviewMode||'baseline')==='baseline')?createBackHairCollision(mount,prefix):null;
   return {
+    beginRagdoll,updateRagdoll,endRagdoll,
     setCoverage(on){coverage.set(on);},
     setModelTest(on){coverage.setModelTest?.(on);},
     setMaskWorn(on){setMaskWorn(on);},
@@ -2071,6 +2134,7 @@ async function loadCharacters(url, custom = false) {
     const owned = container;
     let partnerContainer=null,playerContainer=null,thirdContainer=null,thirdCharacter=null,barbaraContainer=null,barbaraCharacter=null;
     activeCharacters = {
+      cityActor(root,kind){const asset=kind==='Barbara'?barbaraContainer:partnerContainer;if(!asset)return null;return instantiateActor(asset,root,'citizen-'+root.uniqueId+'-',true,true,true,1,false,false,true);},
       replaceThird(character,asset){
         const old=thirdCharacter,oldAsset=thirdContainer;
         if(actors.length===2){actors.push(thirdRoot);fighters.push(makeFighter(thirdRoot,2));}

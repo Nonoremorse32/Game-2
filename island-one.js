@@ -518,7 +518,7 @@ function createIslandOne(B, scene) {
       box('projecting lintel crown',x,4.72,front+face*.24,width+wall,.17,.67,'bevel');
       box('recessed concrete threshold',x,.043,front-face*.17,clear,.085,.96,'concrete');
       box('shutter rubber bottom bed',x,.087,threshold,clear,.045,.22,'rubber');
-      namedSign('locker ' + label,label,1.25,.32,x,4.31,front+face*.352,face===1?Math.PI:0);
+      namedSign('locker ' + label,label+' · FOR BID',2.35,.38,x,4.31,front+face*.352,face===1?Math.PI:0);
       box('locker light fixture',x,4.00,front-face*.15,1.17,.15,.33,'galvanizedDark');
       box('recessed locker light lens',x,3.913,front-face*.14,.88,.041,.17,'lamp');
       for(const side of [-1,1]){
@@ -1262,8 +1262,8 @@ function createIslandOne(B, scene) {
         Math.abs(dx*sin+dz*cos) < hd+w.w*s+w.d*c;
     });
   }
-  function drive(dt, steering, throttle) {
-    const target = throttle * (throttle > 0 ? 7 + 3.5*car.condition/100 : 4.2);
+  function drive(dt, steering, throttle, nitro=false) {
+    const target = throttle * (throttle > 0 ? (7 + 3.5*car.condition/100)*(nitro?1.65:1) : 4.2);
     const change = Math.abs(target) > Math.abs(car.speed) && car.speed*target >= 0 ? 6 : 12;
     const delta = target-car.speed;
     car.speed += Math.sign(delta)*Math.min(Math.abs(delta),change*dt);

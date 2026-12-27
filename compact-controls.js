@@ -31,7 +31,19 @@
   const album=document.createElement('button');
   album.type='button';album.textContent='Cutie Cards';
   album.onclick=()=>CUTIE_CARDS.album();
-  byId('resume-game').before(album,inventory);
+  const controlMode=buttonMode();
+  byId('resume-game').before(controlMode,album,inventory);
+  function buttonMode(){
+    const button=document.createElement('button');button.type='button';
+    let mode;try{mode=localStorage.getItem('game2-control-mode')}catch{}
+    if(!['phone','controller'].includes(mode))mode=Array.from(navigator.getGamepads?.()||[]).some(Boolean)?'controller':'phone';
+    function sync(){button.textContent='Controls: '+(mode==='controller'?'Controller':'Phone');button.title='Controller: A interact/hold drag, X pickup, B jump, left stick click sprint/nitro, right stick click crouch, LT aim, RT attack/fire, RB reload';document.body.classList.toggle('controller-mode',mode==='controller');try{localStorage.setItem('game2-control-mode',mode)}catch{}}
+    button.onclick=()=>{mode=mode==='controller'?'phone':'controller';sync();};
+    window.gameControlMode=()=>mode;sync();return button;
+  }
+  const modeStyle=document.createElement('style');
+  modeStyle.textContent='body.controller-mode #pad,body.controller-mode #game-controls,body.controller-mode #island-action,body.controller-mode #furniture-action,body.controller-mode #nitro,body.controller-mode #jump,body.controller-mode #slide,body.controller-mode #greet,body.controller-mode #drag,body.controller-mode #dance,body.controller-mode #bathroom-emote,body.controller-mode #tv-prop-button,body.controller-mode #hug,body.controller-mode #embrace,body.controller-mode #playtap{display:none!important}body.island-driving:not(.controller-mode) #nitro{display:block!important}';
+  document.head.append(modeStyle);
 
   window.mountGameDisplay=(selector,tools)=>{
     display.replaceChildren(label,selector);
@@ -55,7 +67,8 @@
   run.textContent='Run';
   stack.append(run);
   const crouch=button('Crouch',()=>{slideRequested=true;});
-  const drag=button('Drag',()=>{if(!onIslandOne)toggleDrag();});
+  const drag=button('Drag',()=>{if(onIslandOne)window.cityDragToggle?.();else toggleDrag();});
+  const attack=button('Attack',()=>window.cityAttack?.());
   const emote=button('Emote',openEmotes);
   document.body.append(stack);
   const picker=document.createElement('dialog');
@@ -132,7 +145,7 @@
       const b=button('',async()=>{b.disabled=true;try{if(await char?.setClosetItem(slot,item.id))refreshWardrobe();else{b.disabled=false;note.textContent='That item is not ready to wear.';}}catch(e){b.disabled=false;note.textContent='Could not fit the item.';}},choices);
       b.dataset.item=item.id;b.dataset.itemSlot=slot;b.setAttribute('aria-pressed',String(active));b.disabled=!char?.closetOutfit;
       b.style.cssText='display:flex;flex-direction:column;align-items:stretch;gap:5px;text-align:center;padding:6px;border-radius:9px;color:white;border:1px solid '+(active?'#e6b667':'#784457')+';background:'+(active?'#79384c':'#392638')+';font-weight:'+(active?'700':'500')+';font-size:12px;min-width:0;';
-      const text=document.createElement('span');text.textContent=item.label;b.append(itemImage(item,slot),text);
+      const text=document.createElement('span');text.textContent=item.label+(JSON.parse(localStorage.getItem('game2-city-loot')||'[]').includes(item.id)?' · Collected':'');b.append(itemImage(item,slot),text);
     }
     note.textContent='Choose each piece separately. Select the original bikini or socks to remove outer clothing.';
   }
@@ -147,7 +160,7 @@
     const worldAction=legacy&&!legacy.hidden&&islandActionHandler?{label:legacy.textContent,run:islandActionHandler}:null;
     let hand=onIslandOne?(physical.test(worldAction?.label??'')?worldAction:null):lootShowcase?.pickup;
     const sceneUse=onIslandOne?(!extra.hidden?{label:extra.textContent,run:()=>extra.click()}:null):lootShowcase?.interaction;
-    let use=closetUse()??sceneUse??(worldAction&&!physical.test(worldAction.label)?worldAction:null);
+    let use=window.cityLootAction?.()??closetUse()??sceneUse??(worldAction&&!physical.test(worldAction.label)?worldAction:null);
     if(!onIslandOne){
       if(!use&&!byId('greet').disabled)use={label:'Talk',run:greet};
       if(!use&&fighters[0]?.gun)use={label:'Use water blaster',run:useProp};
@@ -158,7 +171,7 @@
   function perform(which){
     if(blocked())return;
     const {hand,use}=targets();
-    (which==='pickup'?hand:use)?.run();
+    const target=which==='controller'?(drivingIslandCar?{run:()=>islandActionHandler?.()}:use??hand):which==='pickup'?hand:use;target?.run();return !!target;
   }
   window.gameHudAction=perform;
   let hold=null;
@@ -210,7 +223,7 @@
     crouch.textContent=running||keys.shift||slideRemaining>0?'Slide':'Crouch';
     crouch.setAttribute('aria-pressed',String(crouching));
     run.setAttribute('aria-pressed',String(running));
-    drag.disabled=onIslandOne||(!dragging&&byId('drag').disabled);
+    drag.disabled=onIslandOne?!window.cityCanDrag?.():(!dragging&&byId('drag').disabled);attack.hidden=!onIslandOne;attack.disabled=!window.cityCanAttack?.();
     drag.setAttribute('aria-pressed',String(dragging));
   }
   refresh();

@@ -684,7 +684,7 @@ function walk(root, visual, dx, dz, speed, dt, sprinting = speed > 2, low=false,
   const smoothHarley = root===thirdRoot;
   const desired = speed * (smoothHarley&&speed<=2?.90:1) * Math.min(1, root === player ? distance : Number(distance > .10));
   root.gaitSpeed ??= 0;
-  root.gaitSpeed += (desired - root.gaitSpeed) * (1 - Math.exp(-dt * (smoothHarley?5.8:11)));
+  root.gaitSpeed += (desired - root.gaitSpeed) * (1 - Math.exp(-dt * (desired>root.gaitSpeed?7.5:13)));
   const waterState=typeof waterMotion==='function'?waterMotion(root,dt):null;
   if (waterState) {
     state=waterState;
@@ -769,7 +769,7 @@ function walk(root, visual, dx, dz, speed, dt, sprinting = speed > 2, low=false,
     if (Math.abs(delta) > (smoothHarley?1.5:1.15)) {
       state = delta > 0 ? 'turnright' : 'turnleft';
     } else {
-      const step = root.gaitSpeed * dt * Math.max(.25, Math.cos(delta));
+      const step = root.gaitSpeed * dt * Math.max(0, Math.cos(delta));
       const moved = moveOnGround(root, Math.sin(root.rotation.y)*step, Math.cos(root.rotation.y)*step);
       if (moved > dt*(smoothHarley?.018:.035)) {
         state = low?'crouch':sprinting?'run':'walk';

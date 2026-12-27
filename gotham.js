@@ -5251,12 +5251,12 @@ function createGotham(B, scene, origin) {
     return {path,lengths,total:lengths.reduce((a,b)=>a+b,0)};
   });
   const traffic=[];
-  for(let i=0;i<10;i++){
+  for(let i=0;i<28;i++){
     const g=group('Ambient city vehicle',cityMotion.root);
     streetVehicle(g,-86,657.4,i%5===0?'van':'car',['terracotta','ivory','oxidized','blueSteel','concrete'][i%5]);
     finish(g);g.root.setEnabled(false);
     const route=trafficPaths[i%trafficPaths.length];
-    traffic.push({g,route,progress:(i*.316%1)*route.total,speed:10+(i%4)*1.8});
+    traffic.push({g,route,progress:((Math.floor(i/trafficPaths.length)/Math.ceil(28/trafficPaths.length))+(i%3)*.025)%1*route.total,speed:10+(i%4)*1.8});
   }
   function progressOn(route,p){
     let length=p%route.total,i=0;
@@ -5271,7 +5271,8 @@ function createGotham(B, scene, origin) {
       const {g,route}=car;
       const [a,b]=progressOn(route,car.progress);
       const [c,d]=progressOn(route,car.progress+11);
-      if(distance(u,v,[a,b],[c,d])>4.7)car.progress=(car.progress+dt*car.speed)%route.total;
+      const blocked=traffic.some(other=>other!==car&&other.route===route&&(other.progress-car.progress+route.total)%route.total<8.5);
+      if(!blocked&&distance(u,v,[a,b],[c,d])>4.7)car.progress=(car.progress+dt*car.speed)%route.total;
       const [x,z,yaw]=progressOn(route,car.progress);
       g.root.setEnabled(show&&!indoors&&Math.hypot(u-x,v-z)<150);
       const point=toWorld(x,z);
