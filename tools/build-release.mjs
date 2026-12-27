@@ -105,6 +105,9 @@ characters = replaceMarker(characters, "'assets/chloe-blender.glb'", "'"+chloeBl
 const swimDraft = await readFile('assets/swim-draft.glb');
 const swimDraftPath = 'assets/' + digestName('swim-draft','glb',swimDraft);
 characters = replaceMarker(characters,"'assets/swim-draft.glb'", "'"+swimDraftPath+"'");
+const midnightCarnival=await readFile('assets/midnight-carnival-harley.glb');
+const midnightCarnivalPath='assets/'+digestName('midnight-carnival-harley','glb',midnightCarnival);
+characters=replaceMarker(characters,"'assets/midnight-carnival-harley.glb'", "'"+midnightCarnivalPath+"'");
 const characterPath = digestName('characters', 'js', characters);
 const motionPath = digestName('motion', 'js', motion);
 const islandPath = digestName('island-one', 'js', islandOne);
@@ -509,7 +512,7 @@ html = replaceMarker(html, 'src="wall-comparison.js"', `src="${comparisonPath}"`
 html = replaceMarker(html, '<button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud"></button>',
   `<button id="release" type="button" aria-label="Game version; tap for controls" aria-expanded="false" aria-controls="hud" data-commit="${commit}" data-model="${digest(model)}" data-barbara="${digest(barbaraHead)}">${version}</button>`);
 
-const release = { version, commit, gothamRelics:gothamRelics.map(({name,path,sha256})=>({name,path,sha256})), arcadeDecor:arcadeDecor.map(({path,sha256})=>({path,sha256})), electronics:electronics.map(({path,sha256})=>({path,sha256})), storageFurniture:storageFurniture.map(({path,sha256})=>({path,sha256})), tailoring:tailoringPacks.map(({path,sha256})=>({path,sha256})), wardrobe:wardrobeModels.map(({path,sha256})=>({path,sha256})), playroom:playroomModels.map(({path,sha256})=>({path,sha256})), interactiveLoot:interactiveModels.map(({path,sha256})=>({path,sha256})), lootShowcase:showcaseModels.map(({name,path,sha256})=>({name,path,sha256})), chloeBlenderPath, chloeBlenderSha256: digest(chloeBlender), barbaraHeadPath, barbaraHeadSha256: digest(barbaraHead), modelPath, modelSha256: digest(model), harleyV2Path, harleyV2Sha256: digest(harleyV2), ...(ivyPath ? {ivyPath,ivySha256:digest(ivy)} : {}), ...(victoriaHeadPath ? {victoriaHeadPath,victoriaHeadSha256:digest(victoriaHead)} : {}) };
+const release = { version, commit, midnightCarnivalPath, midnightCarnivalSha256:digest(midnightCarnival), gothamRelics:gothamRelics.map(({name,path,sha256})=>({name,path,sha256})), arcadeDecor:arcadeDecor.map(({path,sha256})=>({path,sha256})), electronics:electronics.map(({path,sha256})=>({path,sha256})), storageFurniture:storageFurniture.map(({path,sha256})=>({path,sha256})), tailoring:tailoringPacks.map(({path,sha256})=>({path,sha256})), wardrobe:wardrobeModels.map(({path,sha256})=>({path,sha256})), playroom:playroomModels.map(({path,sha256})=>({path,sha256})), interactiveLoot:interactiveModels.map(({path,sha256})=>({path,sha256})), lootShowcase:showcaseModels.map(({name,path,sha256})=>({name,path,sha256})), chloeBlenderPath, chloeBlenderSha256: digest(chloeBlender), barbaraHeadPath, barbaraHeadSha256: digest(barbaraHead), modelPath, modelSha256: digest(model), harleyV2Path, harleyV2Sha256: digest(harleyV2), ...(ivyPath ? {ivyPath,ivySha256:digest(ivy)} : {}), ...(victoriaHeadPath ? {victoriaHeadPath,victoriaHeadSha256:digest(victoriaHead)} : {}) };
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist/assets', { recursive: true });
 await Promise.all([
@@ -548,6 +551,7 @@ await Promise.all([
   writeFile('dist/' + gothamPath, gothamBundled),
   writeFile('dist/' + modelPath, model),
   writeFile('dist/' + harleyV2Path, harleyV2),
+  writeFile('dist/' + midnightCarnivalPath, midnightCarnival),
   writeFile('dist/' + barbaraHeadPath, barbaraHead),
   writeFile('dist/' + chloeBlenderPath, chloeBlender),
   writeFile('dist/' + swimDraftPath, swimDraft),

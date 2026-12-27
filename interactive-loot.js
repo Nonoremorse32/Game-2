@@ -667,6 +667,7 @@ function createInteractiveLoot(B, scene, island, actor, getCharacter, getCarryGr
 
   function wearClothing(item){
     const character=getCharacter();
+    if(character?.outfitLocked){message('Midnight Carnival is fixed for this fitting test');return;}
     const fit=character?.fitGotham?.(item);
     if(!fit?.count){
       fit?.dispose();

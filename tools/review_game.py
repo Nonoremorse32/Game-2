@@ -48,7 +48,14 @@ def review(url, output, release):
             expected_status = "Jade (player) + Ivy + Harley + Barbara ready"
         if release.get("victoriaHeadPath"):
             expected_status = "Chloe ready"
-        if release.get("victoriaHeadPath"):
+        if release.get("midnightCarnivalPath"):
+            page.wait_for_function("""() => {
+                const c=visuals[0]?.character;
+                return actors[0]?.metadata?.midnightCarnival===true && c?.coverageCount>=3 && !!c.joint("HairTip.L") && s.meshes.filter(m=>m.name.startsWith('player-')&&m.material?.name?.startsWith('Midnight Carnival · ')&&m.isEnabled()&&m.skeleton).length>=3;
+            }""", timeout=120_000)
+            page.wait_for_function("actors.length>=4 && !!visuals[3]?.character", timeout=120_000)
+            print("Midnight Carnival player rig and clothing loaded", flush=True)
+        elif release.get("victoriaHeadPath"):
             page.wait_for_function("""() => {
               try {
                 const c=visuals[0]?.character;
@@ -97,7 +104,7 @@ def review(url, output, release):
                 for name, encoded in frames.items():
                     (output / f"chloe-{mode}-{name}.png").write_bytes(base64.b64decode(encoded))
                 check.close()
-        if release.get("victoriaHeadPath"):
+        if release.get("victoriaHeadPath") and not release.get("midnightCarnivalPath"):
             victoria = page.evaluate("""() => {
               const c=visuals[0]?.character;
               const neck=s.meshes.find(m=>m.name.startsWith("player-")&&m.material?.name==="Victoria original full-detail clay sculpt");

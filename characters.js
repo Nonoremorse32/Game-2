@@ -790,6 +790,7 @@ function addHarlequinPickupUI(){
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',addHarlequinPickupUI,{once:true});else addHarlequinPickupUI();
 function fixedBaseClothing(mount,actor,prefix,stature,fittedPartner=false){
+  if(prefix==='player-'&&actor.metadata?.midnightCarnival===true){const layers=mount.getChildMeshes().filter(m=>m.skeleton&&m.material?.name?.startsWith('Midnight Carnival · '));return {count:layers.length,set(){},setModelTest(){},showGothamCoverage(){},dispose(){}};}
   if(prefix==='third-'||prefix==='barbara-'||(prefix==='npc-'&&fittedPartner))return makeHarleyCostume(mount,prefix);
   const overlays=[],playerSwim=[],lowerCoverage=[];
   let baseTop=true,baseShorts=true;
@@ -1423,7 +1424,8 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     get glassesCount(){return barbaraGlasses.length;},
     coverageCount:coverage.count,
     showGothamCoverage(top,shorts) { coverage.showGothamCoverage?.(top,shorts); },
-    fitGotham(item) { return buildGothamFit(B,s,mount,actor,stature,item); },
+    get outfitLocked(){return prefix==='player-'&&actor.metadata?.midnightCarnival===true;},
+    fitGotham(item) { return this.outfitLocked?null:buildGothamFit(B,s,mount,actor,stature,item); },
     get hairCollisionContacts(){return hairCollision?.contacts||0;},
     walkSpeed: naturalWalkSpeed ?? (custom ? 1.17 : 0.66),
     joint(name) { return joints.get(name); },
@@ -1986,7 +1988,7 @@ async function loadIvyPartner(buffer,persist=true){
     if(!character.joint('Hand.R')||!character.joint('Head')||!character.joint('HairTip.L'))throw Error('Fitted joints did not bind');
     owner.replacePartner(character,container);
     character=null;container=null;
-    statusLine.textContent='Chloe (player) + Ivy ready · shared mechanics';
+    statusLine.textContent=(actors[0].metadata?.midnightCarnival?'Harley · Midnight Carnival':'Chloe (player)')+' + Ivy ready · shared mechanics';
     if(persist)try{await savedPartner('put',buffer);}catch(e){console.warn('Ivy save failed',e);statusLine.textContent+=' · not saved on device';}
   }catch(e){console.error('Ivy import',e);if(token===partnerImportToken)statusLine.textContent='Ivy import failed · '+e.message;}
   finally{character?.dispose();container?.dispose();if(objectURL)URL.revokeObjectURL(objectURL);}
@@ -2078,7 +2080,7 @@ async function loadCharacters(url, custom = false) {
     container = null;
     for (const actor of instances) actor.pose('idle');
     statusLine.textContent = 'Chloe · loading character setup';
-    if(!custom){partnerRestoreStarted=false;partnerImportToken=0;void restoreIvy().then(restoreHarleyCandidate);}
+    if(!custom){partnerRestoreStarted=false;partnerImportToken=0;void (async()=>{if(!globalThis.__chloeHairReviewMode)await restoreMidnightCarnival(activeCharacters); if(token===requestId)await restoreIvy().then(restoreHarleyCandidate);})();}
   } catch (error) {
     instances.forEach(i => i.dispose());
     if (token === requestId) statusLine.textContent = 'Character could not load · ' + error.message;
@@ -2774,8 +2776,9 @@ async function loadHarleyCandidate(buffer,persist=true){
     candidate=instantiateActor(asset,thirdRoot,'third-',true,false,true,stature,fit?.naturalStance === true,fit?.relaxedArms || false,fit?.groundedWalk === true,fit?.expressiveGait === true,fit?.plantedWalk === true);
     if(!candidate.joint('Hand.R')||!candidate.joint('Head')||!candidate.joint('HairTip.L'))throw Error('Candidate joints missing');
     owner.replaceThird(candidate,asset);candidate=null;asset=null;
-    statusLine.textContent='Chloe setup + Ivy + Harley ready';
-    void restoreVictoria(sculpted,owner);
+    statusLine.textContent=actors[0].metadata?.midnightCarnival?'Harley · Midnight Carnival + Ivy + Harley ready':'Chloe setup + Ivy + Harley ready';
+    victoriaDonor=sculpted;
+    if(!actors[0].metadata?.midnightCarnival)void restoreVictoria(sculpted,owner);
     void restoreBarbara(sculpted,owner);
     if(persist||fitted!==buffer)try{await savedPartner('put',fitted,'harley-v2');}catch(e){statusLine.textContent+=' · not saved on device';}
   }finally{candidate?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
@@ -3484,7 +3487,7 @@ async function restoreBarbara(donor,owner){
     character=instantiateActor(asset,barbaraRoot,'barbara-',true,true,true,1,fit.naturalStance===true,fit.relaxedArms||false,fit.groundedWalk===true,fit.expressiveGait===true);
     if(!character.joint('Head')||!character.joint('Hand.R'))throw Error('Barbara rig not bound');
     owner.replaceBarbara(character,asset);character=null;asset=null;
-    statusLine.textContent='Chloe (player) + Ivy + Harley + Barbara ready';
+    statusLine.textContent=(actors[0].metadata?.midnightCarnival?'Harley · Midnight Carnival':'Chloe (player)')+' + Ivy + Harley + Barbara ready';
     return true;
   }catch(e){console.warn('Barbara preview failed',e);if(owner===activeCharacters)statusLine.textContent='Cast ready · Barbara preview failed: '+e.message;return false;}
   finally{character?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
@@ -3496,7 +3499,7 @@ function victoriaMessage(message){
   if(e)e.textContent=message;
 }
 function victoriaPlaceholder(root){
-  root.metadata={...root.metadata,victoria:true};
+  root.metadata={...root.metadata,victoria:true,midnightCarnival:false};
   const v=placeholder(root);
   return {pose(){},joint(){return null;},setCoverage(){},setModelTest(){},setMaskWorn(){},
     openHand(){},closeHand(){},chestCenters(){return [];},impactState(){return null;},kick(){return false;},
@@ -4002,13 +4005,38 @@ async function restoreVictoria(donor,owner){
     url=URL.createObjectURL(new Blob([animated],{type:'model/gltf-binary'}));
     asset=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');
     if(token!==victoriaRevision||owner!==activeCharacters)return;
-    actors[0].metadata={...actors[0].metadata,victoria:true};
+    actors[0].metadata={...actors[0].metadata,victoria:true,midnightCarnival:false};
     character=instantiateActor(asset,actors[0],'player-',true,true,true,1,true);
     if(!character.joint('Head')||!character.joint('Hand.R')||!character.coverageCount)throw Error('Victoria rig or opaque coverage unavailable');
     owner.replacePlayer(character,asset);character=null;asset=null;
     victoriaMessage('Chloe ready');statusLine.textContent='Chloe ready';
   }catch(e){console.warn('Chloe setup failed',e);victoriaMessage('Chloe setup failed: '+e.message);}
   finally{character?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
+}
+
+// The temporary default player uses the original Harley rig with a fitted opaque outfit.
+async function restoreMidnightCarnival(owner){
+  if(!owner||owner!==activeCharacters)return false;
+  const token=++victoriaRevision;let asset=null,character=null,url=null;
+  try{
+    const [fitted,rig]=await Promise.all([loadRigAsset('assets/midnight-carnival-harley.glb'),loadRigAsset(harleyRigURL)]);
+    const fit=readRigGLB(fitted).json.extras;
+    if(!fit?.midnightCarnival)throw Error('Midnight Carnival asset marker missing');
+    const animated=attachHarleyClips(fitted,rig);
+    if(token!==victoriaRevision||owner!==activeCharacters)return false;
+    url=URL.createObjectURL(new Blob([animated],{type:'model/gltf-binary'}));
+    asset=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');
+    if(token!==victoriaRevision||owner!==activeCharacters)return false;
+    actors[0].metadata={...actors[0].metadata,victoria:false,midnightCarnival:true};
+    character=instantiateActor(asset,actors[0],'player-',true,false,true,1,true,fit.relaxedArms||false,fit.groundedWalk===true,fit.expressiveGait===true,fit.plantedWalk===true);
+    if(!character.joint('Head')||!character.joint('Hand.R')||!character.joint('HairTip.L')||character.coverageCount<3)throw Error('Midnight Carnival rig or outfit incomplete');
+    owner.replacePlayer(character,asset);character=null;asset=null;
+    statusLine.textContent='Harley · Midnight Carnival ready';
+    return true;
+  }catch(e){
+    if(token===victoriaRevision&&owner===activeCharacters){actors[0].metadata={...actors[0].metadata,victoria:true,midnightCarnival:false};statusLine.textContent='Midnight Carnival failed · '+e.message;console.warn(e);}
+    return false;
+  }finally{character?.dispose();asset?.dispose();if(url)URL.revokeObjectURL(url);}
 }
 
 loadCharacters('assets/character.glb');
