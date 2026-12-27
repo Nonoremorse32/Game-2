@@ -1287,7 +1287,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     if(pelvis&&legs.every(l=>l.thigh&&l.shin&&l.foot&&l.arm&&l.forearm)){
       const pk=pelvis.animation.getKeys(),first=pk[0].frame,last=pk[pk.length-1].frame,span=last-first;
       const base=(neutralTracks.get('Pelvis:position')||pelvis.target.position).clone();
-      const stance=cleanGait?.64:playerGait?.612:.62,half=cleanGait?.312:playerGait?.386:.255,cycleSeconds=span/pelvis.animation.framePerSecond;
+      const stance=cleanGait?.61:playerGait?.612:.62,half=cleanGait?.325:playerGait?.386:.255,cycleSeconds=span/pelvis.animation.framePerSecond;
       const clamp=B.Scalar.Clamp,TAU=2*Math.PI;
       for(const leg of legs){
         const a=leg.shin.target.position,b=leg.foot.target.position;
@@ -1301,8 +1301,8 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
           const a=track.animation.clone();a.setKeys(values.map((value,i)=>({frame:frame(i),value})));track.animation=a;
         }
         const phaseOf=i=>i===samples?0:i/samples;
-        const bob=p=>cleanGait?-.042-.010*Math.cos(2*TAU*p-.25):playerGait?-.047-.012*Math.cos(2*TAU*p-.25):-.024-.008*Math.cos(2*TAU*p);
-        replaceTrack(pelvis,Array.from({length:samples+1},(_,i)=>{const p=phaseOf(i),v=base.clone();v.x+=(cleanGait?.013:playerGait?.020:.008)*Math.sin(TAU*p-.48);v.y+=bob(p);if(playerGait)v.z+=.009*Math.cos(2*TAU*p);return v}));
+        const bob=p=>cleanGait?-.027-.006*Math.cos(2*TAU*p-.25):playerGait?-.047-.012*Math.cos(2*TAU*p-.25):-.024-.008*Math.cos(2*TAU*p);
+        replaceTrack(pelvis,Array.from({length:samples+1},(_,i)=>{const p=phaseOf(i),v=base.clone();v.x+=(cleanGait?.004:playerGait?.012:.008)*Math.sin(TAU*p-.48);v.y+=bob(p);if(playerGait)v.z+=.009*Math.cos(2*TAU*p);return v}));
         function orient(name,pitch,twist=0,roll=0){
           const q=neutralTracks.get(name+':rotationQuaternion')||B.Quaternion.Identity();
           return q.multiply(B.Quaternion.FromEulerAngles(pitch,twist,roll)).normalize();
@@ -1317,7 +1317,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
           for(let i=0;i<=samples;i++){
             const p0=phaseOf(i),p=(p0+l.phase)%1,onGround=p<stance,u=clamp((p-stance)/(1-stance),0,1);
             const z=l.forward+(onGround?half-2*half*p/stance:swingZ(u));
-            const lift=onGround?0:(cleanGait?.085:playerGait?.114:.112)*Math.sin(Math.PI*u)**2;
+            const lift=onGround?0:(cleanGait?.096:playerGait?.114:.112)*Math.sin(Math.PI*u)**2;
             const down=l.down+bob(p0)-lift,distance=clamp(Math.hypot(down,z),Math.abs(l.l1-l.l2)+.006,l.l1+l.l2-.008);
             const theta=Math.atan2(z,down);
             const geometricFlex=Math.acos(clamp((distance*distance-l.l1*l.l1-l.l2*l.l2)/(2*l.l1*l.l2),-1,1));
@@ -1336,19 +1336,19 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
             const a=l.a0-knee,b=l.b0-lower-a;
             const toe=playerGait?(onGround?.109*(1-clamp(p/(stance*.30),0,1))-.18*pulse(t,.56,1):
               -.15*(1-u)+.109*u+.116*Math.sin(TAU*u)):onGround?0:.10*Math.sin(TAU*u)*Math.sin(Math.PI*u)**2;
-            const arm=cleanGait?.23*Math.cos(TAU*p+.12):playerGait?.29*Math.cos(TAU*p+.22):.32*Math.cos(TAU*p);
+            const arm=cleanGait?.31*Math.cos(TAU*p+.12):playerGait?.29*Math.cos(TAU*p+.22):.32*Math.cos(TAU*p);
             const elbow=cleanGait?-.15-.07*Math.cos(TAU*p-.45):playerGait?-.125-.105*Math.cos(TAU*p-.65):-.16-.13*Math.cos(TAU*p-.55);
             const qx=v=>B.Quaternion.FromEulerAngles(v,0,0);
-            values.thigh.push(qx(a));values.shin.push(qx(b));values.foot.push(cleanGait?qx(-a-b+toe).multiply(B.Quaternion.FromEulerAngles(0,l.side==='L'?.24:-.10,0)).normalize():qx(-a-b+toe));
+            values.thigh.push(qx(a));values.shin.push(qx(b));values.foot.push(cleanGait?qx(-a-b+toe).multiply(B.Quaternion.FromEulerAngles(0,l.side==='L'?.035:-.035,0)).normalize():qx(-a-b+toe));
             values.arm.push(orient('UpperArm.'+l.side,arm,0,(l.side==='R'?-1:1)*.015));
             values.forearm.push(orient('Forearm.'+l.side,elbow));
           }
           for(const name of Object.keys(values))replaceTrack(l[name],values[name]);
         }
         const spine=rot('Spine');
-        if(spine)replaceTrack(spine,Array.from({length:samples+1},(_,i)=>{const p=phaseOf(i);return orient('Spine',.015*Math.cos(2*TAU*p)+(playerGait?.028:0),-.055*Math.sin(TAU*p),.014*Math.sin(TAU*p))}));
+        if(spine)replaceTrack(spine,Array.from({length:samples+1},(_,i)=>{const p=phaseOf(i);return orient('Spine',.015*Math.cos(2*TAU*p)+(playerGait?.028:0),-.027*Math.sin(TAU*p),.005*Math.sin(TAU*p))}));
         if(playerGait){
-          for(const [name,tilt,twist,roll] of [['Pelvis',.015,.058,.033],['Spine1',.017,-.031,-.012],['Neck',-.013,.023,-.009],['Head',-.012,.014,.006]]){
+          for(const [name,tilt,twist,roll] of [['Pelvis',.006,.025,.008],['Spine1',.008,-.018,-.005],['Neck',-.006,.009,-.003],['Head',-.005,.006,.002]]){
             const track=rot(name);
             if(track)replaceTrack(track,Array.from({length:samples+1},(_,i)=>{
               const p=phaseOf(i),a=TAU*p;
@@ -1421,78 +1421,87 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
   const playing = new Map();
   const animateSecondary = secondaryMotion(instance, actor, prefix, longHair, fittedPartner, expressiveGait);
   const joints = new Map((instance.skeletons[0]?.bones || []).map(b => [b.name.replace(prefix, ''), b.getTransformNode()]));
-  const footPlant = (prefix==='player-'||plantedWalk && (naturalWalkSpeed===null||cleanGait)) ? plantWalkingFeet(s, actor, joints) : null;
+  const footPlant = prefix!=='player-'&&plantedWalk&&naturalWalkSpeed===null ? plantWalkingFeet(s, actor, joints) : null;
   const coverage=fixedBaseClothing(mount,actor,prefix,stature,fittedPartner);
   const closetActive=prefix==='player-'&&actor.metadata?.harleyDuplicate===true;
   const closetFits=new Map(),closetChoice={top:'base',bottom:'base',shoes:'none',head:'bands'};
   let closetChange=0;
   function syncClosetCoverage(){if(closetActive){coverage.showGothamCoverage?.(!closetFits.has('top'),!closetFits.has('bottom'));coverage.showClosetAccessories?.(!closetFits.has('shoes'),closetChoice.head==='bands');}}
-  // Joint-particle physics, fixed bone lengths and ground contact.
+  // Fixed-step joint particles. Keep the pelvis and shoulder frames braced,
+  // rebuild each bone orientation once from its saved pose, never accumulate twist.
   let rag=null;
   function beginRagdoll(impulse){
-    if(rag)return;
-    const selected=[...joints].filter(([name,node])=>node&&/^(Pelvis|Spine.*|Chest|Neck|Head|Thigh\.[LR]|Shin\.[LR]|Foot\.[LR]|UpperArm\.[LR]|Forearm\.[LR]|Hand\.[LR]|Shoulder\.[LR])$/.test(name));
-    const points=new Map(selected.map(([name,node])=>{const p=node.getAbsolutePosition().clone();return [node,{name,node,p,old:p.subtract(impulse.scale(.016)),rest:node.position.clone(),rotation:node.rotationQuaternion?.clone()??B.Quaternion.FromEulerVector(node.rotation)}];}));
-    const links=[];
-    for(const point of points.values()){
-      let ancestor=point.node.parent;
-      while(ancestor&&!points.has(ancestor))ancestor=ancestor.parent;
-      if(ancestor){const parent=points.get(ancestor);links.push({parent,child:point,length:B.Vector3.Distance(parent.p,point.p)});}
+    if(rag)return true;
+    const selected=[...joints].filter(([name,node])=>node&&/^(Pelvis|Spine[0-9]*|Chest|Neck|Head|Thigh\.[LR]|Shin\.[LR]|Foot\.[LR]|UpperArm\.[LR]|Forearm\.[LR]|Hand\.[LR]|Shoulder\.[LR]|Clavicle\.[LR])$/.test(name));
+    const points=new Map(selected.map(([name,node])=>{node.computeWorldMatrix(true);const p=node.getAbsolutePosition().clone();
+      return [node,{name,node,p,old:p.subtract(impulse.scale(1/120)).add(new B.Vector3(0,name==='Head'?.012:0,0)),rest:node.position.clone(),rotation:node.rotationQuaternion?.clone()??B.Quaternion.FromEulerVector(node.rotation)}];}));
+    const byName=new Map([...points.values()].map(p=>[p.name,p]));
+    const pelvis=byName.get('Pelvis'),feet=[byName.get('Foot.L'),byName.get('Foot.R')];
+    if(!pelvis||feet.some(p=>!p)||points.size<10)return false;
+    const links=[],children=new Map();
+    function link(a,b,strength=1){if(a&&b){const length=B.Vector3.Distance(a.p,b.p);if(length>.001)links.push({a,b,length,strength});}}
+    for(const q of points.values()){
+      let parent=q.node.parent;while(parent&&!points.has(parent))parent=parent.parent;
+      if(parent){const a=points.get(parent);link(a,q);if(!children.has(a))children.set(a,[]);children.get(a).push(q);}
     }
-    if(points.size<8)return;
+    // Braces keep ribcage/hips rigid enough to stop collapsing through themselves.
+    for(const [a,b] of [['Thigh.L','Thigh.R'],['UpperArm.L','UpperArm.R'],['Shoulder.L','Shoulder.R'],['Thigh.L','Spine'],['Thigh.R','Spine'],['UpperArm.L','Neck'],['UpperArm.R','Neck']])link(byName.get(a),byName.get(b),.85);
+    const ordered=[...points.values()].sort((a,b)=>{const depth=q=>{let d=0,n=q.node;while(n.parent){d++;n=n.parent;}return d;};return depth(a)-depth(b);});
     for(const group of playing.keys())group.stop();playing.clear();
-    rag={points,links,pelvis:[...points.values()].find(p=>p.name==='Pelvis'),hand:[...points.values()].find(p=>p.name==='Hand.R')};
+    rag={points,byName,links,children,ordered,pelvis,feet,acc:0};
+    return true;
   }
-  function updateRagdoll(dt,ground,grab){
+  function updateRagdoll(dt,ground,grabs){
     if(!rag)return false;
-    const {points,links,pelvis,hand}=rag;
-    const n=Math.max(1,Math.ceil(dt/.012)),step=dt/n;
-    for(let sub=0;sub<n;sub++){
+    const {points,links,children,ordered,pelvis,feet}=rag;
+    const step=1/120;rag.acc=Math.min(.065,rag.acc+dt);
+    while(rag.acc>=step){
+      rag.acc-=step;
       for(const q of points.values()){
-        const v=q.p.subtract(q.old).scale(.965);q.old.copyFrom(q.p);
-        q.p.addInPlace(v);q.p.y-=9.81*step*step;
+        const velocity=q.p.subtract(q.old).scale(.987);q.old.copyFrom(q.p);
+        if(velocity.length()>.11)velocity.scaleInPlace(.11/velocity.length());
+        q.p.addInPlace(velocity);q.p.y-=9.81*step*step;
       }
-      for(let iter=0;iter<7;iter++){
-        for(const link of links){
-          const d=link.child.p.subtract(link.parent.p),len=d.length();
-          if(len>.00001){const correction=d.scale((len-link.length)/len*.5);link.parent.p.addInPlace(correction);link.child.p.subtractInPlace(correction);}
+      for(let iter=0;iter<11;iter++){
+        for(const {a,b,length,strength} of links){
+          const d=b.p.subtract(a.p),len=d.length();if(len<.000001)continue;
+          const correction=d.scale((len-length)/len*.5*strength);a.p.addInPlace(correction);b.p.subtractInPlace(correction);
         }
         for(const q of points.values()){
-          const radius=q.name==='Head'?.14:q.name==='Pelvis'?.14:.065;
-          const y=ground(q.p.x,q.p.z)+radius;
-          if(q.p.y<y){q.p.y=y;q.old.x+=(q.p.x-q.old.x)*.27;q.old.z+=(q.p.z-q.old.z)*.27;q.old.y=y;}
+          const radius=q.name==='Head'?.14:q.name==='Pelvis'||q.name.startsWith('Spine')?.115:.055;
+          const level=ground(q.p.x,q.p.z)+radius;
+          if(q.p.y<level){q.p.y=level;q.old.x+=(q.p.x-q.old.x)*.38;q.old.z+=(q.p.z-q.old.z)*.38;q.old.y=level;}
         }
-        if(grab&&hand)hand.p.copyFrom(B.Vector3.Lerp(hand.p,grab,.56));
+        if(grabs)for(let i=0;i<2;i++){const q=feet[i];const goal=grabs[i];if(goal){q.p.copyFrom(B.Vector3.Lerp(q.p,goal,.68));q.old.copyFrom(B.Vector3.Lerp(q.old,q.p,.35));}}
       }
     }
-    if(pelvis?.node.parent){
-      actor.position.x=pelvis.p.x;actor.position.z=pelvis.p.z;actor.position.y=ground(pelvis.p.x,pelvis.p.z);
-      const inv=pelvis.node.parent.computeWorldMatrix(true).clone().invert();
-      pelvis.node.position.copyFrom(B.Vector3.TransformCoordinates(pelvis.p,inv));
-    }
-    for(const link of links){
-      const node=link.parent.node,child=link.child.node;
-      const inverse=node.parent?.computeWorldMatrix(true).clone().invert()??B.Matrix.Identity();
-      node.computeWorldMatrix(true);child.computeWorldMatrix(true);
-      const current=B.Vector3.TransformNormal(child.getAbsolutePosition().subtract(node.getAbsolutePosition()),inverse).normalize();
-      const target=B.Vector3.TransformNormal(link.child.p.subtract(link.parent.p),inverse).normalize();
-      const dot=B.Scalar.Clamp(B.Vector3.Dot(current,target),-1,1),axis=B.Vector3.Cross(current,target);
-      if(axis.lengthSquared()>.000001){
-        const turn=B.Quaternion.RotationAxis(axis.normalize(),Math.acos(dot));
-        node.rotationQuaternion=turn.multiply(node.rotationQuaternion??B.Quaternion.FromEulerVector(node.rotation));node.computeWorldMatrix(true);
+    // Reconstruct in hierarchy order, resetting to the captured pose before
+    // applying absolute orientation corrections. No repeated rotations on pelvis.
+    actor.position.set(pelvis.p.x,ground(pelvis.p.x,pelvis.p.z),pelvis.p.z);
+    for(const q of ordered){q.node.position.copyFrom(q.rest);q.node.rotationQuaternion=q.rotation.clone();}
+    if(pelvis.node.parent){const inv=pelvis.node.parent.computeWorldMatrix(true).clone().invert();pelvis.node.position.copyFrom(B.Vector3.TransformCoordinates(pelvis.p,inv));}
+    const direction=(node,child,inverse)=>{node.computeWorldMatrix(true);child.computeWorldMatrix(true);return B.Vector3.TransformNormal(child.getAbsolutePosition().subtract(node.getAbsolutePosition()),inverse).normalize();};
+    const rotate=(node,a,b)=>{const dot=B.Scalar.Clamp(B.Vector3.Dot(a,b),-1,1),axis=B.Vector3.Cross(a,b);if(axis.lengthSquared()<1e-8){if(dot>0)return;axis.copyFrom(B.Vector3.Cross(a,Math.abs(a.y)<.9?B.Vector3.Up():B.Vector3.Right()));}node.rotationQuaternion=B.Quaternion.RotationAxis(axis.normalize(),Math.acos(dot)).multiply(node.rotationQuaternion).normalize();node.computeWorldMatrix(true);};
+    for(const q of ordered){
+      const list=children.get(q);if(!list?.length)continue;
+      const node=q.node,inv=node.parent?.computeWorldMatrix(true).clone().invert()??B.Matrix.Identity();
+      const primary=list.find(p=>/^(Spine|Chest|Neck|Head)/.test(p.name))??list[0];
+      const target=B.Vector3.TransformNormal(primary.p.subtract(q.p),inv).normalize();
+      rotate(node,direction(node,primary.node,inv),target);
+      const secondary=list.find(p=>p!==primary);
+      if(secondary){
+        const project=v=>v.subtract(target.scale(B.Vector3.Dot(v,target))).normalize();
+        const a=project(direction(node,secondary.node,inv)),b=project(B.Vector3.TransformNormal(secondary.p.subtract(q.p),inv).normalize());
+        if(a.lengthSquared()>.5&&b.lengthSquared()>.5){const angle=Math.atan2(B.Vector3.Dot(B.Vector3.Cross(a,b),target),B.Vector3.Dot(a,b));node.rotationQuaternion=B.Quaternion.RotationAxis(target,angle).multiply(node.rotationQuaternion).normalize();node.computeWorldMatrix(true);}
       }
     }
     return true;
   }
-  function endRagdoll(){
-    if(!rag)return;
-    for(const q of rag.points.values()){q.node.position.copyFrom(q.rest);q.node.rotationQuaternion=q.rotation.clone();}
-    rag=null;
-  }
+  function endRagdoll(){if(!rag)return;for(const q of rag.ordered){q.node.position.copyFrom(q.rest);q.node.rotationQuaternion=q.rotation.clone();}rag=null;}
   const chloe=prefix==='player-'&&actor.metadata?.victoria===true;
   const hairCollision=(!chloe||(globalThis.__chloeHairReviewMode||'baseline')==='baseline')?createBackHairCollision(mount,prefix):null;
   return {
-    beginRagdoll,updateRagdoll,endRagdoll,
+    beginRagdoll,updateRagdoll,endRagdoll,ragdollFeet(){return rag?.feet.map(q=>{q.node.computeWorldMatrix(true);return q.node.getAbsolutePosition().clone();})??null;},
     setCoverage(on){coverage.set(on);},
     setModelTest(on){coverage.setModelTest?.(on);},
     setMaskWorn(on){setMaskWorn(on);},
@@ -2079,7 +2088,7 @@ async function loadIvyPartner(buffer,persist=true){
     const stature=readRigGLB(buffer).json.extras?.petiteStature===.945 ? .945 : 1;
     character=instantiateActor(container,actors[1],'npc-',false,true,true,stature);
     if(!character.joint('Hand.R')||!character.joint('Head')||!character.joint('HairTip.L'))throw Error('Fitted joints did not bind');
-    owner.replacePartner(character,container);
+    owner.replacePartner(character,container,['npc-',false,true,true,stature]);
     character=null;container=null;
     statusLine.textContent=(actors[0].metadata?.harleyDuplicate?'Harley (player)':'Chloe (player)')+' + Ivy ready · shared mechanics';
     if(persist)try{await savedPartner('put',buffer);}catch(e){console.warn('Ivy save failed',e);statusLine.textContent+=' · not saved on device';}
@@ -2132,9 +2141,9 @@ async function loadCharacters(url, custom = false) {
     }
     visuals = instances.map(character => ({parts: [], limbs: [], character}));
     const owned = container;
-    let partnerContainer=null,playerContainer=null,thirdContainer=null,thirdCharacter=null,barbaraContainer=null,barbaraCharacter=null;
+    let partnerContainer=null,playerContainer=null,thirdContainer=null,thirdCharacter=null,barbaraContainer=null,barbaraCharacter=null,cityIvySpec=null,cityBarbaraSpec=null;
     activeCharacters = {
-      cityActor(root,kind){const asset=kind==='Barbara'?barbaraContainer:partnerContainer;if(!asset)return null;return instantiateActor(asset,root,'citizen-'+root.uniqueId+'-',true,true,true,1,false,false,true);},
+      cityActor(root,kind){const asset=kind==='Barbara'?barbaraContainer:partnerContainer,spec=kind==='Barbara'?cityBarbaraSpec:cityIvySpec;if(!asset||!spec)return null;return instantiateActor(asset,root,...spec);},
       replaceThird(character,asset){
         const old=thirdCharacter,oldAsset=thirdContainer;
         if(actors.length===2){actors.push(thirdRoot);fighters.push(makeFighter(thirdRoot,2));}
@@ -2142,7 +2151,7 @@ async function loadCharacters(url, custom = false) {
         thirdCharacter=character;thirdContainer=asset;visuals[2]={parts:[],limbs:[],character};thirdRoot.setEnabled(true);character.pose('idle');
         old?.dispose();oldAsset?.dispose();
       },
-      replaceBarbara(character,asset){
+      replaceBarbara(character,asset,spec){cityBarbaraSpec=spec;
         const old=barbaraCharacter,oldAsset=barbaraContainer;
         if(actors.length===3){actors.push(barbaraRoot);fighters.push(makeFighter(barbaraRoot,3));}else if(actors.length!==4)throw Error('Barbara requires the existing cast');
         if(old)clearWet(fighters[3]);
@@ -2163,7 +2172,7 @@ async function loadCharacters(url, custom = false) {
         old?.dispose();oldAsset?.dispose();
       },
       resetPlayer(){void restoreHarleyCandidate();},
-      replacePartner(character,asset){
+      replacePartner(character,asset,spec){cityIvySpec=spec;
         const old=instances[1],oldAsset=partnerContainer;
         instances[1]=character;partnerContainer=asset;
         visuals[1]={parts:[],limbs:[],character};character.pose('idle');
@@ -3625,7 +3634,7 @@ async function restoreBarbara(donor,owner){
     const fit=readRigGLB(fitted).json.extras;
     character=instantiateActor(asset,barbaraRoot,'barbara-',true,true,true,1,fit.naturalStance===true,fit.relaxedArms||false,fit.groundedWalk===true,fit.expressiveGait===true);
     if(!character.joint('Head')||!character.joint('Hand.R'))throw Error('Barbara rig not bound');
-    owner.replaceBarbara(character,asset);character=null;asset=null;
+    owner.replaceBarbara(character,asset,['barbara-',true,true,true,1,fit.naturalStance===true,fit.relaxedArms||false,fit.groundedWalk===true,fit.expressiveGait===true]);character=null;asset=null;
     statusLine.textContent=(actors[0].metadata?.cleanWardrobe?'Harley · Wardrobe':'Chloe (player)')+' + Ivy + Harley + Barbara ready';
     return true;
   }catch(e){console.warn('Barbara preview failed',e);if(owner===activeCharacters)statusLine.textContent='Cast ready · Barbara preview failed: '+e.message;return false;}

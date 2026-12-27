@@ -118,7 +118,7 @@ function trackRenderTime(seconds) {
   }
   if (previous !== densityLimit) resizeGame();
 }
-const s=new B.Scene(engine);s.clearColor=new B.Color4(.57,.72,.81,1);const cam=new B.ArcRotateCamera('camera',Math.PI*.43,1.32,5.3,new B.Vector3(0,1,0),s);cam.fov=.60;cam.lowerRadiusLimit=4;cam.upperRadiusLimit=12;cam.attachControl(canvas,true);const light=new B.HemisphericLight('sky',new B.Vector3(.2,1,.3),s);light.intensity=.9;const sun=new B.DirectionalLight('sun',new B.Vector3(-.6,-1,.5),s);sun.intensity=1.1;
+const s=new B.Scene(engine);s.clearColor=new B.Color4(.57,.72,.81,1);const cam=new B.ArcRotateCamera('camera',Math.PI*.43,1.31,4.6,new B.Vector3(0,1,0),s);cam.fov=.60;cam.lowerRadiusLimit=2.8;cam.upperRadiusLimit=8;cam.attachControl(canvas,true);const light=new B.HemisphericLight('sky',new B.Vector3(.2,1,.3),s);light.intensity=.9;const sun=new B.DirectionalLight('sun',new B.Vector3(-.6,-1,.5),s);sun.intensity=1.1;
 function mat(n,c){let m=new B.StandardMaterial(n,s);m.diffuseColor=B.Color3.FromHexString(c);m.specularColor=new B.Color3(.12,.12,.12);return m}
 const testIslandRoot=new B.TransformNode('Test Island',s);
 let lootShowcase, borrowedWaterToy=null;
@@ -320,8 +320,8 @@ document.getElementById('bikini-toggle').onclick=()=>{game2BikiniVisible=!game2B
 const reticle=document.createElement('div');reticle.textContent='+';reticle.style.cssText='display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font:26px system-ui;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;z-index:5';document.body.append(reticle);
 function firstLook(){return new B.Vector3(-Math.cos(cam.alpha)*Math.sin(cam.beta),-Math.cos(cam.beta),-Math.sin(cam.alpha)*Math.sin(cam.beta)).normalize()}
 function playerVisibility(){if(firstPerson){for(const m of player.getChildMeshes())if(!m.metadata?.interactiveCollectible&&!hiddenPlayerMeshes.has(m)){hiddenPlayerMeshes.set(m,m.visibility);m.visibility=0}}else{for(const [m,v] of hiddenPlayerMeshes)if(!m.isDisposed())m.visibility=v;hiddenPlayerMeshes.clear()}}
-function updateGameCamera(){playerVisibility();if(firstPerson){const head=visuals[0].character?.joint('Head');const eye=player.position.add(new B.Vector3(0,1.60,0));if(head){const hp=jointPoint(head);eye.y=B.Scalar.Clamp(hp.y+.10,player.position.y+.60,player.position.y+1.75)}const look=firstLook();cam.target.copyFrom(eye.add(look.scale(.09)));cam.radius=.09}else{const distanceToGate=onIslandOne?islandOne.origin-59.5-player.position.x:0;const forecourt=onIslandOne?B.Scalar.Clamp(distanceToGate/11,0,1):0;const garage=onIslandOne&&islandOne.inGarage(player.position.x-islandOne.origin,player.position.z);const lookHeight=garage?1.0:1+2.3*forecourt;if(onIslandOne)cam.fov=.65+.33*forecourt;cam.target.copyFrom(B.Vector3.Lerp(cam.target,player.position.add(new B.Vector3(0,lookHeight,0)),.12))}}
-function setCameraMode(on){if(on===firstPerson)return;firstPerson=on;if(on){thirdCamera={alpha:cam.alpha,beta:cam.beta,radius:cam.radius};cam.alpha=-Math.PI/2-player.rotation.y;cam.beta=Math.PI/2;cam.lowerRadiusLimit=.09;cam.upperRadiusLimit=.09;cam.radius=.09;cam.fov=.8;cam.minZ=onIslandOne?.05:.015;cam.lowerBetaLimit=.28;cam.upperBetaLimit=2.85}else{cam.fov=.60;cam.lowerRadiusLimit=onIslandOne?.82:4;cam.upperRadiusLimit=12;cam.radius=thirdCamera.radius;cam.alpha=thirdCamera.alpha;cam.beta=thirdCamera.beta;cam.lowerBetaLimit=.35;cam.upperBetaLimit=1.54;cam.minZ=onIslandOne?.30:.10}cam.inertialAlphaOffset=cam.inertialBetaOffset=cam.inertialRadiusOffset=0;reticle.style.display=on?'block':'none';document.getElementById('camera-toggle').textContent='Camera: '+(on?'First person':'Third person');try{localStorage.setItem('game2-camera',on?'first':'third')}catch{}updateGameCamera()}
+function updateGameCamera(){playerVisibility();if(firstPerson){const head=visuals[0].character?.joint('Head');const eye=player.position.add(new B.Vector3(0,1.60,0));if(head){const hp=jointPoint(head);eye.y=B.Scalar.Clamp(hp.y+.10,player.position.y+.60,player.position.y+1.75)}const look=firstLook();cam.target.copyFrom(eye.add(look.scale(.09)));cam.radius=.09}else{const lookHeight=1.20;if(onIslandOne)cam.fov=.68;const target=player.position.add(new B.Vector3(0,lookHeight,0));cam.target.copyFrom(B.Vector3.Lerp(cam.target,target,.24))}}
+function setCameraMode(on){if(on===firstPerson)return;firstPerson=on;if(on){thirdCamera={alpha:cam.alpha,beta:cam.beta,radius:cam.radius};cam.alpha=-Math.PI/2-player.rotation.y;cam.beta=Math.PI/2;cam.lowerRadiusLimit=.09;cam.upperRadiusLimit=.09;cam.radius=.09;cam.fov=.8;cam.minZ=onIslandOne?.05:.015;cam.lowerBetaLimit=.28;cam.upperBetaLimit=2.85}else{cam.fov=.60;cam.lowerRadiusLimit=onIslandOne?.82:2.8;cam.upperRadiusLimit=8;cam.radius=thirdCamera.radius;cam.alpha=thirdCamera.alpha;cam.beta=thirdCamera.beta;cam.lowerBetaLimit=.35;cam.upperBetaLimit=1.54;cam.minZ=onIslandOne?.30:.10}cam.inertialAlphaOffset=cam.inertialBetaOffset=cam.inertialRadiusOffset=0;reticle.style.display=on?'block':'none';document.getElementById('camera-toggle').textContent='Camera: '+(on?'First person':'Third person');try{localStorage.setItem('game2-camera',on?'first':'third')}catch{}updateGameCamera()}
 function setPaused(on){paused=on;window.cancelGamePickup?.();pauseOverlay.hidden=!on;pauseOverlay.style.display=on?'flex':'none';joy.x=joy.y=0;knob.style.transform='';running=false;keys={};if(on){cam.detachControl();if(drivingIslandCar)islandCarCamera.detachControl();window.batmobileCameraPause?.(true);waterSound?.suspend().catch(()=>{})}else{if(!drivingIslandCar)cam.attachControl(canvas,true);else if(s.activeCamera===islandCarCamera)islandCarCamera.attachControl(canvas,true);window.batmobileCameraPause?.(false);waterSound?.resume().catch(()=>{})}}
 menuButton.onclick=()=>setPaused(!paused);document.getElementById('resume-game').onclick=()=>setPaused(false);document.getElementById('camera-toggle').onclick=()=>{setCameraMode(!firstPerson);s.render(true,true)};document.getElementById('refresh-game').onclick=()=>{const url=new URL(location.href);url.searchParams.delete('build');url.searchParams.set('refresh',Date.now().toString());location.replace(url.href)};
 addEventListener('keydown',e=>{if(e.code==='Escape'&&!e.repeat){e.preventDefault();setPaused(!paused)}});
@@ -1230,7 +1230,7 @@ islandAction.type='button';
 islandAction.hidden=true;
 document.body.append(islandLocation,islandHint,islandAction);
 let islandActionHandler=null, islandActionHeld=false, crossingSide=null;
-let testCameraRadius=cam.radius,testCameraBeta=cam.beta,islandZoom=10.8,islandAppliedZoom=10.8;
+let testCameraRadius=cam.radius,testCameraBeta=cam.beta,islandZoom=4.8,islandAppliedZoom=4.8;
 let trackedLocker=null, islandNotice='', islandNoticeUntil=0;
 const directory=document.createElement('dialog');
 directory.id='gates-directory';
@@ -1395,9 +1395,9 @@ function changeIsland(side={axis:'z',sign:1},startInCity=false){
     if(!firstPerson){
       testCameraRadius=cam.radius;
       testCameraBeta=cam.beta;
-      cam.radius=islandZoom=islandAppliedZoom=10.8;
+      cam.radius=islandZoom=islandAppliedZoom=4.8;
       cam.lowerRadiusLimit=.82;
-      cam.beta=1.43;
+      cam.beta=1.28;
     }
     try{islandOne??=createIslandOne(B,s);}catch(error){
       onIslandOne=false;testIslandRoot.setEnabled(true);islandLocation.textContent='World load error: '+error.message;
@@ -1409,7 +1409,7 @@ function changeIsland(side={axis:'z',sign:1},startInCity=false){
     player.position.set(islandOne.origin+spawn.x,islandOne.floorHeight(spawn.x,spawn.z),spawn.z);
     player.rotation.y=spawn.yaw;
   }else{
-    if(!firstPerson){cam.radius=testCameraRadius;cam.beta=testCameraBeta;cam.fov=.60;cam.lowerRadiusLimit=4;}
+    if(!firstPerson){cam.radius=testCameraRadius;cam.beta=testCameraBeta;cam.fov=.67;cam.lowerRadiusLimit=2.8;}
     const from=crossingSide;
     player.position.set(from.axis==='x'?from.sign*11.4:0,0,from.axis==='z'?from.sign*11.4:0);
     player.rotation.y=from.axis==='x'?-from.sign*Math.PI/2:from.sign>0?Math.PI:0;
@@ -1887,7 +1887,7 @@ function walkPlayer(gp,dt,x,y){
   const pulling=!!window.cityDragged?.();
   walk(player,visuals[0],right.x*x-forward.x*y,right.z*x-forward.z*y,
     (sprinting&&!pulling?8.4:low?.87:1.78)*drag*(pulling?.62:1),dt,sprinting&&!pulling,low,heavy);
-  if(pulling){const char=visuals[0]?.character,upper=char?.joint('UpperArm.R'),elbow=char?.joint('Forearm.R'),hand=char?.joint('Hand.R');if(upper&&elbow&&hand){const target=player.position.add(waterForward(player).scale(-.52)).add(new B.Vector3(0,.83,0));aimArm(upper,elbow,hand,target,1,player,1,.76,.97);char.closeHand?.('R',.8);}}
+  // The two-handed ankle grip is applied after animation evaluation.
 }
 engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;if(bathroomActive){stepBathroom(performance.now(),Math.min(.05,frameSeconds));return;}trackRenderTime(frameSeconds);let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);if(window.gameControlMode?.()==='phone')gp=null;const pausePressed=!!gp?.buttons[9]?.pressed||!!gp?.buttons[8]?.pressed;if(pausePressed&&!pauseHeld)setPaused(!paused);pauseHeld=pausePressed;if(paused)return;if(document.getElementById('media-drive')?.open||document.getElementById('emote-picker')?.open||document.getElementById('cutie-cards')?.open){s.render();return;}if(directory.open||lootDialog.dialog.open){handleLockerMenuPad(gp,directory.open?directory:lootDialog.dialog);return;}lockerMenuHeld=false;bathroomButton.disabled=!bathroomAvailable();let dt=Math.min(.05,frameSeconds);time+=dt;
 const sprintDown=!!gp?.buttons[10]?.pressed;if(sprintDown&&!controllerSprintHeld&&!drivingIslandCar)controllerSprint=!controllerSprint;controllerSprintHeld=sprintDown;if(!gp)controllerSprint=false;
@@ -1909,7 +1909,7 @@ if(onIslandOne){
   if(!drivingIslandCar){
     updateGameCamera();
     if(onIslandOne&&!firstPerson){
-      islandZoom=B.Scalar.Clamp(islandZoom+cam.radius-islandAppliedZoom,4,12);
+      islandZoom=B.Scalar.Clamp(islandZoom+cam.radius-islandAppliedZoom,3.2,7);
       const radius=islandOne.cameraClearance(player.position.x-islandOne.origin,player.position.z,
         Math.cos(cam.alpha),Math.sin(cam.alpha),islandZoom,player.position.y);
       if(radius<islandAppliedZoom)cam.radius=radius;
@@ -1976,11 +1976,11 @@ for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i
 
 /* Nearby pedestrians reuse the existing fitted rigs and clothing catalog. */
 (()=>{
- const people=[],maxPeople=5;let dragged=null,lastOwner=null,spawnClock=0,attackClock=0,aimed=false,ammo=12,reload=0;
+ const people=[],maxPeople=6,occupied=new Map();let dragged=null,lastOwner=null,spawnClock=0,attackClock=0,aimed=false,ammo=12,reload=0;
  const catalog=()=>typeof GOTHAM_WARDROBE==='undefined'?[]:GOTHAM_WARDROBE.flatMap(g=>g.items);
- const floor=(x,z)=>islandOne.floorHeight(x-islandOne.origin,z,player.position.y);
+ const floor=(x,z,y=player.position.y)=>islandOne.floorHeight(x-islandOne.origin,z,y);
  const legal=(x,z,y)=>islandOne&&!islandOne.leavesForTestIsland(x-islandOne.origin,z)&&islandOne.canWalk(x-islandOne.origin,z,.28,true,y);
- function dispose(p){for(const f of p.fits)f.fit.dispose();p.char.dispose();p.root.dispose();}
+ function dispose(p){occupied.delete(p.cell);for(const f of p.fits)f.fit.dispose();p.char.dispose();p.root.dispose();}
  function removeAll(){for(const p of people)dispose(p);people.length=0;dragged=null;}
  function near(range=1.9,down=false){return people.filter(p=>!p.loading&&(!down||p.down>0)&&Math.abs(p.root.position.y-player.position.y)<1.8&&Math.hypot(p.root.position.x-player.position.x,p.root.position.z-player.position.z)<range).sort((a,b)=>B.Vector3.DistanceSquared(a.root.position,player.position)-B.Vector3.DistanceSquared(b.root.position,player.position))[0];}
  async function dress(p,index){
@@ -1995,31 +1995,34 @@ for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i
  function spawn(){
    if(!activeCharacters?.cityActor)return;
    for(let attempt=0;attempt<28;attempt++){
-     const angle=Math.random()*Math.PI*2,d=7+Math.random()*19,x=player.position.x+Math.cos(angle)*d,z=player.position.z+Math.sin(angle)*d,y=floor(x,z);
+     const angle=Math.random()*Math.PI*2,d=7+Math.random()*22,cx=Math.round((player.position.x+Math.cos(angle)*d)/9),cz=Math.round((player.position.z+Math.sin(angle)*d)/9),cell=cx+':'+cz,x=cx*9,z=cz*9,y=floor(x,z);if(occupied.has(cell))continue;
      if(Math.abs(y-player.position.y)>1.8||!legal(x,z,y)||people.some(p=>Math.hypot(p.root.position.x-x,p.root.position.z-z)<3.5))continue;
      const root=new B.TransformNode('City citizen '+serial,s);root.position.set(x,y,z);root.rotation.y=angle;
-     const kind=serial%2?'Barbara':'Ivy';let char=null;
-     try{char=activeCharacters.cityActor(root,kind)||activeCharacters.cityActor(root,'Ivy');}catch(error){console.warn('Citizen rig',error);}
+     const kind=(Math.abs(cx+cz)%2)?'Barbara':'Ivy';let char=null;
+     try{char=activeCharacters.cityActor(root,kind);}catch(error){console.warn('Citizen rig',error);}
      if(!char){root.dispose();return;}
-     const p={root,char,kind,fits:[],loading:true,down:0,stolen:false,turn:0,heading:angle,speed:.78+Math.random()*.35};
-     people.push(p);char.pose('idle');void dress(p,serial++);return;
+     const p={root,char,kind,cell,fits:[],loading:true,down:0,stolen:false,turn:0,heading:angle,speed:.78+Math.random()*.35};
+     occupied.set(cell,p);people.push(p);char.pose('idle');void dress(p,serial++);return;
    }
  }
  window.cityCanAttack=()=>onIslandOne&&!!near(2.0)&&!drivingIslandCar;
  window.cityAttack=()=>{
    const p=near(2.0);if(!onIslandOne||drivingIslandCar||!p||p.down||attackClock>0)return false;
-   p.down=45;attackClock=.6;
+   attackClock=.6;
    const direction=p.root.position.subtract(player.position);direction.y=0;if(direction.lengthSquared()<.001)direction.copyFrom(waterForward(player));direction.normalize();
-   p.char.beginRagdoll(direction.scale(3.1).add(new B.Vector3(0,.8,0)));
+   if(!p.char.beginRagdoll(direction.scale(2.2).add(new B.Vector3(0,.25,0))))return false;p.down=45;
    player.rotation.y=Math.atan2(direction.x,direction.z);visuals[0]?.character?.pose('greet',.05,2);
    return true;
  };
- window.cityCanDrag=()=>!!dragged||!!near(2.0,true);
+ function nearFeet(){let best=null,dist=1.55;for(const p of people){if(!p.down||p.loading)continue;const feet=p.char.ragdollFeet?.();if(!feet)continue;const d=Math.min(...feet.map(f=>Math.hypot(f.x-player.position.x,f.z-player.position.z)));if(d<dist){dist=d;best=p;}}return best;}
+ window.cityCanDrag=()=>!!dragged||!!nearFeet();
  window.cityDragged=()=>dragged;
+ function ankleTargets(){const back=waterForward(player).scale(-.32),side=waterRight(player).scale(.17),center=player.position.add(back).add(new B.Vector3(0,.93,0));return [center.subtract(side),center.add(side)];}
+ s.onAfterAnimationsObservable.add(()=>{if(!dragged||!onIslandOne||drivingIslandCar)return;const char=visuals[0]?.character,feet=dragged.char.ragdollFeet?.();if(!char||!feet)return;for(const [i,side] of ['L','R'].entries()){const upper=char.joint('UpperArm.'+side),elbow=char.joint('Forearm.'+side),hand=char.joint('Hand.'+side);if(upper&&elbow&&hand){aimArm(upper,elbow,hand,feet[i],1,player,side==='R'?1:-1,.76,.97);char.closeHand?.(side,.86);}}});
  window.cityDragToggle=(holding)=>{
    if(holding===false){dragged=null;return;}
    if(dragged){if(holding===undefined)dragged=null;return;}
-   if(onIslandOne&&!drivingIslandCar)dragged=near(2.0,true)??null;
+   if(onIslandOne&&!drivingIslandCar)dragged=nearFeet();
    else if(!onIslandOne&&holding===true&&canDrag()&&!dragging)toggleDrag();
  };
  window.cityLootAction=()=>{
@@ -2042,13 +2045,13 @@ for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i
    for(const p of people){
      if(p.loading)continue;
      if(p.down>0){
-       const grab=dragged===p?player.position.add(waterForward(player).scale(-.52)).add(new B.Vector3(0,.83,0)):null;
-       p.char.updateRagdoll(dt,floor,grab);
+       const grab=dragged===p?ankleTargets():null;
+       p.char.updateRagdoll(dt,(x,z)=>floor(x,z,p.root.position.y),grab);
        if(!grab)p.down=Math.max(0,p.down-dt);
-       if(!p.down){p.char.endRagdoll();p.root.position.y=floor(p.root.position.x,p.root.position.z);}
+       if(!p.down){p.char.endRagdoll();p.root.position.y=floor(p.root.position.x,p.root.position.z,p.root.position.y);}
      }else{
        p.turn-=dt;if(p.turn<=0){p.turn=2+Math.random()*4;p.heading+=(Math.random()-.5)*1.7;}
-       const x=p.root.position.x+Math.sin(p.heading)*p.speed*dt,z=p.root.position.z+Math.cos(p.heading)*p.speed*dt,y=floor(x,z);
+       const x=p.root.position.x+Math.sin(p.heading)*p.speed*dt,z=p.root.position.z+Math.cos(p.heading)*p.speed*dt,y=floor(x,z,p.root.position.y);
        if(legal(x,z,y)&&Math.abs(y-p.root.position.y)<.18&&Math.hypot(x-player.position.x,z-player.position.z)>.85){p.root.position.set(x,y,z);face(p.root,Math.sin(p.heading),Math.cos(p.heading),dt,4);p.char.pose('walk',dt,p.speed/p.char.walkSpeed);}
        else{p.heading+=1.4;p.turn=1;p.char.pose('idle',dt);}
      }

@@ -774,7 +774,7 @@ function walk(root, visual, dx, dz, speed, dt, sprinting = speed > 2, low=false,
       if (moved > dt*(smoothHarley?.018:.035)) {
         state = low?'crouch':sprinting?'run':'walk';
         const clipSpeed = state === 'run' ? 2.45 : (visual.character?.walkSpeed ?? 1.17);
-        cadence = B.Scalar.Clamp(moved / Math.max(.0001,dt) / clipSpeed, .35, root === player ? 2.6 : 2.0);
+        const desiredCadence=B.Scalar.Clamp(moved / Math.max(.0001,dt) / clipSpeed,.42,root===player?2.35:2.0);root.walkCadence??=desiredCadence;root.walkCadence+=(desiredCadence-root.walkCadence)*(1-Math.exp(-dt*9));cadence=root.walkCadence;
       }
     }
   }
