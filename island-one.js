@@ -4,7 +4,7 @@ function createIslandOne(B, scene) {
   const root = new B.TransformNode('Island 1', scene);
   root.position.x = origin;
   const walls = [], lockers = [], roofs = [], stations = [], movingDoors = [];
-  let lockerProps;
+  let lockerProps,storageScenery=null,storageLights=[],storageVisible=true;
   const arrival = { x: -73, z: -10.4, yaw: Math.PI/2 };
   // The east sidewalk at the Gotham end of Manor Bridge, facing the estate.
   const cityArrival=new URLSearchParams(location.search).get('facade')==='1'
@@ -392,7 +392,7 @@ function createIslandOne(B, scene) {
       lockerProps?.clearAll();
     }
     gotham.setActive(active);
-    root.setEnabled(active);
+    root.setEnabled(active);for(const lamp of storageLights)lamp.setEnabled(active&&storageVisible);
     sky.setEnabled(active);
   }
 
@@ -1305,6 +1305,7 @@ function createIslandOne(B, scene) {
     }
     harborMaterial.setFloat('elapsed',harborTime);
     lockerProps.step(x,z);
+    const visible=Math.hypot(x,z)<580;if(storageScenery&&visible!==storageVisible){storageVisible=visible;storageScenery.setEnabled(visible);for(const lamp of storageLights)lamp.setEnabled(visible);}
     for (const locker of lockers) {
       if(locker.opening){
         locker.opening.elapsed+=dt;
@@ -1334,12 +1335,14 @@ function createIslandOne(B, scene) {
         door.node.scaling.y=Math.max(.025,1-door.lift);
       }else door.node.rotation.y=-Math.PI*.55*door.lift;
     }
-    for (const { roof, contains } of roofs){const visible=!revealRoof||!contains(x,z);if(roof.isEnabled(false)!==visible)roof.setEnabled(visible);}
+    if(storageVisible)for (const { roof, contains } of roofs){const visible=!revealRoof||!contains(x,z);if(roof.isEnabled(false)!==visible)roof.setEnabled(visible);}
     return gotham.step(dt,x,z,revealRoof,driving,y);
   }
   let storage;
   try { storage=window.localStorage; } catch {}
   const lockerLoot=GatesLoot.start(lockers,storage);
+  storageScenery=new B.TransformNode('Gates static storage district',scene);storageScenery.parent=root;
+  for(const obj of root.getChildren())if(obj!==storageScenery&&obj!==harbor&&obj!==car.node)obj.parent=storageScenery;
   lockerProps=createGatesLootProps(B,scene,root,lockers,lockerLoot);
 
   function insideLocker(x,z){
@@ -1482,7 +1485,7 @@ function createIslandOne(B, scene) {
   const grounds=root.getChildMeshes();
   for(const [x,y,z,range,intensity,rgb] of lampPositions){
     const lamp=new B.PointLight('Gates localized light',new B.Vector3(x+origin,y,z),scene);
-    lamp.range=range;
+    storageLights.push(lamp);lamp.range=range;
     lamp.intensity=intensity;
     lamp.diffuse.set(...rgb);
     lamp.specular.set(...rgb);

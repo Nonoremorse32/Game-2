@@ -5086,7 +5086,7 @@ function createGotham(B, scene, origin) {
 
   // Stream a dense, non-colliding living groundcover around the player.
   // Each 24m cell is ONE colored mesh. Only nearby cells bend in the wind.
-  const vegetationCells=new Map(),vegetationSize=24;
+  const vegetationCells=new Map(),vegetationPool=new Map(),vegetationSize=24;let vegAt=-Infinity,vegU=Infinity,vegV=Infinity;
   function vegetationRand(a,b,k){
     let n=Math.imul(a|0,374761393)^Math.imul(b|0,668265263)^Math.imul(k|0,1597334677);
     n=Math.imul(n^(n>>>13),1274126177);return ((n^(n>>>16))>>>0)/4294967296;
@@ -5173,29 +5173,31 @@ function createGotham(B, scene, origin) {
     }
     const m=coloredPlantMesh('wind-swept grass, wildflowers and woodland fungi',q,root,true);
     if(m){m.position.set(wx,0,wz);m.alwaysSelectAsActiveMesh=false;}
-    return {m,p:new Float32Array(q.p),work:new Float32Array(q.p),wind:new Float32Array(q.wind),u:originU+12,v:originV+12,last:0};
+    const wind=new Float32Array(q.wind),wave=new Float32Array(wind.length*2),cross=new Float32Array(wind.length);
+    for(let j=0,k=0;j<wind.length;j+=2,k+=4){const w=wind[j],phase=wind[j+1];wave[k]=w*Math.sin(phase)*.24;wave[k+1]=w*Math.cos(phase)*.24;wave[k+2]=w*Math.sin(phase*.7)*.10;wave[k+3]=w*Math.cos(phase*.7)*.10;cross[j]=w*Math.sin(phase)*.18;cross[j+1]=w*Math.cos(phase)*.18;}
+    return {m,p:new Float32Array(q.p),work:new Float32Array(q.p),wave,cross,u:originU+12,v:originV+12,last:0};
   }
-  function clearVegetation(){for(const c of vegetationCells.values())c.m?.dispose();vegetationCells.clear();}
+  function clearVegetation(){for(const c of [...vegetationCells.values(),...vegetationPool.values()])c.m?.dispose();vegetationCells.clear();vegetationPool.clear();vegAt=-Infinity;vegU=vegV=Infinity;}
   function updateVegetation(u,v,t){
+    if(t-vegAt>.18||Math.hypot(u-vegU,v-vegV)>3){vegAt=t;vegU=u;vegV=v;
     const a=Math.floor(u/vegetationSize),b=Math.floor(v/vegetationSize),wanted=[];
     for(let i=a-2;i<=a+2;i++)for(let j=b-2;j<=b+2;j++){
       const d=Math.hypot(i*24+12-u,j*24+12-v);
-      if(d<49)wanted.push({i,j,d,key:i+':'+j});
+      const key=i+':'+j;if(d<49+(vegetationCells.has(key)?6:0))wanted.push({i,j,d:d-(vegetationCells.has(key)?4:0),key});
     }
     wanted.sort((a,b)=>a.d-b.d);
-    const selected=wanted.slice(0,(window.gamePerformanceTier?.()??1)>=2?6:12),keep=new Set(selected.map(c=>c.key));
-    for(const [key,c] of vegetationCells)if(!keep.has(key)){c.m?.dispose();vegetationCells.delete(key);}
+    const selected=wanted.slice(0,12),keep=new Set(selected.map(c=>c.key));
+    for(const [key,c] of vegetationCells)if(!keep.has(key)){c.m?.setEnabled(false);vegetationCells.delete(key);vegetationPool.set(key,c);}
+    while(vegetationPool.size>4){const [key,c]=vegetationPool.entries().next().value;c.m?.dispose();vegetationPool.delete(key);}
     const next=selected.find(c=>!vegetationCells.has(c.key));
-    if(next)vegetationCells.set(next.key,createVegetationCell(next.i,next.j));
+    if(next){const cell=vegetationPool.get(next.key)||createVegetationCell(next.i,next.j);vegetationPool.delete(next.key);cell.m?.setEnabled(true);vegetationCells.set(next.key,cell);}
+    }
     for(const c of vegetationCells.values()){
       if(!c.m)continue;
       const d=Math.hypot(c.u-u,c.v-v),interval=d<25?.13:.32;
       if(t-c.last<interval)continue;c.last=t;
-      for(let i=0,j=0;i<c.p.length;i+=3,j+=2){
-        const w=c.wind[j],phase=c.wind[j+1];
-        c.work[i]=c.p[i]+w*(.24*Math.sin(t*2.0+phase)+.10*Math.sin(t*3.5+phase*.7));
-        c.work[i+2]=c.p[i+2]+w*.18*Math.cos(t*1.7+phase);
-      }
+      const a=Math.cos(t*2),b=Math.sin(t*2),cos35=Math.cos(t*3.5),e=Math.sin(t*3.5),f=Math.cos(t*1.7),h=Math.sin(t*1.7);
+      for(let i=0,j=0,k=0;i<c.p.length;i+=3,j+=2,k+=4){c.work[i]=c.p[i]+c.wave[k]*a+c.wave[k+1]*b+c.wave[k+2]*cos35+c.wave[k+3]*e;c.work[i+2]=c.p[i+2]+c.cross[j+1]*f-c.cross[j]*h;}
       c.m.updateVerticesData(B.VertexBuffer.PositionKind,c.work,false,false);
     }
   }
@@ -5269,20 +5271,17 @@ function createGotham(B, scene, origin) {
     const show=u>20;
     if(skydome.isEnabled(false)!==show)skydome.setEnabled(show);
     trafficClock+=dt;const checkTraffic=trafficClock>=.12;if(checkTraffic)trafficClock=0;
-    const renderRange=(window.gamePerformanceTier?.()??1)>=2?105:150;
+    const renderRange=150;
     for(const car of traffic){
       const {g,route}=car;
-      const [a,b]=progressOn(route,car.progress);
-      const [c,d]=progressOn(route,car.progress+11);
-      if(checkTraffic||car.blocked===undefined)car.blocked=traffic.some(other=>other!==car&&other.route===route&&(other.progress-car.progress+route.total)%route.total<8.5);
-      if(!car.blocked&&distance(u,v,[a,b],[c,d])>4.7)car.progress=(car.progress+dt*car.speed)%route.total;
+      if(checkTraffic||car.blocked===undefined){const [a,b]=progressOn(route,car.progress),[c,d]=progressOn(route,car.progress+11);car.blocked=traffic.some(other=>other!==car&&other.route===route&&(other.progress-car.progress+route.total)%route.total<8.5);car.playerBlocked=distance(u,v,[a,b],[c,d])<=4.7;}
+      if(!car.blocked&&!car.playerBlocked)car.progress=(car.progress+dt*car.speed)%route.total;
+      if(!checkTraffic&&car.visible===false)continue;
       const [x,z,yaw]=progressOn(route,car.progress);
-      const visible=show&&!indoors&&Math.hypot(u-x,v-z)<renderRange;
+      const visible=show&&!indoors&&Math.hypot(u-x,v-z)<renderRange;car.visible=visible;
       if(g.root.isEnabled(false)!==visible)g.root.setEnabled(visible);
       if(!visible)continue;
-      const point=toWorld(x,z);
-      g.root.position.set(point[0],.025,point[1]);
-      g.root.rotation.y=yaw;
+      const point=toWorld(x,z);g.root.position.set(point[0],.025,point[1]);g.root.rotation.y=yaw;
     }
     const direction=Math.floor(elapsed/10)%2,phase=elapsed%10;
     const signalKey=direction*3+(phase<8.2?2:phase<9.4?1:0);
@@ -5389,7 +5388,15 @@ function createGotham(B, scene, origin) {
   for(let j=1;j<estatePath.length;j++)ed.push(ed[j-1]+Math.hypot(estatePath[j][0]-estatePath[j-1][0],estatePath[j][1]-estatePath[j-1][1]));
   const el=ed.at(-1);
   const eh=ed.map(d=>bridgeTop+(estateY-bridgeTop)*esmooth((d-25)/(el-39)));
-  function estateRoadAt(u,v){let best={d:Infinity,y:0};for(let j=1;j<estatePath.length;j++){const a=estatePath[j-1],b=estatePath[j],dx=b[0]-a[0],dz=b[1]-a[1],t=ecl(((u-a[0])*dx+(v-a[1])*dz)/(dx*dx+dz*dz),0,1),d=Math.hypot(u-a[0]-t*dx,v-a[1]-t*dz);if(d<best.d)best={d,y:eh[j-1]+(eh[j]-eh[j-1])*t};}return best;}
+  const estateRoadBuckets=new Map(),estateRoadCell=12;
+  for(let j=1;j<estatePath.length;j++){
+    const [a,b]=[estatePath[j-1],estatePath[j]];
+    for(let x=Math.floor((Math.min(a[0],b[0])-22)/estateRoadCell);x<=Math.floor((Math.max(a[0],b[0])+22)/estateRoadCell);x++)
+    for(let z=Math.floor((Math.min(a[1],b[1])-22)/estateRoadCell);z<=Math.floor((Math.max(a[1],b[1])+22)/estateRoadCell);z++){
+      const key=x+':'+z;if(!estateRoadBuckets.has(key))estateRoadBuckets.set(key,[]);estateRoadBuckets.get(key).push(j);
+    }
+  }
+  function estateRoadAt(u,v){let best={d:Infinity,y:0};for(const j of estateRoadBuckets.get(Math.floor(u/estateRoadCell)+':'+Math.floor(v/estateRoadCell))||[]){const a=estatePath[j-1],b=estatePath[j],dx=b[0]-a[0],dz=b[1]-a[1],t=ecl(((u-a[0])*dx+(v-a[1])*dz)/(dx*dx+dz*dz),0,1),d=Math.hypot(u-a[0]-t*dx,v-a[1]-t*dz);if(d<best.d)best={d,y:eh[j-1]+(eh[j]-eh[j-1])*t};}return best;}
   const estateIsHere=(u,v)=>inside(u,v,manor);
   const estatePlaza=(u,v)=>u>=451&&u<=577&&v>=42&&v<=141;
   // Reuse the six original cliff face profiles and Arkham's layered reconstruction.
@@ -5506,17 +5513,9 @@ function createGotham(B, scene, origin) {
     if(car&&(hqStair(u,v,r+.1)||(Math.abs(v-caveV)>14.4&&u>486&&!(u>529&&u<541&&v>108&&v<131))||u>550))return false;
     const floor=hqFloor(u,v,y);
     if(!car&&!air&&Math.abs(floor-y)>1.55&&u>474)return false;
-    return !hqFixtures.some(b=>(air?y:floor)>=b.bottom-.20&&(air?y:floor)<b.top&&u>b.u-r&&u<b.u+b.w+r&&v>b.v-r&&v<b.v+b.d+r);
+    return !spatialCandidates(hqFixtures,u,v,r).some(b=>(air?y:floor)>=b.bottom-.20&&(air?y:floor)<b.top&&u>b.u-r&&u<b.u+b.w+r&&v>b.v-r&&v<b.v+b.d+r);
   }
   const cavePool=(u,v,r=0)=>[95.1,120.9].some(z=>Math.hypot((u-429)/(7.0+r),(v-z)/(5.7+r))<1);
-  const estateRoadBuckets=new Map(),estateRoadCell=12;
-  for(let j=1;j<estatePath.length;j++){
-    const [a,b]=[estatePath[j-1],estatePath[j]];
-    for(let x=Math.floor((Math.min(a[0],b[0])-22)/estateRoadCell);x<=Math.floor((Math.max(a[0],b[0])+22)/estateRoadCell);x++)
-    for(let z=Math.floor((Math.min(a[1],b[1])-22)/estateRoadCell);z<=Math.floor((Math.max(a[1],b[1])+22)/estateRoadCell);z++){
-      const key=x+':'+z;if(!estateRoadBuckets.has(key))estateRoadBuckets.set(key,[]);estateRoadBuckets.get(key).push(j);
-    }
-  }
   function manorCoastAt(a,r=1){
     const k=manorCoastScale(a)*r;
     return [estateU+147*k*Math.cos(a),estateV+118*k*Math.sin(a)];
@@ -5596,12 +5595,12 @@ function createGotham(B, scene, origin) {
     if(v>=213&&onBridge(u,v,r))return true;
     if(caveLayer(u,v,y)&&cavePass(u,v,r))return hqFree(u,v,r,car,y,air);
     if(y<15&&cavePool(u,v,r))return false;
-    const terrain=estateGround(u,v);
+    const terrain=estatePlaza(u,v)&&y>=estateY-1?estateY:estateGround(u,v);
     if(y<terrain-2.1&&(caveLow(u,v,y)||(u>=474&&u<=579&&v>=80&&v<=136)))return false;
     const road=estateRoadAt(u,v);
     if(road.d<=roadHalf-r+.05)return true;
     if(estatePlaza(u,v)&&u>=452+r&&u<=576-r&&v>=43+r&&v<=140-r){
-      if(estateWalls.some(b=>estateHits(u,v,r,b))||((!air||y<estateY+1.55)&&estateFixtures.some(b=>estateHits(u,v,r,b))))return false;
+      if(spatialCandidates(estateWalls,u,v,r).some(b=>estateHits(u,v,r,b))||((!air||y<estateY+1.55)&&spatialCandidates(estateFixtures,u,v,r).some(b=>estateHits(u,v,r,b))))return false;
       if(!estateDoorOpen&&Math.abs(u-514)<2.8+r&&Math.abs(v-102.57)<.22+r)return false;
       if(car&&(estateInside(u,v)||Math.abs(u-514)<3.5+r&&v>98.8-r&&v<103.1+r))return false;
       if(Math.hypot(u-514,v-122)<5.7+r)return false;
@@ -5609,7 +5608,7 @@ function createGotham(B, scene, origin) {
     }
     if(car)return terrain<.11;
     // Actual terrain slope rather than a blanket mountain collision wall.
-    if(estatePlaza(u,v)&&estateWalls.some(b=>estateHits(u,v,r,b)))return false;
+    if(estatePlaza(u,v)&&spatialCandidates(estateWalls,u,v,r).some(b=>estateHits(u,v,r,b)))return false;
     if(terrain>y+(air?.48:.75))return false;
     return air||Math.abs(terrain-y)<1.25;
   }
@@ -5844,7 +5843,7 @@ function createGotham(B, scene, origin) {
   }
   function animateEstateFountain(u,v,t){
     const distance=Math.hypot(u-514,v-122),show=distance<170;
-    estateFlowGroup.root.setEnabled(show);
+    if(estateFlowGroup.root.isEnabled(false)!==show)estateFlowGroup.root.setEnabled(show);
     if(!show)return;
     const tex=materials.estateWater.diffuseTexture;tex.uOffset=(t*.018)%1;tex.vOffset=(t*.012)%1;
     if(distance>100)return;
@@ -9579,7 +9578,7 @@ function createGotham(B, scene, origin) {
     release(b.detail.shell);
     b.detail=null;
   }
-  let streamAt=-100,streamU=Infinity,streamV=Infinity,streamRoom=null,detailActive=[];
+  let streamAt=-100,streamU=Infinity,streamV=Infinity,streamRoom=null,detailActive=[],sceneryAt=-100,sceneryU=Infinity,sceneryV=Infinity,lastFountainAt=-100,lastFallsAt=-100;
   function step(dt,x,z,cutaway,driving=false,y=0){
     const [u,v]=toCity(x,z);
     elapsed+=dt;
@@ -9588,7 +9587,7 @@ function createGotham(B, scene, origin) {
     harborMotion.root.position.x=Math.sin(elapsed*.084)*24;
     harborMotion.root.position.z=Math.sin(elapsed*.14)*3.7;
     const inGarage=garageArea(u,v);
-    interiorGroup.root.setEnabled(estateDoorOpen&&Math.hypot(u-514,v-85)<80);
+    const manorInterior=estateDoorOpen&&Math.hypot(u-514,v-85)<80;if(interiorGroup.root.isEnabled(false)!==manorInterior)interiorGroup.root.setEnabled(manorInterior);
     updateAttractions(dt,u,v);
     if(!waterfrontSculptLoad&&Math.hypot(u-594,v-968)<287){
       waterfrontSculptLoad=loadWaterfrontSculpts().catch(error=>console.warn('Waterfront sculpt fallback retained:',error));
@@ -9596,18 +9595,21 @@ function createGotham(B, scene, origin) {
     animateCrows(dt,u,v,elapsed);
     activeRegion=boardingTransit?.kind==='train'?'Gotham Elevated · On board':underground?'Batcave':inGarage?
       'Finger Avenue Garage · Level '+(1+Math.max(0,Math.round(y/deck))):parkContains(u,v)?'Robinson Park':layout(u,v,y);
-    for(const {g,u:cu,v:cv,range} of [...developments,...railDevelopments]){const visible=!underground&&Math.hypot(u-cu,v-cv)<range;if(g.root.isEnabled(false)!==visible)g.root.setEnabled(visible);}
-    parkingGarage.root.setEnabled(!underground&&Math.hypot(u-(gl+gr)/2,v-(gn+gs)/2)<325);
+    if(elapsed-sceneryAt>.20||Math.hypot(u-sceneryU,v-sceneryV)>6){sceneryAt=elapsed;sceneryU=u;sceneryV=v;
+      for(const groups of [developments,railDevelopments])for(const {g,u:cu,v:cv,range} of groups){const visible=!underground&&Math.hypot(u-cu,v-cv)<range;if(g.root.isEnabled(false)!==visible)g.root.setEnabled(visible);}
+      const garageVisible=!underground&&Math.hypot(u-(gl+gr)/2,v-(gn+gs)/2)<325;if(parkingGarage.root.isEnabled(false)!==garageVisible)parkingGarage.root.setEnabled(garageVisible);
+      const estateVisible=Math.hypot(u-estateU,v-estateV)<600;if(estateGroup.root.isEnabled(false)!==estateVisible)estateGroup.root.setEnabled(estateVisible);
+    }
     animatePark(u,v);
-    animateEstateFountain(u,v,elapsed);
-    animateCaveFalls(u,v,elapsed);
+    if(elapsed-lastFountainAt>=1/30){lastFountainAt=elapsed;animateEstateFountain(u,v,elapsed);}
+    if(elapsed-lastFallsAt>=1/24){lastFallsAt=elapsed;animateCaveFalls(u,v,elapsed);}
     const hqVisible=y<15&&u<579&&(u>=425&&Math.abs(v-caveV)<32||u>=406&&Math.abs(v-caveV)<9.3);
     if(hq.root.isEnabled()!==hqVisible)hq.root.setEnabled(hqVisible);
     for(const light of hqLights){const [lx,lz]=toCity(light.position.x,light.position.z);const d=Math.hypot(u-lx,v-lz);const on=hqVisible&&d<42;if(light.isEnabled(false)!==on)light.setEnabled(on);light.intensity=on?.48*Math.max(.18,1-d/48):0;}
     animateEstateExpansion(u,v,y,elapsed,dt);
     if(!underground)for(const tile of streetTiles.values())for(const fish of tile.fish||[])
       if(Math.hypot(u-fish.cu,v-fish.cv)<65)poseFish(fish,elapsed);
-    actorShadows.root.setEnabled(!underground&&u>20);
+    const showShadows=!underground&&u>20;if(actorShadows.root.isEnabled(false)!==showShadows)actorShadows.root.setEnabled(showShadows);
     if(underground)return activeRegion;
     positionActorShadow(playerShadow,x,y,z,!driving);
     const dog=typeof window!=='undefined'?window.game2Bruce:null;
@@ -9626,13 +9628,13 @@ function createGotham(B, scene, origin) {
     projection.position.x=toWorld(747,594)[0]+Math.sin(elapsed*.31)*9;
     projection.position.y=77+Math.sin(elapsed*.18)*4;
     projection.visibility=.76+Math.sin(elapsed*.47)*.2;
-    const streamDue=elapsed-streamAt>(driving?.11:.19)||Math.hypot(u-streamU,v-streamV)>4||streamRoom!==current;
+    const streamDue=elapsed-streamAt>(driving?.12:.16)||Math.hypot(u-streamU,v-streamV)>6||streamRoom!==current;
     if(streamDue){streamAt=elapsed;streamU=u;streamV=v;streamRoom=current;
     const targets=buildings.map(b=>[b,Math.hypot(
       Math.max(0,b.u-u,u-b.u-b.w),Math.max(0,b.v-v,v-b.v-b.d))])
       .sort((a,b)=>a[1]-b[1]);
     const low=(window.gamePerformanceTier?.()??1)>=2;
-    let shellBudget=low?1:2,proxyBudget=low?7:12,interiorBudget=low?1:2;
+    let shellBudget=1,proxyBudget=10,interiorBudget=1;const buildDeadline=performance.now()+5;const canBuild=()=>performance.now()<buildDeadline;
     for(let rank=0;rank<targets.length;rank++){
       const [b,d]=targets[rank];
       const local=b===current;
@@ -9647,23 +9649,23 @@ function createGotham(B, scene, origin) {
         ?rank<5&&d<(b.detail?.full?36:29)
         :local||urgent||b.open&&distanceToDoor<18||rank<fullSlots&&d<fullRange+(b.detail?.full?27:0);
       const exterior=local||d<64||rank<shellSlots&&d<mediumRange+(b.detail?30:0);
-      if(b.detail&&!exterior){if(!b.proxy)b.proxy=farBuilding(b);unloadShell(b);}
-      if(b.detail&&!local&&(b.style||modular)&&!b.room&&b.detail.full!==desired&&(urgent||shellBudget>0)){
+      if(b.detail&&!exterior&&canBuild()){if(!b.proxy){b.proxy=farBuilding(b);proxyBudget--;}unloadShell(b);}
+      if(b.detail&&!local&&(b.style||modular)&&!b.room&&b.detail.full!==desired&&shellBudget>0&&(urgent||canBuild())){
         const old=b.detail;
         try{const replacement=detailed(b,desired);b.detail=replacement;release(old.upper);release(old.shell);shellBudget--;}catch(error){b.detail=old;console.warn('Retaining building detail',error);}
-      }else if(!b.detail&&exterior&&(local||urgent||shellBudget>0)){
+      }else if(!b.detail&&exterior&&(local||shellBudget>0&&(urgent||canBuild()))){
         loadShell(b,desired);shellBudget--;
       }
       const proxyRadius=low?(b.h>58?390:305):(b.h>58?760:600);
       const showProxy=!b.detail&&d<proxyRadius;
-      if(showProxy&&!b.proxy&&proxyBudget>0){
+      if(showProxy&&!b.proxy&&proxyBudget>0&&canBuild()){
         b.proxy=farBuilding(b);proxyBudget--;
       }else if(b.proxy&&!showProxy){
         release(b.proxy);b.proxy=null;
       }
       if(!b.detail)continue;
       const interiorRange=b.room?19:14;
-      if(!modular&&(local||(!current&&!driving&&distanceToDoor<interiorRange&&interiorBudget>0))){
+      if(!modular&&(local||(!current&&!driving&&distanceToDoor<interiorRange&&(b.room||interiorBudget>0&&canBuild())))){
         loadInterior(b);interiorBudget--;
       }else unloadInterior(b);
       const upper=cutoutHouse(b)||!local||!cutaway;
@@ -9685,7 +9687,7 @@ function createGotham(B, scene, origin) {
     }
     if(u>-35){
       const next=wanted.find(tile=>!streetTiles.has(tile.key));
-      if(next&&(next.distance<35||shellBudget>0||streetTiles.size<2||Math.floor(elapsed*60)%3===0))
+      if(next&&(canBuild()||streetTiles.size<2))
         streetTiles.set(next.key,buildStreet(next.key,next.x,next.z));
     }
     detailActive=buildings.filter(b=>b.detail);

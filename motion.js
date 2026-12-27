@@ -701,6 +701,9 @@ function walk(root, visual, dx, dz, speed, dt, sprinting = speed > 2, low=false,
     moveOnGround(root, pullX * pull, pullZ * pull);
     face(root, player.position.x - root.position.x, player.position.z - root.position.z, dt);
     state = 'drag';
+  } else if (root===player && window.cityDragged?.()) {
+    // Pull from the ankles while facing the body, moving backwards rather than walking away from it.
+    if(distance>.10){face(root,-dx,-dz,dt,3.4);const step=root.gaitSpeed*dt;const moved=moveOnGround(root,dx/distance*step,dz/distance*step);if(moved>.001){state='walk';cadence=-B.Scalar.Clamp(moved/Math.max(.001,dt)/(visual.character?.walkSpeed??1.17),.45,1.25);}}
   } else if (root === player && jumpTime && onIslandOne) {
     const ix=root.position.x-islandOne.origin,iz=root.position.z,base=islandOne.floorHeight(ix,iz,root.position.y);
     const direction=distance>.10?[dx/distance,dz/distance]:[Math.sin(root.rotation.y),Math.cos(root.rotation.y)];

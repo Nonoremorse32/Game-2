@@ -37,7 +37,7 @@
     const button=document.createElement('button');button.type='button';
     let mode;try{mode=localStorage.getItem('game2-control-mode')}catch{}
     if(!['phone','controller'].includes(mode))mode=Array.from(navigator.getGamepads?.()||[]).some(Boolean)?'controller':'phone';
-    function sync(){button.textContent='Controls: '+(mode==='controller'?'Controller':'Phone');button.title='Controller: A interact/hold drag, X punch, Y pickup, B jump, left stick click sprint/nitro, right stick click crouch, LT aim, RT attack/fire, RB reload';document.body.classList.toggle('controller-mode',mode==='controller');try{localStorage.setItem('game2-control-mode',mode)}catch{}}
+    function sync(){button.textContent='Controls: '+(mode==='controller'?'Controller':'Phone');button.title='Controller: A interact/hold drag, X punch, Y take clothing/pickup, hold Y wear, B jump, left stick click sprint/nitro, right stick click crouch, LT aim, RT attack/fire, RB reload';document.body.classList.toggle('controller-mode',mode==='controller');try{localStorage.setItem('game2-control-mode',mode)}catch{}}
     button.onclick=()=>{mode=mode==='controller'?'phone':'controller';sync();};
     window.gameControlMode=()=>mode;sync();return button;
   }
@@ -160,7 +160,8 @@
     const worldAction=legacy&&!legacy.hidden&&islandActionHandler?{label:legacy.textContent,run:islandActionHandler}:null;
     let hand=onIslandOne?(physical.test(worldAction?.label??'')?worldAction:null):lootShowcase?.pickup;
     const sceneUse=onIslandOne?(!extra.hidden?{label:extra.textContent,run:()=>extra.click()}:null):lootShowcase?.interaction;
-    let use=window.cityLootAction?.()??closetUse()??sceneUse??(worldAction&&!physical.test(worldAction.label)?worldAction:null);
+    const clothing=window.cityLootAction?.();if(clothing&&!islandOne?.furniture.carried&&!storageCards?.count)hand=clothing;
+    let use=closetUse()??sceneUse??(worldAction&&!physical.test(worldAction.label)?worldAction:null);
     if(!onIslandOne){
       if(!use&&!byId('greet').disabled)use={label:'Talk',run:greet};
       if(!use&&fighters[0]?.gun)use={label:'Use water blaster',run:useProp};
@@ -186,9 +187,12 @@
     pickup.setPointerCapture(event.pointerId);
     const carried=onIslandOne?!!islandOne?.furniture.carried||!!storageCards?.count:!!lootShowcase?.holding;
     hold={id:event.pointerId,carried,long:false,timer:0};
-    if(carried)hold.timer=setTimeout(()=>{
+    const clothing=window.cityLootAction?.();
+    if(clothing||carried||window.cityClothingReady?.())hold.timer=setTimeout(()=>{
       if(!hold||blocked())return;
       hold.long=true;
+      if(clothing&&!carried){void clothing.hold();return;}
+      if(!carried&&window.cityWearLast?.())return;
       if(onIslandOne&&storageCards?.count)perform('pickup');
       else if(onIslandOne){placeLockerFurniture(islandOne,false,!heavyFurnitureHeld());}
       else if(lootShowcase?.heavy)perform('pickup');
@@ -217,11 +221,11 @@
     const cardCount=onIslandOne?storageCards?.count:lootShowcase?.cardCount;
     const carrying=onIslandOne?!!islandOne?.furniture.carried||!!cardCount:!!lootShowcase?.holding;
     interact.disabled=!use;
-    pickup.disabled=!hand&&!hold;
+    pickup.disabled=!hand&&!hold&&!window.cityClothingReady?.();
     interact.title=use?.label??'Interact';
     interact.setAttribute('aria-label',use?.label?'Interact · '+use.label:'Interact');
     pickup.title=hand?.label??'Pick up';
-    pickup.textContent=cardCount?'Put down '+cardCount+'/20':carrying?'Put down':'Pick up';
+    pickup.textContent=cardCount?'Put down '+cardCount+'/20':carrying?'Put down':hand?.label==='Take clothing'?'Take clothes':'Pick up';
     interact.textContent=use?.label==='Stack cards'?'Stack cards':use?.label==='Open closet'?'Closet':'Interact';
     crouch.textContent=running||keys.shift||slideRemaining>0?'Slide':'Crouch';
     crouch.setAttribute('aria-pressed',String(crouching));

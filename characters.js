@@ -1024,11 +1024,11 @@ function createBackHairCollision(mount,prefix){
     const distance=ambient?Math.hypot(actor.position.x-player.position.x,actor.position.z-player.position.z):0;
     if(ambient&&distance>10)return;
     const low=(window.gamePerformanceTier?.()??1)>=2;
-    const interval=ambient?(distance<4?.075:.16):(low?.055:.032);
+    const interval=ambient?(distance<4?.09:.18):.045;
     tick+=Math.min(.15,engine.getDeltaTime()/1000);if(tick<interval)return;tick=0;
     try{
       const skeletons=new Set([body.skeleton,...hairs.map(h=>h.mesh.skeleton)]);
-      for(const sk of skeletons)sk.prepare(true);
+      for(const sk of skeletons)sk.prepare();
       const bm=body.skeleton.getTransformMatrices(body);if(!bm?.length)return;
       grid.fill(Infinity);
       for(const i of samples){
@@ -1439,7 +1439,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     if(rag)return true;
     const selected=[...joints].filter(([name,node])=>node&&/^(Pelvis|Spine[0-9]*|Chest|Neck|Head|Thigh\.[LR]|Shin\.[LR]|Foot\.[LR]|UpperArm\.[LR]|Forearm\.[LR]|Hand\.[LR]|Shoulder\.[LR]|Clavicle\.[LR])$/.test(name));
     const points=new Map(selected.map(([name,node])=>{node.computeWorldMatrix(true);const p=node.getAbsolutePosition().clone();
-      return [node,{name,node,p,old:p.subtract(impulse.scale(1/120)).add(new B.Vector3(0,name==='Head'?.012:0,0)),rest:node.position.clone(),rotation:node.rotationQuaternion?.clone()??B.Quaternion.FromEulerVector(node.rotation)}];}));
+      return [node,{name,node,p,old:p.subtract(impulse.scale((/^(Head|Neck|Chest|Spine|Shoulder|UpperArm)/.test(name)?1.0:/^(Foot|Shin)/.test(name)?.15:.55)/90)).add(new B.Vector3(0,name==='Head'?.009:0,0)),rest:node.position.clone(),rotation:node.rotationQuaternion?.clone()??B.Quaternion.FromEulerVector(node.rotation)}];}));
     const byName=new Map([...points.values()].map(p=>[p.name,p]));
     const pelvis=byName.get('Pelvis'),feet=[byName.get('Foot.L'),byName.get('Foot.R')];
     if(!pelvis||feet.some(p=>!p)||points.size<10)return false;
@@ -1451,38 +1451,57 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     }
     // Braces keep ribcage/hips rigid enough to stop collapsing through themselves.
     for(const [a,b] of [['Thigh.L','Thigh.R'],['UpperArm.L','UpperArm.R'],['Shoulder.L','Shoulder.R'],['Thigh.L','Spine'],['Thigh.R','Spine'],['UpperArm.L','Neck'],['UpperArm.R','Neck']])link(byName.get(a),byName.get(b),.85);
+    const limits=[];
+    for(const side of ['L','R'])for(const names of [['Thigh','Shin','Foot'],['UpperArm','Forearm','Hand']]){
+      const a=byName.get(names[0]+'.'+side),b=byName.get(names[1]+'.'+side),d=byName.get(names[2]+'.'+side);if(!a||!b||!d)continue;
+      const l1=B.Vector3.Distance(a.p,b.p),l2=B.Vector3.Distance(b.p,d.p);
+      limits.push({a,b:d,min:Math.sqrt(l1*l1+l2*l2+2*l1*l2*Math.cos(names[0]==='Thigh'?2.48:2.65)),max:(l1+l2)*.999});
+    }
     const ordered=[...points.values()].sort((a,b)=>{const depth=q=>{let d=0,n=q.node;while(n.parent){d++;n=n.parent;}return d;};return depth(a)-depth(b);});
     for(const group of playing.keys())group.stop();playing.clear();
-    rag={points,byName,links,children,ordered,pelvis,feet,acc:0,quiet:0,sleeping:false};
+    rag={points,byName,links,limits,children,ordered,pelvis,feet,acc:0,quiet:0,sleeping:false,grip:null};
     return true;
   }
-  function updateRagdoll(dt,ground,grabs){
+  function updateRagdoll(dt,ground,grabs,canMove){
     if(!rag)return false;
-    const {points,links,children,ordered,pelvis,feet}=rag;
+    const {points,links,limits,children,ordered,pelvis,feet}=rag;
     if(grabs){rag.sleeping=false;rag.quiet=0;}else if(rag.sleeping)return true;
-    const groundCache=new Map();const floorAt=(x,z)=>{const key=Math.round(x*4)+':'+Math.round(z*4);if(!groundCache.has(key))groundCache.set(key,ground(x,z));return groundCache.get(key);};
-    const step=1/120;rag.acc=Math.min(.16,rag.acc+dt);
+    const groundCache=new Map(),wallCache=new Map();
+    const floorAt=(x,z)=>{const key=Math.round(x*8)+':'+Math.round(z*8);if(!groundCache.has(key))groundCache.set(key,ground(x,z));return groundCache.get(key);};
+    const wallAt=(x,z,y)=>{if(!canMove)return true;const key=Math.round(x*8)+':'+Math.round(z*8)+':'+Math.round(y*4);if(!wallCache.has(key))wallCache.set(key,canMove(x,z,y));return wallCache.get(key);};
+    const step=1/90;rag.acc=Math.min(.10,rag.acc+dt);
+    if(grabs&&!rag.grip)rag.grip=feet.map(q=>q.p.clone());if(!grabs)rag.grip=null;
+    function satisfy(a,b,length,strength){
+      const dx=b.p.x-a.p.x,dy=b.p.y-a.p.y,dz=b.p.z-a.p.z,len=Math.sqrt(dx*dx+dy*dy+dz*dz);if(len<1e-6)return;
+      const w=(len-length)/len*.5*strength;a.p.x+=dx*w;a.p.y+=dy*w;a.p.z+=dz*w;b.p.x-=dx*w;b.p.y-=dy*w;b.p.z-=dz*w;
+    }
+    function groundContact(q){
+      const radius=q.name==='Head'?.135:q.name==='Pelvis'||q.name.startsWith('Spine')?.12:q.name.startsWith('Foot')?.065:.052;
+      const level=floorAt(q.p.x,q.p.z)+radius;
+      if(q.p.y<level){q.p.y=level;q.old.x+=(q.p.x-q.old.x)*.49;q.old.z+=(q.p.z-q.old.z)*.49;q.old.y=level;}
+    }
     while(rag.acc>=step){
       rag.acc-=step;
       for(const q of points.values()){
-        const velocity=q.p.subtract(q.old).scale(.987);q.old.copyFrom(q.p);
-        if(velocity.length()>.11)velocity.scaleInPlace(.11/velocity.length());
-        q.p.addInPlace(velocity);q.p.y-=9.81*step*step;
+        let vx=(q.p.x-q.old.x)*.98,vy=(q.p.y-q.old.y)*.98,vz=(q.p.z-q.old.z)*.98;
+        const speed=Math.sqrt(vx*vx+vy*vy+vz*vz);if(speed>.105){const w=.105/speed;vx*=w;vy*=w;vz*=w;}
+        q.old.copyFrom(q.p);q.p.x+=vx;q.p.y+=vy-9.81*step*step;q.p.z+=vz;
       }
-      for(let iter=0;iter<11;iter++){
-        for(const {a,b,length,strength} of links){
-          const d=b.p.subtract(a.p),len=d.length();if(len<.000001)continue;
-          const correction=d.scale((len-length)/len*.5*strength);a.p.addInPlace(correction);b.p.subtractInPlace(correction);
-        }
-        for(const q of points.values()){
-          const radius=q.name==='Head'?.14:q.name==='Pelvis'||q.name.startsWith('Spine')?.115:.055;
-          const level=floorAt(q.p.x,q.p.z)+radius;
-          if(q.p.y<level){q.p.y=level;q.old.x+=(q.p.x-q.old.x)*.38;q.old.z+=(q.p.z-q.old.z)*.38;q.old.y=level;}
-        }
-        if(grabs)for(let i=0;i<2;i++){const q=feet[i];const goal=grabs[i];if(goal){q.p.copyFrom(B.Vector3.Lerp(q.p,goal,.68));q.old.copyFrom(B.Vector3.Lerp(q.old,q.p,.35));}}
+      if(grabs)for(let i=0;i<2;i++){
+        const goal=grabs[i],anchor=rag.grip[i];if(!goal)continue;const dx=goal.x-anchor.x,dy=goal.y-anchor.y,dz=goal.z-anchor.z,len=Math.hypot(dx,dy,dz),w=Math.min(1,step*3.2/Math.max(.001,len));anchor.x+=dx*w;anchor.y+=dy*w;anchor.z+=dz*w;
+      }
+      for(let iter=0;iter<8;iter++){
+        for(const {a,b,length,strength} of links)satisfy(a,b,length,strength);
+        for(const {a,b,min,max} of limits){const d=B.Vector3.Distance(a.p,b.p);if(d<min)satisfy(a,b,min,.75);else if(d>max)satisfy(a,b,max,.75);}
+        for(const q of points.values())groundContact(q);
+        if(grabs)for(let i=0;i<2;i++){const q=feet[i],goal=rag.grip[i];q.p.x+=(goal.x-q.p.x)*.34;q.p.y+=(goal.y-q.p.y)*.34;q.p.z+=(goal.z-q.p.z)*.34;}
+      }
+      // Don't allow the torso to be dragged through a wall. Contacts retain the last legal horizontal position.
+      for(const q of points.values())if(/^(Pelvis|Spine|Chest|Head|Foot)/.test(q.name)){
+        if(!wallAt(q.p.x,q.p.z,q.p.y)){q.p.x=q.old.x;q.p.z=q.old.z;}groundContact(q);
       }
     }
-    if(!grabs){let speed=0;for(const q of points.values())speed=Math.max(speed,B.Vector3.DistanceSquared(q.p,q.old));rag.quiet=speed<.000006?rag.quiet+dt:0;if(rag.quiet>.9)rag.sleeping=true;}
+    if(!grabs){let speed=0;for(const q of points.values())speed=Math.max(speed,B.Vector3.DistanceSquared(q.p,q.old));rag.quiet=speed<.000012?rag.quiet+dt:0;if(rag.quiet>1.15)rag.sleeping=true;}
     // Reconstruct in hierarchy order, resetting to the captured pose before
     // applying absolute orientation corrections. No repeated rotations on pelvis.
     actor.position.set(pelvis.p.x,floorAt(pelvis.p.x,pelvis.p.z),pelvis.p.z);
