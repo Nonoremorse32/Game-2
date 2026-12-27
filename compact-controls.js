@@ -109,26 +109,36 @@
   const note=document.createElement('div');note.style.cssText='font-size:13px;margin:8px 0;color:#e9c3ce;';wardrobe.append(note);
   const close=button('Close',()=>wardrobe.close(),wardrobe);close.style.cssText='width:100%;margin-top:4px;';
   document.body.append(wardrobe);
-  let activeSlot='top';const slots=[['top','Shirts'],['bottom','Pants'],['shoes','Shoes'],['head','Head']];
+  let activeSlot='top';const slots=[['top','Shirts'],['bottom','Pants'],['shoes','Shoes'],['head','Accessories']];
+  const legacyWardrobeThumbnailURL='assets/wardrobe-thumbs.png';
+  function itemImage(item,slot){
+    const canvas=document.createElement('canvas');canvas.width=128;canvas.height=128;canvas.style.cssText='display:block;width:100%;aspect-ratio:1;border-radius:6px;background:#241b26';
+    canvas.setAttribute('role','img');canvas.setAttribute('aria-label',item.label);
+    const g=canvas.getContext('2d');g.fillStyle=item.color||'#8f253e';g.strokeStyle=item.accent||'#4578a8';g.lineWidth=3;g.lineJoin='round';
+    const shape=(pts)=>{g.beginPath();pts.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.closePath();g.fill();g.stroke();};
+    if(slot==='top'){if(item.id==='base'){shape([[21,47],[39,38],[58,44],[64,60],[70,44],[89,38],[107,47],[97,73],[70,75],[64,66],[58,75],[31,73]]);}else{const long=!['short','vest'].includes(item.shape),a=long?103:68;shape([[43,21],[56,24],[64,32],[72,24],[85,21],[109,38],[117,a],[98,a],[90,58],[90,111],[38,111],[38,58],[30,a],[11,a],[19,38]]);g.beginPath();g.moveTo(64,32);g.lineTo(64,111);g.stroke();}}
+    else if(slot==='bottom'){if(item.id==='base')shape([[22,43],[106,43],[99,65],[81,84],[64,91],[47,84],[29,65]]);else shape([[29,16],[99,16],[105,109],[75,109],[64,63],[53,109],[23,109]]);}
+    else if(slot==='shoes'){const hi=['high','chelsea','trail','engineer','deck'].includes(item.shape)?30:67;for(const x of [7,65])shape([[x+10,hi],[x+37,hi],[x+38,79],[x+52,92],[x+51,108],[x+4,108],[x+3,94],[x+10,79]]);}
+    else{if(item.id==='bands'){g.lineWidth=11;g.strokeStyle='#b32645';g.beginPath();g.ellipse(38,65,21,13,0,0,Math.PI*2);g.stroke();g.strokeStyle='#2e67bc';g.beginPath();g.ellipse(90,65,21,13,0,0,Math.PI*2);g.stroke();}else{g.fillStyle='#cbb0be';g.font='36px sans-serif';g.textAlign='center';g.fillText('—',64,75);}}
+    return canvas;
+  }
   function refreshWardrobe(){
     const char=visuals[0]?.character,state=char?.closetOutfit??{};tabs.replaceChildren();choices.replaceChildren();
     for(const [slot,label] of slots){const active=activeSlot===slot;const b=button(label,()=>{activeSlot=slot;refreshWardrobe();},tabs);b.dataset.slot=slot;b.setAttribute('aria-pressed',String(active));b.style.cssText='padding:8px 2px;border-radius:6px;border:1px solid #875362;background:'+(active?'#79384c':'#392638')+';color:white;font-size:12px;';}
-    const noItem=activeSlot==='top'||activeSlot==='bottom'?'base':'none';
-    const available=[{id:noItem,label:activeSlot==='top'?'Remove shirt':activeSlot==='bottom'?'Remove pants':activeSlot==='shoes'?'Bare feet':'No accessory'},...(window.game2ClosetItems??[]).filter(it=>it.slot===activeSlot)];
-    for(const item of available){const active=state[activeSlot]===item.id;
-      const b=button('',()=>{if(char?.setClosetItem(activeSlot,item.id))refreshWardrobe();},choices);
-      b.dataset.item=item.id;b.dataset.itemSlot=activeSlot;b.setAttribute('aria-pressed',String(active));b.disabled=!char?.closetOutfit;
+    const slot=activeSlot,base=slot==='top'?{id:'base',label:'Harley bikini top'}:slot==='bottom'?{id:'base',label:'Harley bikini bottom'}:slot==='shoes'?{id:'none',label:'Original socks'}:{id:'bands',label:'Original arm bands'};
+    const catalogSlot={top:'shirt',bottom:'pants',shoes:'shoes'}[slot];const items=typeof GOTHAM_WARDROBE!=='undefined'?GOTHAM_WARDROBE.flatMap(g=>g.items).filter(it=>it.slot===catalogSlot&&it.shape!=='platform').map(it=>({...it,label:it.name})):[];
+    const available=[base,...(slot==='head'?[{id:'none',label:'Remove arm bands'}]:items)];
+    for(const item of available){const active=state[slot]===item.id;
+      const b=button('',async()=>{b.disabled=true;try{if(await char?.setClosetItem(slot,item.id))refreshWardrobe();else{b.disabled=false;note.textContent='That item is not ready to wear.';}}catch(e){b.disabled=false;note.textContent='Could not fit the item.';}},choices);
+      b.dataset.item=item.id;b.dataset.itemSlot=slot;b.setAttribute('aria-pressed',String(active));b.disabled=!char?.closetOutfit;
       b.style.cssText='display:flex;flex-direction:column;align-items:stretch;gap:5px;text-align:center;padding:6px;border-radius:9px;color:white;border:1px solid '+(active?'#e6b667':'#784457')+';background:'+(active?'#79384c':'#392638')+';font-weight:'+(active?'700':'500')+';font-size:12px;min-width:0;';
-      const thumb=document.createElement('span');thumb.style.cssText='display:block;width:100%;aspect-ratio:1;background-color:#241b26;border-radius:6px;';
-      if(Number.isInteger(item.index)){thumb.setAttribute('role','img');thumb.setAttribute('aria-label',item.label);thumb.style.backgroundImage='url(assets/wardrobe-thumbs.png)';thumb.style.backgroundSize='500% 400%';thumb.style.backgroundPosition=(item.index%5)*25+'% '+Math.floor(item.index/5)*100/3+'%';}
-      else{thumb.textContent='—';thumb.style.display='grid';thumb.style.placeItems='center';thumb.style.fontSize='32px';}
-      const text=document.createElement('span');text.textContent=item.label;b.append(thumb,text);
+      const text=document.createElement('span');text.textContent=item.label;b.append(itemImage(item,slot),text);
     }
-    note.textContent='Mix any shirt, pants, shoes or head accessory. Removing the top or bottom leaves a neutral fitting layer.';
+    note.textContent='Choose each piece separately. Select the original bikini or socks to remove outer clothing.';
   }
   function openWardrobe(){joy.x=joy.y=0;knob.style.transform='';keys={};running=false;refreshWardrobe();for(const {pivot,sign} of doors)pivot.rotation.y=sign*1.05;wardrobe.showModal();}
   wardrobe.addEventListener('close',()=>{for(const {pivot} of doors)pivot.rotation.y=0;});
-  function closetUse(){if(onIslandOne||!cabinet.isEnabled()||!visuals[0]?.character?.closetOutfit)return null;const p=player.position;return Math.hypot(p.x-closetBounds.x,p.z-(closetBounds.z+.65))<1.65?{label:'Open closet',run:openWardrobe}:null;}
+  function closetUse(){if(onIslandOne||!cabinet.isEnabled()||!visuals[0]?.character)return null;const p=player.position;return Math.hypot(p.x-closetBounds.x,p.z-(closetBounds.z+.30))<2.1?{label:'Open closet',run:openWardrobe}:null;}
   window.game2ClosetInteraction=closetUse;
   const physical=/^(?:Pick up|Place|Hang|Wear|Unlock game)/i;
   function targets(){

@@ -417,7 +417,7 @@ function plantWalkingFeet(scene, actor, joints) {
       const newKnee = position(leg.shin);
       const orientation=B.Quaternion.Identity();leg.foot.computeWorldMatrix(true).decompose(undefined,orientation,undefined);
       aim(leg, leg.shin, newKnee, position(leg.foot), hip.add(direction.scale(distance)));
-      if(actor.metadata?.cleanWardrobe&&leg.foot.parent&&leg.foot.rotationQuaternion){const parent=B.Quaternion.Identity();leg.foot.parent.computeWorldMatrix(true).decompose(undefined,parent,undefined);leg.saved.push([leg.foot,leg.foot.rotationQuaternion]);leg.foot.rotationQuaternion=parent.conjugate().multiply(orientation).normalize();}
+      if(actor.metadata?.harleyDuplicate&&leg.foot.parent&&leg.foot.rotationQuaternion){const parent=B.Quaternion.Identity();leg.foot.parent.computeWorldMatrix(true).decompose(undefined,parent,undefined);leg.saved.push([leg.foot,leg.foot.rotationQuaternion]);leg.foot.rotationQuaternion=parent.conjugate().multiply(orientation).normalize();}
     }
   });
   return {
@@ -748,12 +748,17 @@ function makeHarleyCostume(mount,prefix){
     cuff.setVerticesData(VK.ColorKind,colors);cuff.useVertexColors=true;cuff.hasVertexAlpha=false;
     cuff.material=mat;cuff.isPickable=false;cuffs.push(cuff);materials.push(mat);
   }
+  let closetTop=true,closetBottom=true,closetSocks=true,closetBands=true;
   function applyModelTest(on){
-    for(const mesh of layers){const slot=mesh.metadata?.wardrobeItem?.slot;const bikini=slot==='base-top'||slot==='base-bottom';mesh.setEnabled(bikini?(prefix==='player-'?false:game2BikiniVisible):(!on||slot!=='feet'));}
-    for(const mesh of cuffs)mesh.setEnabled(!on);
+    for(const mesh of layers){const slot=mesh.metadata?.wardrobeItem?.slot;const bikini=slot==='base-top'||slot==='base-bottom';
+      const visible=prefix==='player-'?(slot==='base-top'?closetTop:slot==='base-bottom'?closetBottom:slot==='feet'?closetSocks:true):(bikini?game2BikiniVisible:true);
+      mesh.setEnabled(visible&&(bikini||!on||slot!=='feet'));}
+    for(const mesh of cuffs)mesh.setEnabled(!on&&(prefix!=='player-'||closetBands));
   }
+  function showGothamCoverage(top,bottom){if(prefix==='player-'){closetTop=top;closetBottom=bottom;applyModelTest(game2ModelTest);}}
+  function showClosetAccessories(socks,bands){if(prefix==='player-'){closetSocks=socks;closetBands=bands;applyModelTest(game2ModelTest);}}
   applyModelTest(game2ModelTest);
-  return {set(){applyModelTest(game2ModelTest)},setModelTest:applyModelTest,dispose(){for(const mesh of [...layers,...cuffs])mesh.dispose();for(const mat of materials)mat.dispose()},count:layers.length};
+  return {set(){applyModelTest(game2ModelTest)},setModelTest:applyModelTest,showGothamCoverage,showClosetAccessories,dispose(){for(const mesh of [...layers,...cuffs])mesh.dispose();for(const mat of materials)mat.dispose()},count:layers.length};
 }
 // Collectible spare outfit pieces. Inventory stores durable item IDs, not
 // character-owned meshes; this avoids moving a mesh tied to another skeleton.
@@ -1269,7 +1274,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
   }
   // Stance travels backward at the speed of the scene root. The swing is
   // solved from the ankle position, with pitch at heel contact and toe-off.
-  const cleanGait=prefix==='player-'&&actor.metadata?.cleanWardrobe===true;
+  const cleanGait=prefix==='player-'&&actor.metadata?.harleyDuplicate===true;
   const playerGait=prefix==='player-'&&(actor.metadata?.victoria===true||cleanGait);
   let naturalWalkSpeed=null;
   if(prefix==='third-'||actor.metadata?.harleyDuplicate===true||playerGait){
@@ -1334,7 +1339,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
             const arm=cleanGait?.23*Math.cos(TAU*p+.12):playerGait?.29*Math.cos(TAU*p+.22):.32*Math.cos(TAU*p);
             const elbow=cleanGait?-.15-.07*Math.cos(TAU*p-.45):playerGait?-.125-.105*Math.cos(TAU*p-.65):-.16-.13*Math.cos(TAU*p-.55);
             const qx=v=>B.Quaternion.FromEulerAngles(v,0,0);
-            values.thigh.push(qx(a));values.shin.push(qx(b));values.foot.push(qx(-a-b+toe));
+            values.thigh.push(qx(a));values.shin.push(qx(b));values.foot.push(cleanGait?qx(-a-b+toe).multiply(B.Quaternion.FromEulerAngles(0,l.side==='L'?.24:-.10,0)).normalize():qx(-a-b+toe));
             values.arm.push(orient('UpperArm.'+l.side,arm,0,(l.side==='R'?-1:1)*.015));
             values.forearm.push(orient('Forearm.'+l.side,elbow));
           }
@@ -1418,6 +1423,10 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
   const joints = new Map((instance.skeletons[0]?.bones || []).map(b => [b.name.replace(prefix, ''), b.getTransformNode()]));
   const footPlant = plantedWalk && (naturalWalkSpeed===null||cleanGait) ? plantWalkingFeet(s, actor, joints) : null;
   const coverage=fixedBaseClothing(mount,actor,prefix,stature,fittedPartner);
+  const closetActive=prefix==='player-'&&actor.metadata?.harleyDuplicate===true;
+  const closetFits=new Map(),closetChoice={top:'base',bottom:'base',shoes:'none',head:'bands'};
+  let closetChange=0;
+  function syncClosetCoverage(){if(closetActive){coverage.showGothamCoverage?.(!closetFits.has('top'),!closetFits.has('bottom'));coverage.showClosetAccessories?.(!closetFits.has('shoes'),closetChoice.head==='bands');}}
   const chloe=prefix==='player-'&&actor.metadata?.victoria===true;
   const hairCollision=(!chloe||(globalThis.__chloeHairReviewMode||'baseline')==='baseline')?createBackHairCollision(mount,prefix):null;
   return {
@@ -1427,9 +1436,22 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     get maskWorn(){return maskWorn;},
     get glassesCount(){return barbaraGlasses.length;},
     coverageCount:coverage.count,
-    showGothamCoverage(top,shorts) { coverage.showGothamCoverage?.(top,shorts); },
-    get closetOutfit(){return coverage.current?.()??null;},
-    setClosetItem(slot,id){return coverage.choose?.(slot,id)??false;},
+    showGothamCoverage(top,shorts) { if(closetActive)coverage.showGothamCoverage?.(top&&!closetFits.has('top'),shorts&&!closetFits.has('bottom'));else coverage.showGothamCoverage?.(top,shorts); },
+    get closetOutfit(){return closetActive?{...closetChoice}:null;},
+    async setClosetItem(slot,id){
+      if(!closetActive||!Object.hasOwn(closetChoice,slot))return false;
+      const token=++closetChange;
+      if(slot==='head'){if(id!=='bands'&&id!=='none')return false;closetChoice.head=id;syncClosetCoverage();return true;}
+      const empty=slot==='shoes'?'none':'base';
+      if(id===empty){closetFits.get(slot)?.dispose();closetFits.delete(slot);closetChoice[slot]=id;syncClosetCoverage();return true;}
+      const catalogSlot={top:'shirt',bottom:'pants',shoes:'shoes'}[slot];
+      const item=typeof GOTHAM_WARDROBE!=='undefined'?GOTHAM_WARDROBE.flatMap(g=>g.items).find(it=>it.id===id&&it.slot===catalogSlot&&it.shape!=='platform'):null;
+      if(!item)return false;
+      try{await loadGothamFits([item]);if(token!==closetChange)return false;
+        const fit=buildGothamFit(B,s,mount,actor,stature,item);if(!fit?.count){fit?.dispose();return false;}
+        closetFits.get(slot)?.dispose();closetFits.set(slot,fit);closetChoice[slot]=id;fit.update(this);syncClosetCoverage();return true;
+      }catch(e){console.warn('Closet item could not fit',id,e);return false;}
+    },
     get outfitLocked(){return false;},
     fitGotham(item) { return this.outfitLocked?null:buildGothamFit(B,s,mount,actor,stature,item); },
     get hairCollisionContacts(){return hairCollision?.contacts||0;},
@@ -1441,6 +1463,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
     impactState(name,side) {return animateSecondary.impactState?.(name,side) || null;},
     kick(name, side, impulse) { return animateSecondary.kick?.(name, side, impulse) || false; },
     pose(state, dt = .05, cadence = 1) {
+      if(closetActive)for(const fit of closetFits.values())fit.update(this);
       if(barbaraGlasses.length && typeof actor.metadata?.maskWorn==='boolean' && actor.metadata.maskWorn!==maskWorn)setMaskWorn(actor.metadata.maskWorn);
       if (footPlant) footPlant.active = state === 'walk';
       animateSecondary(state, dt, cadence);
@@ -1503,6 +1526,7 @@ function instantiateActor(container, actor, prefix, custom, longHair = false, fi
       }
     },
     dispose() {
+      ++closetChange;for(const fit of closetFits.values())fit.dispose();closetFits.clear();
       footPlant?.dispose();
       hairCollision?.dispose();
       coverage.dispose();
@@ -2763,6 +2787,38 @@ function smoothHarleyTorso(buffer){
   console.info('Harley anatomy 196',globalThis.game2HarleyFormReport);
   return encodeRigGLB(j,bin).buffer;
 }
+// Keep the root of each pigtail on Head, and transfer stray distal Head/torso weights to its own chain.
+function repairHarleyPigtailWeights(buffer){
+  const {json:j,bin:source}=readRigGLB(buffer),bin=source.slice(),dv=new DataView(bin.buffer);
+  const skin=j.skins?.[0];if(!skin)return buffer;
+  const names=skin.joints.map(i=>j.nodes[i].name),ids=new Map(names.map((n,i)=>[n,i]));
+  const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
+  function acc(index){const a=j.accessors[index],v=j.bufferViews[a.bufferView],n={SCALAR:1,VEC2:2,VEC3:3,VEC4:4}[a.type],size={5121:1,5123:2,5125:4,5126:4}[a.componentType],base=(v.byteOffset||0)+(a.byteOffset||0),stride=v.byteStride||n*size;
+    const at=(i,k)=>base+i*stride+k*size;
+    return {count:a.count,get:(i,k)=>a.componentType===5126?dv.getFloat32(at(i,k),true):a.componentType===5123?dv.getUint16(at(i,k),true):a.componentType===5121?dv.getUint8(at(i,k)):dv.getUint32(at(i,k),true),set(i,k,x){if(a.componentType===5126)dv.setFloat32(at(i,k),x,true);else if(a.componentType===5123)dv.setUint16(at(i,k),x,true);else if(a.componentType===5121)dv.setUint8(at(i,k),x);else dv.setUint32(at(i,k),x,true);}};}
+  let changed=0;
+  for(const mesh of j.meshes||[])for(const pr of mesh.primitives||[]){
+    const name=j.materials?.[pr.material]?.name||'';
+    if(!/Blonde and dip-dyed locks/i.test(name))continue;
+    const {POSITION,JOINTS_0,WEIGHTS_0}=pr.attributes;if(POSITION===undefined||JOINTS_0===undefined||WEIGHTS_0===undefined)continue;
+    const p=acc(POSITION),ji=acc(JOINTS_0),w=acc(WEIGHTS_0);
+    for(let i=0;i<p.count;i++){
+      const x=p.get(i,0)-.009,y=p.get(i,1),side=x<0?'R':'L',ax=Math.abs(x);
+      const chain=['Hair.','HairMid.','HairTip.'].map(n=>ids.get(n+side));if(chain.some(n=>n===undefined))continue;
+      const strength=smooth((.86-y)/.105)*smooth((ax-.135)/.075);if(strength<.01)continue;
+      const tip=smooth((.72-y)/.23),root=smooth((y-.75)/.17)*(1-tip);
+      const target=[root,Math.max(0,1-root-tip),tip],out=new Map();let moved=0;
+      for(let k=0;k<4;k++){const index=ji.get(i,k),weight=w.get(i,k);if(weight<=0)continue;
+        const same=chain.includes(index);const cut=same?0:weight*strength;const keep=weight-cut;out.set(index,(out.get(index)||0)+keep);moved+=cut;}
+      if(moved<1e-5)continue;
+      for(let k=0;k<3;k++)out.set(chain[k],(out.get(chain[k])||0)+moved*target[k]);
+      const top=[...out].filter(([,v])=>v>1e-7).sort((a,b)=>b[1]-a[1]).slice(0,4);const total=top.reduce((t,a)=>t+a[1],0);
+      for(let k=0;k<4;k++){ji.set(i,k,top[k]?.[0]??chain[1]);w.set(i,k,(top[k]?.[1]??0)/total);}changed++;
+    }
+  }
+  console.info('Harley pigtail distal weights repaired',changed);
+  return encodeRigGLB(j,bin).buffer;
+}
 let harleyCandidateToken=0;
 async function loadHarleyCandidate(buffer,persist=true){
   if(!activeCharacters?.replaceThird||!harleyRigURL)throw Error('Wait for the game to finish loading');
@@ -2771,7 +2827,7 @@ async function loadHarleyCandidate(buffer,persist=true){
   try{
     statusLine.textContent='Fitting Harley V2 locally…';
     const response=await fetch(harleyRigURL);if(!response.ok)throw Error('Animation template unavailable');
-    const rig=await response.arrayBuffer(),fitted=await currentHarleySculpt(buffer,rig),sculpted=refinePartnerRig(smoothHarleyTorso(fitted),'harley-v2'),animated=attachHarleyClips(sculpted,rig);
+    const rig=await response.arrayBuffer(),fitted=await currentHarleySculpt(buffer,rig),sculpted=repairHarleyPigtailWeights(refinePartnerRig(smoothHarleyTorso(fitted),'harley-v2')),animated=attachHarleyClips(sculpted,rig);
     if(token!==harleyCandidateToken||owner!==activeCharacters)return;
     url=URL.createObjectURL(new Blob([animated],{type:'model/gltf-binary'}));
     asset=await B.SceneLoader.LoadAssetContainerAsync('',url,s,null,'.glb');

@@ -58,6 +58,16 @@ def review(url, output, release):
             }""", timeout=120_000)
             page.wait_for_function("actors.length>=4 && !!visuals[3]?.character", timeout=120_000)
             print("Player and existing Harley NPC share identical body mesh counts and rig", flush=True)
+            assert page.evaluate("""() => {const c=visuals[0].character;return c.closetOutfit?.top==='base'&&c.closetOutfit?.bottom==='base'&&s.meshes.some(m=>m.name.startsWith('player-')&&m.metadata?.wardrobeItem?.slot==='base-top'&&m.isEnabled())&&s.meshes.some(m=>m.name.startsWith('player-')&&m.metadata?.wardrobeItem?.slot==='base-bottom'&&m.isEnabled())}""")
+            page.evaluate("""() => {const p=window.game2ClosetBounds;player.position.x=p.x;player.position.z=p.z+1.15;window.gameHudAction('interact');}""")
+            expect(page.locator('#harley-closet')).to_be_visible()
+            expect(page.locator('#harley-closet [data-item-slot="top"]')).to_have_count(11)
+            page.locator('#harley-closet [data-item="clothing-shirt-3"]').click()
+            page.wait_for_function("visuals[0].character.closetOutfit.top==='clothing-shirt-3'",timeout=20000)
+            page.locator('#harley-closet [data-item="base"]').click()
+            page.wait_for_function("visuals[0].character.closetOutfit.top==='base'",timeout=20000)
+            page.locator('#harley-closet').get_by_text('Close',exact=True).click()
+            print("Matching bikini and physical closet selection verified", flush=True)
         elif release.get("victoriaHeadPath"):
             page.wait_for_function("""() => {
               try {
