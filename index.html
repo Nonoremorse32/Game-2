@@ -1310,14 +1310,14 @@ function openLockerDirectory(){
 function renderLockerDirectory(){
   const loot=islandOne.lockerLoot;
   const items=directory.querySelector('section');
-  directory.querySelector('p').textContent='Day '+loot.day+' · '+loot.count+' test lockers · Choose one to mark in the yard.';
+  directory.querySelector('p').textContent='Day '+loot.day+' · '+loot.count+' lockers available · Choose one to mark in the yard.';
   items.replaceChildren();
   for(const locker of islandOne.lockers.filter(loot.available)){
     const choice=document.createElement('button');
     choice.type='button';
     const size=document.createElement('small');
     const kind=locker.label[0]==='S'?'Small':locker.label[0]==='M'?'Medium':'Large';
-    size.textContent=kind+(loot.data(locker)?' · Opened':'');
+    size.textContent=kind+(loot.opened(locker)?' · Opened':'');
     choice.append(locker.label,size);
     choice.setAttribute('aria-pressed',String(trackedLocker===locker));
     choice.onclick=()=>{
@@ -1676,10 +1676,12 @@ function stepIsland(dt,gp,x,y,movePlayer){
         clearLockerInput();
         lootDialog.show(i,lockerInside);
       },'Inspect items, drawers and containers');
+    }else if(locker?.opening){
+      updateIslandAction('Opening '+locker.label,null,'Preparing locker contents…');
     }else if(locker&&(locker.open||i.lockerLoot.available(locker))){
       updateIslandAction((locker.open?'Close ':'Open ')+locker.label,()=>{
         if(!paused)i.toggleLocker(locker);
-      },locker.open?'Step inside to search':'Available in today’s locker test');
+      },locker.open?'Step inside to search':'Ready to open');
     }else{
       const nearEdge=Math.abs(px)>i.bounds.x-5||Math.abs(pz)>i.bounds.z-5;
       const target=trackedLocker;
@@ -1725,7 +1727,7 @@ function heavyFurnitureHeld(){
   if(!onIslandOne)return !!lootShowcase?.heavy;
   const definition=islandOne?.furniture.carried?.item.definition;
   return !!definition&&(['electronic','relic'].includes(definition.kind)?definition.heavy:
-    definition.kind!=='wallDecor'&&(definition.furnitureSculpt||['seat','table','cabinet','case'].includes(definition.shape)));
+    definition.kind!=='wallDecor'&&!definition.normalizeSculpt&&(definition.furnitureSculpt||['seat','table','cabinet','case'].includes(definition.shape)));
 }
 function poseFurnitureLift(anchor,item){
   const character=visuals[0]?.character;

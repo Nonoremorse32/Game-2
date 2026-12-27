@@ -33,7 +33,7 @@ const STORAGE_FURNITURE = [
 ];
 
 const FURNITURE_SETS=[...STORAGE_FURNITURE,...HOME_FURNITURE];
-const storageFurnitureById=new Map([...FURNITURE_SETS,...ELECTRONICS_CATALOG,...ARCADE_DECOR,...GOTHAM_RELICS.slice(0,-1)].flatMap(group=>group.items.map(item=>[item.id,{group,item}])));
+const storageFurnitureById=new Map([...FURNITURE_SETS,...ELECTRONICS_CATALOG,...ARCADE_DECOR,...GOTHAM_RELICS].flatMap(group=>group.items.map(item=>[item.id,{group,item}])));
 
 function storageOpeningController(B,model,definition){
   const nodes=model.getChildTransformNodes();
@@ -84,7 +84,8 @@ function furniturePlacement(B,actor,definition,flat=false){
 
 const storageFurnitureCache=new WeakMap();
 async function storageFurnitureClone(B,scene,root,definition){
-  const {group}=storageFurnitureById.get(definition.id);
+  const group=definition.sourcePack??storageFurnitureById.get(definition.id)?.group;
+  if(!group)throw Error('No asset pack for '+definition.id);
   let cache=storageFurnitureCache.get(scene);
   if(!cache){cache=new Map();storageFurnitureCache.set(scene,cache);}
   if(!cache.has(group.path)){
@@ -94,7 +95,7 @@ async function storageFurnitureClone(B,scene,root,definition){
   }
   const container=await cache.get(group.path);
   if(root.isDisposed())return null;
-  const source=container.meshes[0], template=container.transformNodes.find(node=>node.name==='prop-'+definition.id);
+  const source=container.meshes[0], template=[...container.transformNodes,...container.meshes].find(node=>node.name==='prop-'+definition.id);
   if(!template)throw Error('Missing storage sculpt '+definition.id);
   const transform=new B.TransformNode('Storage glTF axes',scene);
   transform.parent=root;
@@ -105,6 +106,29 @@ async function storageFurnitureClone(B,scene,root,definition){
   if(!prop){transform.dispose();return null;}
   for(const mesh of prop.getChildMeshes())mesh.isPickable=false;
   polishGothamProp(prop.getChildMeshes());
+  if(definition.normalizeSculpt){
+    // Center small collectible assets and fit their original proportions to the reserved footprint.
+    const boundsInRoot=()=>{
+      const inverse=root.computeWorldMatrix(true).clone().invert();
+      const min=new B.Vector3(Infinity,Infinity,Infinity),max=new B.Vector3(-Infinity,-Infinity,-Infinity);
+      for(const mesh of [...prop.getChildMeshes(),...(prop.getBoundingInfo?[prop]:[])]){
+        mesh.computeWorldMatrix(true);
+        for(const corner of mesh.getBoundingInfo().boundingBox.vectorsWorld){
+          const local=B.Vector3.TransformCoordinates(corner,inverse);
+          min.minimizeInPlace(local);max.maximizeInPlace(local);
+        }
+      }
+      return {min,max};
+    };
+    const bounds=boundsInRoot(), span=bounds.max.subtract(bounds.min);
+    const [w,h,d]=definition.size;
+    const factor=Math.min(w/Math.max(.001,span.x),h/Math.max(.001,span.y),d/Math.max(.001,span.z));
+    if(Number.isFinite(factor)&&factor>0){
+      transform.scaling.scaleInPlace(factor);
+      const fitted=boundsInRoot();
+      transform.position.set(-(fitted.min.x+fitted.max.x)/2,-fitted.min.y,-(fitted.min.z+fitted.max.z)/2);
+    }
+  }
   if(definition.kind==='wallDecor')applyGothamWallPrint(B,scene,root,definition);
   if(definition.rug)setFurnitureRug(transform,false);
   return storageOpeningController(B,prop,definition);

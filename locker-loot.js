@@ -103,7 +103,113 @@ const GatesLoot = (() => {
     };
   }
 
+  // Catalog adapters are evaluated on first opening, after all game scripts have loaded.
+  let extended;
+  function expandedCatalog(){
+    if(extended)return extended;
+    const extra=[];
+    const packs=[
+      ...(typeof INTERACTIVE_LOOT_CATALOG==='undefined'?[]:INTERACTIVE_LOOT_CATALOG),
+      ...(typeof PLAYROOM_CATALOG==='undefined'?[]:PLAYROOM_CATALOG),
+      ...(typeof GOTHAM_WARDROBE==='undefined'?[]:GOTHAM_WARDROBE),
+    ];
+    for(const group of packs)for(const entry of group.items){
+      const jewel=entry.kind==='jewelry', clothing=entry.kind==='clothing', toy=entry.kind==='toy';
+      const size=jewel?[.15,.10,.13]:clothing?[.42,.13,.32]:[.27,.27,.23];
+      const definition={...entry,sourcePack:group,normalizeSculpt:true,furnitureSculpt:true,
+        family:entry.name,category:jewel?'jewelry':clothing?'household':toy?'hobby':'collectibles',
+        shape:jewel?'jewel':clothing?'soft':'display',size,tier:entry.batman?1:0,
+        price:jewel?42:clothing?24:18,color:entry.color??'#746174',motions:[],compartments:[]};
+      if(entry.shape==='water')definition.furnitureSculpt=false;
+      extra.push(definition);
+    }
+    return extended=[...catalog,...extra];
+  }
+  function buildLazyUnit(locker,seed){
+    const next=randomFrom(seed,locker.label+':layout6');
+    const all=expandedCatalog();
+    const heavy=d=>['seat','table','cabinet','vehicle'].includes(d.shape)||d.form==='bench';
+    const common=all.filter(d=>d.tier===0), casePool=all.filter(d=>d.shape==='case'&&d.size[0]>.35&&!heavy(d));
+    const furniture=all.filter(d=>heavy(d)&&d.tier<=1);
+    const modeled=all.filter(d=>d.furnitureSculpt&&d.tier<=1&&!heavy(d));
+    const density=next(), count=density<.15?int(next,4,8):density<.70?int(next,11,19):int(next,23,35);
+    const placed=[];
+    function makeItem(definition,id,depth=0){
+      const roll=next(), condition=definition.condition|| (roll<.19?'Damaged':roll<.67?'Used':'Good');
+      const item={id,definition,condition,price:Math.round(definition.price*({Damaged:.38,Used:.73,Good:1}[condition]??1)),sections:[]};
+      if(depth)return item;
+      item.sections=(definition.compartments??[]).map((label,index)=>{
+        const [w,h,d]=definition.size;
+        const candidates=common.filter(e=>!heavy(e)&&!(e.compartments??[]).length&&e.size[0]<=w*.28&&e.size[1]<=h*.26&&e.size[2]<=d*.42);
+        const total=candidates.length?(next()<.22?0:int(next,1,3)):0;
+        return {id:id+'/'+index,label,children:Array.from({length:total},(_,i)=>makeItem(choose(candidates,next),id+'/'+index+'/'+i,1))};
+      });
+      return item;
+    }
+    function floor(definition,id,vehicle=false){
+      const [w,h,d]=definition.size,halfW=w/2+.06,halfL=d/2+.06;
+      const xMax=locker.width/2-.17-halfW,zMin=.90+halfL,zMax=locker.depth-.22-halfL;
+      if(xMax<0||zMax<zMin)return false;
+      for(let attempt=0;attempt<100;attempt++){
+        const side=next()<.5?-1:1;
+        // Leave a center walking lane, except for a vehicle parked in the back.
+        const x=vehicle?side*Math.min(xMax,.8):side*(.48+halfW+next()*Math.max(0,xMax-.48-halfW));
+        const z=vehicle?zMax:zMin+(zMax-zMin)*(1-next()*next());
+        if(Math.abs(x)>xMax||placed.some(p=>!p.support&&Math.abs(p.x-x)<p.halfW+halfW&&Math.abs(p.z-z)<p.halfL+halfL))continue;
+        placed.push({...makeItem(definition,id),x,z,halfW,halfL});
+        return true;
+      }
+      return false;
+    }
+    if(locker.width>=5.5&&next()<(locker.width>=7.5?.10:.045)){
+      const car=GOTHAM_RELICS.at(-1).items.find(d=>d.kind==='motorcar');
+      if(car)floor({...car,family:car.name,shape:'vehicle',category:'garage',tier:2,price:2400,
+        furnitureSculpt:true,heavy:true,motions:[],compartments:[]},'vehicle',true);
+    }
+    // Big pieces are placed first; all furniture and vehicles must touch the floor.
+    for(let i=0;i<(density>.70?4:2);i++)floor(choose(furniture,next),'furniture-'+i);
+    for(let i=0;i<3;i++)floor(choose(casePool,next),'case-'+i);
+    for(let i=0;i<count;i++){
+      const roll=next();
+      const pool=roll<.13?casePool:roll<.40?modeled:roll<.66?common:all.filter(d=>d.tier<=1);
+      const def=choose(pool,next);
+      if(def)floor(def,'item-'+i);
+    }
+    // Stack only boxes and small items, each within the support's footprint.
+    for(const base of [...placed].filter(p=>['case','table','cabinet'].includes(p.definition.shape))){
+      if(next()>.69)continue;
+      let support=base;
+      for(let i=0;i<2;i++){
+        const [w,h,d]=support.definition.size, y=(support.y??0)+h;
+        const pool=(next()<.73?casePool:common).filter(e=>!heavy(e)&&e.size[0]<=w*.94&&e.size[2]<=d*.94&&y+e.size[1]<1.9);
+        if(!pool.length)break;
+        const def=choose(pool,next);
+        const item={...makeItem(def,base.id+'-stack-'+i),x:base.x,z:base.z,y,
+          support:support.id,halfW:def.size[0]/2+.06,halfL:def.size[2]/2+.06};
+        placed.push(item);support=item;
+        if(next()<.35)break;
+      }
+    }
+    // Keep antiques and legendary finds rare, and retain collectible cards.
+    const chance=next();
+    if(chance<.08){
+      const rare=relics.filter(d=>d.tier===(chance<.009?4:3));
+      const def=choose(rare,next);
+      if(def)floor(def,'gotham-relic');
+    }
+    if(next()<.47){
+      const sections=placed.flatMap(item=>item.sections).filter(s=>s.children.length<3);
+      const card=CUTIE_CARDS.roll(next);
+      if(sections.length){
+        const section=choose(sections,next);
+        section.children.push({id:section.id+'/card',definition:card,condition:'Good',price:0,sections:[]});
+      }else floor(card,'loose-card');
+    }
+    return placed;
+  }
+
   function buildUnit(locker, seed, version) {
+    if(version>=6)return buildLazyUnit(locker,seed);
     const hasStorage=version>=1;
     const pools=version>=4?decoratedPools:version>=3?electricPools:version>=2?homePools:hasStorage?storagePools:previousPools;
     const itemCatalog=version>=4?catalog:version>=3?electricalCatalog:version>=2?homeCatalog:hasStorage?previousCatalog:legacyCatalog;
@@ -234,26 +340,28 @@ const GatesLoot = (() => {
     try { saved=JSON.parse(storage?.getItem(key)); } catch {}
     function newDay(day) {
       const seed=Math.floor(Math.random()*4294967296);
-      const next=randomFrom(seed,'schedule');
-      const remaining=[...labels], selected=[];
-      const count=int(next,2,5);
-      while(selected.length<count) selected.push(remaining.splice(int(next,0,remaining.length-1),1)[0]);
-      return {day,seed,selected,units:{},storageVersion:5,totals:{items:0,value:0}};
+      return {day,seed,selected:[...labels],units:{},storageVersion:6,totals:{items:0,value:0}};
     }
     let state=saved?.selected?.length&&saved.selected.every(label=>labels.includes(label))?saved:newDay(1);
+    // Preserve the exact layouts and item IDs of lockers previously opened.
+    if((state.storageVersion??0)<6){
+      for(const unit of Object.values(state.units))unit.version=state.storageVersion??0;
+      state.storageVersion=6;
+    }
+    state.selected=[...labels];
     const cache=new Map();
     function persist(){ try { storage?.setItem(key,JSON.stringify(state)); } catch {} }
     persist();
     function available(locker){ return state.selected.includes(locker.label); }
     function data(locker){
       if(!state.units[locker.label])return null;
-      if(!cache.has(locker.label))cache.set(locker.label,buildUnit(locker,state.seed,state.storageVersion??0));
+      if(!cache.has(locker.label))cache.set(locker.label,buildUnit(locker,state.seed,state.units[locker.label].version??state.storageVersion??0));
       return cache.get(locker.label);
     }
     function open(locker){
       if(!available(locker))return null;
       if(!state.units[locker.label]){
-        state.units[locker.label]={searched:[],taken:[]};
+        state.units[locker.label]={searched:[],taken:[],version:6};
         persist();
       }
       return data(locker);
@@ -278,7 +386,7 @@ const GatesLoot = (() => {
     }
     function collect(locker,item){
       const unit=state.units[locker.label];
-      if(!unit||taken(locker,item.id)||data(locker).some(other=>other.support===item.id&&!taken(locker,other.id))||item.sections.some(section=>
+      if(!unit||taken(locker,item.id)||data(locker).some(other=>other.support===item.id&&!taken(locker,other.id)&&!moved(locker,other.id))||item.sections.some(section=>
         !searched(locker,section.id)||section.children.some(child=>!taken(locker,child.id))))return false;
       unit.taken.push(item.id);
       if(item.definition.kind==='cutieCard'){
@@ -294,7 +402,7 @@ const GatesLoot = (() => {
       cache.clear();
       persist();
     }
-    return {available,data,open,taken,searched,search,collect,nextDay,moved,hasMoved,move,
+    return {available,data,open,opened:locker=>!!state.units[locker.label],forget:locker=>cache.delete(locker.label),taken,searched,search,collect,nextDay,moved,hasMoved,move,
       get day(){return state.day;},get count(){return state.selected.length;},get totals(){return state.totals;}};
   }
 
@@ -364,7 +472,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
         opened[i]=open;
         real?.[i](open,true);
       }));
-      storageFurnitureClone(B,scene,node,item.definition).then(controller=>{
+      const ready=storageFurnitureClone(B,scene,node,item.definition).then(controller=>{
         if(!controller||node.isDisposed())return;
         real=controller;
         for(const [index,motion] of controller.entries())drawers[index]=motion.drawer;
@@ -377,7 +485,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
         opened.forEach((open,i)=>real[i](open));
         for(const unit of units.values())if(unit.props.some(entry=>entry.item===item))refresh(unit.locker);
       }).catch(error=>console.warn('Storage art could not load',item.definition.id,error));
-      return {node,openings,drawers,rug:worldRug,step:dt=>real?.forEach(motion=>motion.step?.(dt)),compartments:()=>real};
+      return {node,openings,drawers,ready,rug:worldRug,step:dt=>real?.forEach(motion=>motion.step?.(dt)),compartments:()=>real};
     }
     if(shape==='cabinet'){
       box(-.464,.50,0,.072,.94,.98);box(.464,.50,0,.072,.94,.98);
@@ -528,6 +636,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     }
     unit.node.dispose();
     units.delete(locker);
+    loot.forget(locker);
   }
   const sectionKey=(locker,section)=>locker.label+'/'+section.id;
   const isOpen=(locker,section)=>loot.searched(locker,section.id)&&!shut.has(sectionKey(locker,section));
@@ -609,7 +718,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     }
   }
   function show(locker){
-    if(units.has(locker))return;
+    if(units.has(locker))return units.get(locker).ready;
     const contents=loot.data(locker);
     if(!contents)return;
     const node=new B.TransformNode('contents of '+locker.label,scene);
@@ -619,7 +728,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
       return items.flatMap(item=>item.sections.flatMap(section=>section.children).flatMap(child=>
         [...(loot.moved(locker,child.id)?[child]:[]),...movedContents([child])]));
     }
-    const props=[...contents,...movedContents(contents)].map(item=>{
+    const props=[...contents,...movedContents(contents)].filter(item=>!loot.taken(locker,item.id)).map(item=>{
       const visual=prop(item,node);
       const location=loot.moved(locker,item.id);
       if(location)setPosition(visual,location);
@@ -627,8 +736,10 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
       if(!location)visual.node.rotation.y+=locker.face===1?0:Math.PI;
       return {item,visual,revealed:new Map()};
     });
-    units.set(locker,{node,props,locker});
+    const ready=Promise.allSettled(props.map(entry=>entry.visual.ready));
+    units.set(locker,{node,props,locker,ready});
     refresh(locker);
+    return ready;
   }
   function step(x,z){
     const delta=Math.min(.05,scene.getEngine().getDeltaTime()/1000);
@@ -650,7 +761,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     for(const locker of lockers){
       const closeEnough=Math.hypot(x-locker.x,z-locker.z)<24;
       const keep=carried?.locker===locker||loot.hasMoved(locker,x,z);
-      if(keep||closeEnough&&(locker.open||locker.lift>.025)){
+      if(keep||locker.opening||closeEnough&&(locker.open||locker.lift>.025)){
         show(locker);
         const unit=units.get(locker);
         const visible=locker.open||locker.lift>.025;
@@ -679,8 +790,8 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     return false;
   }
   function lift(locker,item){
-    if(carried||['cutieCard','gameMedia'].includes(item.definition.kind)||loot.taken(locker,item.id)||
-        loot.data(locker)?.some(other=>other.support===item.id&&!loot.taken(locker,other.id)))return false;
+    if(carried||item.definition.kind==='cutieCard'||loot.taken(locker,item.id)||
+        loot.data(locker)?.some(other=>other.support===item.id&&!loot.taken(locker,other.id)&&!loot.moved(locker,other.id)))return false;
     show(locker);
     const unit=units.get(locker);
     let entry=unit?.props.find(part=>part.item===item);
@@ -729,12 +840,14 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     const toLockerSpace=root.computeWorldMatrix(true).clone().invert();
     function consider(type,locker,item,node,section=null){
       if(!node.isEnabled()||loot.taken(locker,item.id))return;
+      if(type==='pickup'&&loot.data(locker)?.some(other=>other.support===item.id&&!loot.taken(locker,other.id)&&!loot.moved(locker,other.id)))return;
       const p=B.Vector3.TransformCoordinates(node.computeWorldMatrix(true).getTranslation(),toLockerSpace);
-      const dx=p.x-x,dz=p.z-z,distance=Math.hypot(dx,dz);
+      const dx=p.x-x,dz=p.z-z,centerDistance=Math.hypot(dx,dz);
+      const distance=Math.max(.05,centerDistance-Math.min(item.definition.size[0],item.definition.size[2])*.45);
       if(distance>1.45||p.y-y>1.72||p.y-y<-.55)return;
-      const dot=(dx*Math.sin(yaw)+dz*Math.cos(yaw))/Math.max(distance,.001);
+      const dot=(dx*Math.sin(yaw)+dz*Math.cos(yaw))/Math.max(centerDistance,.001);
       if(distance>.39&&dot<.18)return;
-      const score=distance-.24*dot;
+      const score=distance-.24*dot-.10*Math.max(0,p.y-y);
       const match={locker,item,section,score};
       if(type==='use'&&(!use||score<use.score))use=match;
       if(type==='pickup'&&(!pickup||score<pickup.score))pickup=match;
@@ -744,12 +857,12 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
       for(const {item,visual,revealed} of props){
         if(item.definition.kind==='cutieCard')consider('pickup',locker,item,visual.node);
         else if(item.sections.length)consider('use',locker,item,visual.node);
-        else if(item.electronicProp||item.definition.kind==='relic'||item.definition.size[1]<.52&&item.definition.kind!=='gameMedia')consider('pickup',locker,item,visual.node);
+        else consider('pickup',locker,item,visual.node);
         for(const section of item.sections){
           if(!isOpen(locker,section))continue;
           for(const child of section.children){
             const node=revealed.get(child.id);
-            if(node&&child.definition.kind!=='gameMedia')consider('pickup',locker,child,node,section);
+            if(node)consider('pickup',locker,child,node,section);
           }
         }
       }
@@ -822,7 +935,7 @@ function createGatesLootDialog(liftFurniture, liftCard) {
     }
     function inspect(item,back){
       setTitle(item.definition.name);
-      const stacked=inventory.some(other=>other.support===item.id&&!loot.taken(locker,other.id));
+      const stacked=inventory.some(other=>other.support===item.id&&!loot.taken(locker,other.id)&&!loot.moved(locker,other.id));
       const hasContents=item.sections.some(section=>!loot.searched(locker,section.id)||
         section.children.some(child=>!loot.taken(locker,child.id)));
       button('Back',null,back);
@@ -848,8 +961,8 @@ function createGatesLootDialog(liftFurniture, liftCard) {
         island.furniture.useElectronic(item);
         dialog.close();
       });
-      if(isLockerFurniture(item)&&inventory.includes(item)){
-        button(['electronic','wallDecor','relic'].includes(item.definition.kind)?'Pick up item':'Lift furniture',stacked?'Clear items stacked on top':(['electronic','wallDecor','relic'].includes(item.definition.kind)&&!item.definition.heavy)?'Carry it by hand':'Two hands · 18% slower while carrying',()=>{
+      if(!card){
+        button('Pick up item',stacked?'Clear items stacked on top':null,()=>{
           if(liftFurniture(island,locker,item))dialog.close();
         },stacked);
       }

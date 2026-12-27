@@ -387,7 +387,10 @@ function createIslandOne(B, scene) {
     return (Math.abs(x)>=bounds.x||Math.abs(z)>=bounds.z)&&!inGotham(x,z);
   }
   function setActive(active){
-    if(!active)lockerProps?.clearAll();
+    if(!active){
+      for(const locker of lockers)locker.opening=null;
+      lockerProps?.clearAll();
+    }
     gotham.setActive(active);
     root.setEnabled(active);
     sky.setEnabled(active);
@@ -1300,6 +1303,12 @@ function createIslandOne(B, scene) {
     harborMaterial.setFloat('elapsed',harborTime);
     lockerProps.step(x,z);
     for (const locker of lockers) {
+      if(locker.opening){
+        locker.opening.elapsed+=dt;
+        if(locker.opening.ready&&locker.opening.elapsed>=.20){
+          locker.opening=null;locker.open=true;lockerProps.refresh(locker);
+        }
+      }
       // Block closing over either the car or the player before moving the shutter.
       if (!locker.open && locker.lift > 0 &&
           ((Math.abs(x-locker.x)<locker.width/2+.36 && Math.abs(z-locker.threshold)<.54) ||
@@ -1336,15 +1345,18 @@ function createIslandOne(B, scene) {
   }
 
   function toggleLocker(locker){
+    if(locker.opening)return;
     if(locker.open){ locker.open=false; return; }
     if(!lockerLoot.open(locker))return;
-    lockerProps.show(locker);
-    locker.open=true;
+    const token={ready:false,elapsed:0};
+    locker.opening=token;
+    // Keep the shutter closed until real models have loaded, then reveal the contents.
+    Promise.resolve(lockerProps.show(locker)).finally(()=>{token.ready=true;});
   }
 
   function nextLockerDay(){
     for(const locker of lockers){
-      locker.open=false;
+      locker.open=false;locker.opening=null;locker.lift=0;
     }
     lockerLoot.nextDay();
     lockerProps.clearAll();
