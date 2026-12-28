@@ -208,7 +208,10 @@ const GatesLoot = (() => {
     return placed;
   }
 
-  function buildClutteredUnit(locker,seed){
+  const owners=[['Toymaker','toy','plush'],['Collector','figure','jewelry'],['Arcade owner','gameMedia','electronic'],['Boutique owner','clothing','jewelry']];
+  function profile(locker,seed){return choose(owners,randomFrom(seed,locker.label+':tenant'));}
+  function buildClutteredUnit(locker,seed,themed=false){
+    const owner=profile(locker,seed);
     const next=randomFrom(seed,locker.label+':layout7');
     const all=expandedCatalog().map(d=>d.sourcePack?{...d,size:d.kind==='plush'?[.34,.39,.31]:d.kind==='figure'?[.22,.35,.18]:d.kind==='jewelry'?[.13,.07,.11]:d.size}:d);
     const heavy=d=>['seat','table','cabinet','vehicle'].includes(d.shape)||d.form==='bench';
@@ -257,7 +260,7 @@ const GatesLoot = (() => {
     for(let i=0;i<count;i++){
       const roll=next();
       const groups=['plush','figure','toy','jewelry','clothing','electronic','gameMedia'];
-      const kind=groups[i%groups.length];const tierRoll=next(),tier=tierRoll<.025?2:tierRoll<.22?1:0;
+      const kind=themed&&i%3!==2?owner[1+i%2]:groups[i%groups.length];const tierRoll=next(),tier=tierRoll<.025?2:tierRoll<.22?1:0;
       const category=modeled.filter(d=>d.kind===kind&&d.tier===tier);const general=modeled.filter(d=>d.tier===tier);
       const pool=roll<.11?casePool:roll<.18?common.filter(d=>!heavy(d)&&!d.furnitureSculpt&&d.category==='junk'):category.length?category:general.length?general:modeled;
       const def=pick(pool);
@@ -297,7 +300,7 @@ const GatesLoot = (() => {
   }
 
   function buildUnit(locker, seed, version) {
-    if(version>=7)return buildClutteredUnit(locker,seed);
+    if(version>=7)return buildClutteredUnit(locker,seed,version>=8);
     if(version>=6)return buildLazyUnit(locker,seed);
     const hasStorage=version>=1;
     const pools=version>=4?decoratedPools:version>=3?electricPools:version>=2?homePools:hasStorage?storagePools:previousPools;
@@ -429,7 +432,7 @@ const GatesLoot = (() => {
     try { saved=JSON.parse(storage?.getItem(key)); } catch {}
     function newDay(day) {
       const seed=Math.floor(Math.random()*4294967296);
-      return {day,seed,selected:[...labels],units:{},storageVersion:7,totals:{items:0,value:0}};
+      return {day,seed,selected:[...labels],units:{},storageVersion:8,totals:{items:0,value:0}};
     }
     let state=saved?.selected?.length&&saved.selected.every(label=>labels.includes(label))?saved:newDay(1);
     // Preserve the exact layouts and item IDs of lockers previously opened.
@@ -451,7 +454,7 @@ const GatesLoot = (() => {
     function open(locker){
       if(!available(locker))return null;
       if(!state.units[locker.label]){
-        state.units[locker.label]={searched:[],taken:[],version:7};
+        state.units[locker.label]={searched:[],taken:[],version:8};
         persist();
       }
       return data(locker);
@@ -492,7 +495,21 @@ const GatesLoot = (() => {
       cache.clear();
       persist();
     }
-    return {available,data,open,opened:locker=>!!state.units[locker.label],forget:locker=>cache.delete(locker.label),taken,searched,search,collect,nextDay,moved,hasMoved,move,
+    function lot(locker){
+      const next=randomFrom(state.seed,locker.label+':bidders');
+      const rival=choose([['Kit',35,75],['Vera',60,135],['Otis',90,170]],next);
+      const ceiling=Math.floor(int(next,rival[1],rival[2])/5)*5;
+      return {owner:profile(locker,state.seed)[0],rival:rival[0],ceiling,bid:state.bids?.[locker.label]??20,paid:state.paid?.[locker.label],cash:state.cash??500};
+    }
+    function bid(locker){
+      const q=lot(locker);
+      if(q.paid!=null||state.units[locker.label])return 'owned';
+      if(q.cash<q.bid)return 'short';
+      if(q.bid<=q.ceiling){(state.bids??={})[locker.label]=q.bid+10;persist();return 'counter';}
+      state.cash=q.cash-q.bid;(state.paid??={})[locker.label]=q.bid;persist();return 'won';
+    }
+    function bonus(amount){state.cash=(state.cash??500)+amount;persist();}
+    return {lot,bid,bonus,available,data,open,opened:locker=>!!state.units[locker.label],forget:locker=>cache.delete(locker.label),taken,searched,search,collect,nextDay,moved,hasMoved,move,
       get day(){return state.day;},get count(){return state.selected.length;},get totals(){return state.totals;}};
   }
 

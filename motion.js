@@ -685,7 +685,7 @@ function walk(root, visual, dx, dz, speed, dt, sprinting = speed > 2, low=false,
   const smoothHarley = root===thirdRoot;
   const desired = speed * (smoothHarley&&speed<=2?.90:1) * Math.min(1, root === player ? distance : Number(distance > .10));
   root.gaitSpeed ??= 0;
-  root.gaitSpeed += (desired - root.gaitSpeed) * (1 - Math.exp(-dt * (desired>root.gaitSpeed?7.5:13)));
+  root.gaitSpeed += (desired - root.gaitSpeed) * (1 - Math.exp(-dt * (desired>root.gaitSpeed?(loaded?6:9):15)));
   const waterState=typeof waterMotion==='function'?waterMotion(root,dt):null;
   if (waterState) {
     state=waterState;
@@ -769,16 +769,16 @@ function walk(root, visual, dx, dz, speed, dt, sprinting = speed > 2, low=false,
     const delta = face(root, other.position.x-root.position.x, other.position.z-root.position.z, dt);
     state = Math.abs(delta) > .4 ? (delta > 0 ? 'turnright' : 'turnleft') : 'greet';
   } else if (distance > .10) {
-    const delta = face(root, dx, dz, dt,loaded?2.8:5.5);
+    const delta = face(root, dx, dz, dt,loaded?3.3:root===player?(sprinting?6.2:7.4):5.5);
     if (Math.abs(delta) > (smoothHarley?1.5:1.15)) {
       state = delta > 0 ? 'turnright' : 'turnleft';
     } else {
       const step = root.gaitSpeed * dt * Math.max(0, Math.cos(delta));
       const moved = moveOnGround(root, Math.sin(root.rotation.y)*step, Math.cos(root.rotation.y)*step);
       if (moved > dt*(smoothHarley?.018:.035)) {
-        state = low?'crouch':sprinting?'run':'walk';
+        state = low?'crouch':sprinting&&root.gaitSpeed>2.7?'run':'walk';
         const clipSpeed = state === 'run' ? 2.45 : (visual.character?.walkSpeed ?? 1.17);
-        const desiredCadence=B.Scalar.Clamp(moved / Math.max(.0001,dt) / clipSpeed,.42,root===player?2.35:2.0);root.walkCadence??=desiredCadence;root.walkCadence+=(desiredCadence-root.walkCadence)*(1-Math.exp(-dt*9));cadence=root.walkCadence;
+        const desiredCadence=B.Scalar.Clamp(moved / Math.max(.0001,dt) / clipSpeed,.42,root===player?2.35:2.0);if(root.lastStride!==state){root.lastStride=state;root.walkCadence=desiredCadence;}root.walkCadence??=desiredCadence;root.walkCadence+=(desiredCadence-root.walkCadence)*(1-Math.exp(-dt*9));cadence=root.walkCadence;
       }
     }
   }

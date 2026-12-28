@@ -1266,10 +1266,10 @@ function createIslandOne(B, scene) {
     const target = brake?0:throttle * (throttle > 0 ? (19 + 9*car.condition/100)*(nitro?1.55:1) : 11.2);
     const change = brake?42:Math.abs(target) > Math.abs(car.speed) && car.speed*target >= 0 ? 15 : (Math.abs(throttle)<.05?8:28);
     const delta = target-car.speed;
-    car.speed += delta*(1-Math.exp(-dt*(brake?8:Math.abs(target)>Math.abs(car.speed)?2.7:Math.abs(throttle)<.05?1.4:5.5)));if(Math.abs(car.speed)<.05&&Math.abs(target)<.05)car.speed=0;
+    car.speed += Math.sign(delta)*Math.min(change*dt,Math.abs(delta)*(1-Math.exp(-dt*(brake?10:Math.abs(target)>Math.abs(car.speed)?3.2:Math.abs(throttle)<.05?1.6:6))));if(Math.abs(car.speed)<.05&&Math.abs(target)<.05)car.speed=0;
     const axis=Math.abs(steering)<.08?0:Math.sign(steering)*Math.pow((Math.abs(steering)-.08)/.92,1.15);
-    const steeringLimit=.66/(1+Math.pow(Math.abs(car.speed)/18,1.7));
-    car.steerAngle??=0;car.steerAngle+=(axis*steeringLimit-car.steerAngle)*(1-Math.exp(-dt*(axis?5.4:8.5)));
+    const steeringLimit=.69/(1+Math.pow(Math.abs(car.speed)/17,1.85));
+    car.steerAngle??=0;car.steerAngle+=(axis*steeringLimit-car.steerAngle)*(1-Math.exp(-dt*(axis?6.8:10.5)));
     const distance = car.speed*dt;
     // Integrate in short steps so thin jambs and other walls cannot be tunneled through.
     const count = Math.max(1, Math.ceil(Math.abs(distance)/.16));

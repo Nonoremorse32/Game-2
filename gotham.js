@@ -680,7 +680,7 @@ function createGotham(B, scene, origin) {
   function primitiveMesh(name,type,options){if(!templateEnabled)return null;let mesh=null;try{const key=type+JSON.stringify(options);let data=primitiveData.get(key);if(!data){const factory=B.VertexData[type];if(typeof factory!=='function')return null;data=factory.call(B.VertexData,options);if(primitiveData.size>=192)primitiveData.delete(primitiveData.keys().next().value);primitiveData.set(key,data);}else sharedPrimitives++;mesh=new B.Mesh(name,scene);const copy=new B.VertexData();for(const kind of ['positions','normals','uvs','indices','colors','uvs2','tangents'])if(data[kind])copy[kind]=data[kind].slice();copy.applyToMesh(mesh);return mesh;}catch(error){mesh?.dispose();return null;}}
   let thinSets=0,thinCopies=0;
   function samePrimitive(a,b){if(a.material!==b.material)return false;for(const kind of a.getVerticesDataKinds()){const x=a.getVerticesData(kind),y=b.getVerticesData(kind);if(!x||!y||x.length!==y.length)return false;for(let j=0;j<x.length;j++)if(x[j]!==y[j])return false;}const x=a.getIndices(),y=b.getIndices();if(!x||!y||x.length!==y.length)return false;for(let j=0;j<x.length;j++)if(x[j]!==y[j])return false;return true;}
-  function thinRepeated(meshes,g){if(meshes.length<48||!staticBatch(g)||!scene.getEngine().getCaps().instancedArrays||!instanceEnabled)return meshes;const groups=new Map();for(const m of meshes){const key=primitiveSignature.get(m);if(!key||m.scaling.x<=0||m.scaling.y<=0||m.scaling.z<=0||Math.abs(m.scaling.x-m.scaling.y)>.001||Math.abs(m.scaling.x-m.scaling.z)>.001)continue;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(m);}const used=new Set();let limit=2;for(const list of groups.values()){if(limit<=0||list.length<48||!list.every(m=>samePrimitive(list[0],m)))continue;const source=list[0];let base=null;try{base=new B.Mesh('Instanced '+source.name,scene);if(typeof base.thinInstanceSetBuffer!=='function'){base.dispose();continue;}source.geometry.applyToMesh(base);base.material=source.material;base.parent=g.root;base.isPickable=false;const matrices=new Float32Array(list.length*16),inv=g.root.computeWorldMatrix(true).clone().invert();for(let j=0;j<list.length;j++){const matrix=list[j].computeWorldMatrix(true).multiply(inv);matrix.copyToArray(matrices,j*16);}base.thinInstanceSetBuffer('matrix',matrices,16,true);base.computeWorldMatrix(true);base.thinInstanceRefreshBoundingInfo?.(true);}catch(error){base?.dispose();console.warn('Instancing fallback',error);continue;}for(const m of list){used.add(m);m.dispose();}limit--;thinSets++;thinCopies+=list.length;}return used.size?meshes.filter(m=>!used.has(m)):meshes;}
+  function thinRepeated(meshes,g){if(meshes.length<24||!staticBatch(g)||!scene.getEngine().getCaps().instancedArrays||!instanceEnabled)return meshes;const groups=new Map();for(const m of meshes){const key=primitiveSignature.get(m);if(!key||m.scaling.x<=0||m.scaling.y<=0||m.scaling.z<=0||Math.abs(m.scaling.x-m.scaling.y)>.001||Math.abs(m.scaling.x-m.scaling.z)>.001)continue;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(m);}const used=new Set();let limit=4;for(const list of groups.values()){if(limit<=0||list.length<24||!list.every(m=>samePrimitive(list[0],m)))continue;const source=list[0];let base=null;try{base=new B.Mesh('Instanced '+source.name,scene);if(typeof base.thinInstanceSetBuffer!=='function'){base.dispose();continue;}source.geometry.applyToMesh(base);base.material=source.material;base.parent=g.root;base.isPickable=false;const matrices=new Float32Array(list.length*16),inv=g.root.computeWorldMatrix(true).clone().invert();for(let j=0;j<list.length;j++){const matrix=list[j].computeWorldMatrix(true).multiply(inv);matrix.copyToArray(matrices,j*16);}base.thinInstanceSetBuffer('matrix',matrices,16,true);base.computeWorldMatrix(true);base.thinInstanceRefreshBoundingInfo?.(true);}catch(error){base?.dispose();console.warn('Instancing fallback',error);continue;}for(const m of list){used.add(m);m.dispose();}limit--;thinSets++;thinCopies+=list.length;}return used.size?meshes.filter(m=>!used.has(m)):meshes;}
   window.gamePrimitiveStats=()=>({templates:primitiveData.size,reused:sharedPrimitives,thinSets,thinCopies});
   function staticBatch(group){return /^(Gotham islands|Wayne Manor mountain|Robinson Park|Wayne estate grounds|Finger Avenue municipal|Batcave headquarters|Batcave actual|Batcave lake|Street detail|Distant |Gotham elevated perimeter rail|Harbor skyline|Storage causeway|Gotham entrance|.* street level$|.* upper facade$)/.test(group.root.name);}
   function* finishSteps(g){
@@ -1398,6 +1398,12 @@ function createGotham(B, scene, origin) {
       }
       m.setVerticesData(B.VertexBuffer.UVKind,uv);
     }else if(batched&&!materials[key].diffuseTexture)primitiveSignature.set(m,'box:'+w+':'+h+':'+d);
+    // Bake a soft base-to-top gradient into static opaque masonry.
+    if(batched&&h>1.4&&/masonry|stone pillar|brick wall|stone facade/i.test(name)&&materials[key].alpha===1){
+      const pos=m.getVerticesData(B.VertexBuffer.PositionKind),colors=new Float32Array(pos.length/3*4);
+      for(let j=0,k=0;j<pos.length;j+=3,k+=4){const light=.88+.12*Math.max(0,Math.min(1,pos[j+1]/h+.5));colors.set([light,light,light,1],k);}
+      m.setVerticesData(B.VertexBuffer.ColorKind,colors);primitiveSignature.delete(m);
+    }
     return add(g,m,u,y,v,key,batched);
   }
   function contactShade(g,name,u,v,y,w,d,yaw=0){
@@ -5480,14 +5486,20 @@ function createGotham(B, scene, origin) {
     const show=u>20;
     if(skydome.isEnabled(false)!==show)skydome.setEnabled(show);
     trafficClock+=dt;const checkTraffic=trafficClock>=.12;if(checkTraffic)trafficClock=0;
-    const renderRange=150;
+    const view=scene.activeCamera?.getForwardRay?.().direction,viewX=view?.x??0,viewZ=view?.z??0,renderRange=150;
     for(const car of traffic){
       const {g,route}=car;
       if(checkTraffic||car.blocked===undefined){const [a,b]=progressOn(route,car.progress),[c,d]=progressOn(route,car.progress+11);car.blocked=traffic.some(other=>other!==car&&other.route===route&&(other.progress-car.progress+route.total)%route.total<8.5);car.playerBlocked=distance(u,v,[a,b],[c,d])<=4.7;}
-      if(!car.blocked&&!car.playerBlocked)car.progress=(car.progress+dt*car.speed)%route.total;
+      car.dwell=Math.max(0,(car.dwell??0)-dt);
+      const halted=car.blocked||car.playerBlocked||car.dwell>0;
+      car.velocity=halted?0:Math.min(car.speed,(car.velocity??car.speed)+dt*4);
+      const before=car.progress;
+      car.progress=(before+dt*car.velocity)%route.total;
+      if(car.progress<before)car.dwell=2+car.speed*.18;
       if(!checkTraffic&&car.visible===false)continue;
       const [x,z,yaw]=progressOn(route,car.progress);
-      const visible=show&&!indoors&&Math.hypot(u-x,v-z)<renderRange;car.visible=visible;
+      const range=Math.hypot(u-x,v-z),front=(u-x)*viewX+(z-v)*viewZ;
+      const visible=show&&!indoors&&range<renderRange&&(range<42||front>-.22*range);car.visible=visible;
       if(g.root.isEnabled(false)!==visible)g.root.setEnabled(visible);
       if(!visible)continue;
       const point=toWorld(x,z);g.root.position.set(point[0],.025,point[1]);g.root.rotation.y=yaw;
@@ -9646,14 +9658,17 @@ function createGotham(B, scene, origin) {
       total++;const du=d.u-u,dv=d.v-v,dist=Math.hypot(du,dv),dot=dist>.001?(du*fx+dv*fz)/dist:1;
       // Full 360-degree safety bubble around the player; beyond it stream in the view direction.
       const nearby=dist<145,forward=dot>-.45,show=dist<d.range;
-      const approaching=Math.hypot(d.u-streamLeadU,d.v-streamLeadV)<Math.min(d.range,190)&&dist<d.range+95;
+      const alongU=streamLeadU-u,alongV=streamLeadV-v;
+      const fraction=Math.max(0,Math.min(1,(du*alongU+dv*alongV)/Math.max(1,alongU**2+alongV**2)));
+      const approachDistance=Math.hypot(du-alongU*fraction,dv-alongV*fraction);
+      const approaching=approachDistance<Math.min(d.range,190)&&dist<d.range+95;
       const wanted=nearby||approaching||show&&forward||d.persistent&&Math.hypot(u-594,v-968)<355;
       if(wanted)d.lastVisible=t;
       if(d.g){
         const discard=!d.persistent&&(dist>d.range+100||!wanted&&dist>210&&t-(d.lastVisible??t)>10);
         if(discard&&claimHeavy()){measure('district disposal',()=>unloadDevelopment(d));streamedDevelopmentStats.unloaded++;continue;}
         if(d.g.root.isEnabled(false)!==show)d.g.root.setEnabled(show);loaded++;
-      }else if(wanted)candidates.push({d,dist,priority:Math.min(dist,Math.hypot(d.u-streamLeadU,d.v-streamLeadV))-(nearby?180:0)-(d.persistent?70:0)});
+      }else if(wanted)candidates.push({d,dist,priority:Math.min(dist,approachDistance+8)-(nearby?180:0)-(d.persistent?70:0)});
     }
     candidates.sort((a,b)=>a.priority-b.priority);
     if(!districtJob&&candidates.length){const d=candidates[0].d;districtJob={type:'district',d,iter:developmentSteps(d)};}
@@ -10010,7 +10025,7 @@ function createGotham(B, scene, origin) {
       Math.max(0,b.u-u,u-b.u-b.w),Math.max(0,b.v-v,v-b.v-b.d)),Math.hypot(Math.max(0,b.u-streamLeadU,streamLeadU-b.u-b.w),Math.max(0,b.v-streamLeadV,streamLeadV-b.v-b.d))])
       .sort((a,b)=>Math.min(a[1],a[2]+18)-Math.min(b[1],b[2]+18));
     const low=(window.gamePerformanceTier?.()??1)>=2;
-    let shellBudget=1,proxyBudget=2,interiorBudget=1;const buildDeadline=performance.now()+5;const canBuild=()=>performance.now()<buildDeadline;
+    let shellBudget=1,proxyBudget=2,interiorBudget=1;const buildDeadline=performance.now()+(low?2.4:4);const canBuild=()=>performance.now()<buildDeadline;
     for(let rank=0;rank<targets.length;rank++){
       const [b,d,leadD]=targets[rank];const predicted=Math.min(d,leadD+18);
       const local=b===current;

@@ -1259,6 +1259,22 @@ document.body.append(islandLocation,islandHint,islandAction);
 let islandActionHandler=null, islandActionHeld=false, crossingSide=null;
 let testCameraRadius=cam.radius,testCameraBeta=cam.beta,islandZoom=4.8,islandAppliedZoom=4.8;
 let trackedLocker=null, islandNotice='', islandNoticeUntil=0;
+let auctionPractice=!new URLSearchParams(location.search).has('island');
+const auctionSwitch=document.createElement('button');
+function practiceLabel(){auctionSwitch.textContent='Storage auctions · '+(auctionPractice?'Bidding':'Free test');}
+practiceLabel();auctionSwitch.onclick=()=>{auctionPractice=!auctionPractice;practiceLabel();};
+document.getElementById('resume-game')?.before(auctionSwitch);
+const passport=new Set();
+let passportDay=0,stampTime=0,stampPlace='';
+function visitLandmark(district,dt,loot){
+  if(passportDay!==loot.day){passport.clear();passportDay=loot.day;stampTime=0;}
+  const place=['Wayne Manor · Grand Hall','Batcave · Headquarters','Arkham Island','The Laughing Pier','Gotham Botanical Conservatory'].find(name=>district?.startsWith(name));
+  if(!place||drivingIslandCar||passport.has(place)){stampTime=0;return;}
+  if(place!==stampPlace){stampTime=0;stampPlace=place;}
+  if((stampTime+=dt)<2)return;
+  passport.add(place);const reward=passport.size===5?150:25;loot.bonus(reward);
+  islandNotice=place+' · '+passport.size+'/5 stops · +$'+reward+' auction credit';islandNoticeUntil=performance.now()+3500;
+}
 const directory=document.createElement('dialog');
 directory.id='gates-directory';
 directory.setAttribute('aria-labelledby','directory-title');
@@ -1554,10 +1570,10 @@ function stepIsland(dt,gp,x,y,movePlayer){
     const dead=x=>Math.abs(x||0)>.15?x:0,manual=!!(gp&&(dead(gp.axes[2])||dead(gp.axes[3])))||Math.abs(islandCarCamera.inertialAlphaOffset)>.001||Math.abs(islandCarCamera.inertialBetaOffset)>.001;
     if(manual)carLookGrace=2.6;else carLookGrace=Math.max(0,carLookGrace-dt);
     if(gp){islandCarCamera.alpha-=dead(gp.axes[2])*2.5*dt;islandCarCamera.beta=B.Scalar.Clamp(islandCarCamera.beta+lookY(dead(gp.axes[3]))*1.7*dt,.22,2.42);}
-    if(!carLookGrace&&Math.abs(car.speed)>1.2){const desired=-Math.PI/2-car.yaw+(car.speed<0?Math.PI:0);islandCarCamera.alpha+=Math.atan2(Math.sin(desired-islandCarCamera.alpha),Math.cos(desired-islandCarCamera.alpha))*(1-Math.exp(-dt*3.3));islandCarCamera.beta+=(1.20-islandCarCamera.beta)*(1-Math.exp(-dt*1.6));}
+    if(!carLookGrace&&Math.abs(car.speed)>1.2){const desired=-Math.PI/2-car.yaw-(car.steerAngle??0)*Math.min(.55,Math.abs(car.speed)*.035)*Math.sign(car.speed)+(car.speed<0?Math.PI:0);islandCarCamera.alpha+=Math.atan2(Math.sin(desired-islandCarCamera.alpha),Math.cos(desired-islandCarCamera.alpha))*(1-Math.exp(-dt*3.3));islandCarCamera.beta+=(1.20-islandCarCamera.beta)*(1-Math.exp(-dt*1.6));}
     const wanted=6.8+Math.min(1.8,Math.abs(car.speed)*.045),free=i.cameraClearance(car.x,car.z,Math.cos(islandCarCamera.alpha),Math.sin(islandCarCamera.alpha),wanted,car.y);
     islandCarCamera.radius=free<islandCarCamera.radius?free:islandCarCamera.radius+(free-islandCarCamera.radius)*(1-Math.exp(-dt*3.5));
-    const lead=Math.min(1.6,Math.abs(car.speed)*.045)*Math.sign(car.speed),target=new B.Vector3(player.position.x+Math.sin(car.yaw)*lead,car.y+Math.max(1.15,.55-Math.cos(islandCarCamera.beta)*islandCarCamera.radius),player.position.z+Math.cos(car.yaw)*lead);
+    const lead=Math.min(2.65,Math.abs(car.speed)*.082)*Math.sign(car.speed),target=new B.Vector3(player.position.x+Math.sin(car.yaw)*lead,car.y+Math.max(1.15,.55-Math.cos(islandCarCamera.beta)*islandCarCamera.radius),player.position.z+Math.cos(car.yaw)*lead);
     B.Vector3.LerpToRef(islandCarCamera.target,target,1-Math.exp(-dt*13),islandCarCamera.target);islandCarCamera.fov+=(.69+Math.min(.1,Math.abs(car.speed)*.003)-islandCarCamera.fov)*(1-Math.exp(-dt*3));window.gameAudioDrive?.(car.speed);
     updateIslandAction('Exit car',stopIslandDrive,Math.abs(car.speed)>.45?(car.condition<100?'Vehicle condition '+car.condition+'%':'Stop to exit'):'Left stick or WASD to drive');
   }else{
@@ -1665,7 +1681,16 @@ function stepIsland(dt,gp,x,y,movePlayer){
     }else if(locker?.opening){
       updateIslandAction('Opening '+locker.label,null,'Preparing locker contents…');
     }else if(locker&&(locker.open||i.lockerLoot.available(locker))){
-      updateIslandAction((locker.open?'Close ':'Open ')+locker.label,()=>{
+      const lot=i.lockerLoot.lot(locker);
+      if(auctionPractice&&!i.lockerLoot.opened(locker)&&lot.paid==null){
+        updateIslandAction('Bid $'+lot.bid+' · '+locker.label,()=>{
+          if(paused)return;
+          const result=i.lockerLoot.bid(locker);
+          if(result==='won'||result==='owned')i.toggleLocker(locker);
+          islandNotice=result==='short'?'Need more auction credit · visit landmarks':result==='counter'?lot.rival+' counters at $'+(lot.bid+5):'Won '+locker.label+' for $'+lot.bid;
+          islandNoticeUntil=performance.now()+1250;actionScanAt=-Infinity;
+        },lot.owner+' · A bids $'+lot.bid+' · $'+lot.cash+' left · Walk away to pass');
+      }else updateIslandAction((locker.open?'Close ':'Open ')+locker.label,()=>{
         if(!paused)i.toggleLocker(locker);
       },locker.open?'Step inside to move items':'Ready to open');
     }else{
@@ -1686,6 +1711,7 @@ function stepIsland(dt,gp,x,y,movePlayer){
   islandActionHeld=actionDown;
   const xLocal=player.position.x-i.origin;
   const district=window.gameFrameMeasure('world simulation',()=>i.step(dt,xLocal,player.position.z,!firstPerson||drivingIslandCar,drivingIslandCar,player.position.y));
+  visitLandmark(district,dt,i.lockerLoot);
   const broadcast=i.consumePierNotice();
   if(broadcast){
     islandNotice=broadcast;
@@ -2330,16 +2356,23 @@ for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i
      // Distant rigs keep their pose and collision data, but stop skeletal animation work outside the useful pedestrian range.
      p.char.setRuntimeActive?.(d<28||p===dragged||p.down>0);
      p.logicTime+=dt;p.fitTime+=dt;
-     const interval=p===dragged||p.down&&d<9?0:close?.035:d<20?.085:.22;
+     const interval=p===dragged||p.down&&d<9?0:close?.035:d<20?.085:d<28?.15:.32;
      if(p.logicTime<interval)continue;
-     const tick=Math.min(.22,p.logicTime);p.logicTime=0;
+     const tick=Math.min(p.down?.22:.35,p.logicTime);p.logicTime=0;
      if(p.down>0){
        const grab=dragged===p?ankleTargets(p):null;
        p.char.updateRagdoll(tick,(x,z)=>floor(x,z,p.root.position.y),grab,(x,z,y)=>islandOne.canWalk(x-islandOne.origin,z,.07,true,y,true));
        if(!grab)p.down=Math.max(0,p.down-tick);
        if(!p.down){p.char.endRagdoll();p.root.position.y=floor(p.root.position.x,p.root.position.z,p.root.position.y);p.char.pose('idle',tick);}
      }else{
-       p.turn-=tick;if(p.turn<=0){p.turn=2+Math.random()*4;p.heading+=(Math.random()-.5)*1.7;}
+       p.turn-=tick;
+       if(p.rest>0){p.rest-=tick;p.char.pose('idle',tick);if(p.rest<=0)p.heading+=Math.PI;continue;}
+       if(p.turn<=0){
+         p.turn=3+Math.random()*5;
+         if(Math.random()<.29){p.rest=1.5+Math.random()*4;continue;}
+         p.heading+=(Math.random()-.5)*1.7;
+       }
+       if(d<3&&drivingIslandCar)p.heading=Math.atan2(p.root.position.x-player.position.x,p.root.position.z-player.position.z);
        const x=p.root.position.x+Math.sin(p.heading)*p.speed*tick,z=p.root.position.z+Math.cos(p.heading)*p.speed*tick,y=floor(x,z,p.root.position.y);
        if(legal(x,z,y)&&Math.abs(y-p.root.position.y)<.18&&Math.hypot(x-player.position.x,z-player.position.z)>.85){p.root.position.set(x,y,z);face(p.root,Math.sin(p.heading),Math.cos(p.heading),tick,4);if(d<28)p.char.pose('walk',tick,p.speed/p.char.walkSpeed);}
        else{p.heading+=1.4;p.turn=1;p.char.pose('idle',tick);}
