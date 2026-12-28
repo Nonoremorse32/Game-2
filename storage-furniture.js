@@ -88,12 +88,21 @@ async function storageFurnitureClone(B,scene,root,definition){
   if(!group)throw Error('No asset pack for '+definition.id);
   let cache=storageFurnitureCache.get(scene);
   if(!cache){cache=new Map();storageFurnitureCache.set(scene,cache);}
+  function trim(){
+    const idle=[...cache.entries()].filter(([,entry])=>entry.refs===0&&entry.container).sort((a,b)=>a[1].last-b[1].last);
+    while(idle.length>3){const [path,entry]=idle.shift();cache.delete(path);entry.container.dispose();}
+  }
   if(!cache.has(group.path)){
     const split=group.path.lastIndexOf('/')+1;
-    cache.set(group.path,B.SceneLoader.LoadAssetContainerAsync(group.path.slice(0,split),group.path.slice(split),scene)
-      .catch(error=>{cache.delete(group.path);throw error;}));
+    const entry={refs:0,last:performance.now(),container:null,promise:null};
+    cache.set(group.path,entry);
+    entry.promise=B.SceneLoader.LoadAssetContainerAsync(group.path.slice(0,split),group.path.slice(split),scene)
+      .then(container=>{entry.container=container;trim();return container;})
+      .catch(error=>{if(cache.get(group.path)===entry)cache.delete(group.path);throw error;});
   }
-  const container=await cache.get(group.path);
+  const entry=cache.get(group.path);entry.refs++;entry.last=performance.now();
+  root.onDisposeObservable.addOnce(()=>{entry.refs--;entry.last=performance.now();trim();});
+  const container=await entry.promise;
   if(root.isDisposed())return null;
   const source=container.meshes[0], template=[...container.transformNodes,...container.meshes].find(node=>node.name==='prop-'+definition.id);
   if(!template)throw Error('Missing storage sculpt '+definition.id);

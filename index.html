@@ -1265,11 +1265,6 @@ directory.setAttribute('aria-labelledby','directory-title');
 directory.innerHTML='<header><h2 id="directory-title">Locker directory</h2><form method="dialog"><button>Close</button></form></header><p></p><section aria-label="Today’s test lockers"></section><footer><button type="button">Next day</button></footer>';
 document.body.append(directory);
 
-const lootDialog=createGatesLootDialog((island,locker,item)=>{
-  if(!island.furniture.lift(locker,item))return false;
-  clearLockerInput();
-  return true;
-},takeCutieCard);
 const furnitureAction=document.createElement('button');
 furnitureAction.id='furniture-action';
 furnitureAction.type='button';
@@ -1312,7 +1307,7 @@ canvas.addEventListener('pointerup',event=>{
 });
 
 
-lootDialog.dialog.addEventListener('close',()=>{keys={};});
+
 const gatesTestMode=new URLSearchParams(location.search).get('island')==='storage';
 const testDirectoryButton=document.createElement('button');
 testDirectoryButton.type='button';
@@ -1368,7 +1363,7 @@ function renderLockerDirectory(){
 directory.addEventListener('close',()=>{keys={};});
 islandAction.onclick=()=>islandActionHandler?.();
 addEventListener('keydown',event=>{
-  if(directory.open||lootDialog.dialog.open)return;
+  if(directory.open)return;
   if(!event.repeat&&!paused&&document.activeElement?.tagName!=='SELECT'){
     if(event.code==='KeyR')window.gameHudAction?.('pickup');
     if(event.code==='KeyU')window.gameHudAction?.('interact');
@@ -1585,8 +1580,8 @@ function stepIsland(dt,gp,x,y,movePlayer){
     const station=i.nearbyStation(px,pz);
     const city=i.cityAction(px,pz,player.position.y);
     const moving=i.furniture.carried;
-    const nearby=moving?null:i.furniture.nearbyLoot(px,pz,player.position.y,player.rotation.y);
-    const furniture=moving?null:i.furniture.nearest(px,pz,player.position.y);
+    const nearby=moving?null:i.furniture.nearbyLoot(px,pz,player.position.y,player.rotation.y,firstLook().y);
+    lockerScanTarget=moving?moving.item:nearby?.scan?.item??null;
     function useFurniture(label,run){
       furnitureAction.hidden=false;furnitureAction.textContent=label;furnitureAction.onclick=run;
     }
@@ -1594,79 +1589,40 @@ function stepIsland(dt,gp,x,y,movePlayer){
     const pile=moving?null:storageCards?.near();
     const loose=nearby?.cardPickup;
     if(storageCards?.count){
+      lockerScanTarget={definition:storageCards.held.cards.at(-1),price:0};
+      const available=pile?.cards.length??(loose?1:0);
+      if(available&&available+storageCards.count<=CUTIE_CARDS.maxStack){
+        useFurniture('Stack cards',()=>pile?storageCards.take(pile):takeCutieCard(i,loose.locker,loose.item));
+      }
       updateIslandAction('Place card stack',()=>{
         const forward=waterForward(player),point=player.position.add(forward.scale(.66));
         const x=point.x-i.origin,z=point.z;
         if(!i.canWalk(x,z,.08,true,player.position.y))point.copyFrom(player.position);
         point.y=i.floorHeight(point.x-i.origin,point.z,player.position.y)+.004;
         storageCards.place(point,pile);
-      },storageCards.count+'/20 cards');
-      const available=pile?.cards.length??(loose?1:0);
-      if(available&&available+storageCards.count<=CUTIE_CARDS.maxStack){
-        useFurniture('Stack cards',()=>pile?storageCards.take(pile):takeCutieCard(i,loose.locker,loose.item));
-      }else{
-        const top=storageCards.held.cards.at(-1);
-        useFurniture('Inspect '+top.name,()=>CUTIE_CARDS.inspect(top));
-      }
+      },storageCards.count+'/20 cards · Hold Y to scan');
     }else if(pile){
-      updateIslandAction('Pick up card stack',()=>storageCards.take(pile),pile.cards.length+' cards');
-      useFurniture('Inspect '+pile.cards.at(-1).name,()=>CUTIE_CARDS.inspect(pile.cards.at(-1)));
+      lockerScanTarget={definition:pile.cards.at(-1),price:0};
+      updateIslandAction('Pick up card stack',()=>storageCards.take(pile),'Hold A to pick up · Hold Y to scan');
     }else if(moving){
       const name=moving.item.definition.name;
-      updateIslandAction(moving.item.definition.rug?'Place rolled rug':'Place '+name,()=>placeLockerFurniture(i,false),'Two-handed carry');
-      if(moving.item.electronicProp&&!moving.item.definition.heavy){
-        furnitureAction.hidden=false;
-        furnitureAction.textContent=i.furniture.electronicLabel(moving.item);
-        furnitureAction.onclick=()=>i.furniture.useElectronic(moving.item);
-      }else if(moving.item.definition.rug){
-        furnitureAction.hidden=false;
-        furnitureAction.textContent='Place rug unrolled';
-        furnitureAction.onclick=()=>placeLockerFurniture(i,true);
-      }
-    }else if(nearby?.pickup){
-      const {locker,item}=nearby.pickup;
-      if(item.definition.kind==='cutieCard'){
-        updateIslandAction('Pick up '+item.definition.name,()=>takeCutieCard(i,locker,item),'Cutie Cards');
-        useFurniture('Inspect '+item.definition.name,()=>{
-          clearLockerInput();CUTIE_CARDS.inspect(item.definition);
-        });
-      }else{
-        updateIslandAction('Pick up '+item.definition.name,()=>i.furniture.lift(locker,item),item.condition);
-        if(item.electronicProp)useFurniture(i.furniture.electronicLabel(item),()=>i.furniture.useElectronic(item));
-        else useFurniture('Inspect '+item.definition.name,()=>{clearLockerInput();lootDialog.show(i,locker,item);});
-      }
-    }else if(nearby?.use){
-      const {locker,item}=nearby.use;
-      updateIslandAction('Pick up '+item.definition.name,()=>i.furniture.lift(locker,item),'Carry furniture');
-      const front=item.sections.find(section=>!i.lockerLoot.searched(locker,section.id))??item.sections[0];
-      const open=i.furniture.isOpen(locker,front);
-      useFurniture((open?'Close ':'Open ')+front.label.toLowerCase(),()=>i.furniture.toggleSection(locker,front));
-    }else if(furniture){
-      const {locker,item,position}=furniture;
-      updateIslandAction('Pick up '+item.definition.name,()=>i.furniture.lift(locker,item),'Two-handed carry');
-      if(item.electronicProp){
-        furnitureAction.hidden=false;
-        furnitureAction.textContent=i.furniture.electronicLabel(item);
-        furnitureAction.onclick=()=>i.furniture.useElectronic(item);
-      }else if(item.definition.compartments.length||item.definition.rug){
-        furnitureAction.hidden=false;
-        furnitureAction.textContent=item.definition.rug?(position.flat?'Roll up rug':'Unroll rug'):'Search '+item.definition.name;
-        furnitureAction.onclick=()=>{
-          if(item.definition.rug){
-            const flat=!position.flat;
-            if(!i.furniture.lift(locker,item))return;
-            if(validFurnitureSpot(i,item.definition,position,flat)){
-              i.furniture.place({...position,flat});
-            }else{
-              i.furniture.place(position);
-              islandNotice='Clear some floor space first';
-              islandNoticeUntil=performance.now()+1800;
-            }
-          }else{
-            clearLockerInput();
-            lootDialog.show(i,locker,item);
-          }
-        };
+      updateIslandAction(moving.item.definition.rug?'Place rolled rug':'Place '+name,()=>placeLockerFurniture(i,false),'A to place · Hold Y to scan');
+      if(moving.item.electronicProp&&!moving.item.definition.heavy)useFurniture(i.furniture.electronicLabel(moving.item),()=>i.furniture.useElectronic(moving.item));
+      else if(moving.item.definition.rug)useFurniture('Place rug unrolled',()=>placeLockerFurniture(i,true));
+    }else if(nearby?.pickup||nearby?.use||nearby?.scan){
+      const pick=nearby.pickup;
+      if(pick&&(!nearby.scan||pick.item===nearby.scan.item||pick.score<=nearby.scan.score+.25)){
+        const {locker,item}=pick;
+        updateIslandAction('Pick up '+item.definition.name,()=>item.definition.kind==='cutieCard'?takeCutieCard(i,locker,item):i.furniture.lift(locker,item),'Hold A to pick up · Hold Y to scan');
+      }else updateIslandAction('',null,'Move items on top first · Hold Y to scan');
+      if(nearby.use){
+        const {locker,item,section}=nearby.use;
+        if(section)useFurniture((i.furniture.isOpen(locker,section)?'Close ':'Open ')+section.label.toLowerCase(),()=>i.furniture.toggleSection(locker,section));
+        else if(item.electronicProp)useFurniture(i.furniture.electronicLabel(item),()=>i.furniture.useElectronic(item));
+        else if(item.definition.rug){
+          const position=i.lockerLoot.moved(locker,item.id);
+          if(position)useFurniture(position.flat?'Roll up rug':'Unroll rug',()=>{if(i.furniture.lift(locker,item))i.furniture.place({...position,flat:!position.flat&&validFurnitureSpot(i,item.definition,position,true)});});
+        }else if(item.definition.kind==='gameMedia')useFurniture('Unlock game',()=>{if(i.lockerLoot.collect(locker,item))i.refreshLocker(locker);});
       }
     }else if(window.testBatmobileActionAvailable?.()){
       window.testBatmobilePrompt?.(gp,true);
@@ -1704,18 +1660,14 @@ function stepIsland(dt,gp,x,y,movePlayer){
         carCameraYaw=car.yaw;
         startIslandDrive();
       },'R or left-stick click');
-    }else if(lockerInside?.open){
-      updateIslandAction('Search '+lockerInside.label,()=>{
-        if(paused||lootDialog.dialog.open)return;
-        clearLockerInput();
-        lootDialog.show(i,lockerInside);
-      },'Inspect items, drawers and containers');
+    }else if(lockerInside?.open&&!locker){
+      updateIslandAction('',null,'Hold A to pick up · Hold Y to scan');
     }else if(locker?.opening){
       updateIslandAction('Opening '+locker.label,null,'Preparing locker contents…');
     }else if(locker&&(locker.open||i.lockerLoot.available(locker))){
       updateIslandAction((locker.open?'Close ':'Open ')+locker.label,()=>{
         if(!paused)i.toggleLocker(locker);
-      },locker.open?'Step inside to search':'Ready to open');
+      },locker.open?'Step inside to move items':'Ready to open');
     }else{
       const nearEdge=Math.abs(px)>i.bounds.x-5||Math.abs(pz)>i.bounds.z-5;
       const target=trackedLocker;
@@ -1840,6 +1792,51 @@ s.onAfterAnimationsObservable.add(()=>{
     poseFurnitureLift(item.anchor,item);
   }
 });
+// One reusable phone, a short hand pose and a non-modal resale readout.
+let lockerScanTarget=null,lockerScan=null,lockerPhone=null,lockerScanTimeout=0;
+const lockerReadout=document.createElement('output');
+lockerReadout.hidden=true;lockerReadout.setAttribute('aria-live','polite');
+lockerReadout.style.cssText='position:fixed;left:50%;top:17%;transform:translateX(-50%);max-width:82vw;background:#142128ed;color:#e8ffe8;border:1px solid #75ad91;border-radius:10px;padding:9px 14px;z-index:20;pointer-events:none;text-align:center;font:600 14px system-ui';
+document.body.append(lockerReadout);
+window.gameLockerMode=()=>!!(onIslandOne&&islandOne&&!drivingIslandCar&&!islandOne.inGotham(player.position.x-islandOne.origin,player.position.z));
+window.gameLockerScanAvailable=()=>window.gameLockerMode()&&!!lockerScanTarget;
+function lockerPhoneModel(){
+  const root=new B.TransformNode('Resale scanner phone',s);
+  function part(name,w,h,d,z,color,glow=false){
+    const mesh=B.MeshBuilder.CreateBox(name,{width:w,height:h,depth:d},s);mesh.parent=root;mesh.position.z=z;mesh.isPickable=false;
+    const mat=new B.StandardMaterial(name,s);mat.diffuseColor=B.Color3.FromHexString(color);if(glow)mat.emissiveColor=mat.diffuseColor.scale(.8);mesh.material=mat;return mesh;
+  }
+  part('Phone shell',.076,.143,.014,0,'#24252c');
+  part('Phone screen',.066,.125,.002,-.008,'#367e83',true);
+  const lens=part('Phone camera',.023,.023,.003,.009,'#090a0d');lens.position.set(-.019,.048,.009);
+  const line=part('Scanning display',.036,.005,.002,-.010,'#a9ffc4',true);line.position.y=.020;
+  root.setEnabled(false);return root;
+}
+window.gameScanLocker=()=>{
+  if(paused||!window.gameLockerScanAvailable()||lockerScan||document.querySelector('dialog[open]'))return false;
+  const item=lockerScanTarget;
+  let price=item.price??item.definition.price??0;
+  if(item.definition.kind==='cutieCard')price=null;
+  lockerPhone??=lockerPhoneModel();lockerPhone.setEnabled(true);
+  lockerScan={started:performance.now(),item,price,reported:false};clearTimeout(lockerScanTimeout);
+  lockerReadout.textContent='Scanning item…';lockerReadout.hidden=false;return true;
+};
+s.onAfterAnimationsObservable.add(()=>{
+  if(!lockerScan)return;
+  if(paused||!window.gameLockerMode()){lockerPhone.setEnabled(false);lockerScan=null;lockerReadout.hidden=true;return;}
+  const t=(performance.now()-lockerScan.started)/1000;
+  if(t>=.65&&!lockerScan.reported){
+    lockerScan.reported=true;lockerReadout.textContent=lockerScan.item.definition.name+(lockerScan.price===null?' · Collectible (no resale value set)':' · Estimated resale $'+Math.round(lockerScan.price).toLocaleString('en-US'));
+    lockerScanTimeout=setTimeout(()=>{lockerReadout.hidden=true;},3000);
+  }
+  if(t>=1.38){lockerPhone.setEnabled(false);lockerScan=null;return;}
+  const character=visuals[0]?.character,upper=character?.joint('UpperArm.L'),elbow=character?.joint('Forearm.L'),hand=character?.joint('Hand.L');
+  const a=Math.max(0,Math.min(1,t/.27,(1.38-t)/.27)),amount=a*a*(3-2*a),forward=waterForward(player),side=waterRight(player);
+  const goal=player.position.add(forward.scale(.12+.27*amount)).subtract(side.scale(.23));goal.y+=.78+.48*amount;
+  if(upper&&elbow&&hand){aimArm(upper,elbow,hand,goal,1,player,-1,.76,.97);character.closeHand?.('L',amount*.75);}
+  lockerPhone.rotation.set(-.13,player.rotation.y,.12);
+  lockerPhone.setAbsolutePosition((hand?jointPoint(hand):goal).add(forward.scale(.047)).add(new B.Vector3(0,.043,0)));
+});
 function validFurnitureSpot(island,definition,position,flat){
   const [w,,d]=flat?definition.laid:definition.size;
   const {x,y,z,yaw}=position;
@@ -1877,7 +1874,7 @@ function playerInput(gp){
     y:joy.y+(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+axis(gp?.axes[1]),
   };
 }
-let controllerSprint=false,controllerSprintHeld=false,controllerASeconds=0,controllerAHeld=false,controllerADrag=false;
+let controllerSprint=false,controllerSprintHeld=false,controllerASeconds=0,controllerAHeld=false,controllerADrag=false,controllerALong=false;
 let slideRemaining=0,slideCooldown=0,slideX=0,slideZ=0,slideRequested=false,slideHeld=false,crouching=false;
 const slideButton=document.createElement('button');
 slideButton.id='slide';slideButton.textContent='SLIDE';slideButton.title='Sprint and slide (C or Xbox right stick)';
@@ -2044,7 +2041,7 @@ function walkPlayer(gp,dt,x,y){
     (sprinting&&!pulling?8.4:low?.95:2.15)*drag*(pulling?.58:punching?.32:1),dt,sprinting&&!pulling&&!punching,low,heavy);
   // The two-handed ankle grip is applied after animation evaluation.
 }
-engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;if(bathroomActive){stepBathroom(performance.now(),Math.min(.05,frameSeconds));return;}trackRenderTime(frameSeconds);let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);if(window.gameControlMode?.()==='phone')gp=null;const pausePressed=!!gp?.buttons[9]?.pressed||!!gp?.buttons[8]?.pressed;if(pausePressed&&!pauseHeld)setPaused(!paused);pauseHeld=pausePressed;if(paused)return;if(document.getElementById('media-drive')?.open||document.getElementById('emote-picker')?.open||document.getElementById('cutie-cards')?.open){window.gameFrameMeasure('render submission',()=>s.render());return;}if(directory.open||lootDialog.dialog.open){handleLockerMenuPad(gp,directory.open?directory:lootDialog.dialog);return;}lockerMenuHeld=false;bathroomButton.disabled=!bathroomAvailable();let dt=Math.min(.05,frameSeconds);time+=dt;
+engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;if(bathroomActive){stepBathroom(performance.now(),Math.min(.05,frameSeconds));return;}trackRenderTime(frameSeconds);let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);if(window.gameControlMode?.()==='phone')gp=null;const pausePressed=!!gp?.buttons[9]?.pressed||!!gp?.buttons[8]?.pressed;if(pausePressed&&!pauseHeld)setPaused(!paused);pauseHeld=pausePressed;if(paused)return;if(document.getElementById('media-drive')?.open||document.getElementById('emote-picker')?.open||document.getElementById('cutie-cards')?.open){window.gameFrameMeasure('render submission',()=>s.render());return;}if(directory.open){handleLockerMenuPad(gp,directory);return;}lockerMenuHeld=false;bathroomButton.disabled=!bathroomAvailable();let dt=Math.min(.05,frameSeconds);time+=dt;
 const sprintDown=!!gp?.buttons[10]?.pressed;if(sprintDown&&!controllerSprintHeld&&!drivingIslandCar)controllerSprint=!controllerSprint;controllerSprintHeld=sprintDown;if(!gp)controllerSprint=false;
 if(!onIslandOne)activeCharacters?.setLabActive?.(true);
 for(let i=1;i<actors.length;i++){const root=actors[i],char=visuals[i]?.character;if(!char)continue;const active=!onIslandOne;if(root.isEnabled(false)!==active)root.setEnabled(active);char.setRuntimeActive?.(active);}
@@ -2052,7 +2049,7 @@ window.gameFrameMeasure('pedestrians',()=>window.stepCityCitizens?.(dt));window.
 if(onIslandOne)activeCharacters?.setLabActive?.(false);
 const punchDown=!!gp?.buttons[2]?.pressed;if(punchDown&&!window.controllerPunchHeld&&!drivingIslandCar)window.cityAttack?.();window.controllerPunchHeld=punchDown;
 window.stepClothingY?.(!!gp?.buttons[3]?.pressed);
-const aDown=!!gp?.buttons[0]?.pressed;if(aDown){controllerASeconds+=dt;if(controllerASeconds>.42&&!controllerADrag){controllerADrag=true;window.cityDragToggle?.(true);}}else if(controllerAHeld){if(controllerADrag){window.cityDragToggle?.(false);if(!onIslandOne&&dragging)toggleDrag();}else window.gameHudAction?.('controller');controllerASeconds=0;controllerADrag=false;}controllerAHeld=aDown;
+const aDown=!!gp?.buttons[0]?.pressed;if(aDown){controllerASeconds+=dt;if(controllerASeconds>.42&&!controllerALong){controllerALong=true;if(window.gameLockerMode?.()&&window.gameHudPickupAvailable?.())window.gameHudAction?.('holdA');else{controllerADrag=true;window.cityDragToggle?.(true);}}}else if(controllerAHeld){if(controllerADrag){window.cityDragToggle?.(false);if(!onIslandOne&&dragging)toggleDrag();}else if(!controllerALong)window.gameHudAction?.('controller');controllerASeconds=0;controllerADrag=false;controllerALong=false;}controllerAHeld=aDown;
 if(!heavyFurnitureHeld()&&window.gameFrameMeasure('vehicle',()=>window.stepTestBatmobile?.(drivingIslandCar?Math.min(.10,frameSeconds):dt,gp))){window.gameFrameMeasure('render submission',()=>s.render());return;}
 if(onIslandOne){
   // The Test Island showcase is inactive here; avoid running its item/animation loop.
@@ -2310,8 +2307,8 @@ for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i
    if(paused||drivingIslandCar||document.querySelector('dialog[open]')){yStart=0;yLong=false;return;}
    if(down){
      if(!yStart){yStart=performance.now()||1;yLong=false;}
-     if(!yLong&&performance.now()-yStart>=470){yLong=true;const target=window.cityLootAction();if(target)void target.hold();else if(!window.cityWearLast())window.gameHudAction?.('pickup');}
-   }else if(yStart){if(!yLong)window.gameHudAction?.('pickup');yStart=0;yLong=false;}
+     if(!yLong&&performance.now()-yStart>=470){yLong=true;if(window.gameLockerMode?.()){window.gameScanLocker?.();return;}const target=window.cityLootAction();if(target)void target.hold();else if(!window.cityWearLast())window.gameHudAction?.('pickup');}
+   }else if(yStart){if(!yLong&&!window.gameLockerMode?.())window.gameHudAction?.('pickup');yStart=0;yLong=false;}
  }
  window.stepClothingY=down=>clothingY(down||keyY);window.cancelClothingY=()=>{yStart=0;yLong=false;keyY=false;};
  addEventListener('keydown',e=>{if(e.code==='KeyY'&&!e.repeat){keyY=true;clothingY(true);}});

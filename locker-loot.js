@@ -208,7 +208,96 @@ const GatesLoot = (() => {
     return placed;
   }
 
+  function buildClutteredUnit(locker,seed){
+    const next=randomFrom(seed,locker.label+':layout7');
+    const all=expandedCatalog().map(d=>d.sourcePack?{...d,size:d.kind==='plush'?[.34,.39,.31]:d.kind==='figure'?[.22,.35,.18]:d.kind==='jewelry'?[.13,.07,.11]:d.size}:d);
+    const heavy=d=>['seat','table','cabinet','vehicle'].includes(d.shape)||d.form==='bench';
+    const common=all.filter(d=>d.tier===0), casePool=all.filter(d=>d.shape==='case'&&d.furnitureSculpt&&d.size[0]>.35&&!heavy(d));
+    const furniture=all.filter(d=>heavy(d)&&d.furnitureSculpt&&d.tier<=1);
+    const modeled=all.filter(d=>d.furnitureSculpt&&d.tier<=2&&!heavy(d)&&d.shape!=='case');
+    const used=new Set(); const pick=pool=>{const unique=pool.filter(d=>!used.has(d.family??d.id));return choose(unique.length?unique:pool,next);};
+    const density=next(), count=density<.12?int(next,4,7):density<.40?int(next,14,23):int(next,28,39)+(locker.width>=7.5?5:0);
+    const placed=[];
+    function makeItem(definition,id,depth=0){
+      const roll=next(), condition=definition.condition|| (roll<.19?'Damaged':roll<.67?'Used':'Good');
+      const item={id,definition,condition,price:Math.round(definition.price*({Damaged:.38,Used:.73,Good:1}[condition]??1)),sections:[]};
+      if(depth)return item;
+      item.sections=(definition.compartments??[]).map((label,index)=>{
+        const [w,h,d]=definition.size;
+        const candidates=modeled.filter(e=>!heavy(e)&&!(e.compartments??[]).length&&e.size[0]<=w*.28&&e.size[1]<=h*.26&&e.size[2]<=d*.42);
+        const total=candidates.length?(next()<.22?0:int(next,1,3)):0;
+        return {id:id+'/'+index,label,children:Array.from({length:total},(_,i)=>makeItem(pick(candidates),id+'/'+index+'/'+i,1))};
+      });
+      return item;
+    }
+    function floor(definition,id,vehicle=false){
+      if(!definition)return false;
+      const [w,h,d]=definition.size,yaw=vehicle?0:(next()-.5)*(heavy(definition)?.52:1.25),c=Math.abs(Math.cos(yaw)),s=Math.abs(Math.sin(yaw)),halfW=(w*c+d*s)/2+.025,halfL=(w*s+d*c)/2+.025;
+      const xMax=locker.width/2-.17-halfW,zMin=.72+halfL,zMax=locker.depth-.22-halfL;
+      if(xMax<0||zMax<zMin)return false;
+      for(let attempt=0;attempt<100;attempt++){
+        const side=next()<.5?-1:1;
+        // Leave a center walking lane, except for a vehicle parked in the back.
+        const x=vehicle?side*Math.min(xMax,.8):side*(.49+halfW+next()*Math.max(0,xMax-.49-halfW));
+        const z=vehicle?zMax:zMin+(zMax-zMin)*(1-next()*next());
+        if(Math.abs(x)>xMax||placed.some(p=>!p.support&&Math.abs(p.x-x)<p.halfW+halfW&&Math.abs(p.z-z)<p.halfL+halfL))continue;
+        placed.push({...makeItem(definition,id),x,z,halfW,halfL,yaw});used.add(definition.family??definition.id);
+        return true;
+      }
+      return false;
+    }
+    if(locker.width>=5.5&&next()<(locker.width>=7.5?.10:.045)){
+      const car=GOTHAM_RELICS.at(-1).items.find(d=>d.kind==='motorcar');
+      if(car)floor({...car,family:car.name,shape:'vehicle',category:'garage',tier:2,price:2400,
+        furnitureSculpt:true,heavy:true,motions:[],compartments:[]},'vehicle',true);
+    }
+    // Big pieces are placed first; all furniture and vehicles must touch the floor.
+    for(let i=0;i<(density>.40?4:density<.12?1:2);i++)floor(pick(furniture),'furniture-'+i);
+    for(let i=0;i<(density>.4?5:density<.12?1:3);i++)floor(pick(casePool),'case-'+i);
+    for(let i=0;i<count;i++){
+      const roll=next();
+      const groups=['plush','figure','toy','jewelry','clothing','electronic','gameMedia'];
+      const kind=groups[i%groups.length];const tierRoll=next(),tier=tierRoll<.025?2:tierRoll<.22?1:0;
+      const category=modeled.filter(d=>d.kind===kind&&d.tier===tier);const general=modeled.filter(d=>d.tier===tier);
+      const pool=roll<.11?casePool:roll<.18?common.filter(d=>!heavy(d)&&!d.furnitureSculpt&&d.category==='junk'):category.length?category:general.length?general:modeled;
+      const def=pick(pool);
+      if(def)floor(def,'item-'+i);
+    }
+    // Stack only boxes and small items, each within the support's footprint.
+    for(const base of [...placed].filter(p=>['case','table','cabinet'].includes(p.definition.shape))){
+      if(next()>(density>.4?.90:.49))continue;
+      let support=base;
+      for(let i=0;i<(density>.4?3:1);i++){
+        const [w,h,d]=support.definition.size, y=(support.y??0)+h;
+        const pool=(next()<.48?casePool:modeled).filter(e=>!heavy(e)&&e.size[0]<=w*.94&&e.size[2]<=d*.94&&y+e.size[1]<1.9);
+        if(!pool.length)break;
+        const def=pick(pool);
+        const item={...makeItem(def,base.id+'-stack-'+i),x:base.x,z:base.z,y,yaw:support.yaw??0,
+          support:support.id,halfW:def.size[0]/2+.06,halfL:def.size[2]/2+.06};
+        placed.push(item);used.add(def.family??def.id);support=item;
+        if(next()<.35)break;
+      }
+    }
+    // Keep antiques and legendary finds rare, and retain collectible cards.
+    const chance=next();
+    if(chance<.08){
+      const rare=relics.filter(d=>d.tier===(chance<.009?4:3));
+      const def=choose(rare,next);
+      if(def)floor(def,'gotham-relic');
+    }
+    if(next()<.47){
+      const sections=placed.flatMap(item=>item.sections).filter(s=>s.children.length<3);
+      const card=CUTIE_CARDS.roll(next);
+      if(sections.length){
+        const section=choose(sections,next);
+        section.children.push({id:section.id+'/card',definition:card,condition:'Good',price:0,sections:[]});
+      }else floor(card,'loose-card');
+    }
+    return placed;
+  }
+
   function buildUnit(locker, seed, version) {
+    if(version>=7)return buildClutteredUnit(locker,seed);
     if(version>=6)return buildLazyUnit(locker,seed);
     const hasStorage=version>=1;
     const pools=version>=4?decoratedPools:version>=3?electricPools:version>=2?homePools:hasStorage?storagePools:previousPools;
@@ -340,7 +429,7 @@ const GatesLoot = (() => {
     try { saved=JSON.parse(storage?.getItem(key)); } catch {}
     function newDay(day) {
       const seed=Math.floor(Math.random()*4294967296);
-      return {day,seed,selected:[...labels],units:{},storageVersion:6,totals:{items:0,value:0}};
+      return {day,seed,selected:[...labels],units:{},storageVersion:7,totals:{items:0,value:0}};
     }
     let state=saved?.selected?.length&&saved.selected.every(label=>labels.includes(label))?saved:newDay(1);
     // Preserve the exact layouts and item IDs of lockers previously opened.
@@ -348,6 +437,7 @@ const GatesLoot = (() => {
       for(const unit of Object.values(state.units))unit.version=state.storageVersion??0;
       state.storageVersion=6;
     }
+    if((state.storageVersion??0)<7){for(const unit of Object.values(state.units)){if(!unit.taken?.length&&!unit.searched?.length&&!Object.keys(unit.positions??{}).length)unit.version=7;}state.storageVersion=7;}
     state.selected=[...labels];
     const cache=new Map();
     function persist(){ try { storage?.setItem(key,JSON.stringify(state)); } catch {} }
@@ -361,7 +451,7 @@ const GatesLoot = (() => {
     function open(locker){
       if(!available(locker))return null;
       if(!state.units[locker.label]){
-        state.units[locker.label]={searched:[],taken:[],version:6};
+        state.units[locker.label]={searched:[],taken:[],version:7};
         persist();
       }
       return data(locker);
@@ -465,29 +555,33 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
       for(const x of [-.38,.38])for(const z of [-.36,.36])box(x,height/2,z,.13,height,.15,dark);
     }
     if(item.definition.furnitureSculpt){
-      const fallback=box(0,.5,0,1,1,1);
+      const fallback=prop({...item,definition:{...item.definition,furnitureSculpt:false,color:item.definition.color??'#746174'}},node);
       let real=null;
       const opened=item.definition.motions.map(()=>false);
       item.definition.motions.forEach((_,i)=>openings.push(open=>{
         opened[i]=open;
-        real?.[i](open,true);
+        if(real)real[i]?.(open,true);else fallback.openings[i]?.(open);
       }));
       const ready=storageFurnitureClone(B,scene,node,item.definition).then(controller=>{
         if(!controller||node.isDisposed())return;
         real=controller;
         for(const [index,motion] of controller.entries())drawers[index]=motion.drawer;
-        fallback.dispose();
+        fallback.node.dispose();
         if(worldRug)setFurnitureRug(node,!!node.metadata?.rugFlat);
         if(item.definition.kind==='electronic'){
           item.electronicProp={...item.definition,anchor:node,condition:item.condition};
           electronics.prepare(item.electronicProp);
         }
-        opened.forEach((open,i)=>real[i](open));
+        opened.forEach((open,i)=>real[i]?.(open));
         for(const unit of units.values())if(unit.props.some(entry=>entry.item===item))refresh(unit.locker);
       }).catch(error=>console.warn('Storage art could not load',item.definition.id,error));
-      return {node,openings,drawers,ready,rug:worldRug,step:dt=>real?.forEach(motion=>motion.step?.(dt)),compartments:()=>real};
+      return {node,openings,drawers,ready,rug:worldRug,step:dt=>real?real.forEach(motion=>motion.step?.(dt)):fallback.step?.(dt),compartments:()=>real??fallback.compartments?.()};
     }
-    if(shape==='cabinet'){
+    if(['plush','figure','toy'].includes(item.definition.kind)&&shape==='display'){
+      function sphere(x,y,z,a,b,c,hex=color){const mesh=place(B.MeshBuilder.CreateSphere('rounded placeholder',{diameter:1,segments:8},scene),x,y,z,hex);mesh.scaling.set(w*a,h*b,d*c);return mesh;}
+      sphere(0,.38,0,.61,.62,.67);sphere(0,.78,0,.76,.44,.72);
+      for(const sign of [-1,1]){sphere(sign*.33,.49,0,.24,.40,.40);sphere(sign*.20,.12,.05,.29,.24,.44);sphere(sign*.22,.85,.28,.08,.09,.08,dark);}
+    }else if(shape==='cabinet'){
       box(-.464,.50,0,.072,.94,.98);box(.464,.50,0,.072,.94,.98);
       box(0,.50,-.45,.86,.94,.08,dark);box(0,.06,0,.89,.12,.98);
       box(0,.96,0,1.04,.08,1.04,tier?brass:dark);
@@ -733,7 +827,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
       const location=loot.moved(locker,item.id);
       if(location)setPosition(visual,location);
       else visual.node.position.set(item.x,item.y??0,-locker.face*item.z);
-      if(!location)visual.node.rotation.y+=locker.face===1?0:Math.PI;
+      if(!location)visual.node.rotation.y+=(locker.face===1?0:Math.PI)+(item.yaw??0)*locker.face;
       return {item,visual,revealed:new Map()};
     });
     const ready=Promise.allSettled(props.map(entry=>entry.visual.ready));
@@ -789,7 +883,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
           if(Math.hypot(Math.max(0,Math.abs(u*c-v*s)-w*.5),Math.max(0,Math.abs(u*s+v*c)-d*.5))<radius)return true;
         }else if((locker.open||locker.lift>.025)&&Math.abs(dx)<locker.width/2+radius&&dz>=0&&dz<locker.depth+radius&&
           (item.y??0)===0&&item.definition.size[1]>y+.09&&
-          Math.hypot(Math.max(0,Math.abs(dx-item.x)-item.halfW),Math.max(0,Math.abs(dz-item.z)-item.halfL))<radius)return true;
+          (()=>{if(item.yaw==null)return Math.hypot(Math.max(0,Math.abs(dx-item.x)-item.halfW),Math.max(0,Math.abs(dz-item.z)-item.halfL))<radius;const c=Math.cos(item.yaw),s=Math.sin(item.yaw),u=dx-item.x,v=dz-item.z;return Math.hypot(Math.max(0,Math.abs(u*c+v*s)-item.definition.size[0]/2),Math.max(0,Math.abs(-u*s+v*c)-item.definition.size[2]/2))<radius;})())return true;
       }
     }
     return false;
@@ -840,39 +934,43 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     }
     return target;
   }
-  function nearbyLoot(x,z,y,yaw){
-    let use=null,pickup=null,cardPickup=null;
+  function nearbyLoot(x,z,y,yaw,pitch=0){
+    let use=null,pickup=null,cardPickup=null,scan=null;
     const toLockerSpace=root.computeWorldMatrix(true).clone().invert();
-    function consider(type,locker,item,node,section=null){
+    function consider(type,locker,item,node,section=null,index=-1){
       if(!node.isEnabled()||loot.taken(locker,item.id))return;
       if(type==='pickup'&&loot.data(locker)?.some(other=>other.support===item.id&&!loot.taken(locker,other.id)&&!loot.moved(locker,other.id)))return;
-      const p=B.Vector3.TransformCoordinates(node.computeWorldMatrix(true).getTranslation(),toLockerSpace);
+      const [w,h,d]=item.definition.size;
+      const local=section?new B.Vector3(0,h*Math.max(.2,.79-index*.60/Math.max(1,item.sections.length)),d*.45):new B.Vector3(0,h*.5,0);
+      const p=B.Vector3.TransformCoordinates(B.Vector3.TransformCoordinates(local,node.computeWorldMatrix(true)),toLockerSpace);
       const dx=p.x-x,dz=p.z-z,centerDistance=Math.hypot(dx,dz);
-      const distance=Math.max(.05,centerDistance-Math.min(item.definition.size[0],item.definition.size[2])*.45);
-      if(distance>1.45||p.y-y>1.72||p.y-y<-.55)return;
+      const distance=Math.max(.05,centerDistance-Math.min(w,d)*.45);
+      if(distance>1.45||p.y-y>2.15||p.y-y<-.55)return;
       const dot=(dx*Math.sin(yaw)+dz*Math.cos(yaw))/Math.max(centerDistance,.001);
       if(distance>.39&&dot<.18)return;
-      const score=distance-.24*dot-.10*Math.max(0,p.y-y);
+      const score=distance-.24*dot+.18*Math.abs(p.y-y-1.1-pitch*centerDistance);
       const match={locker,item,section,score};
       if(type==='use'&&(!use||score<use.score))use=match;
+      if(type==='scan'&&(!scan||score<scan.score))scan=match;
       if(type==='pickup'&&(!pickup||score<pickup.score))pickup=match;
       if(type==='pickup'&&item.definition.kind==='cutieCard'&&(!cardPickup||score<cardPickup.score))cardPickup=match;
     }
+    function target(locker,item,node){
+      consider('scan',locker,item,node);consider('pickup',locker,item,node);
+      if(item.sections.length)item.sections.forEach((section,index)=>consider('use',locker,item,node,section,index));
+      else if(item.electronicProp||item.definition.rug||item.definition.kind==='gameMedia')consider('use',locker,item,node);
+    }
     for(const [locker,{props}] of units){
       for(const {item,visual,revealed} of props){
-        if(item.definition.kind==='cutieCard')consider('pickup',locker,item,visual.node);
-        else if(item.sections.length)consider('use',locker,item,visual.node);
-        else consider('pickup',locker,item,visual.node);
+        target(locker,item,visual.node);
         for(const section of item.sections){
           if(!isOpen(locker,section))continue;
-          for(const child of section.children){
-            const node=revealed.get(child.id);
-            if(node)consider('pickup',locker,child,node,section);
-          }
+          for(const child of section.children){const node=revealed.get(child.id);if(node)target(locker,child,node);}
         }
       }
     }
-    return {use,pickup,cardPickup};
+    if(use&&scan&&use.item!==scan.item&&use.score>scan.score+.30)use=null;
+    return {use,pickup,cardPickup,scan};
   }
   function toggleSection(locker,section,open=!isOpen(locker,section)){
     const key=sectionKey(locker,section);
@@ -886,108 +984,3 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     get carried(){return carried;},clearAll:()=>{for(const locker of units.keys())clear(locker);shut.clear();}};
 }
 
-function createGatesLootDialog(liftFurniture, liftCard) {
-  const dialog=document.createElement('dialog');
-  dialog.id='gates-loot';
-  dialog.setAttribute('aria-labelledby','gates-loot-title');
-  dialog.innerHTML='<header><h2 id="gates-loot-title"></h2><form method="dialog"><button>Close</button></form></header><p aria-live="polite"></p><section></section>';
-  document.body.append(dialog);
-  const title=dialog.querySelector('h2'), status=dialog.querySelector('p'), list=dialog.querySelector('section');
-  const dollars=value=>'$'+value.toLocaleString('en-US');
-  function button(name,detail,run,disabled=false){
-    const action=document.createElement('button');
-    action.type='button';
-    action.textContent=name;
-    if(detail){
-      const description=document.createElement('small');
-      description.textContent=detail;
-      action.append(description);
-    }
-    action.disabled=disabled;
-    action.onclick=run;
-    list.append(action);
-    return action;
-  }
-
-  function show(island,locker,selected=null){
-    const loot=island.lockerLoot;
-    const inventory=loot.data(locker);
-    if(!inventory)return;
-    const root=()=>listItems(inventory,locker.label,null,'Locker floor');
-    let announcement='';
-    function setTitle(label){
-      title.textContent=label;
-      const totals=loot.totals;
-      status.textContent=[announcement,'Taken '+totals.items+' · Estimated resale '+dollars(totals.value)].filter(Boolean).join(' · ');
-      announcement='';
-      list.replaceChildren();
-      list.scrollTop=0;
-    }
-    function listItems(items,label,back,emptyLabel){
-      setTitle(label);
-      if(back)button('Back',null,back);
-      const present=items.filter(item=>!loot.taken(locker,item.id));
-      for(const item of present){
-        const detail=item.definition.kind==='relic'?item.condition+' · '+dollars(item.price):item.definition.compartments.length?'Searchable':item.condition;
-        button(item.definition.name,detail,()=>inspect(item,()=>listItems(items,label,back,emptyLabel)));
-      }
-      if(!present.length){
-        const message=document.createElement('div');
-        message.textContent=emptyLabel==='Locker floor'?'The locker is empty.':'Nothing inside.';
-        list.append(message);
-      }
-      if(back&&present.length)list.children[1].focus({preventScroll:true});
-    }
-    function inspect(item,back){
-      setTitle(item.definition.name);
-      const stacked=inventory.some(other=>other.support===item.id&&!loot.taken(locker,other.id)&&!loot.moved(locker,other.id));
-      const hasContents=item.sections.some(section=>!loot.searched(locker,section.id)||
-        section.children.some(child=>!loot.taken(locker,child.id)));
-      button('Back',null,back);
-      if(item.definition.kind==='cutieCard'){
-        const card=item.definition;
-        button('Inspect card',card.variant,()=>CUTIE_CARDS.inspect(card));
-      }
-      const label=item.definition.shape==='cabinet'?'Search ':'Open ';
-      for(const section of item.sections){
-        const open=island.furniture.isOpen(locker,section);
-        if(open)button('Close '+section.label,null,()=>{island.furniture.toggleSection(locker,section,false);inspect(item,back);});
-        button(open?'Look inside '+section.label:label+section.label,open?'Open':null,()=>{
-          island.furniture.toggleSection(locker,section,true);
-          listItems(section.children,section.label,()=>inspect(item,back),'Container');
-        });
-      }
-      const price=dollars(item.price);
-      const card=item.definition.kind==='cutieCard';
-      const detail=card?CUTIE_CARDS.tiers[item.definition.tier].name+' · '+item.definition.variant:
-        item.definition.kind==='gameMedia'?'Unlocks a '+item.definition.platform+' game':
-        [item.condition,GatesLoot.rarityNames[item.definition.tier],price].join(' · ');
-      if(item.electronicProp)button(island.furniture.electronicLabel(item),null,()=>{
-        island.furniture.useElectronic(item);
-        dialog.close();
-      });
-      if(!card){
-        button('Pick up item',stacked?'Clear items stacked on top':null,()=>{
-          if(liftFurniture(island,locker,item))dialog.close();
-        },stacked);
-      }
-      button(stacked?'Clear items stacked on top':hasContents?'Empty this item first':item.definition.kind==='gameMedia'?'Unlock game':card?'Pick up card':'Take item',detail,()=>{
-        if(card){
-          if(liftCard(island,locker,item))dialog.close();
-          else status.textContent='Put down your current stack before picking up another card.';
-          return;
-        }
-        if(!loot.collect(locker,item))return;
-        island.refreshLocker(locker);
-        announcement=(item.definition.kind==='gameMedia'?'Unlocked ':'Took ')+item.definition.family;
-        back();
-      },stacked||hasContents);
-      (list.children[1]?.disabled?list.children[0]:list.children[1])?.focus({preventScroll:true});
-    }
-    if(selected)inspect(selected,root);
-    else root();
-    dialog.showModal();
-    list.querySelector('button')?.focus({preventScroll:true});
-  }
-  return {dialog,show};
-}

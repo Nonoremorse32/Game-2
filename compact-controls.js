@@ -37,7 +37,7 @@
     const button=document.createElement('button');button.type='button';
     let mode;try{mode=localStorage.getItem('game2-control-mode')}catch{}
     if(!['phone','controller'].includes(mode))mode=Array.from(navigator.getGamepads?.()||[]).some(Boolean)?'controller':'phone';
-    function sync(){button.textContent='Controls: '+(mode==='controller'?'Controller':'Phone');button.title='Controller: A interact/hold drag, X punch, Y take clothing/pickup, hold Y wear, B jump, left stick click sprint/nitro, right stick click crouch, LT aim, RT attack/fire, RB reload';document.body.classList.toggle('controller-mode',mode==='controller');try{localStorage.setItem('game2-control-mode',mode)}catch{}}
+    function sync(){button.textContent='Controls: '+(mode==='controller'?'Controller':'Phone');button.title='Controller: A interact/hold pickup in storage or drag, X punch, hold Y scan in storage; Y take clothing/hold wear elsewhere, B jump, left stick click sprint/nitro, right stick click crouch, LT aim, RT attack/fire, RB reload';document.body.classList.toggle('controller-mode',mode==='controller');try{localStorage.setItem('game2-control-mode',mode)}catch{}}
     button.onclick=()=>{mode=mode==='controller'?'phone':'controller';sync();};
     window.gameControlMode=()=>mode;sync();return button;
   }
@@ -63,6 +63,7 @@
   }
   const interact=button('Interact',()=>perform('interact'));
   const pickup=button('Pick up',null);
+  const scan=button('Scan',()=>window.gameScanLocker?.());scan.hidden=true;
   const run=byId('run');
   run.textContent='Run';
   stack.append(run);
@@ -172,9 +173,10 @@
   function perform(which){
     if(blocked())return;
     const {hand,use}=targets();
-    const target=which==='controller'?(drivingIslandCar?{run:()=>islandActionHandler?.()}:use??hand):which==='pickup'?hand:use;target?.run();return !!target;
+    const target=which==='controller'?(drivingIslandCar?{run:()=>islandActionHandler?.()}:(window.gameLockerMode?.()?use??((islandOne?.furniture.carried||storageCards?.count)?hand:null):use??hand)):which==='pickup'||which==='holdA'?hand:use;target?.run();return !!target;
   }
   window.gameHudAction=perform;
+  window.gameHudPickupAvailable=()=>!blocked()&&!!targets().hand;
   let hold=null;
   function cancel(){
     if(hold)clearTimeout(hold.timer);
@@ -217,6 +219,7 @@
     if(now-lastHudUpdate<90)return;lastHudUpdate=now;
     stack.hidden=blocked()||window.gameControlMode?.()==='controller';
     if(stack.hidden)return;
+    scan.hidden=!window.gameLockerScanAvailable?.();
     const {hand,use}=targets();
     const cardCount=onIslandOne?storageCards?.count:lootShowcase?.cardCount;
     const carrying=onIslandOne?!!islandOne?.furniture.carried||!!cardCount:!!lootShowcase?.holding;
