@@ -1156,7 +1156,7 @@ function createIslandOne(B, scene) {
   for(let n=0;n<3;n++)box('return lane center marking',-72.4-n*1.45,.037,-16, .74,.012,.075,'cream');
   finishBatch();
 
-  const car = { node: new B.TransformNode('Wayne runabout', scene), x: -70.25, y: 0, z: avenue+4.4, yaw: Math.PI/2, speed: 0, condition: 100 };
+  let car = { node: new B.TransformNode('Wayne runabout', scene), x: -70.25, y: 0, z: avenue+4.4, yaw: Math.PI/2, speed: 0, condition: 100 };
   const carLength = 4.5, carWidth = 1.9, wheelbase = 2.65;
   car.node.parent = root;
   parent = car.node;
@@ -1211,6 +1211,35 @@ function createIslandOne(B, scene) {
   finishBatch();
   parent = root;
 
+  const runabout=car,truck={node:new B.TransformNode('Gates Salvage truck',scene),x:-10,y:0,z:-37.8,yaw:0,speed:0,condition:100};
+  truck.node.parent=root;parent=truck.node;
+  box('truck chassis',0,.52,0,1.87,.29,4.42,'dark');
+  box('cab',0,.92,1.26,1.86,.78,1.78,'small');
+  box('windscreen',0,1.55,1.22,1.78,.68,1.62,'glass');
+  box('visor',0,1.94,1.26,1.94,.12,1.83,'small');
+  box('grille',0,.94,2.16,.98,.42,.06,'dark');
+  for(let j=0;j<5;j++)box('grille strip',0,.77+j*.08,2.2,.87,.026,.04,'brass');
+  box('cargo body',0,1.48,-.96,1.94,1.85,2.51,'medium');
+  box('roof',0,2.43,-.96,2,.08,2.58,'galvanized');
+  box('roll door',0,1.49,-2.22,1.75,1.66,.05,'cream');
+  for(let j=0;j<9;j++)box('slat',0,.76+j*.18,-2.253,1.72,.018,.02,'dark');
+  for(const side of [-1,1]){
+    box('brass stripe',side*.978,1.41,-.96,.03,.13,2.5,'gold');
+    box('head lamp',side*.69,1,2.16,.29,.21,.07,'lamp');
+    box('tail lamp',side*.91,.84,-2.24,.11,.24,.05,'red');
+    for(const z of [.48,1.99])box('pillar',side*.88,1.56,z,.09,.72,.09,'small');
+    for(const z of [-1.35,1.35])for(const hub of [false,true]){
+      const wheel=cylinder('truck wheel',side*(hub?1.04:.91),.39,z,hub?.41:.78,hub?.04:.26,hub?'brass':'tire');wheel.rotation.z=Math.PI/2;
+    }
+  }
+  finishBatch();parent=root;truck.node.position.set(truck.x,0,truck.z);
+  const badge=citySignFace(B,scene,'GATES SALVAGE',1.54,.31,'#ffdb92','bronze');badge.parent=truck.node;badge.position.set(0,1.77,-2.28);
+  function atHatch(x,z,y){
+    const dx=x-truck.x,dz=z-truck.z,c=Math.cos(truck.yaw),sn=Math.sin(truck.yaw);
+    return Math.abs(y-truck.y)<1.6&&Math.abs(dx*c-dz*sn)<1.65&&Math.abs(dx*sn+dz*c+2.63)<1.45;
+  }
+  function vehicleAt(x,z,y){return [truck,runabout].find(v=>Math.abs(v.y-y)<1.4&&Math.hypot(v.x-x,v.z-z)<3.15);}
+  function selectVehicle(v){if(v===truck||v===runabout)car=v;}
   function syncCar() {
     car.node.position.set(car.x, car.y, car.z);
     car.node.rotation.y = car.yaw;
@@ -1230,10 +1259,10 @@ function createIslandOne(B, scene) {
       Math.hypot(Math.max(0, Math.abs(x-w.x)-w.w), Math.max(0, Math.abs(z-w.z)-w.d)) < radius)) return false;
     if(lockerProps.blocked(x,z,radius,y))return false;
     if(includeCar&&!gotham.underground&&window.testBatmobileBlocked?.(origin+x,z,radius))return false;
-    if (!includeCar || gotham.underground || Math.abs(y-car.y)>1.4) return true;
-    const dx = x-car.x, dz = z-car.z, cos = Math.cos(car.yaw), sin = Math.sin(car.yaw);
+    if (!includeCar) return true;
+    return [runabout,truck].every(car=>{if(Math.abs(y-car.y)>1.4)return true;const dx = x-car.x, dz = z-car.z, cos = Math.cos(car.yaw), sin = Math.sin(car.yaw);
     return Math.hypot(Math.max(0, Math.abs(dx*cos-dz*sin)-carWidth/2),
-      Math.max(0, Math.abs(dx*sin+dz*cos)-carLength/2)) >= radius;
+      Math.max(0, Math.abs(dx*sin+dz*cos)-carLength/2)) >= radius;});
   }
   function floorHeight(x,z,y=0){
     if(inGotham(x,z))return gotham.floorHeight(x,z,y);
@@ -1244,6 +1273,7 @@ function createIslandOne(B, scene) {
   }
   function canDrive(x, z, yaw, y=0, hw=1.075, hd=carLength/2, external=false) {
     const cos = Math.cos(yaw), sin = Math.sin(yaw), c = Math.abs(cos), s = Math.abs(sin);
+    const parked=car===truck?runabout:truck;if(Math.abs(y-parked.y)<1.5&&Math.hypot(x-parked.x,z-parked.z)<2.65)return false;
     if(external&&Math.abs(y-car.y)<1.4&&Math.hypot(x-car.x,z-car.z)<Math.min(hw+hd,3.2))return false;
     if((x < -72.5 && gotham.isBridge(x,z)) || x < -78)return gotham.carCanDrive(x,z,yaw,hw,hd,y);
     const xReach = hw*c+hd*s, zReach = hw*s+hd*c;
@@ -1350,7 +1380,7 @@ function createIslandOne(B, scene) {
   try { storage=window.localStorage; } catch {}
   const lockerLoot=GatesLoot.start(lockers,storage);
   storageScenery=new B.TransformNode('Gates static storage district',scene);storageScenery.parent=root;
-  for(const obj of root.getChildren())if(obj!==storageScenery&&obj!==harbor&&obj!==car.node)obj.parent=storageScenery;
+  for(const obj of root.getChildren())if(obj!==storageScenery&&obj!==harbor&&obj!==car.node&&obj!==truck.node)obj.parent=storageScenery;
   lockerProps=createGatesLootProps(B,scene,root,lockers,lockerLoot);
 
   const crowd=new B.TransformNode('Sale day guests',scene);crowd.parent=root;crowd.setEnabled(false);
@@ -1573,7 +1603,7 @@ function createIslandOne(B, scene) {
     for(const object of lamp.includedOnlyMeshes)if(object.material)object.material.maxSimultaneousLights=6;
   }
 
-  return { origin, root, setActive, bounds, arrival, cityArrival, lockers, rows, stations, car, canWalk, canDrive, floorHeight,
+  return { origin, root, setActive, bounds, arrival, cityArrival, lockers, rows, stations, get car(){return car;},truck,atHatch,vehicleAt,selectVehicle,canWalk, canDrive, floorHeight,
     lockerLoot, resolveAuction, insideLocker, toggleLocker, nextLockerDay, refreshLocker:lockerProps.refresh, furniture:lockerProps,
     grappleAnchor:gotham.grappleAnchor, inGotham, inGarage:gotham.inGarage, leavesForTestIsland, cityAction:(x,z,y=0)=>inGotham(x,z)?gotham.nearby(x,z,y):null,
     consumePierNotice:gotham.consumePierNotice, ridePosition:gotham.ridePosition, drive, exitCar, step, nearbyLocker, nearbyStation, track, cameraClearance };

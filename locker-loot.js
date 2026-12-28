@@ -210,7 +210,7 @@ const GatesLoot = (() => {
 
   const owners=[['Toymaker','toy','plush'],['Collector','figure','jewelry'],['Arcade owner','gameMedia','electronic'],['Boutique owner','clothing','jewelry']];
   function profile(locker,seed){return choose(owners,randomFrom(seed,locker.label+':tenant'));}
-  function buildClutteredUnit(locker,seed,themed=false){
+  function buildClutteredUnit(locker,seed,themed=false,bonus=false){
     const owner=profile(locker,seed);
     const next=randomFrom(seed,locker.label+':layout7');
     const all=expandedCatalog().map(d=>d.sourcePack?{...d,size:d.kind==='plush'?[.34,.39,.31]:d.kind==='figure'?[.22,.35,.18]:d.kind==='jewelry'?[.13,.07,.11]:d.size}:d);
@@ -296,11 +296,16 @@ const GatesLoot = (() => {
         section.children.push({id:section.id+'/card',definition:card,condition:'Good',price:0,sections:[]});
       }else floor(card,'loose-card');
     }
+    if(bonus&&next()<.22){
+      const slots=placed.flatMap(p=>p.sections).filter(q=>q.children.length<3),gems=modeled.filter(d=>d.kind==='jewelry');
+      if(slots.length&&gems.length){const q=choose(slots,next),gem=choose(gems,next),price=int(next,28,95)*10;
+      q.children.push({id:q.id+'/gem',definition:{...gem,name:'Estate heirloom · '+gem.name,price},condition:'Good',price,sections:[],jackpot:true});}
+    }
     return placed;
   }
 
   function buildUnit(locker, seed, version) {
-    if(version>=7)return buildClutteredUnit(locker,seed,version>=8);
+    if(version>=7)return buildClutteredUnit(locker,seed,version>=8,version>=9);
     if(version>=6)return buildLazyUnit(locker,seed);
     const hasStorage=version>=1;
     const pools=version>=4?decoratedPools:version>=3?electricPools:version>=2?homePools:hasStorage?storagePools:previousPools;
@@ -443,11 +448,14 @@ const GatesLoot = (() => {
       return {day,seed,selected,guests,auction:1,units:{},sales:{},active:null,cash:500,storageVersion:8,totals:{items:0,value:0}};
     }
     let state=saved?.auction===1&&saved.selected.every(label=>labels.includes(label))?saved:newDay(1);
+    state.cargo??=[];state.books??={};state.serial??=0;
+    const freight={label:'@truck',x:0,z:0,face:1,open:false,lift:0,width:0,depth:0};
+    for(const [label,sale] of Object.entries(state.sales))if(sale.winner==='You')state.books[state.day+'/'+label]??={cost:sale.price,revenue:0};
     const cache=new Map();
-    function persist(){ try { storage?.setItem(key,JSON.stringify(state)); } catch {} }
+    function persist(){ try { storage?.setItem(key,JSON.stringify(state,(k,v)=>k==='electronicProp'?undefined:v)); } catch {} }
     persist();
     function available(locker){ return state.selected.includes(locker.label); }
-    function data(locker){
+    function data(locker){if(locker===freight)return state.units[freight.label]?.items??[];
       if(!state.units[locker.label])return null;
       if(!cache.has(locker.label))cache.set(locker.label,buildUnit(locker,state.seed,state.units[locker.label].version??state.storageVersion??0));
       return cache.get(locker.label);
@@ -455,7 +463,7 @@ const GatesLoot = (() => {
     function open(locker){
       if(!available(locker)||(!owned(locker)&&state.active!==locker.label))return null;
       if(!state.units[locker.label]){
-        state.units[locker.label]={searched:[],taken:[],version:8};
+        state.units[locker.label]={searched:[],taken:[],version:9};
         persist();
       }
       return data(locker);
@@ -495,11 +503,11 @@ const GatesLoot = (() => {
     }
     function nextDay(){
       const totals=state.totals;
-      state={...newDay(state.day+1),totals};
+      state={...newDay(state.day+1),totals,cargo:state.cargo,books:state.books,serial:state.serial};
       cache.clear();
       persist();
     }
-    function owned(l){return state.sales[l.label]?.winner==='You';}
+    function owned(l){return l===freight||state.sales[l.label]?.winner==='You';}
     function lot(l){
       const sale=state.sales[l.label];
       return {status:!available(l)?'Locked':sale?.winner?(owned(l)?'Yours':'Sold'):state.active===l.label?'Live':'For bid',
@@ -524,23 +532,49 @@ const GatesLoot = (() => {
         return {g,limit:Math.min(g.cash,Math.floor((g.nerve+appraisal+int(n,-45,15)+(g.favorite===theme?40:0))/10)*10)};
       }).sort((a,b)=>b.limit-a.limit);
       if(pass){
-        const top=rivals[0];
+        const top=sale.bluff?rivals.find(r=>r.g.name===sale.leader):rivals[0];
         if(top.limit>=10){
           sale.price=Math.max(sale.price,Math.min(top.limit,(rivals[1]?.limit??0)+10));
           sale.winner=top.g.name;top.g.cash-=sale.price;
         }else sale.winner='Unsold';
       }else{
         const willing=rivals.filter(r=>r.limit>=ask+10);
+        const bluff=!sale.bluff&&!willing.length&&rivals.find(r=>r.g.cash>=ask+10&&r.limit>=ask-20&&randomFrom(state.seed,l.label+':feint:'+r.g.name)()<.38);
+        if(bluff){sale.bluff=true;sale.leader=bluff.g.name;sale.price=ask+10;persist();return 'counter';}
         if(willing.length){
           const challenger=willing.find(r=>r.g.name!==sale.leader)??willing[0];
           sale.leader=challenger.g.name;sale.price=ask+10;persist();return 'counter';
         }
-        sale.price=ask;sale.winner='You';state.cash-=ask;
+        sale.price=ask;sale.winner='You';state.cash-=ask;state.books[state.day+'/'+l.label]={cost:ask,revenue:0};
       }
       state.active=null;persist();return pass?'lost':'won';
     }
+    function pack(l,item){
+      if(!owned(l)||taken(l,item.id)||state.cargo.length>=40)return false;
+      const originLot=item.originLot??state.day+'/'+l.label;
+      state.books[originLot]??={cost:state.sales[l.label]?.price??0,revenue:0};
+      function copy(e){
+        const id='cargo-'+(++state.serial);
+        return {id,originLot,definition:e.definition,price:e.price,condition:e.condition,jackpot:e.jackpot,
+        sections:e.sections.map((s,j)=>({id:id+'/'+j,label:s.label,children:s.children.filter(c=>!taken(l,c.id)&&!moved(l,c.id)).map(copy)}))};
+      }
+      state.cargo.push(copy(item));const unit=state.units[l.label];unit.taken.push(item.id);if(unit.positions)delete unit.positions[item.id];
+      persist();return true;
+    }
+    function unpack(id,pos){
+      const j=state.cargo.findIndex(e=>e.id===id);if(j<0)return null;
+      const [item]=state.cargo.splice(j,1),u=state.units[freight.label]??={items:[],positions:{},taken:[],searched:[]};
+      u.items.push(item);u.positions[id]=pos;persist();return item;
+    }
+    function offer(e){return Math.round(.85*(e.price||0))+e.sections.reduce((n,s)=>n+s.children.reduce((v,c)=>v+offer(c),0),0);}
+    function sell(id){
+      const j=state.cargo.findIndex(e=>e.id===id);if(j<0)return false;
+      const [item]=state.cargo.splice(j,1),value=offer(item);
+      state.cash+=value;state.books[item.originLot].revenue+=value;persist();return true;
+    }
+    function report(){return Object.entries(state.books).map(([key,b])=>({key,...b,net:b.revenue-b.cost}));}
     function bonus(amount){state.cash=(state.cash??500)+amount;persist();}
-    return {lot,bid,begin,owned,get active(){return state.active;},get guests(){return state.guests;},get cash(){return state.cash;},bonus,available,data,open,opened:locker=>!!state.units[locker.label],forget:locker=>cache.delete(locker.label),taken,searched,search,collect,nextDay,moved,hasMoved,move,
+    return {lot,bid,begin,owned,freight,pack,unpack,sell,offer,report,get cargo(){return state.cargo;},get active(){return state.active;},get guests(){return state.guests;},get cash(){return state.cash;},bonus,available,data,open,opened:locker=>!!state.units[locker.label],forget:locker=>cache.delete(locker.label),taken,searched,search,collect,nextDay,moved,hasMoved,move,
       get day(){return state.day;},get count(){return state.selected.length;},get totals(){return state.totals;}};
   }
 
@@ -553,6 +587,7 @@ function isLockerFurniture(item){
 }
 
 function createGatesLootProps(B, scene, root, lockers, loot) {
+  lockers=[...lockers,loot.freight];
   let carried=null;
   const electronics=createElectronics(B,scene);
   const shut=new Set();
@@ -960,6 +995,18 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     refresh(locker);
     return true;
   }
+  function loadTruck(){
+    if(!carried||!loot.pack(carried.locker,carried.item))return false;
+    const {locker,item,visual}=carried;carried=null;
+    const unit=units.get(locker);unit.props=unit.props.filter(p=>p.item!==item);
+    if(item.electronicProp){electronics.dispose(item.electronicProp);item.electronicProp=null;}
+    visual.node.dispose();refresh(locker);return true;
+  }
+  function unloadTruck(id,pos){
+    if(carried)return false;
+    const l=loot.freight;if(units.has(l))clear(l);
+    const item=loot.unpack(id,pos);return !!item&&lift(l,item);
+  }
   function place(position,toss=false){
     if(!carried)return;
     const {locker,item,visual}=carried;
@@ -1024,11 +1071,11 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
   function toggleSection(locker,section,open=!isOpen(locker,section)){
     if(!loot.owned(locker))return;
     const key=sectionKey(locker,section);
-    if(open){loot.search(locker,section);shut.delete(key);}
+    if(open){if(!loot.searched(locker,section.id)&&section.children.some(c=>c.jackpot&&!loot.taken(locker,c.id)))window.gameFindNotice?.('Hidden heirloom found! Hold Y to appraise.');loot.search(locker,section);shut.delete(key);}
     else shut.add(key);
     refresh(locker);
   }
-  return {show,step,refresh,blocked,lift,place,nearest,nearbyLoot,toggleSection,isOpen,
+  return {show,step,refresh,blocked,lift,place,loadTruck,unloadTruck,nearest,nearbyLoot,toggleSection,isOpen,
     useElectronic(item){if(item.electronicProp)electronics.interact(item.electronicProp);},
     electronicLabel(item){return item.electronicProp?electronics.label(item.electronicProp):item.definition.use;},
     get carried(){return carried;},clearAll:()=>{for(const locker of units.keys())clear(locker);shut.clear();}};

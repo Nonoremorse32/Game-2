@@ -1265,22 +1265,63 @@ const saleText=document.createElement('div'),salePass=document.createElement('bu
 salePass.textContent='Pass';salePass.style.cssText='pointer-events:auto;margin-top:5px;padding:7px 18px;background:#693943;color:white;border-radius:7px';
 saleHud.append(saleText,salePass);saleHud.hidden=true;document.body.append(saleHud);
 let passHeld=false,saleMessage='',saleUntil=0;
+const manifest=document.createElement('dialog');
+manifest.style.cssText='background:#172331;color:#ffebcc;max-width:min(90vw,520px);width:460px;max-height:75dvh;overflow:auto;border:1px solid #b38c51;border-radius:14px;padding:16px;font:14px system-ui';
+manifest.setAttribute('aria-label','Gates Salvage cargo');document.body.append(manifest);
+function accounts(loot){
+  const rows=loot.report(),money=n=>(n<0?'−':'')+'$'+Math.abs(n);
+  const total=rows.reduce((sum,r)=>sum+r.net,0);
+  return 'Net '+money(total)+' · Loaded goods count only after sale\n'+rows.slice().reverse().map(r=>'Day '+r.key.replace('/',' · ')+'   Paid '+money(r.cost)+'   Sold '+money(r.revenue)+'   Net '+money(r.net)).join('\n');
+}
+function cargoMenu(confirmId=null){
+  const i=islandOne,loot=i.lockerLoot;
+  manifest.replaceChildren();
+  function label(t){const p=document.createElement('p');p.style.whiteSpace='pre-line';p.textContent=t;manifest.append(p);}
+  function button(t,fn){const b=document.createElement('button');b.textContent=t;b.style.cssText='margin:3px;padding:9px 12px;background:#304558;color:white;border:1px solid #ab936b;border-radius:8px';b.onclick=fn;manifest.append(b);return b;}
+  const close=button('Close',()=>manifest.close());
+  label('GATES SALVAGE   ·   '+loot.cargo.length+'/40   ·   $'+loot.cash+' available');
+  label(accounts(loot));
+  label('Buyer pays 85% of appraised value, including contents.');
+  for(const e of loot.cargo){
+    label(e.definition.name+' · '+e.condition+' · Day '+e.originLot.replace('/',' / '));
+    button('Retrieve',()=>{
+      const p=player.position;
+      if(i.furniture.unloadTruck(e.id,{x:p.x-i.origin,y:p.y+.025,z:p.z,yaw:player.rotation.y,flat:false})){manifest.close();actionScanAt=-Infinity;}
+    });
+    button((confirmId===e.id?'Confirm sale $':'Sell $')+loot.offer(e),()=>{
+      if(confirmId!==e.id){cargoMenu(e.id);return;}
+      loot.sell(e.id);cargoMenu();
+    });
+  }
+  if(!manifest.open){clearLockerInput();manifest.showModal();lockerMenuHeld=true;}
+  close.focus();
+}
+manifest.addEventListener('close',()=>{actionScanAt=-Infinity;keys={};});
+window.gameFindNotice=msg=>{saleMessage=msg;saleUntil=performance.now()+2400;};
+function callSale(words){
+  if(!window.speechSynthesis||!window.SpeechSynthesisUtterance)return;
+  try{const voice=new SpeechSynthesisUtterance(words);voice.volume=.52;voice.rate=1.16;window.speechSynthesis.speak(voice);}catch{}
+}
+let closingCall=null;
 function saleAction(l,pass=false){
   if(paused||!onIslandOne||drivingIslandCar||islandOne.nearbyLocker(player.position.x-islandOne.origin,player.position.z)!==l)return;
   const loot=islandOne.lockerLoot;
   if(!l.open){
     if(pass||l.opening||(!loot.active&&!loot.begin(l))||loot.active!==l.label)return;
-    islandOne.toggleLocker(l);actionScanAt=-Infinity;return;
+    callSale('Lot '+l.label+'. Take a look.');islandOne.toggleLocker(l);actionScanAt=-Infinity;return;
   }
   const result=islandOne.resolveAuction(l,pass);
   if(!result)return;
   const q=loot.lot(l);
+  if(result==='counter')callSale(q.leader+' bids '+q.price+' dollars');
   if(result==='lost'||result==='won'){
     saleMessage=(result==='won'?'You won ':q.leader+' bought ')+l.label+' for $'+q.price+' · $'+q.cash+' left';
     const next=islandOne.lockers.find(t=>loot.lot(t).status==='For bid');
     trackedLocker=next??null;islandOne.track(trackedLocker);
     saleMessage+=next?' · Next '+next.label:' · Sale complete';
-    saleUntil=performance.now()+3200;
+    closingCall={start:performance.now(),message:saleMessage,stage:0};
+    callSale('Going once. Going twice. Sold to '+q.leader+' for '+q.price+' dollars.');
+    saleUntil=performance.now()+4500;
   }
   actionScanAt=-Infinity;
 }
@@ -1289,7 +1330,10 @@ function saleDisplay(gp){
   saleHud.hidden=true;salePass.hidden=true;
   if(!onIslandOne||!islandOne||paused||drivingIslandCar||document.querySelector('dialog[open]'))return;
   const loot=islandOne.lockerLoot,l=islandOne.nearbyLocker(player.position.x-islandOne.origin,player.position.z);
-  if(performance.now()<saleUntil){saleText.textContent=saleMessage;saleHud.hidden=false;return;}
+  if(performance.now()<saleUntil){const age=closingCall&&closingCall.message===saleMessage?performance.now()-closingCall.start:5000;saleText.textContent=age<750?'Going once…':age<1500?'Going twice…':saleMessage;saleHud.hidden=false;return;}
+  if(islandOne.atHatch(player.position.x-islandOne.origin,player.position.z,player.position.y)){
+    saleHud.hidden=false;saleText.textContent=(window.gameControlMode?.()==='controller'?'A':'Interact')+(islandOne.furniture.carried?' · Load truck':' · Truck cargo')+' · '+loot.cargo.length+'/40';return;
+  }
   if(!l||!loot.available(l)||loot.owned(l))return;
   const q=loot.lot(l),pad=window.gameControlMode?.()==='controller';
   saleHud.hidden=false;
@@ -1387,6 +1431,8 @@ function renderLockerDirectory(){
   const today=islandOne.lockers.filter(loot.available),won=today.filter(loot.owned);
   directory.querySelector('p').textContent='Day '+loot.day+' · '+loot.guests.length+' bidders · '+won.length+'/'+loot.count+' won · $'+loot.cash+' left. Select a locker to mark it. Next day clears today’s contents.';
   items.replaceChildren();
+  const summary=document.createElement('p');summary.style.whiteSpace='pre-line';summary.textContent=accounts(loot);items.append(summary);
+  const locate=document.createElement('button');locate.textContent='Find salvage truck · '+loot.cargo.length+'/40';locate.onclick=()=>{trackedLocker={label:'Truck',x:islandOne.truck.x,z:islandOne.truck.z,face:1};islandOne.track(trackedLocker);directory.close();};items.append(locate);
   for(const locker of islandOne.lockers.filter(loot.available)){
     const choice=document.createElement('button');
     choice.type='button';
@@ -1417,7 +1463,7 @@ function renderLockerDirectory(){
 directory.addEventListener('close',()=>{keys={};});
 islandAction.onclick=()=>islandActionHandler?.();
 addEventListener('keydown',event=>{
-  if(directory.open)return;
+  if(directory.open||manifest.open)return;
   if(!event.repeat&&!paused&&document.activeElement?.tagName!=='SELECT'){
     if(event.code==='KeyR')window.gameHudAction?.('pickup');
     if(event.code==='KeyU')window.gameHudAction?.('interact');
@@ -1642,7 +1688,9 @@ function stepIsland(dt,gp,x,y,movePlayer){
     furnitureAction.hidden=true;
     const pile=moving?null:storageCards?.near();
     const loose=nearby?.cardPickup;
-    if(locker&&i.lockerLoot.active===locker.label&&!moving&&!storageCards?.count){
+    if(!moving&&!storageCards?.count&&i.atHatch(px,pz,player.position.y)){
+      updateIslandAction('Truck cargo',()=>cargoMenu(),i.lockerLoot.cargo.length+'/40 loaded');
+    }else if(locker&&i.lockerLoot.active===locker.label&&!moving&&!storageCards?.count){
       lockerScanTarget=null;
       const q=i.lockerLoot.lot(locker);
       if(locker.opening||locker.open&&(locker.lift<.98||q.bid>q.cash))updateIslandAction('',null);
@@ -1666,7 +1714,10 @@ function stepIsland(dt,gp,x,y,movePlayer){
     }else if(moving){
       const name=moving.item.definition.name;
       updateIslandAction(moving.item.definition.rug?'Place rolled rug':'Place '+name,()=>placeLockerFurniture(i,false),'A to place · Hold Y to scan');
-      if(moving.item.electronicProp&&!moving.item.definition.heavy)useFurniture(i.furniture.electronicLabel(moving.item),()=>i.furniture.useElectronic(moving.item));
+      if(i.atHatch(px,pz,player.position.y))useFurniture('Load truck',()=>{
+        window.gameFindNotice(i.furniture.loadTruck()?'Loaded · '+i.lockerLoot.cargo.length+'/40':'Truck full');actionScanAt=-Infinity;
+      });
+      else if(moving.item.electronicProp&&!moving.item.definition.heavy)useFurniture(i.furniture.electronicLabel(moving.item),()=>i.furniture.useElectronic(moving.item));
       else if(moving.item.definition.rug)useFurniture('Place rug unrolled',()=>placeLockerFurniture(i,true));
     }else if(nearby?.pickup||nearby?.use||nearby?.scan){
       const pick=nearby.pickup;
@@ -1713,10 +1764,11 @@ function stepIsland(dt,gp,x,y,movePlayer){
           }
         }
       });
-    }else if(Math.hypot(px-car.x,pz-car.z)<3.15&&Math.abs(player.position.y-car.y)<1.2){
-      updateIslandAction('Drive car',()=>{
+    }else if(i.vehicleAt(px,pz,player.position.y)){
+      const vehicle=i.vehicleAt(px,pz,player.position.y);
+      updateIslandAction(vehicle===i.truck?'Drive truck':'Drive car',()=>{
         if(jumpTime||paused||window.gameGrappleAirborne?.())return;
-        carCameraYaw=car.yaw;
+        i.selectVehicle(vehicle);carCameraYaw=vehicle.yaw;
         startIslandDrive();
       },'R or left-stick click');
     }else if(lockerInside?.open&&!locker){
@@ -2108,7 +2160,7 @@ function walkPlayer(gp,dt,x,y){
     (sprinting&&!pulling?8.4:low?.95:2.15)*drag*(pulling?.58:punching?.32:1),dt,sprinting&&!pulling&&!punching,low,heavy);
   // The two-handed ankle grip is applied after animation evaluation.
 }
-engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;if(bathroomActive){stepBathroom(performance.now(),Math.min(.05,frameSeconds));return;}trackRenderTime(frameSeconds);let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);if(window.gameControlMode?.()==='phone')gp=null;const pausePressed=!!gp?.buttons[9]?.pressed||!!gp?.buttons[8]?.pressed;if(pausePressed&&!pauseHeld)setPaused(!paused);pauseHeld=pausePressed;if(paused)return;if(document.getElementById('media-drive')?.open||document.getElementById('emote-picker')?.open||document.getElementById('cutie-cards')?.open){window.gameFrameMeasure('render submission',()=>s.render());return;}if(directory.open){handleLockerMenuPad(gp,directory);return;}lockerMenuHeld=false;bathroomButton.disabled=!bathroomAvailable();let dt=Math.min(.05,frameSeconds);time+=dt;
+engine.runRenderLoop(()=>{let frameSeconds=engine.getDeltaTime()/1000;if(bathroomActive){stepBathroom(performance.now(),Math.min(.05,frameSeconds));return;}trackRenderTime(frameSeconds);let gp=Array.from(navigator.getGamepads?.() || []).find(Boolean);if(window.gameControlMode?.()==='phone')gp=null;const pausePressed=!!gp?.buttons[9]?.pressed||!!gp?.buttons[8]?.pressed;if(pausePressed&&!pauseHeld)setPaused(!paused);pauseHeld=pausePressed;if(paused)return;if(document.getElementById('media-drive')?.open||document.getElementById('emote-picker')?.open||document.getElementById('cutie-cards')?.open){window.gameFrameMeasure('render submission',()=>s.render());return;}if(manifest.open||directory.open){handleLockerMenuPad(gp,manifest.open?manifest:directory);return;}lockerMenuHeld=false;bathroomButton.disabled=!bathroomAvailable();let dt=Math.min(.05,frameSeconds);time+=dt;
 const sprintDown=!!gp?.buttons[10]?.pressed;if(sprintDown&&!controllerSprintHeld&&!drivingIslandCar)controllerSprint=!controllerSprint;controllerSprintHeld=sprintDown;if(!gp)controllerSprint=false;
 if(!onIslandOne)activeCharacters?.setLabActive?.(true);
 for(let i=1;i<actors.length;i++){const root=actors[i],char=visuals[i]?.character;if(!char)continue;const active=!onIslandOne;if(root.isEnabled(false)!==active)root.setEnabled(active);char.setRuntimeActive?.(active);}
