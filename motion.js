@@ -633,6 +633,7 @@ function moveOnGround(root, dx, dz) {
   if (onIslandOne && root === player) {
     const x = previousX - islandOne.origin, z = previousZ;
     let groundY=islandOne.floorHeight(x,z,root.position.y);
+    if(Math.abs(dx)+Math.abs(dz)<1e-7){root.position.y=groundY;return 0;}
     const legal=(nextX,nextZ)=>islandOne.canWalk(nextX,nextZ,.29,true,groundY);
     const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / .14));
     const stepX = dx / steps, stepZ = dz / steps;

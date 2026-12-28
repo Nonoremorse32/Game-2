@@ -68,10 +68,61 @@ function citySignFace(B,scene,label,width,height,color='#ffdf95',theme='bronze')
   return plane;
 }
 // Gotham uses the same metre scale as The Gates. Survey coordinates follow the city map.
+
+// Broad phase for immutable render geometry. The ordinary Babylon frustum test
+// still runs on the result. Dynamic meshes are always passed through unchanged.
+function installGothamRenderIndex(B,scene){
+  const baseline=scene.getActiveMeshCandidates?.bind(scene);
+  if(!baseline||new URLSearchParams(location.search).get('spatial')==='0')return {add(){},stats:()=>({enabled:false})};
+  const pending=new Set(),entries=new Map(),cells=new Map(),result={data:[],length:0};
+  const audit=new URLSearchParams(location.search).get('spatialAudit')==='1';
+  let dynamic=[],dirty=true,lastCount=-1,planes=null,frames=0,errors=0,disabled=false,lastCandidates=0;
+  const cellSize=64;
+  const removed=mesh=>{pending.delete(mesh);const entry=entries.get(mesh);if(entry){entry.meshes.delete(mesh);entries.delete(mesh);if(!entry.meshes.size)cells.delete(entry.key);}dirty=true;};
+  scene.onNewMeshAddedObservable?.add(()=>{dirty=true;});
+  scene.onMeshRemovedObservable?.add(removed);
+  function add(mesh){if(mesh&&!mesh.isDisposed()&&!mesh.infiniteDistance&&!mesh.alwaysSelectAsActiveMesh){pending.add(mesh);dirty=true;}}
+  function commit(mesh){
+    if(mesh.isDisposed()||entries.has(mesh))return;
+    mesh.computeWorldMatrix(true);
+    const b=mesh.getBoundingInfo()?.boundingBox,lo=b?.minimumWorld,hi=b?.maximumWorld;
+    if(!lo||!hi||![lo.x,lo.y,lo.z,hi.x,hi.y,hi.z].every(Number.isFinite))return;
+    const key=Math.floor((lo.x+hi.x)/2/cellSize)+':'+Math.floor((lo.z+hi.z)/2/cellSize);
+    let cell=cells.get(key);if(!cell){cell={key,meshes:new Set(),lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity]};cells.set(key,cell);}
+    cell.lo[0]=Math.min(cell.lo[0],lo.x);cell.lo[1]=Math.min(cell.lo[1],lo.y);cell.lo[2]=Math.min(cell.lo[2],lo.z);
+    cell.hi[0]=Math.max(cell.hi[0],hi.x);cell.hi[1]=Math.max(cell.hi[1],hi.y);cell.hi[2]=Math.max(cell.hi[2],hi.z);
+    cell.meshes.add(mesh);entries.set(mesh,cell);
+  }
+  function intersects(cell,frustum){
+    for(const p of frustum){const n=p.normal;if(n.x*(n.x>=0?cell.hi[0]:cell.lo[0])+n.y*(n.y>=0?cell.hi[1]:cell.lo[1])+n.z*(n.z>=0?cell.hi[2]:cell.lo[2])+p.d<-.5)return false;}
+    return true;
+  }
+  scene.getActiveMeshCandidates=()=>{
+    if(disabled||!scene.activeCamera||scene.activeCameras?.length>1)return baseline();
+    try{
+      // Register in bounded batches; everything not registered remains dynamic.
+      if(pending.size){let n=0,changed=false;const limit=Math.min(100,pending.size);for(const m of pending){pending.delete(m);if(!m.isDisposed()){if(m.isEnabled()){commit(m);changed=true;}else pending.add(m);}if(++n>=limit)break;}if(changed)dirty=true;}
+      if(dirty||lastCount!==scene.meshes.length){dynamic=scene.meshes.filter(m=>!entries.has(m));lastCount=scene.meshes.length;dirty=false;}
+      const matrix=scene.getTransformMatrix();if(!matrix||!B.Frustum?.GetPlanes)return baseline();
+      if(planes&&B.Frustum.GetPlanesToRef)B.Frustum.GetPlanesToRef(matrix,planes);else planes=B.Frustum.GetPlanes(matrix);
+      if(planes.some(p=>!Number.isFinite(p.d)))return baseline();
+      const out=result.data;out.length=0;for(const m of dynamic)out.push(m);
+      const check=audit&&++frames%30===0;
+      for(const cell of cells.values()){
+        if(intersects(cell,planes)){for(const m of cell.meshes)out.push(m);}
+        else if(check){for(const m of cell.meshes)if(m.isEnabled()&&m.isVisible&&m.isInFrustum(planes)){errors++;disabled=true;}}
+      }
+      if(disabled)return baseline();result.length=lastCandidates=out.length;return result;
+    }catch(error){disabled=true;console.warn('Static index disabled safely',error);return baseline();}
+  };
+  return {add,stats:()=>({enabled:!disabled,registered:entries.size,pending:pending.size,cells:cells.size,candidates:lastCandidates,total:scene.meshes.length,errors})};
+}
+
 function createGotham(B, scene, origin) {
   const root = new B.TransformNode('Gotham harbor district', scene);
   root.position.x = origin;
   root.setEnabled(false);
+  const renderIndex=installGothamRenderIndex(B,scene);window.gameSpatialStats=renderIndex.stats;
   const toCity = (x, z) => [-86 - x, z + 657.4];
   const toWorld = (u, v) => [-86 - u, v - 657.4];
   const main = [[109,366],[168,311],[254,278],[360,268],[429,265],[481,268],
@@ -594,6 +645,15 @@ function createGotham(B, scene, origin) {
     if(batched){if(!g.by.has(key))g.by.set(key,[]);g.by.get(key).push(mesh);}
     return mesh;
   }
+  const primitiveSignature=new WeakMap(),primitiveData=new Map();let sharedPrimitives=0;
+  // Reuse CPU-side primitive templates, including their original dimensions and UVs.
+  const templateEnabled=new URLSearchParams(location.search).get('templates')!=='0',instanceEnabled=new URLSearchParams(location.search).get('instances')!=='0';
+  function primitiveMesh(name,type,options){if(!templateEnabled)return null;let mesh=null;try{const key=type+JSON.stringify(options);let data=primitiveData.get(key);if(!data){const factory=B.VertexData[type];if(typeof factory!=='function')return null;data=factory.call(B.VertexData,options);if(primitiveData.size>=192)primitiveData.delete(primitiveData.keys().next().value);primitiveData.set(key,data);}else sharedPrimitives++;mesh=new B.Mesh(name,scene);const copy=new B.VertexData();for(const kind of ['positions','normals','uvs','indices','colors','uvs2','tangents'])if(data[kind])copy[kind]=data[kind].slice();copy.applyToMesh(mesh);return mesh;}catch(error){mesh?.dispose();return null;}}
+  let thinSets=0,thinCopies=0;
+  function samePrimitive(a,b){if(a.material!==b.material)return false;for(const kind of a.getVerticesDataKinds()){const x=a.getVerticesData(kind),y=b.getVerticesData(kind);if(!x||!y||x.length!==y.length)return false;for(let j=0;j<x.length;j++)if(x[j]!==y[j])return false;}const x=a.getIndices(),y=b.getIndices();if(!x||!y||x.length!==y.length)return false;for(let j=0;j<x.length;j++)if(x[j]!==y[j])return false;return true;}
+  function thinRepeated(meshes,g){if(meshes.length<48||!staticBatch(g)||!scene.getEngine().getCaps().instancedArrays||!instanceEnabled)return meshes;const groups=new Map();for(const m of meshes){const key=primitiveSignature.get(m);if(!key||m.scaling.x<=0||m.scaling.y<=0||m.scaling.z<=0||Math.abs(m.scaling.x-m.scaling.y)>.001||Math.abs(m.scaling.x-m.scaling.z)>.001)continue;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(m);}const used=new Set();let limit=2;for(const list of groups.values()){if(limit<=0||list.length<48||!list.every(m=>samePrimitive(list[0],m)))continue;const source=list[0];let base=null;try{base=new B.Mesh('Instanced '+source.name,scene);if(typeof base.thinInstanceSetBuffer!=='function'){base.dispose();continue;}source.geometry.applyToMesh(base);base.material=source.material;base.parent=g.root;base.isPickable=false;const matrices=new Float32Array(list.length*16),inv=g.root.computeWorldMatrix(true).clone().invert();for(let j=0;j<list.length;j++){const matrix=list[j].computeWorldMatrix(true).multiply(inv);matrix.copyToArray(matrices,j*16);}base.thinInstanceSetBuffer('matrix',matrices,16,true);base.computeWorldMatrix(true);base.thinInstanceRefreshBoundingInfo?.(true);}catch(error){base?.dispose();console.warn('Instancing fallback',error);continue;}for(const m of list){used.add(m);m.dispose();}limit--;thinSets++;thinCopies+=list.length;}return used.size?meshes.filter(m=>!used.has(m)):meshes;}
+  window.gamePrimitiveStats=()=>({templates:primitiveData.size,reused:sharedPrimitives,thinSets,thinCopies});
+  function staticBatch(group){return /^(Gotham islands|Wayne Manor mountain|Robinson Park|Wayne estate grounds|Finger Avenue municipal|Batcave headquarters|Batcave actual|Batcave lake|Street detail|Distant |Gotham elevated perimeter rail|Harbor skyline|Storage causeway|Gotham entrance|.* street level$|.* upper facade$)/.test(group.root.name);}
   function* finishSteps(g){
     if(g.sculptedLeaves){
       for(const [key,{positions,indices,colors}] of g.sculptedLeaves){
@@ -608,19 +668,20 @@ function createGotham(B, scene, origin) {
       const compatible=new Map();
       // Huge static batches used to render every triangle of a material even if only a corner was visible.
       // Build spatial batches so Babylon's normal camera-frustum culling can reject whole blocks.
-      const chunked=/^(Gotham islands|Wayne Manor mountain|Robinson Park|Wayne estate grounds|Finger Avenue municipal)/.test(g.root.name);
+      const caveChunk=/^(Batcave headquarters|Batcave actual|Batcave lake)/.test(g.root.name);
+      const chunked=caveChunk||/^(Gotham islands|Wayne Manor mountain|Robinson Park|Wayne estate grounds|Finger Avenue municipal)/.test(g.root.name);
       for(const mesh of list){
         let format=mesh.getVerticesDataKinds().sort().join(',');
-        if(chunked){mesh.computeWorldMatrix(true);const b=mesh.getBoundingInfo().boundingBox,center=b.centerWorld,span=b.maximumWorld.subtract(b.minimumWorld);const scale=64;format+=':'+((span.x>scale*2||span.z>scale*2)?'large':Math.floor(center.x/scale)+','+Math.floor(center.z/scale));}
+        if(chunked){mesh.computeWorldMatrix(true);const b=mesh.getBoundingInfo().boundingBox,center=b.centerWorld,span=b.maximumWorld.subtract(b.minimumWorld);const scale=caveChunk?32:64;format+=':'+((span.x>scale*2||span.z>scale*2)?'large':Math.floor(center.x/scale)+','+Math.floor(center.z/scale));}
         if(!compatible.has(format))compatible.set(format,[]);
         compatible.get(format).push(mesh);
       }
-      for(const meshes of compatible.values()){
-        if(meshes.length<2)continue;
+      for(const list of compatible.values()){
+        const meshes=thinRepeated(list,g);if(meshes.length<2)continue;
         const merged=B.Mesh.MergeMeshes(meshes,true,true);
         if(!merged)continue;
         merged.bakeTransformIntoVertices(g.root.computeWorldMatrix(true).clone().invert());
-        merged.parent=g.root;merged.isPickable=false;yield;
+        merged.parent=g.root;merged.isPickable=false;if(staticBatch(g))renderIndex.add(merged);yield;
       }
     }
     g.by.clear();
@@ -1238,7 +1299,7 @@ function createGotham(B, scene, origin) {
       const replacement=sculptWall(g,name,u,y,v,w,h,d,key);
       if(replacement)return replacement;
     }
-    const m=B.MeshBuilder.CreateBox(name,{width:w,height:h,depth:d},scene);
+    const m=primitiveMesh(name,'CreateBox',{width:w,height:h,depth:d})||B.MeshBuilder.CreateBox(name,{width:w,height:h,depth:d},scene);
     if(materials[key].diffuseTexture&&!glazingKeys.includes(key)&&
       !['lightPatch','entryWarm','entryCool','entryRose'].includes(key)){
       const p=m.getVerticesData(B.VertexBuffer.PositionKind);
@@ -1251,7 +1312,7 @@ function createGotham(B, scene, origin) {
         else uv.push(a/scale,b/scale);
       }
       m.setVerticesData(B.VertexBuffer.UVKind,uv);
-    }
+    }else if(batched&&!materials[key].diffuseTexture)primitiveSignature.set(m,'box:'+w+':'+h+':'+d);
     return add(g,m,u,y,v,key,batched);
   }
   function contactShade(g,name,u,v,y,w,d,yaw=0){
@@ -1260,7 +1321,7 @@ function createGotham(B, scene, origin) {
     return shadow;
   }
   function cylinder(g,name,u,y,v,width,height,key,top=width){
-    return add(g,B.MeshBuilder.CreateCylinder(name,{height,diameterTop:top,diameterBottom:width,tessellation:8},scene),u,y,v,key);
+    const opts={height,diameterTop:top,diameterBottom:width,tessellation:8};const m=primitiveMesh(name,'CreateCylinder',opts)||B.MeshBuilder.CreateCylinder(name,opts,scene);primitiveSignature.set(m,'cylinder:'+width+':'+height+':'+top);return add(g,m,u,y,v,key);
   }
   function rock(g,name,u,y,v,w,h,d,key){
     const m=add(g,B.MeshBuilder.CreatePolyhedron(name,{type:1,size:1,flat:true},scene),u,y,v,key);
@@ -2124,21 +2185,21 @@ function createGotham(B, scene, origin) {
     }
   }
 
-  function farBuilding(b){
-    if(b.kind==='asylum'){const g=group('Distant new Arkham Asylum');arkhamArchitecture(b,g,g,true);finish(g);g.root.position.y=arkhamY;return g;}
-    const g=group('Distant '+b.name);g.root.position.y=b.level||0;
+  function* farBuildingSteps(b){
+    if(b.kind==='asylum'){const g=group('Distant new Arkham Asylum');g.root.setEnabled(false);let done=false;try{arkhamArchitecture(b,g,g,true);yield;yield* finishSteps(g);g.root.position.y=arkhamY;g.root.setEnabled(true);done=true;return g;}finally{if(!done)release(g);}}
+    const g=group('Distant '+b.name);g.root.position.y=b.level||0;g.root.setEnabled(false);let done=false;try{
     if(usesSculptFacade(b)){
       const plan=modularFacadePlan(b),{u,v,ground,storey,floors,stoneFloors}=plan;
-      bakedFacade(g,plan,0,ground+stoneFloors*storey,1+stoneFloors);
+      bakedFacade(g,plan,0,ground+stoneFloors*storey,1+stoneFloors);yield;
       if(floors>stoneFloors)bakedFacade(g,plan,ground+stoneFloors*storey,(floors-stoneFloors)*storey,floors-stoneFloors,true);
       box(g,'far roof',u,b.h+.12,v,b.w+.2,.25,b.d+.2,'roof');
       if(b.style==='tower'||b.kind==='tower')box(g,'far crown',u,b.h+1.7,v,b.w*.66,3.1,b.d*.62,'roof');
-      finish(g);return g;
+      yield* finishSteps(g);g.root.setEnabled(true);done=true;return g;
     }
-    if(b.style){infillUpper(b,g,0);districtSilhouette(b,g);finish(g);return g;}
+    if(b.style){infillUpper(b,g,0);districtSilhouette(b,g);yield* finishSteps(g);g.root.setEnabled(true);done=true;return g;}
     const center=b.plan.mid;
     const inheritedStyle=b.kind==='home'||b.kind==='manor'?'townhouse':b.kind==='tower'?'tower':'midrise';
-    windowVolume({...b,style:inheritedStyle},g,center[0],center[1],0,b.h,b.w,b.d);
+    windowVolume({...b,style:inheritedStyle},g,center[0],center[1],0,b.h,b.w,b.d);yield;
     box(g,'far cornice',center[0],b.h,center[1],b.w+.44,.48,b.d+.48,'ivory');
     box(g,'silhouette parapet',center[0],b.h+.45,center[1],b.w*.89,1.0,b.d*.88,'roof');
     if(b.kind==='tower'){
@@ -2151,8 +2212,11 @@ function createGotham(B, scene, origin) {
         box(g,'far window glow',b.u-.05,y,center[1],.10,.66,b.d*.43,'cold');
       }
     }
-    finish(g);return g;
+    yield* finishSteps(g);g.root.setEnabled(true);done=true;return g;
+    }finally{if(!done)release(g);}
   }
+  function farBuilding(b){return finishNow(farBuildingSteps(b));}
+
   const frontMaterials=new Map();
   function frontageMaterial(b) {
     const key=b.skin+' '+b.style;
@@ -3118,7 +3182,7 @@ function createGotham(B, scene, origin) {
     rearDoor.setEnabled(!b.rearOpen);
     return {door:door.root,rearDoor};
   }
-  function arkhamCourtyard(g){
+  function* arkhamCourtyard(g){
     const a=1088,b=1142,c=495,d=573,m=534;
     box(g,'Arkham paved secure exercise courtyard',(a+b)/2,.025,m,b-a,.09,d-c,'concrete');
     function fence(x1,z1,x2,z2){
@@ -3136,6 +3200,7 @@ function createGotham(B, scene, origin) {
     fence(a,c,b,c);fence(a,d,b,d);fence(b,c,b,d);fence(a,c,a,497);fence(a,571,a,d);
     // The ward rear wall closes the west edge of the fenced yard.
     for(const v of [m-16,m+16]){
+      yield;
       box(g,'Exercise yard gravel rectangle',(a+b)/2,.082,v,30,.025,16.8,'grit');
       for(const q of [-1,1]){
         box(g,'Recessed courtyard drain edge',(a+b)/2,.099,v+q*8.2,30,.014,.12,'metal');
@@ -3144,20 +3209,24 @@ function createGotham(B, scene, origin) {
     }
     box(g,'Rear yard central supervised pedestrian path',(a+b)/2,.088,m,54,.030,4.8,'cobbles');
     for(const v of [c+2,d-2]){
+      yield;
       box(g,'Arkham yard observation post',b-2,2.6,v,3.6,5.2,3.6,'asylumStone');
       box(g,'Arkham observation post roof',b-2,5.35,v,4.2,.45,4.2,'asylumRoof');
       box(g,'Arkham observation glazing',b-3.85,3.9,v,.12,1.1,2.4,'paneDark');
     }
     for(const v of [m-16,m+16]){
+      yield;
       box(g,'Arkham exercise yard stone bench',(a+b)/2,.51,v,4.3,.16,.64,'stone');
       for(const k of [-1,1])box(g,'Arkham bench support',(a+b)/2+k*1.6,.26,v,.32,.52,.52,'stone');
     }
     for(const [u,v] of [[a+3,c+3],[a+3,d-3],[b-5,c+7],[b-5,d-7]]){
+      yield;
       cylinder(g,'Arkham courtyard floodlight pole',u,3.5,v,.23,7,'metal');
       box(g,'Arkham floodlight casing',u,7,v,.70,.37,.55,'metal');
       box(g,'Arkham floodlight lens',u-.38,7,v,.08,.25,.40,'white');
     }
     for(const v of [c+7,d-7]){
+      yield;
       box(g,'Cantilevered yard inspection shelter',b-9,3.7,v,7.2,.21,3.9,'asylumRoof');
       for(const x of [b-12,b-6])box(g,'Yard shelter iron upright',x,1.84,v,.19,3.69,.19,'metal');
     }
@@ -3165,11 +3234,12 @@ function createGotham(B, scene, origin) {
 
   // The main entry is distinct from the high-security rear courtyard.
   // The summit enclosure is continuous except for the road opening between the gate piers.
-  function arkhamPerimeter(g){
+  function* arkhamPerimeter(g){
     const north=490.8,south=577.2,east=1151,west=arkhamGateU,gate=arkhamRoadV;
     const spans=[[west,north,east,north],[west,south,east,south],[east,north,east,south],
       [west,north,west,gate-5.85],[west,gate+5.85,west,south]];
     for(const [u1,v1,u2,v2] of spans){
+      yield;
       const horizontal=v1===v2,l=Math.hypot(u2-u1,v2-v1),posts=Math.ceil(l/4.8);
       const at=t=>[u1+(u2-u1)*t,v1+(v2-v1)*t];
       const [cx,cz]=at(.5);
@@ -3204,12 +3274,13 @@ function createGotham(B, scene, origin) {
     }
   }
 
-  function arkhamArrival(g){
+  function* arkhamArrival(g){
     const u=arkhamGateU,v=arkhamRoadV;
     // Level paved forecourt and a deliberately wide, open vehicle passage.
     box(g,'Arkham granite arrival forecourt',1029.6,.008,v,17.9,.055,22.3,'cobbles');
     for(const side of [-1,1])box(g,'Arkham facade footway stone flags',1039,.032,v+side*23.2,5.5,.10,31.9,'walk');
     for(const side of [-1,1]){
+      yield;
       const z=v+side*5.85;
       districtBarrier(g,'Arkham gate masonry pier',u,z,1.8,1.8,0,5.0,'asylumStone');
       box(g,'Arkham gateway stone base',u,.36,z,2.3,.72,2.3,'asylumTrim');
@@ -3230,6 +3301,7 @@ function createGotham(B, scene, origin) {
     }
     // Tall arch with room for the Batmobile and a clean, straight approach.
     for(let i=0;i<16;i++){
+      yield;
       const a=i*Math.PI/16,b=(i+1)*Math.PI/16;
       beam(g,'Arkham main gate curved arch',[u,4.65+2.2*Math.sin(a),v+5.85*Math.cos(a)],[u,4.65+2.2*Math.sin(b),v+5.85*Math.cos(b)],.54,.65,'asylumTrim');
     }
@@ -3237,6 +3309,7 @@ function createGotham(B, scene, origin) {
     sign(g,'ARKHAM ASYLUM',u-.27,6.30,v,5.4,.65,'west','#f0d9a6');
     // Low landscaping outside the clear driving lane, no sand and no road obstacles.
     for(const side of [-1,1]){
+      yield;
       const z=v+side*12;
       if(land(1028,z,2)){
         box(g,'Arkham stone planter',1028,.28,z,4.6,.56,2.8,'stone');
@@ -3245,19 +3318,19 @@ function createGotham(B, scene, origin) {
       }
     }
   }
-  function detailed(b,full){
-    if(b.kind==='asylum'){const shell=group('New Arkham street level'),upper=group('New Arkham upper and roof',shell.root);const {door,rearDoor}=arkhamArchitecture(b,shell,upper);finish(shell);finish(upper);shell.root.position.y=arkhamY;return {shell,upper,door,rearDoor,marquee:[],full};}
+  function* detailedSteps(b,full){
+    if(b.kind==='asylum'){const shell=group('New Arkham street level'),upper=group('New Arkham upper and roof',shell.root);shell.root.setEnabled(false);let done=false;try{const {door,rearDoor}=arkhamArchitecture(b,shell,upper);yield;yield* finishSteps(shell);yield* finishSteps(upper);shell.root.position.y=arkhamY;shell.root.setEnabled(true);done=true;return {shell,upper,door,rearDoor,marquee:[],full};}finally{if(!done)release(shell);}}
     const shell=group(b.name+' street level');
-    const upper=group(b.name+' upper facade',shell.root);
+    const upper=group(b.name+' upper facade',shell.root);shell.root.setEnabled(false);let done=false;try{
     const modular=usesSculptFacade(b),testHouse=cutoutHouse(b);
     const cutoutLeaves=[];
     let door=null;
     if(testHouse&&full){
       b.cutoutOpen??=new Set();
       const plan=modularFacadePlan(b);
-      cutoutStoneBand(b,shell,plan,0,cutoutLeaves);
-      cutoutStoneBand(b,upper,plan,1,cutoutLeaves);
-      cutoutInterior(b,shell);
+      cutoutStoneBand(b,shell,plan,0,cutoutLeaves);yield;
+      cutoutStoneBand(b,upper,plan,1,cutoutLeaves);yield;
+      cutoutInterior(b,shell);yield;
       const brickHeight=b.h-2*cutoutFloorHeight;
       if(brickHeight>.1)cutoutBrickFront(b,upper,plan,brickHeight);
       box(upper,'Roof over the two stone storeys',plan.u,b.h+.12,plan.v,b.w+.2,.24,b.d+.2,'roof');
@@ -3267,7 +3340,7 @@ function createGotham(B, scene, origin) {
       }
     }else if(modular)modularBuilding(b,shell,upper,full);
     else door=b.style?infillFront(b,shell,upper,full):facade(b,shell,upper);
-    if(b.kind==='station')terminalFacade(b,shell,upper);
+    if(b.kind==='station')terminalFacade(b,shell,upper);yield;
     if(b.level){
       shell.root.position.y=b.level;
       const [x,z]=b.plan.mid;
@@ -3289,30 +3362,44 @@ function createGotham(B, scene, origin) {
         marquee.push(bulb);
       }
     }
-    districtSilhouette(b,upper);
-    if(!modular)facadeCharacter(b,shell,full);
-    if(full)fireEscape(b,upper);
-    [shell,upper].forEach(finish);
+    districtSilhouette(b,upper);yield;
+    if(!modular)facadeCharacter(b,shell,full);yield;
+    if(full)fireEscape(b,upper);yield;
+    yield* finishSteps(shell);yield* finishSteps(upper);shell.root.setEnabled(true);done=true;
     return {shell,upper,door,marquee,full,cutoutLeaves};
+    }finally{if(!done)release(shell);}
   }
 
-  function loadInterior(b){
-    if(b.room)return;
-    const groupForRoom=group(b.name+' ground floor interior',b.detail.shell.root);
-    const fixtures=interior(b,groupForRoom);
-    finish(groupForRoom);
-    b.room={group:groupForRoom,fixtures};
+  function finishNow(iter){let r;do{r=iter.next();}while(!r.done);return r.value;}
+  function detailed(b,full){return finishNow(detailedSteps(b,full));}
+
+  function* interiorSteps(b){
+    const detail=b.detail;if(!detail)return null;
+    const groupForRoom=group(b.name+' ground floor interior',detail.shell.root);groupForRoom.root.setEnabled(false);let done=false;try{
+      const fixtures=interior(b,groupForRoom);yield;yield* finishSteps(groupForRoom);
+      done=true;return {group:groupForRoom,fixtures};
+    }finally{if(!done)release(groupForRoom);}
   }
+  function loadInterior(b){if(b.room)return;cancelSite('interior',b);b.room=finishNow(interiorSteps(b));if(b.room)b.room.group.root.setEnabled(true);}
 
   function unloadInterior(b){
-    if(!b.room)return;
+    cancelSite('interior',b);if(!b.room)return;
     release(b.room.group);
     b.room=null;
   }
 
   const streetTiles=new Map();
   // Cooperative jobs: generate small pieces in separate render frames; keep unfinished tiles hidden.
-  let streetJob=null,plantJob=null,jobTurn=0,heavyAt=-Infinity,heavyFrame=-1,worldFrame=0;
+  let streetJob=null,plantJob=null,districtJob=null,jobTurn=0,heavyAt=-Infinity,heavyFrame=-1,worldFrame=0;
+  const siteJobs=new Map(),proxyCache=new Map();let proxyCacheVertices=0,maxBuildSlice=0,jobCompletions=0;
+  function cacheProxy(b){if(!b.proxy)return;let group=b.proxy;b.proxy=null;group.root.setEnabled(false);let vertices=0;for(const m of group.root.getChildMeshes())vertices+=m.getTotalVertices();const old=proxyCache.get(b);if(old){release(old.group);proxyCacheVertices-=old.vertices;}proxyCache.set(b,{group,vertices});proxyCacheVertices+=vertices;while(proxyCache.size>10||proxyCacheVertices>95000){const [key,entry]=proxyCache.entries().next().value;proxyCache.delete(key);proxyCacheVertices-=entry.vertices;release(entry.group);}}
+  function reuseProxy(b){const entry=proxyCache.get(b);if(!entry)return false;proxyCache.delete(b);proxyCacheVertices-=entry.vertices;b.proxy=entry.group;b.proxy.root.setEnabled(true);return true;}
+  function clearProxyCache(){for(const entry of proxyCache.values())release(entry.group);proxyCache.clear();proxyCacheVertices=0;}
+  function cancelSite(type,b){const job=siteJobs.get(type);if(job&&(!b||job.b===b)){siteJobs.delete(type);job.iter.return();}}
+  function cancelAllSites(){for(const type of [...siteJobs.keys()])cancelSite(type);}
+  function requestSite(type,b,full=false,downgrade=false){const old=siteJobs.get(type);if(old){if(old.b===b&&old.full===full&&old.downgrade===downgrade){old.wanted=true;return true;}return false;}const previous=b.detail,iter=type==='detail'?detailedSteps(b,full):type==='proxy'?farBuildingSteps(b):interiorSteps(b);siteJobs.set(type,{type,b,full,downgrade,previous,iter,wanted:true});return true;}
+  function commitSite(job,value){const {b,type,previous,downgrade}=job;if(!value)return;if(type==='detail'){if(b.detail!==previous||b.room){release(value.shell);return;}b.detail=value;b.detailChangedAt=elapsed;if(previous)release(previous.shell);if(b.proxy)cacheProxy(b);}else if(type==='proxy'){if(b.proxy||(!downgrade&&b.detail)||downgrade&&b.detail!==previous){release(value);return;}b.proxy=value;if(downgrade&&b.detail===previous)unloadShell(b);}else if(b.room||b.detail!==previous){release(value.group);}else{b.room=value;b.room.group.root.setEnabled(b.open);}}
+  window.gameBuildQueueStats=()=>({pending:siteJobs.size+(districtJob?1:0)+(streetJob?1:0)+(plantJob?1:0),completed:jobCompletions,maxSliceMs:Math.round(maxBuildSlice*10)/10,cachedProxies:proxyCache.size,cachedVertices:proxyCacheVertices});
   function measure(name,fn){return window.gameFrameMeasure?window.gameFrameMeasure(name,fn):fn();}
   function claimHeavy(urgent=false){const now=performance.now();if(heavyFrame===worldFrame||now-heavyAt<(urgent?40:90))return false;heavyFrame=worldFrame;heavyAt=now;return true;}
   function cancelStreet(){streetJob?.iter.return();streetJob=null;}
@@ -3320,16 +3407,19 @@ function createGotham(B, scene, origin) {
   function advanceBuildJobs(){
     const start=performance.now();if(heavyFrame===worldFrame)return;
     let count=0;
-    while(count++<100&&performance.now()-start<2.5&&(streetJob||plantJob)){
-      const street=!!streetJob&&(!plantJob||jobTurn++%2===0),job=street?streetJob:plantJob;
-      let result;try{result=measure(street?'street construction':'vegetation construction',()=>job.iter.next());}
-      catch(error){console.warn('Streaming job failed',error);if(street)cancelStreet();else cancelPlants();continue;}
-      if(result.done){
-        if(street){streetTiles.set(job.key,result.value);streetJob=null;}
-        else{result.value.last=elapsed;vegetationCells.set(job.key,result.value);plantJob=null;}
-      }
+    while(count++<100&&performance.now()-start<2.5){
+      const active=[...siteJobs.values(),...(districtJob?[districtJob]:[]),...(streetJob?[{...streetJob,type:'street'}]:[]),...(plantJob?[{...plantJob,type:'plant'}]:[])];
+      if(!active.length)break;const job=active[jobTurn++%active.length],before=performance.now();
+      let result;try{result=measure(job.type+' construction slice',()=>job.iter.next());}
+      catch(error){console.warn('Streaming job failed',error);if(job.type==='street')cancelStreet();else if(job.type==='plant')cancelPlants();else if(job.type==='district')districtJob=null;else cancelSite(job.type);continue;}
+      maxBuildSlice=Math.max(maxBuildSlice,performance.now()-before);if(!result.done)continue;jobCompletions++;
+      if(job.type==='street'){streetTiles.set(job.key,result.value);streetJob=null;}
+      else if(job.type==='plant'){result.value.last=elapsed;vegetationCells.set(job.key,result.value);plantJob=null;}
+      else if(job.type==='district'){districtJob=null;}
+      else{siteJobs.delete(job.type);commitSite(job,result.value);}
     }
   }
+
   function foliage(g,name,u,y,v,w,h,d,key){
     const mesh=add(g,B.MeshBuilder.CreateIcoSphere(name,{radius:1,subdivisions:2,flat:false},scene),u,y,v,key);
     mesh.scaling.set(w*.5,h*.5,d*.5);
@@ -5319,7 +5409,7 @@ function createGotham(B, scene, origin) {
     lastSignal=signalKey;lastSignalTileCount=streetTiles.size;
     for(const g of streetTiles.values())for(const {mesh,across,index} of g.signalsOnStreet){
       const active=Number(across)===direction?(phase<8.2?2:phase<9.4?1:0):0;
-      mesh.material=materials[index===active?['red','amber','mint'][index]:'rubber'];
+      const material=materials[index===active?['red','amber','mint'][index]:'rubber'];if(mesh.material!==material)mesh.material=material;
     }
   }
 
@@ -5602,10 +5692,11 @@ function createGotham(B, scene, origin) {
     const relief=Math.sin(Math.PI*f)*(.42*ledge+1.35*face+.70*(cutDetail-face)+.18*Math.sin(u*.7+v*.42));
     return Math.max(sand,cut*(1-t)+nat*t+relief);
   }
+  const caveHeightMemo=new Map();
   function caveLayer(u,v,y){
-    if(!cavePass(u,v))return false;
+    if(y>=15||!cavePass(u,v))return false;
     if(u<437)return y<5;
-    const surface=estateGround(u,v);
+    const key=u+':'+v;let surface=caveHeightMemo.get(key);if(surface===undefined){surface=estateGround(u,v);if(caveHeightMemo.size>=512)caveHeightMemo.clear();caveHeightMemo.set(key,surface);}
     return y<15&&y<surface-2.1;
   }
   function estateFloor(u,v,y=0){
@@ -5885,7 +5976,7 @@ function createGotham(B, scene, origin) {
       else if(o.kind===1){r=1.06+.82*f;y=3.66-1.23*f*f;}
       else {r=.10+.93*f;y=3.83+Math.sin(Math.PI*f)*.85-.18*f;}
       const [x,z]=toWorld(514+Math.cos(o.angle)*r,122+Math.sin(o.angle)*r),size=o.kind===0?.08:.052;
-      for(let j=0;j<6;j++){const p=dropShape[j];sprayPos.set([x+p[0]*size,EY+y+p[1]*size*1.9,z+p[2]*size],i*18+j*3);}
+      for(let j=0;j<6;j++){const p=dropShape[j],offset=i*18+j*3;sprayPos[offset]=x+p[0]*size;sprayPos[offset+1]=EY+y+p[1]*size*1.9;sprayPos[offset+2]=z+p[2]*size;}
     }
     spray.updateVerticesData(B.VertexBuffer.PositionKind,sprayPos,false,false);
     for(let i=0;i<estateRipples.length;i++){const {ring,m}=estateRipples[i],f=(t*.39+i/estateRipples.length)%1,r=1.1+3.55*f;ring.scaling.set(r,1,r);m.alpha=.40*(1-f);}
@@ -6561,7 +6652,7 @@ function createGotham(B, scene, origin) {
       const spread=(j+.5)/sprayCount*12.6-6.3;
       const [x,z]=toWorld(434.65-f*(.8+j%3*.50),caveV+spread+side*.6*f);
       const y=.11+Math.sin(f*Math.PI)*(.34+j%5*.105),w=.24+1.12*f,h=.16+f*.46;
-      foamP.set([x,y-h,z-w,x,y-h,z+w,x,y+h,z-w,x,y+h,z+w],j*12);
+      const offset=j*12;foamP[offset]=x;foamP[offset+1]=y-h;foamP[offset+2]=z-w;foamP[offset+3]=x;foamP[offset+4]=y-h;foamP[offset+5]=z+w;foamP[offset+6]=x;foamP[offset+7]=y+h;foamP[offset+8]=z-w;foamP[offset+9]=x;foamP[offset+10]=y+h;foamP[offset+11]=z+w;
     }
     foamMesh.updateVerticesData(B.VertexBuffer.PositionKind,foamP,false,false);
   }
@@ -7240,7 +7331,19 @@ function createGotham(B, scene, origin) {
   finish(caveGroup);animateCaveFalls(437,108,0);
   finish(estateGroup);
   // Static cave geometry now has explicit ownership; avoid disabling parent groups blindly.
-  window.gameRenderZone=()=>activeRegion;window.gameCaveGeometry=()=>({tunnel:caveGroup.root.getChildMeshes().length,headquarters:hq.root.getChildMeshes().length,annex:annex.root.getChildMeshes().length,visible:hq.root.isEnabled()});
+  window.gameRenderZone=()=>activeRegion;
+  window.gameCaveGeometry=()=>({tunnel:caveGroup.root.getChildMeshes().length,headquarters:hq.root.getChildMeshes().length,annex:annex.root.getChildMeshes().length,visible:hq.root.isEnabled(),walls:hq.root.getChildMeshes().filter(m=>m.material===materials.hqRock||m.material===materials.hqRockLight).reduce((n,m)=>n+m.getTotalVertices(),0)});
+  const caveLightMask=0x10000000;let actorLightScan=-Infinity;
+  function caveLightMesh(mesh){if(!(mesh.layerMask&caveLightMask)){mesh.layerMask|=caveLightMask;mesh._resyncLightSources?.();}}
+  for(const group of [hq,caveGroup])for(const m of group.root.getChildMeshes())caveLightMesh(m);
+  for(const light of hqLights)light.includeOnlyWithLayerMask=caveLightMask;
+  const warmMaterials=new WeakSet();let warmQueue=[],warming=false,warmQueued=false;
+  function prepareCaveShaders(){
+    if(!warmQueued){warmQueued=true;const seen=new Set();for(const root of [caveGroup.root,hq.root])for(const mesh of root.getChildMeshes()){const mat=mesh.material;if(mat&&!seen.has(mat)&&!warmMaterials.has(mat)&&typeof mat.forceCompilationAsync==='function'){seen.add(mat);warmQueue.push({mesh,mat});}}}
+    if(warming||!warmQueue.length||typeof window.requestIdleCallback!=='function')return;
+    warming=true;window.requestIdleCallback(deadline=>{if(deadline.timeRemaining()<3){warming=false;return;}const q=warmQueue.shift();if(!q||q.mesh.isDisposed()||!hq.root.isEnabled()){warming=false;return;}warmMaterials.add(q.mat);try{Promise.resolve(q.mat.forceCompilationAsync(q.mesh)).catch(()=>{}).finally(()=>{warming=false;});}catch{warming=false;}});
+  }
+
   // Freeze only direct, immutable static meshes, never animated gates, lifts, water, characters or vehicle roots.
   for(const group of [hq,caveGroup,annex])for(const m of group.root.getChildMeshes(true))if(!estateDrips.includes(m))m.freezeWorldMatrix?.();
   console.info('Wayne Manor: new road length',el.toFixed(1),'rise',estateY,'grade',((estateY-bridgeTop)/(el-39)*100).toFixed(1)+'% average climbing grade');
@@ -7365,7 +7468,7 @@ function createGotham(B, scene, origin) {
     grass.setVerticesData(B.VertexBuffer.NormalKind,grassNormals);
   }
 
-  function buildRidge(g){
+  function* buildRidge(g){
     buildRidgeEscarpment(g);
     function offset(i,d,y){
       const [u,v]=ridgeOffset(i,d),h=ridgePath[i][2];
@@ -7390,6 +7493,7 @@ function createGotham(B, scene, origin) {
     strip('Burnside Ridge graded two-lane asphalt',-ridgeDeckHalf,ridgeDeckHalf,.042,'asphalt');
     const house=buildings.find(cutoutHouse);
     for(const side of [-1,1]){
+      yield;
       const gaps=side===1?burnsideStairs:house?[{u:house.plan.door[0],width:2.85}]:[];
       const inGap=u=>gaps.some(s=>Math.abs(s.u-u)<s.width/2+.22);
       const [lo,hi]=[ridgeDeckHalf*side,ridgeWalkHalf*side].sort((a,b)=>a-b);
@@ -7424,6 +7528,7 @@ function createGotham(B, scene, origin) {
       }
     }
     for(const seg of ridgeSegments){
+      yield;
       const {a,b,length,ux,uz}=seg;
       for(let t=4;t<length-2;t+=7){
         const u=a[0]+ux*t,v=a[1]+uz*t,y=a[2]+(b[2]-a[2])*t/length;
@@ -7435,6 +7540,7 @@ function createGotham(B, scene, origin) {
     }
     // Continuous side shell follows the exact deck profile, leaving the underpass open.
     for(const side of [-1,1]){
+      yield;
       const p=[],ix=[],uv=[];
       for(let i=0;i<ridgePath.length-1;i++){
         const a=offset(i,side*6.99,.09),b=offset(i+1,side*6.99,.09),cuts=[0,1];
@@ -7455,9 +7561,11 @@ function createGotham(B, scene, origin) {
     for(const u of [367,383])for(const v of [295.1,309.15])
       districtBarrier(g,'dressed stone underpass abutment',u,v,1.18,1.25,0,5.5,'stone');
     for(const u of [369.5,379.8]){
+      yield;
       box(g,'amber underpass strip lamp',u,5.12,302.0,3.0,.06,.24,'windowWarm');
     }
     for(const [a,b,c,d,h] of ridgeTerraces){
+      yield;
       box(g,'Burnside stone terrace foundation',(a+c)/2,h-.22,(b+d)/2,c-a,.22,d-b,'stone');
       box(g,'Burnside terrace cobbles',(a+c)/2,h-.041,(b+d)/2,c-a,.088,d-b,'cobbles');
       for(let u=a+1;u<c;u+=2.9){
@@ -7469,6 +7577,7 @@ function createGotham(B, scene, origin) {
       }
     }
     for(const u of [326,359,394,423]){
+      yield;
       cylinder(g,'ridge gas lamp column',u,7.65,308.31,.13,2.9,'metal',.08);
       cylinder(g,'ridge gas lamp glass',u,9.2,308.31,.30,.29,'windowWarm',.22);
     }
@@ -7515,8 +7624,9 @@ function createGotham(B, scene, origin) {
       }
     }
   }
-  function buildBurnsideGardens(g){
+  function* buildBurnsideGardens(g){
     for(const stair of burnsideStairs){
+      yield;
       layCivicStair(g,stair);
       const {u}=stair;
       sign(g,'BURNSIDE STEPS',u+2.18,.85,326.4,2.10,.31,'south','#ffdfad','post');
@@ -7531,6 +7641,7 @@ function createGotham(B, scene, origin) {
     }
     // Small private gardens and stepped masonry at the back of the existing rowhouses.
     for(const lot of ridgeHouseLots){
+      yield;
       const x=lot.u+lot.w*.5,z=lot.v-1.3,y=lot.level;
       if(lot.w<10){
         box(g,'stepped rowhouse back garden bed',x,y+.10,z,lot.w-.7,.20,1.60,'stone');
@@ -7556,7 +7667,7 @@ function createGotham(B, scene, origin) {
   const railLoopLength=railLoopDistances[railLoopDistances.length-1],railDevelopments=[];
   const burnsideRailStop=railLoopDistances[railLoopPoints.findIndex(([u,v])=>u>435&&u<442&&Math.abs(v-339)<.17)]??0;
   function railPose(distance,lane=1){const d=((distance%railLoopLength)+railLoopLength)%railLoopLength;let lo=0,hi=railLoopDistances.length-1;while(lo+1<hi){const m=(lo+hi)>>1;if(railLoopDistances[m]<=d)lo=m;else hi=m;}const a=railLoopPoints[lo],b=railLoopPoints[hi],len=railLoopDistances[hi]-railLoopDistances[lo],t=(d-railLoopDistances[lo])/len,dx=(b[0]-a[0])/len,dz=(b[1]-a[1])/len;return {u:a[0]+(b[0]-a[0])*t-dz*lane*1.78,v:a[1]+(b[1]-a[1])*t+dx*lane*1.78,y:7.55,yaw:Math.atan2(-dx,dz)};}
-  function buildBurnsideStation(g){
+  function* buildBurnsideStation(g){
     const q=stationDeck,x=q.u+q.w/2,z=q.v+q.d/2;
     box(g,'Burnside platform riveted steel deck',x,q.y-.25,z,q.w,.5,q.d,'blueSteel');
     box(g,'Burnside platform stone walking surface',x,q.y-.025,z,q.w,.05,q.d,'walk');
@@ -7565,6 +7676,7 @@ function createGotham(B, scene, origin) {
     districtBarrier(g,'station rear safety railing',x,q.v+q.d-.10,q.w,.13,q.y,1.02,'metal');
     districtBarrier(g,'station west end safety railing',q.u+.08,z,.14,q.d,q.y,1.03,'metal');
     for(const u of [407,418,429,436]){
+      yield;
       const rear=q.v+q.d-.42;
       districtBarrier(g,'riveted station canopy column',u,rear,.20,.21,q.y,3.05,'oxidized');
       beam(g,'station canopy diagonal brace',[u,q.y+1.7,rear],[u,q.y+2.9,rear-1.22],.12,.12,'oxidized');
@@ -7665,12 +7777,13 @@ function createGotham(B, scene, origin) {
       return {position:[...toWorld(...stop.landing),8.28],message:stop.name+' Station'};
     }};
   }
-  function buildQuayStation(g){
+  function* buildQuayStation(g){
     const q=quayStation,x=q.u+q.w/2,z=q.v+q.d/2;
     box(g,'South Quay platform deck',x,q.y-.16,z,q.w,.32,q.d,'stone');
     box(g,'South Quay canopy',x,11.34,z,q.w-3,.22,3.38,'oxidized');
     box(g,'South Quay tactile stripe',x,8.293,q.v+q.d-.34,q.w,.023,.36,'yellowPaint');
     for(const u of [583,592,603,614]){
+      yield;
       districtBarrier(g,'South Quay canopy pier',u,q.v+.45,.22,.22,8.28,3.05,'metal');
       box(g,'South Quay platform lantern',u,11.13,z,2,.05,.13,'windowWarm');
       beam(g,'South Quay deck brace',[u,6.91,875.9],[u,8.0,869.3],.24,.29,'blueSteel');
@@ -7681,7 +7794,7 @@ function createGotham(B, scene, origin) {
     sign(g,'SOUTH QUAY · LAUGHING PIER',597,10.65,873.02,11.7,.48,'south','#fff0bc');
   }
 
-  function buildRailRibbon(g,path,prev=null,next=null){
+  function* buildRailRibbon(g,path,prev=null,next=null){
     const count=path.length,frame=i=>{const a=i===0?(prev||path[0]):path[i-1],b=i===count-1?(next||path[i]):path[i+1],dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz)||1;return {p:path[i],dx:dx/l,dz:dz/l};};
     function profile(name,off,y,w,h,key){const p=[],ix=[],uv=[];for(let i=0;i<count;i++){const {p:a,dx,dz}=frame(i);for(const [o,dy] of [[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2]]){const [x,z]=toWorld(a[0]-dz*(off+o),a[1]+dx*(off+o));p.push(x,y+dy,z);uv.push(i*.35,dy+.5);}}
       for(let i=0;i<count-1;i++)for(let j=0;j<4;j++){const a=i*4+j,b=i*4+(j+1)%4;ix.push(a,b,a+4,b,b+4,a+4);}const m=organicMesh(name,p,ix,key,g.root);m.setVerticesData(B.VertexBuffer.UVKind,uv);if(!g.by.has(key))g.by.set(key,[]);g.by.get(key).push(m);}
@@ -7703,11 +7816,12 @@ function createGotham(B, scene, origin) {
       railDevelopments.push({name:'Gotham elevated perimeter rail section '+i,build:g=>buildRailRibbon(g,path,before,after),g:null,u:mid[0],v:mid[1],range:390});
     }
   }
-  function buildCentralPlaza(g){
+  function* buildCentralPlaza(g){
     const [u,v]=[754.1,460];
     box(g,'Gotham Central inlaid civic plaza',u,.035,v,12.05,.073,30,'parkBrick');
     box(g,'central station transverse taxi apron',u,.072,v,12.1,.025,7.45,'cobbles');
     for(const z of [450.5,469.5]){
+      yield;
       planter(g,755.2,z,true,1.14);
       bench(g,753.0,z,752,460,.08);
       lamp(g,758.1,z);
@@ -7773,8 +7887,9 @@ function createGotham(B, scene, origin) {
     }
     sign(g,'FREIGHT · LOADING ONLY',886,5.39,868.26,7.4,.48,'south','#ffe3b7');
   }
-  function buildPort(g){
+  function* buildPort(g){
     for(const [index,dock] of harborDecks.entries()){
+      yield;
       const {u,v,w,d}=dock,x=u+w/2,z=v+d/2;
       box(g,'Gotham Port load-bearing concrete quay',x,-.24,z,w,.65,d,'concrete');
       box(g,'quay edge safety paint',x,.095,v+.18,w-.19,.023,.15,'yellowPaint');
@@ -7805,6 +7920,7 @@ function createGotham(B, scene, origin) {
 
     // Dry dock crane leaves the traffic aisle and ship berth unobstructed.
     for(const u of [879.5,902.0]){
+      yield;
       districtBarrier(g,'steel cargo gantry leg',u,820.3,.92,1.11,.10,12.2,'oxidized');
       box(g,'gantry foundation',u,.32,820.3,1.58,.43,1.69,'stone');
       beam(g,'gantry diagonal stabilizer',[u,5.1,820.3],[u+(u<891?4.2:-4.2),11.9,820.3],.39,.41,'oxidized');
@@ -7812,6 +7928,7 @@ function createGotham(B, scene, origin) {
     }
     box(g,'dockside crane upper gantry truss',891,12.4,820.3,27,1.35,1.80,'oxidized');
     for(let k=0;k<12;k++){
+      yield;
       const x=879+k*2;
       for(const v of [819.31,821.29])
         beam(g,'riveted gantry truss lattice',[x,11.83+(k%2)*1.16,v],[x+2,12.99-(k%2)*1.16,v],.095,.145,'brass');
@@ -7828,6 +7945,7 @@ function createGotham(B, scene, origin) {
     beam(g,'hinged passenger gangway',[924.85,.04,792],[931.2,.74,792],1.82,.14,'zinc');
     box(g,'ferry open passenger boarding deck',932.8,.75,790.82,5.15,.125,4.20,'timber');
     for(const z of [788.82,792.85]){
+      yield;
       beam(g,'ferry boarding safety guard',[930.28,1.69,z],[935.33,1.69,z],.078,.081,'metal');
       for(const x of [930.33,932.2,935.27])cylinder(g,'ferry rail stanchion',x,1.22,z,.081,.91,'metal');
     }
@@ -7835,6 +7953,7 @@ function createGotham(B, scene, origin) {
 
     const terminalU=898,terminalV=791;
     for(const off of [-4.15,4.15]){
+      yield;
       districtBarrier(g,'ferry shelter cast iron end pillar',terminalU+off,terminalV,.23,.27,.10,3.8,'oxidized');
       box(g,'ferry terminal wind screen',terminalU+off,1.82,terminalV+1.6,.082,2.43,2.61,'conservatoryGlass');
     }
@@ -7846,6 +7965,7 @@ function createGotham(B, scene, origin) {
     sign(g,'GOTHAM FERRY · EAST QUAY',terminalU,4.36,terminalV+3.30,7.31,.59,'south','#d3e9df');
     sign(g,'PORT OF GOTHAM',883,3.20,816.93,5.72,.61,'north','#e7dec4','post');
     for(const [u,v] of [[876,867],[886,867],[897,867]]){
+      yield;
       districtBarrier(g,'port freight steel container',u,v,6.14,2.43,.10,2.59,u===886?'terracotta':'blueSteel');
       for(let j=-6;j<=6;j++)box(g,'corrugated cargo container rib',u+j*.42,1.40,v+1.23,.081,2.42,.052,'tin');
     }
@@ -7856,8 +7976,9 @@ function createGotham(B, scene, origin) {
     {name:'Wayne Service Lane',a:[529,537],b:[605,537],w:6.2,walk:false},
     {name:'Foundry Service Cut',a:[681,754],b:[681,813],w:6.1,walk:false}
   ];
-  function buildCutThroughs(g){
+  function* buildCutThroughs(g){
     for(const {name,a,b,w,walk} of cutThroughs){
+      yield;
       const length=Math.hypot(b[0]-a[0],b[1]-a[1]),dx=(b[0]-a[0])/length,dz=(b[1]-a[1])/length;
       const side=(t,k)=>[a[0]+dx*t-dz*k,a[1]+dz*t+dx*k];
       const [u,v]=side(length/2,0);
@@ -7941,18 +8062,21 @@ function createGotham(B, scene, origin) {
   }
   let signalProjector;
   const signalDeck=.76;
-  function buildSignalYard(g){
+  function* buildSignalYard(g){
     box(g,'granite signal roof platform',663,.33,917,39,.86,23,'cobbles');
     for(let i=0;i<5;i++){
+      yield;
       const y=(i+1)*signalDeck/5;
       box(g,'broad granite signal arrival step',663,y/2,901.3+i*1.05,11.2,y,1.05,'limestone');
       box(g,'signal stair nosing',663,y+.01,900.8+i*1.05,11.1,.028,.09,'brass');
     }
     for(const x of [644.2,681.8]){
+      yield;
       districtBarrier(g,'deep masonry signal roof parapet',x,917,.7,22.6,signalDeck,.89,'brownstone');
       box(g,'signal parapet dressed coping',x,1.69,917,.91,.18,22.65,'limestone');
     }
     for(const x of [651.8,674.2]){
+      yield;
       districtBarrier(g,'split entry parapet',x,906,.01+11.1,.63,signalDeck,.92,'brownstone');
       box(g,'split entry parapet coping',x,1.76,906,11.26,.19,.79,'limestone');
     }
@@ -7967,16 +8091,19 @@ function createGotham(B, scene, origin) {
     gauge.rotation.x=.14;gauge.material=screen.mat;
     for(const x of [651,675])bench(g,x,925.4,663,923,.76);
     for(const x of [647.7,678.3]){
+      yield;
       for(const z of [913,921.9]){
         box(g,'reclaimed granite planter',x,.92,z,2.4,.32,4.7,'shale');
         for(let i=0;i<4;i++)glasshouseFern(g,x+.26*Math.sin(i*2.399),1.09,z+(i-1.5)*.98,.80,i+7);
       }
     }
     for(const [a,b] of [[644,652],[654,672],[674,682]]){
+      yield;
       districtBarrier(g,'weathered rooftop parapet overlooking the harbor',(a+b)/2,928.05,b-a,.49,signalDeck,.72,'brownstone');
       box(g,'worn rooftop parapet cap',(a+b)/2,1.51,928.05,b-a,.17,.61,'limestone');
     }
     for(const x of [651.4,674.6]){
+      yield;
       beam(g,'slender parapet opening rail',[x-.62,1.55,928.05],[x+.62,1.55,928.05],.077,.089,'oxidized');
       beam(g,'slender parapet opening rail',[x-.62,1.18,928.05],[x+.62,1.18,928.05],.077,.089,'oxidized');
     }
@@ -7992,12 +8119,14 @@ function createGotham(B, scene, origin) {
       m.rotation.x=Math.PI/2;m.position.z=-1.1;
     }
     for(let i=0;i<12;i++){
+      yield;
       const a=i*Math.PI/6;
       const x=-86+1.12*Math.cos(a),y=1.12*Math.sin(a);
       lightBulb(signalProjector,'searchlight bezel bolt',x,y,658.17,.16,'metal');
       beam(signalProjector,'cast drum cooling fin',[x,y,656.40],[x,y,657.01],.12,.13,'blueSteel');
     }
     for(const signX of [-1,1]){
+      yield;
       beam(g,'heavy searchlight yoke',[663+signX*.58,2.02,911],[663+signX*1.38,3.14,911],.25,.26,'blueSteel');
       const m=cylinder(g,'searchlight trunnion',663+signX*1.34,3.28,911,.52,.32,'brass');
       m.rotation.z=Math.PI/2;
@@ -8009,6 +8138,7 @@ function createGotham(B, scene, origin) {
     rayMat.emissiveColor.set(.65,.55,.36);rayMat.alpha=.076;rayMat.disableDepthWrite=true;rayMat.backFaceCulling=false;
     const vertices=[0,0,.75],faces=[];
     for(let i=0;i<32;i++){
+      yield;
       const a=i*Math.PI/16;
       vertices.push(13.5*Math.cos(a),13.5*Math.sin(a),78);
       faces.push(0,i+1,(i+1)%32+1);
@@ -8031,6 +8161,7 @@ function createGotham(B, scene, origin) {
     cloud.parent=signalProjector.root;cloud.position.z=77.99;cloud.material=projected.mat;cloud.isPickable=false;
     cloud.setEnabled(false);
     for(const [i,label] of ['Left wing','Bat ears','Right wing'].entries()){
+      yield;
       const x=657+i*6;
       latheProp(g,'bronze lever pedestal',x,signalDeck,914,[[.4,0],[.38,.12],[.20,.20],[.20,.88],[.39,.93]],'oxidized');
       box(g,'brass three-position lever',x,signalDeck+1.06,914,.39,.25,.23,'brass');
@@ -8052,12 +8183,13 @@ function createGotham(B, scene, origin) {
       ()=>'Evidence card · The Laughing Pier was condemned with three circuits still connected.',2.25,signalDeck);
   }
 
-  function buildConservatory(g){
+  function* buildConservatory(g){
     box(g,'conservatory dark foundation',550,.014,921,47,.064,35,'stone');
     box(g,'glasshouse forest floor',550,.057,922,33.42,.025,25.9,'loam');
     surface(g,'worn entry fan of stone setts',[[545.5,905],[554.5,905],[553.4,913],[547.1,913]],.075,'parkBrick');
     const half=17,z0=909,z1=935;
     for(const side of [-1,1]){
+      yield;
       districtBarrier(g,'conservatory stone side foundation',550+side*half,922,.57,z1-z0,0,.79,'limestone');
       box(g,'weathered botanical side glazing',550+side*half,3.05,922,.09,4.57,z1-z0,'conservatoryGlass');
       for(let v=z0;v<=z1;v+=3.25){
@@ -8072,6 +8204,7 @@ function createGotham(B, scene, origin) {
     }
     const roofP=[],roofI=[];
     for(let i=0;i<=24;i++){
+      yield;
       const a=i*Math.PI/24,u=550+17*Math.cos(a),y=5.36+4.70*Math.sin(a);
       for(const v of [909,935]){
         const [x,z]=toWorld(u,v);
@@ -8087,6 +8220,7 @@ function createGotham(B, scene, origin) {
     const roof=organicMesh('Continuous vaulted conservatory glazing',roofP,roofI,'conservatoryGlass',g.root);
     roof.material=canopyGlass;
     for(const v of [909,935]){
+      yield;
       const [x,z]=toWorld(550,v),p=[x,5.36,z],ix=[];
       for(let i=0;i<=24;i++){
         const a=i*Math.PI/24;
@@ -8108,6 +8242,7 @@ function createGotham(B, scene, origin) {
     color.addColorStop(0,'#293f41');color.addColorStop(.62,'#375859');color.addColorStop(1,'#64807a');
     water.fillStyle=color;water.fillRect(0,0,256,256);
     for(let i=0;i<83;i++){
+      yield;
       const x=vegetationRand(i,46,8)*250,z=vegetationRand(i,34,8)*250,w=5+vegetationRand(i,93,8)*21;
       water.strokeStyle=i%6===0?'rgba(230,223,155,.25)':'rgba(152,207,190,.11)';
       water.beginPath();water.moveTo(x,z);water.quadraticCurveTo(x+w*.55,z-1.6,x+w,z);water.stroke();
@@ -8124,6 +8259,7 @@ function createGotham(B, scene, origin) {
     g.by.get('parkWater').pop();pool.material=stillWater;
     const [edgeP,edgeI]=[[],[]];
     for(const [i,[u,v]] of pond.entries()){
+      yield;
       const a=i*Math.PI/19;
       for(const [dr,h] of [[-.08,.079],[.20,.23],[.69,.17],[.89,.068]]){
         const [x,z]=toWorld(u+dr*Math.cos(a),v+dr*Math.sin(a));
@@ -8137,6 +8273,7 @@ function createGotham(B, scene, origin) {
     for(const v of [919.40,926.35])
       surface(g,'reclaimed pavers at the floating walk',[[548.58,v-.55],[551.44,v-.55],[551.37,v+.72],[548.69,v+.72]],.139,'parkBrick');
     for(let i=0;i<17;i++){
+      yield;
       const a=i*2.399,r=2.0+(i%5)*.40,u=550+r*Math.cos(a),v=922.7+r*Math.sin(a);
       if(Math.abs(u-550)<1.65)continue;
       const leaf=Array.from({length:16},(_,j)=>{
@@ -8527,11 +8664,12 @@ function createGotham(B, scene, origin) {
       box(g,'wheel approach worn brass band',x-side*.42,.112,1051.5,.055,.018,22.6,'brass');
     }
   }
-  function buildLaughingPier(g){
+  function* buildLaughingPier(g){
     const {u,v,w,d}=laughingPier,x=u+w/2,z=v+d/2;
     buildWharfMaterials();
     box(g,'Laughing Pier continuous load-bearing boardwalk',x,-.19,z,w,.58,d,'wharfPlanks');
     for(let j=2;j<d;j+=8)for(const side of [-1,1]){
+      yield;
       box(g,'waterfront pier timber pile',x+side*(w/2-1.4),-1.36,v+j,.73,3.2,.71,'timber');
       box(g,'pier rubbed iron pile cuff',x+side*(w/2-1.4),-.57,v+j,.78,.19,.78,'metal');
     }
@@ -8542,12 +8680,14 @@ function createGotham(B, scene, origin) {
     box(g,'softly worn center boardwalk runner',590,.105,988,10.8,.016,81,'wharfPlanks');
     for(const x of [584.64,595.36])box(g,'midway inlaid flat brass border',x,.116,987,.054,.017,78,'brass');
     for(let j=0;j<24;j++){
+      yield;
       const zz=951+j*3.4;
       const badge=box(g,'purple and green midway diamond',590,.121,zz,.68,.02,.68,j%2?'oxidized':'estateRoof');
       badge.rotation.y=Math.PI*.25;
     }
     carnivalFront(g);
     for(let i=0;i<12;i++){
+      yield;
       const zz=953+i*7.1;
       for(const side of [-1,1]){
         const xx=590+side*7.8;
@@ -8556,6 +8696,7 @@ function createGotham(B, scene, origin) {
       }
     }
     for(const [i,label,x,z] of [[0,'Midway',594,955],[1,'Rides',585,981],[2,'Funhouse',597,1001]]){
+      yield;
       box(g,'Joker carnival electrical breaker cabinet',x,1.01,z,.76,1.81,.60,'oxidized');
       box(g,'painted carnival breaker red handle',x,1.23,z+.34,.27,.55,.14,'red');
       sign(g,label.toUpperCase(),x,2.13,z+.35,2.48,.35,'south','#fff1a8');
@@ -8565,6 +8706,7 @@ function createGotham(B, scene, origin) {
       });
     }
     for(const z of [958,974,991,1011]){
+      yield;
       for(let i=0;i<12;i++){
         const point=k=>[582+k*16/12,4.95-Math.sin(k*Math.PI/12)*.90,z];
         beam(g,'scalloped midway festoon cable',point(i),point(i+1),.035,.033,'metal');
@@ -8585,15 +8727,18 @@ function createGotham(B, scene, origin) {
     buildFunhouseFacade(g);
     buildPierWheel(g);
     for(const x of [604.6,625.3]){
+      yield;
       bench(g,x,1027.6,615,1040,.10);
       bench(g,x,1032.7,615,1040,.10);
     }
     waterfrontArc(g,'rivet-built wheel approach gateway',615,2.9,1035.7,6.1,2.15,.19,.30,'brass');
     for(let i=0;i<=16;i++){
+      yield;
       const a=i*Math.PI/16;
       lightBulb(g,'promenade wheel approach bulb',615+6.1*Math.cos(a),2.9+2.15*Math.sin(a),1035.52,.16,'windowWarm');
     }
     for(let i=0;i<3;i++){
+      yield;
       const xx=610+i*6.1,zz=966;
       districtBarrier(g,'midway moving target stall countertop',xx,zz,4.65,1.14,.1,1.02,'estateRoof');
       box(g,'painted joker target stall rear',xx,2.05,zz+2.25,4.8,3.91,.23,'oxidized');
@@ -9161,9 +9306,10 @@ function createGotham(B, scene, origin) {
   function lightBulb(g,name,u,y,v,size,key,dynamic=false){
     return add(g,B.MeshBuilder.CreateSphere(name,{diameter:size,segments:6},scene),u,y,v,key,!dynamic);
   }
-  function buildSouthQuayPromenade(g){
+  function* buildSouthQuayPromenade(g){
     const p=[],ix=[];
     for(const [a,b] of waterfrontWalk){
+      yield;
       const dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz),n=Math.ceil(l/1.5);
       const at=(j,offset,y)=>[a[0]+dx*j/n-dz*offset/l,y,a[1]+dz*j/n+dx*offset/l];
       for(let j=0;j<n;j++){
@@ -9186,6 +9332,7 @@ function createGotham(B, scene, origin) {
       sign(g,caption,u,2.68,v,5.1,.47,dir,'#f3d99a','post');
     }
     for(const [u,v] of [[644.5,893],[615,899.5],[593.3,908],[593.3,925],[585.8,936],[569,896.9]]){
+      yield;
       if(streetEdge(u,v)<2||buildings.some(b=>overlap(b,{u:u-.7,v:v-.7,w:1.4,d:1.4},0)))continue;
       cylinder(g,'blackened promenade gaslight column',u,1.74,v,.15,3.42,'metal',.092);
       lightBulb(g,'amber promenade gaslight',u,3.53,v,.32,'windowWarm');
@@ -9193,6 +9340,7 @@ function createGotham(B, scene, origin) {
       contactShade(g,'promenade lantern pool',u,v,.047,3.6,3.6,.11);
     }
     for(let j=0;j<8;j++){
+      yield;
       const b=box(g,'South Quay pedestrian crossing bar',638.9+j*.63,.024,878.23,.32,.018,11.75,'cream');
       b.rotation.y=-.014;
     }
@@ -9373,16 +9521,20 @@ function createGotham(B, scene, origin) {
     {name:'Continuous Arkham summit security enclosure',g:null,build:arkhamPerimeter,u:1080,v:534,range:350},
     {name:'Arkham main arrival gate and forecourt',g:null,build:arkhamArrival,u:1006,v:534,range:320}
   ];
-  function ensureDevelopment(d){
-    if(d.g)return;
-    const groupNow=group(d.name),before=districtObstacles.length;let completed=false;
+  function* developmentSteps(d){
+    if(d.g)return d.g;
+    const groupNow=group(d.name);groupNow.root.setEnabled(false);
+    const collision=[];let completed=false,builder=null;
     try{
-      d.build(groupNow);finish(groupNow);
-      if(d.build===arkhamCourtyard||d.build===arkhamArrival||d.build===arkhamPerimeter){groupNow.root.position.y=arkhamY;for(let j=before;j<districtObstacles.length;j++){districtObstacles[j].bottom+=arkhamY;districtObstacles[j].top+=arkhamY;}}
-      if(d.collisionSaved)districtObstacles.splice(before);else d.collisionSaved=true;
-      d.g=groupNow;completed=true;
-    }finally{if(!completed){districtObstacles.splice(before);release(groupNow);}}
+      builder=d.build(groupNow);
+      if(builder?.next){for(;;){const before=districtObstacles.length;let result;try{result=builder.next();}finally{collision.push(...districtObstacles.splice(before));}if(result.done)break;yield;}}
+      yield* finishSteps(groupNow);
+      if(d.build===arkhamCourtyard||d.build===arkhamArrival||d.build===arkhamPerimeter){groupNow.root.position.y=arkhamY;for(const q of collision){q.bottom+=arkhamY;q.top+=arkhamY;}}
+      if(!d.collisionSaved){for(const q of collision)districtObstacles.push(q);d.collisionSaved=true;}
+      d.g=groupNow;groupNow.root.setEnabled(Math.hypot(d.u-districtU,d.v-districtV)<d.range);completed=true;return groupNow;
+    }finally{if(!completed){builder?.return?.();release(groupNow);}}
   }
+
   function unloadDevelopment(d){if(!d.g||d.persistent)return;release(d.g);d.g=null;d.lastVisible=undefined;}
   const streamedDevelopmentStats={loaded:0,total:0,meshVertices:0,unloaded:0};
   window.gameWorldStreaming=()=>{let vertices=0,meshes=0;for(const d of [...developments,...railDevelopments])if(d.g){for(const m of d.g.root.getChildMeshes()){vertices+=m.getTotalVertices();meshes++;}}if(arkhamTerrainGroup)for(const m of arkhamTerrainGroup.root.getChildMeshes()){vertices+=m.getTotalVertices();meshes++;}return {...streamedDevelopmentStats,meshVertices:vertices,meshCount:meshes};};
@@ -9403,13 +9555,10 @@ function createGotham(B, scene, origin) {
         const discard=!d.persistent&&(dist>d.range+100||!wanted&&dist>210&&t-(d.lastVisible??t)>10);
         if(discard&&claimHeavy()){measure('district disposal',()=>unloadDevelopment(d));streamedDevelopmentStats.unloaded++;continue;}
         if(d.g.root.isEnabled(false)!==show)d.g.root.setEnabled(show);loaded++;
-      }else if(wanted)candidates.push({d,dist,priority:dist-(nearby?180:0)-(d.persistent?70:0)});
+      }else if(wanted)candidates.push({d,dist,priority:Math.min(dist,Math.hypot(d.u-streamLeadU,d.v-streamLeadV))-(nearby?180:0)-(d.persistent?70:0)});
     }
     candidates.sort((a,b)=>a.priority-b.priority);
-    let built=0;
-    for(const q of candidates){if(!claimHeavy(q.dist<100))break;
-      try{measure('district construction',()=>ensureDevelopment(q.d));q.d.g.root.setEnabled(q.dist<q.d.range);loaded++;built++;}catch(error){console.warn('District streaming',q.d.name,error);}
-    }
+    if(!districtJob&&candidates.length){const d=candidates[0].d;districtJob={type:'district',d,iter:developmentSteps(d)};}
     const arkhamDist=Math.hypot(u-arkhamCenterU,v-arkhamCenterV);
     if(arkhamDist<460&&!arkhamTerrainGroup&&claimHeavy(arkhamDist<160)){arkhamTerrainGroup=group('Completely rebuilt Arkham island terrain and roadway');buildArkhamMountain(arkhamTerrainGroup);finish(arkhamTerrainGroup);}
     else if(arkhamTerrainGroup&&arkhamDist>570){release(arkhamTerrainGroup);arkhamTerrainGroup=null;streamedDevelopmentStats.unloaded++;}
@@ -9442,7 +9591,7 @@ function createGotham(B, scene, origin) {
     return 'Downtown Gotham';
   }
   function setActive(on){
-    if(!on){boardingTransit=null;streamAt=-100;streamU=streamV=Infinity;detailActive=[];}
+    if(!on){cancelAllSites();clearProxyCache();boardingTransit=null;streamAt=-100;streamU=streamV=Infinity;detailActive=[];}
     if(!on){
       for(const list of [developments,railDevelopments])for(const d of list)unloadDevelopment(d);
       if(arkhamTerrainGroup){release(arkhamTerrainGroup);arkhamTerrainGroup=null;}districtScan=-100;districtU=districtV=Infinity;streamedDevelopmentStats.loaded=developments.filter(d=>!!d.g).length;
@@ -9649,27 +9798,28 @@ function createGotham(B, scene, origin) {
     return clearance;
   }
   function loadShell(b,full=true){
-    if(b.detail)return;
+    if(b.detail)return;cancelSite('detail',b);cancelSite('proxy',b);
     b.detail=detailed(b,full);
-    if(b.proxy){release(b.proxy);b.proxy=null;}
+    if(b.proxy)cacheProxy(b);
   }
   function unloadShell(b){
-    unloadInterior(b);
-    release(b.detail.upper);
+    cancelSite('detail',b);unloadInterior(b);
     release(b.detail.shell);
     b.detail=null;
   }
+  let streamLeadU=0,streamLeadV=0,lastPlayerU=NaN,lastPlayerV=NaN,velocityU=0,velocityV=0;
   let streamAt=-100,streamU=Infinity,streamV=Infinity,streamRoom=null,streamPending=true,streamHeading=Infinity,detailActive=[],sceneryAt=-100,sceneryU=Infinity,sceneryV=Infinity,lastFountainAt=-100,lastFallsAt=-100;
   function step(dt,x,z,cutaway,driving=false,y=0){
     const [u,v]=toCity(x,z);
     worldFrame++;elapsed+=dt;
+    if(Number.isFinite(lastPlayerU)&&dt>0&&Math.hypot(u-lastPlayerU,v-lastPlayerV)<30){const weight=Math.min(1,dt*6);velocityU+=(B.Scalar.Clamp((u-lastPlayerU)/dt,-35,35)-velocityU)*weight;velocityV+=(B.Scalar.Clamp((v-lastPlayerV)/dt,-35,35)-velocityV)*weight;}else velocityU=velocityV=0;lastPlayerU=u;lastPlayerV=v;streamLeadU=u+velocityU*1.3;streamLeadV=v+velocityV*1.3;
     const inEstate=estateIsHere(u,v),inCave=inEstate&&caveLow(u,v,y)&&u>=437;
     // Beyond the entrance tunnel the solid cave roof and rock walls occlude the outdoor world.
     // Retain the entrance vista if looking directly down the tunnel near its axis.
     const dir=scene.activeCamera?.getForwardRay?.().direction;
     // Do not deactivate whole outdoor groups based on an unvalidated room-level test.
     // Only the smaller, independently-owned ambient props can be culled after profiling.
-    const hideSurface=false;
+    const hideSurface=inCave&&u>=493; // only independently-owned ambient effects; never hide structural cave or terrain meshes
     railClock+=dt;
     if(!inCave||boardingTransit?.kind==='train')measure('rail',()=>animateBurnsideTrain(u,v,railClock));
     harborMotion.root.position.x=Math.sin(elapsed*.084)*24;
@@ -9690,9 +9840,11 @@ function createGotham(B, scene, origin) {
     }
     animatePark(u,v);
     if(hideSurface){if(estateFlowGroup.root.isEnabled(false))estateFlowGroup.root.setEnabled(false);}else if(elapsed-lastFountainAt>=1/30){lastFountainAt=elapsed;measure('manor fountain',()=>animateEstateFountain(u,v,elapsed));}
-    if(hideSurface){if(flowGroup.root.isEnabled(false))flowGroup.root.setEnabled(false);}else if(elapsed-lastFallsAt>=1/24){lastFallsAt=elapsed;measure('waterfall',()=>animateCaveFalls(u,v,elapsed));}
+    if(hideSurface){/* the distant entrance waterfall remains visible; skip its foam upload underground */}else if(elapsed-lastFallsAt>=1/24){lastFallsAt=elapsed;measure('waterfall',()=>animateCaveFalls(u,v,elapsed));}
     const hqVisible=y<15&&u<579&&(u>=425&&Math.abs(v-caveV)<32||u>=406&&Math.abs(v-caveV)<9.3);
     if(hq.root.isEnabled()!==hqVisible)measure('cave activation',()=>hq.root.setEnabled(hqVisible));
+    if(hqVisible&&elapsed-actorLightScan>.35){actorLightScan=elapsed;for(const root of window.gameCaveLightingRoots?.()||[])for(const mesh of root?.getChildMeshes?.()||[])caveLightMesh(mesh);}
+    if(hqVisible&&u<475)prepareCaveShaders();
     measure('lighting',()=>{for(const light of hqLights){const [lx,lz]=toCity(light.position.x,light.position.z);const d=Math.hypot(u-lx,v-lz);const on=hqVisible&&d<(light.isEnabled(false)?49:42);if(light.isEnabled(false)!==on)light.setEnabled(on);light.intensity=on?.48*Math.max(.18,1-d/48):0;}});
     measure('estate animation',()=>animateEstateExpansion(u,v,y,elapsed,dt,hideSurface));
     if(!underground)for(const tile of streetTiles.values())for(const fish of tile.fish||[])
@@ -9706,6 +9858,7 @@ function createGotham(B, scene, origin) {
     else dogShadow.setEnabled(false);
     const current=driving?null:spatialCandidates(buildings,u,v).find(b=>(cutoutHouse(b)||!usesSculptFacade(b))&&interiorPoint(u,v,b));
     if(inEstate){ // The estate is self-contained. Unload the distant street simulation once.
+      if(siteJobs.size)cancelAllSites();if(proxyCache.size)clearProxyCache();
       if(detailActive.length||streetTiles.size||vegetationCells.size||vegetationPool.size||streetJob||plantJob){for(const b of buildings){if(b.detail)unloadShell(b);if(b.proxy){release(b.proxy);b.proxy=null;}}for(const tile of streetTiles.values())release(tile);streetTiles.clear();cancelStreet();clearVegetation();detailActive=[];streamAt=-100;streamU=streamV=Infinity;}
       for(const car of traffic)if(car.g.root.isEnabled(false))car.g.root.setEnabled(false);
       return activeRegion;
@@ -9718,7 +9871,7 @@ function createGotham(B, scene, origin) {
     projection.visibility=.76+Math.sin(elapsed*.47)*.2;
     const heading=dir?Math.atan2(dir.x,dir.z):0,turn=Math.abs(Math.atan2(Math.sin(heading-streamHeading),Math.cos(heading-streamHeading)));
     const streamDue=elapsed-streamAt>(streamPending?(driving?.12:.16):.8)||Math.hypot(u-streamU,v-streamV)>5||turn>.30||streamRoom!==current;
-    if(streamDue){streamAt=elapsed;streamU=u;streamV=v;streamRoom=current;streamHeading=heading;streamPending=false;
+    if(streamDue){streamAt=elapsed;streamU=u;streamV=v;streamRoom=current;streamHeading=heading;streamPending=false;for(const job of siteJobs.values())job.wanted=false;
     const view=scene.activeCamera?.getForwardRay?.().direction,viewU=view?-view.x:0,viewV=view?view.z:0;
     const targets=buildings.map(b=>[b,Math.hypot(
       Math.max(0,b.u-u,u-b.u-b.w),Math.max(0,b.v-v,v-b.v-b.d))])
@@ -9739,29 +9892,21 @@ function createGotham(B, scene, origin) {
         ?rank<5&&d<(b.detail?.full?36:29)
         :local||urgent||b.open&&distanceToDoor<18||rank<fullSlots&&d<fullRange+(b.detail?.full?27:0);
       const exterior=local||d<64||rank<shellSlots&&d<mediumRange+(b.detail?30:0);
-      if(b.detail&&!exterior&&canBuild()&&claimHeavy()){if(!b.proxy){b.proxy=measure('building proxy',()=>farBuilding(b));proxyBudget--;}unloadShell(b);}
-      if(b.detail&&!local&&(b.style||modular)&&!b.room&&b.detail.full!==desired&&shellBudget>0&&(urgent||canBuild())&&elapsed-(b.detailChangedAt??-Infinity)>3&&claimHeavy(urgent)){
-        const old=b.detail;
-        try{const replacement=measure('building detail',()=>detailed(b,desired));b.detail=replacement;b.detailChangedAt=elapsed;release(old.upper);release(old.shell);shellBudget--;}catch(error){b.detail=old;console.warn('Retaining building detail',error);}
-      }else if(!b.detail&&exterior&&(local||shellBudget>0&&(urgent||canBuild())&&claimHeavy(urgent))){
-        measure('building shell',()=>loadShell(b,desired));b.detailChangedAt=elapsed;shellBudget--;
-      }
+      if(b.detail&&!exterior){if(b.proxy||reuseProxy(b)){unloadShell(b);}else if(proxyBudget>0&&requestSite('proxy',b,false,true)){proxyBudget--;streamPending=true;}}
+      if(b.detail&&exterior&&!local&&(b.style||modular)&&!b.room&&b.detail.full!==desired&&shellBudget>0&&elapsed-(b.detailChangedAt??-Infinity)>3){if(requestSite('detail',b,desired))shellBudget--;}
+      else if(!b.detail&&exterior){if(local){measure('immediate building access',()=>loadShell(b,desired));b.detailChangedAt=elapsed;}else if(shellBudget>0&&requestSite('detail',b,desired))shellBudget--;}
       const proxyRadius=low?(b.h>58?390:305):(b.h>58?760:600);
       const du=b.u+b.w*.5-u,dv=b.v+b.d*.5-v,len=Math.hypot(du,dv),lookDot=len>.001?(du*viewU+dv*viewV)/len:1;
       const potentiallyVisible=d<180||lookDot>-.45||!view;
       if(potentiallyVisible)b.proxySeen=elapsed;
       const showProxy=!b.detail&&d<proxyRadius&&(potentiallyVisible||!!b.proxy&&elapsed-(b.proxySeen??elapsed)<7);
-      if(showProxy&&!b.proxy&&proxyBudget>0&&canBuild()&&claimHeavy()){
-        b.proxy=measure('building proxy',()=>farBuilding(b));proxyBudget--;
-      }else if(b.proxy&&!showProxy){
-        release(b.proxy);b.proxy=null;
-      }
+      if(showProxy&&!b.proxy&&proxyBudget>0){if(reuseProxy(b)||requestSite('proxy',b))proxyBudget--;}
+      else if(b.proxy&&!showProxy){cacheProxy(b);}
       if(exterior&&!b.detail||showProxy&&!b.proxy||b.detail&&b.detail.full!==desired&&!local&&!b.room&&(b.style||modular))streamPending=true;
       if(!b.detail)continue;
       const interiorRange=b.room?19:14;
-      if(!modular&&(local||(!current&&!driving&&distanceToDoor<interiorRange&&(b.room||interiorBudget>0&&canBuild()&&claimHeavy(true))))){
-        measure('interior construction',()=>loadInterior(b));interiorBudget--;
-      }else{if(!modular&&!current&&!driving&&distanceToDoor<interiorRange&&!b.room)streamPending=true;unloadInterior(b);}
+      if(!modular&&(local||(!current&&!driving&&distanceToDoor<interiorRange))){if(!b.room){if(local)measure('immediate interior access',()=>loadInterior(b));else if(interiorBudget>0&&requestSite('interior',b))interiorBudget--;streamPending=true;}}
+      else unloadInterior(b);
       const upper=cutoutHouse(b)||!local||!cutaway;
       if(b.detail.upper.root.isEnabled(false)!==upper)b.detail.upper.root.setEnabled(upper);
       if(b.room){const visible=local||b.open;if(b.room.group.root.isEnabled(false)!==visible)b.room.group.root.setEnabled(visible);}
@@ -9773,7 +9918,7 @@ function createGotham(B, scene, origin) {
       const key=x+':'+z;
       tiles.push({x,z,key,distance:Math.hypot(dx,dz)-(streetTiles.has(key)?9:0)});
     }
-    tiles.sort((a,b)=>a.distance-b.distance);
+    tiles.sort((a,b)=>{const lead=q=>Math.hypot(Math.max(0,q.x*115-streamLeadU,streamLeadU-(q.x+1)*115),Math.max(0,q.z*115-streamLeadV,streamLeadV-(q.z+1)*115));return Math.min(a.distance,lead(a)+8)-Math.min(b.distance,lead(b)+8);});
     const wanted=tiles.filter((tile,index)=>tile.distance<(low?22:48)||index<(current?3:low?4:7));
     const keep=new Set(wanted.map(tile=>tile.key));
     for(const [key,g] of streetTiles){
@@ -9782,6 +9927,7 @@ function createGotham(B, scene, origin) {
     if(streetJob&&(!keep.has(streetJob.key)||u<=-35))cancelStreet();
     if(u>-35&&!streetJob){const next=wanted.find(tile=>!streetTiles.has(tile.key));if(next)streetJob={key:next.key,iter:buildStreetSteps(next.key,next.x,next.z)};}
     if(u>-35&&wanted.some(tile=>!streetTiles.has(tile.key)))streamPending=true;
+    for(const [type,job] of siteJobs)if(!job.wanted)cancelSite(type);
     detailActive=buildings.filter(b=>b.detail);
     }
     if(current)cancelPlants();advanceBuildJobs();
