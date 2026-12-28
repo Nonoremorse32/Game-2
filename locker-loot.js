@@ -443,6 +443,11 @@ const GatesLoot = (() => {
         return out;
       }
       const selected=sample(labels,int(next,3,6));
+      for(let j=1;j<selected.length;j++){
+        const prev=lockers.find(l=>l.label===selected[j-1]);
+        const far=selected.findIndex((id,k)=>{const l=lockers.find(l=>l.label===id);return k>=j&&Math.hypot(l.x-prev.x,l.z-prev.z)>15;});
+        if(far>j)[selected[j],selected[far]]=[selected[far],selected[j]];
+      }
       const guests=sample(['Kit','Vera','Otis','June','Rook','Nell','Sol','Max'],int(next,3,5))
         .map(name=>({name,cash:int(next,24,45)*10,favorite:int(next,0,3),nerve:int(next,55,120)}));
       return {day,seed,selected,guests,auction:1,units:{},sales:{},active:null,cash:500,storageVersion:8,totals:{items:0,value:0}};
@@ -515,39 +520,49 @@ const GatesLoot = (() => {
         bid:(sale?.price??10)+10,cash:state.cash};
     }
     function begin(l){
-      if(state.active||lot(l).status!=='For bid')return false;
+      if(l!==current()||state.active||lot(l).status!=='For bid')return false;
       state.active=l.label;
       const leader=state.guests.find(g=>g.cash>=10)?.name;
       state.sales[l.label]={price:leader?10:0,leader};
       persist();return true;
     }
-    function bid(l,pass=false){
+    function current(){
+      if(state.active)return lockers.find(l=>l.label===state.active);
+      const id=state.selected.find(k=>!state.sales[k]?.winner);
+      return lockers.find(l=>l.label===id);
+    }
+    function bid(l,action='raise'){
       if(state.active!==l.label)return 'locked';
       const sale=state.sales[l.label],ask=sale.price+10;
-      if(!pass&&ask>state.cash)return 'short';
+      if(action==='close'){
+        sale.winner=sale.leader||'Unsold';
+        if(sale.winner==='You'){
+          state.cash-=sale.price;state.books[state.day+'/'+l.label]={cost:sale.price,revenue:0};
+        }else{
+          const buyer=state.guests.find(g=>g.name===sale.winner);
+          if(buyer)buyer.cash-=sale.price;
+        }
+        state.active=null;persist();return sale.winner==='You'?'won':'lost';
+      }
+      if(action==='raise'){
+        if(sale.leader==='You'||state.cash<ask)return 'blocked';
+        sale.leader='You';sale.price=ask;persist();return 'raised';
+      }
+      if(action!=='rival'||sale.leader!=='You')return 'wait';
       const theme=owners.indexOf(profile(l,state.seed));
       const appraisal=Math.min(85,Math.floor(data(l).reduce((sum,it)=>sum+Math.min(140,it.price||0),0)/16));
-      const rivals=state.guests.map(g=>{
+      const rivals=state.guests.filter(g=>g.cash>=ask).map(g=>{
         const n=randomFrom(state.seed,l.label+':'+g.name);
-        return {g,limit:Math.min(g.cash,Math.floor((g.nerve+appraisal+int(n,-45,15)+(g.favorite===theme?40:0))/10)*10)};
-      }).sort((a,b)=>b.limit-a.limit);
-      if(pass){
-        const top=sale.bluff?rivals.find(r=>r.g.name===sale.leader):rivals[0];
-        if(top.limit>=10){
-          sale.price=Math.max(sale.price,Math.min(top.limit,(rivals[1]?.limit??0)+10));
-          sale.winner=top.g.name;top.g.cash-=sale.price;
-        }else sale.winner='Unsold';
-      }else{
-        const willing=rivals.filter(r=>r.limit>=ask+10);
-        const bluff=!sale.bluff&&!willing.length&&rivals.find(r=>r.g.cash>=ask+10&&r.limit>=ask-20&&randomFrom(state.seed,l.label+':feint:'+r.g.name)()<.38);
-        if(bluff){sale.bluff=true;sale.leader=bluff.g.name;sale.price=ask+10;persist();return 'counter';}
-        if(willing.length){
-          const challenger=willing.find(r=>r.g.name!==sale.leader)??willing[0];
-          sale.leader=challenger.g.name;sale.price=ask+10;persist();return 'counter';
-        }
-        sale.price=ask;sale.winner='You';state.cash-=ask;state.books[state.day+'/'+l.label]={cost:ask,revenue:0};
+        return {g,limit:g.nerve+appraisal+int(n,-45,15)+(g.favorite===theme?40:0)};
+      });
+      const willing=rivals.filter(r=>r.limit>=ask);
+      let challenger=willing.length?choose(willing,randomFrom(state.seed,l.label+ask)):null;
+      if(!challenger&&!sale.bluff){
+        challenger=rivals.find(r=>r.limit>=ask-20&&randomFrom(state.seed,l.label+':feint:'+r.g.name)()<.38);
+        if(challenger)sale.bluff=true;
       }
-      state.active=null;persist();return pass?'lost':'won';
+      if(!challenger)return 'wait';
+      sale.leader=challenger.g.name;sale.price=ask;persist();return 'counter';
     }
     function pack(l,item){
       if(!owned(l)||taken(l,item.id)||state.cargo.length>=40)return false;
@@ -574,7 +589,7 @@ const GatesLoot = (() => {
     }
     function report(){return Object.entries(state.books).map(([key,b])=>({key,...b,net:b.revenue-b.cost}));}
     function bonus(amount){state.cash=(state.cash??500)+amount;persist();}
-    return {lot,bid,begin,owned,freight,pack,unpack,sell,offer,report,get cargo(){return state.cargo;},get active(){return state.active;},get guests(){return state.guests;},get cash(){return state.cash;},bonus,available,data,open,opened:locker=>!!state.units[locker.label],forget:locker=>cache.delete(locker.label),taken,searched,search,collect,nextDay,moved,hasMoved,move,
+    return {current,lot,bid,begin,owned,freight,pack,unpack,sell,offer,report,get cargo(){return state.cargo;},get active(){return state.active;},get guests(){return state.guests;},get cash(){return state.cash;},bonus,available,data,open,opened:locker=>!!state.units[locker.label],forget:locker=>cache.delete(locker.label),taken,searched,search,collect,nextDay,moved,hasMoved,move,
       get day(){return state.day;},get count(){return state.selected.length;},get totals(){return state.totals;}};
   }
 

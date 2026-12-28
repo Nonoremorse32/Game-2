@@ -434,7 +434,7 @@ function plantWalkingFeet(scene, actor, joints) {
 // Independent sewn costume meshes, built from fitted surface samples rather than
 // cloning a body mesh or reusing its index buffer. Interpolate skin weights at
 // the garment's cut edges so the new vertices follow the same rig.
-function makeHarleyCostume(mount,prefix){
+function makeHarleyCostume(mount,prefix,auctionColor=null){
   const sharedSwim=prefix==='npc-'||prefix==='barbara-';
   const garmentOwner=prefix==='npc-'?'ivy':prefix==='barbara-'?'barbara':'harley';
   // Independently tessellated sewing panels. The source body is a fitting
@@ -447,7 +447,7 @@ function makeHarleyCostume(mount,prefix){
   const p=source.getVerticesData(VK.PositionKind),j=source.getVerticesData(VK.MatricesIndicesKind),w=source.getVerticesData(VK.MatricesWeightsKind);
   if(!p||!j||!w)throw Error('Harley costume fitting attributes missing');
   const bones=source.skeleton.bones,names=new Map(bones.map((b,i)=>[b.getIndex()>=0?b.getIndex():i,b.name]));
-  const palette=prefix==='npc-'?[[.06,.38,.15],[.06,.38,.15],[.12,.55,.23],[.12,.55,.23]]:prefix==='barbara-'?[[.37,.14,.53],[.37,.14,.53],[.53,.25,.70],[.53,.25,.70]]:[[.60,.012,.027],[.015,.105,.53],[.76,.028,.043],[.028,.18,.70]];
+  const palette=auctionColor?[auctionColor,auctionColor,auctionColor.map(n=>Math.min(1,n+.2)),auctionColor.map(n=>Math.min(1,n+.2))]:prefix==='npc-'?[[.06,.38,.15],[.06,.38,.15],[.12,.55,.23],[.12,.55,.23]]:prefix==='barbara-'?[[.37,.14,.53],[.37,.14,.53],[.53,.25,.70],[.53,.25,.70]]:[[.60,.012,.027],[.015,.105,.53],[.76,.028,.043],[.028,.18,.70]];
   const [red,blue,redTrim,blueTrim]=palette;
   const tau=2*Math.PI,cx=-.008,cz=-.015,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const rows=[];
@@ -748,7 +748,7 @@ function makeHarleyCostume(mount,prefix){
     cuff.setVerticesData(VK.ColorKind,colors);cuff.useVertexColors=true;cuff.hasVertexAlpha=false;
     cuff.material=mat;cuff.isPickable=false;cuffs.push(cuff);materials.push(mat);
   }
-  let closetTop=true,closetBottom=true,closetSocks=true,closetBands=true;
+  let closetTop=true,closetBottom=true,closetSocks=!auctionColor,closetBands=!auctionColor;
   function applyModelTest(on){
     for(const mesh of layers){const slot=mesh.metadata?.wardrobeItem?.slot;const bikini=slot==='base-top'||slot==='base-bottom';
       const visible=(!bikini||game2BikiniVisible)&&(prefix!=='player-'||(slot==='base-top'?closetTop:slot==='base-bottom'?closetBottom:slot==='feet'?closetSocks:true));
@@ -797,7 +797,7 @@ function addHarlequinPickupUI(){
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',addHarlequinPickupUI,{once:true});else addHarlequinPickupUI();
 function fixedBaseClothing(mount,actor,prefix,stature,fittedPartner=false){
-  if(prefix==='player-'&&actor.metadata?.harleyDuplicate===true)return makeHarleyCostume(mount,prefix);
+  if(prefix==='player-'&&actor.metadata?.harleyDuplicate===true)return makeHarleyCostume(mount,prefix,actor.metadata.auctionColor);
   if(prefix==='third-'||prefix==='barbara-'||(prefix==='npc-'&&fittedPartner))return makeHarleyCostume(mount,prefix);
   const overlays=[],playerSwim=[],lowerCoverage=[];
   let baseTop=true,baseShorts=true;
@@ -2173,6 +2173,11 @@ async function loadCharacters(url, custom = false) {
     let partnerContainer=null,playerContainer=null,thirdContainer=null,thirdCharacter=null,barbaraContainer=null,barbaraCharacter=null,cityIvySpec=null,cityBarbaraSpec=null,thirdSpec=null,labActive=true;
     activeCharacters = {
       usesAsset(asset){return !!asset&&[owned,partnerContainer,playerContainer,thirdContainer,barbaraContainer].includes(asset);},
+      saleActor(root,index){
+        if(!thirdContainer||!thirdSpec)return null;
+        root.metadata={ambientCitizen:true,harleyDuplicate:true,auctionColor:[[.43,.035,.13],[.015,.39,.37],[.34,.10,.55],[.78,.30,.06],[.035,.16,.45],[.53,.05,.26]][index]};
+        return instantiateActor(thirdContainer,root,'player-',...thirdSpec.slice(1));
+      },
       cityActor(root,kind){const asset=kind==='Barbara'?barbaraContainer:partnerContainer,spec=kind==='Barbara'?cityBarbaraSpec:cityIvySpec;if(!asset||!spec)return null;return instantiateActor(asset,root,...spec);},
       replaceThird(character,asset,spec){thirdSpec=spec;
         const old=thirdCharacter,oldAsset=thirdContainer;

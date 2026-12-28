@@ -229,7 +229,7 @@
     interact.setAttribute('aria-label',use?.label?'Interact · '+use.label:'Interact');
     pickup.title=hand?.label??'Pick up';
     pickup.textContent=cardCount?'Put down '+cardCount+'/20':carrying?'Put down':hand?.label==='Take clothing'?'Take clothes':'Pick up';
-    interact.textContent=/^(Bid |Start auction|Resume auction)/.test(use?.label??'')?use.label:use?.label==='Stack cards'?'Stack cards':use?.label==='Open closet'?'Closet':'Interact';
+    interact.textContent=/^(Bid|Load truck|Truck cargo|Drive truck)$/.test(use?.label??'')?use.label:use?.label==='Stack cards'?'Stack cards':use?.label==='Open closet'?'Closet':'Interact';
     crouch.textContent=running||keys.shift||slideRemaining>0?'Slide':'Crouch';
     crouch.setAttribute('aria-pressed',String(crouching));
     run.setAttribute('aria-pressed',String(running));

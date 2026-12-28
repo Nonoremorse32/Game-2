@@ -320,7 +320,7 @@ spawnDefaultWaterGun();
 
 let paused=false,firstPerson=false,pauseHeld=false,thirdCamera={alpha:cam.alpha,beta:cam.beta,radius:cam.radius},hiddenPlayerMeshes=new Map();
 let game2ClothingProtection=true,game2ModelTest=false,game2BikiniVisible=true;
-let inverseLookY=true;try{inverseLookY=localStorage.getItem('game2-invert-y')!=='false';}catch{}
+let inverseLookY=false;try{inverseLookY=localStorage.getItem('game2-look-v2')==='true';}catch{}
 const lookY=value=>value*(inverseLookY?-1:1);
 function applyCameraInversion(camera){if(camera)camera.angularSensibilityY=Math.abs(camera.angularSensibilityY||1000)*(inverseLookY?-1:1);}
 applyCameraInversion(cam);
@@ -329,7 +329,7 @@ const pauseOverlay=document.createElement('div');pauseOverlay.id='pause-overlay'
 pauseOverlay.innerHTML='<div style="width:min(100%,340px);max-height:calc(100dvh - 40px);overflow-y:auto;-webkit-overflow-scrolling:touch;box-sizing:border-box;background:#223b30;border:1px solid #739181;border-radius:16px;padding:24px;text-align:center"><h2 style="margin:0 0 7px">Paused</h2><p style="color:#c2d9cb;margin:0 0 17px">Game 2 · Settings</p><button id="camera-toggle" style="display:block;width:100%;padding:15px">Camera: Third person</button><button id="invert-y" style="display:block;width:100%;padding:12px">Invert vertical look: ON</button><button id="game-audio-toggle" style="display:block;width:100%;padding:12px">Game audio: ON</button><label style="display:block;margin:8px 0">Music volume <input id="game-music-volume" type="range" min="0" max="100" value="32" style="width:100%"></label><label style="display:block;margin:8px 0">Sound effects volume <input id="game-effects-volume" type="range" min="0" max="100" value="70" style="width:100%"></label><button id="game-sfx-test" style="display:block;width:100%;padding:8px">Test sound effects</button><button id="game-perf-toggle" style="display:block;width:100%;padding:10px">Performance monitor: OFF</button><button id="refresh-game" style="display:block;width:100%;padding:15px">Refresh game / latest update</button><div style="margin:10px 0"><button id="clothing-protection" type="button" aria-pressed="true" style="display:block;width:100%;padding:12px">Clothing Protection: ON</button><small id="clothing-protection-note" style="display:block;color:#c4dacc">Base layers stay equipped. Outer clothing spares can be collected.</small><button id="model-test-mode" type="button" aria-pressed="false" style="display:block;width:100%;padding:12px;margin-top:7px">Model Test Mode: OFF</button><small style="display:block;color:#c4dacc">Hide removable outer layers and accessories.</small><button id="bikini-toggle" type="button" aria-pressed="true" style="display:block;width:100%;padding:12px;margin-top:7px">Bikini: ON</button><small style="display:block;color:#c4dacc">Toggle swimwear for the main character, Harley, Barbara, Ivy and their world duplicates.</small></div><div id="radio-settings"><strong>TV radio</strong><div><button id="tv-prev" disabled>Back</button><button id="tv-toggle" disabled>Play / pause</button><button id="tv-skip" disabled>Next</button><button id="tv-off">Off</button></div><div><label for="tv-volume" style="margin:0;padding:0;background:none">Volume</label> <input id="tv-volume" type="range" min="0" max="100" value="15" aria-label="TV volume"></div><small style="display:block;color:#c4dacc">Audius radio: search for songs in Watch mode. Audio is independent of the camera.</small></div><div style="margin:10px 0"><button id="bruce-toggle" aria-pressed="true" type="button">Bruce: ON</button><small id="bruce-status" style="display:block;color:#c4dacc">Loading Bruce…</small><label style="font-size:11px">Import repaired Bruce GLB<input id="bruce-file" type="file" accept=".glb"></label></div><button id="resume-game" style="display:block;width:100%;padding:15px;background:#678f72">Resume game</button><small style="display:block;margin-top:12px;color:#c4dacc">Refreshing restarts the current play session.</small></div>';
 document.body.append(pauseOverlay);
 const perfMonitor=document.createElement('pre');perfMonitor.id='game-perf-monitor';perfMonitor.hidden=new URLSearchParams(location.search).get('perf')!=='1';perfMonitor.style.cssText='position:fixed;left:8px;top:44px;z-index:18;margin:0;padding:7px 9px;color:#e8f8e6;background:#102018d9;font:11px/1.35 monospace;pointer-events:none;border-radius:7px';document.body.append(perfMonitor);if(!perfMonitor.hidden)document.getElementById('game-perf-toggle').textContent='Performance monitor: ON';document.getElementById('game-perf-toggle').onclick=()=>{perfMonitor.hidden=!perfMonitor.hidden;document.getElementById('game-perf-toggle').textContent='Performance monitor: '+(perfMonitor.hidden?'OFF':'ON');if(!perfMonitor.hidden)perfMonitor.textContent='Measuring frame time…';};
-const invertBtn=document.getElementById('invert-y');function showInvert(){invertBtn.textContent='Invert vertical look: '+(inverseLookY?'ON':'OFF');invertBtn.setAttribute('aria-pressed',String(inverseLookY));}showInvert();invertBtn.onclick=()=>{inverseLookY=!inverseLookY;try{localStorage.setItem('game2-invert-y',String(inverseLookY));}catch{}for(const camera of s.cameras)if(camera instanceof B.ArcRotateCamera)applyCameraInversion(camera);showInvert();};
+const invertBtn=document.getElementById('invert-y');function showInvert(){invertBtn.textContent='Invert vertical look: '+(inverseLookY?'ON':'OFF');invertBtn.setAttribute('aria-pressed',String(inverseLookY));}showInvert();invertBtn.onclick=()=>{inverseLookY=!inverseLookY;try{localStorage.setItem('game2-look-v2',String(inverseLookY));}catch{}for(const camera of s.cameras)if(camera instanceof B.ArcRotateCamera)applyCameraInversion(camera);showInvert();};
 const gameHud=document.getElementById("hud");pauseOverlay.firstElementChild.insertBefore(gameHud,document.getElementById("resume-game"));gameHud.hidden=false;gameHud.style.cssText="position:static;width:100%;max-width:100%;margin:10px 0;text-align:left;background:transparent;padding:8px";
 function updateClothingSettings(){
  const protect=document.getElementById('clothing-protection'),test=document.getElementById('model-test-mode');
@@ -349,7 +349,7 @@ function firstLook(){return new B.Vector3(-Math.cos(cam.alpha)*Math.sin(cam.beta
 function playerVisibility(){if(firstPerson){for(const m of player.getChildMeshes())if(!m.metadata?.interactiveCollectible&&!hiddenPlayerMeshes.has(m)){hiddenPlayerMeshes.set(m,m.visibility);m.visibility=0}}else{for(const [m,v] of hiddenPlayerMeshes)if(!m.isDisposed())m.visibility=v;hiddenPlayerMeshes.clear()}}
 function updateGameCamera(){playerVisibility();if(firstPerson){const head=visuals[0].character?.joint('Head');const eye=player.position.add(new B.Vector3(0,1.60,0));if(head){const hp=jointPoint(head);eye.y=B.Scalar.Clamp(hp.y+.10,player.position.y+.60,player.position.y+1.75)}const look=firstLook();cam.target.copyFrom(eye.add(look.scale(.09)));cam.radius=.09}else{const lookHeight=Math.max(1.20,.25-Math.cos(cam.beta)*cam.radius);if(onIslandOne)cam.fov=.68;const target=player.position.add(new B.Vector3(0,lookHeight,0));cam.target.copyFrom(B.Vector3.Lerp(cam.target,target,1-Math.exp(-Math.min(.10,engine.getDeltaTime()/1000)*17)));cam.target.y=Math.max(cam.target.y,player.position.y+.25-Math.cos(cam.beta)*cam.radius)}}
 function setCameraMode(on){if(on===firstPerson)return;firstPerson=on;if(on){thirdCamera={alpha:cam.alpha,beta:cam.beta,radius:cam.radius};cam.alpha=-Math.PI/2-player.rotation.y;cam.beta=Math.PI/2;cam.lowerRadiusLimit=.09;cam.upperRadiusLimit=.09;cam.radius=.09;cam.fov=.8;cam.minZ=onIslandOne?.05:.015;cam.lowerBetaLimit=.28;cam.upperBetaLimit=2.85}else{cam.fov=.60;cam.lowerRadiusLimit=onIslandOne?.82:2.8;cam.upperRadiusLimit=8;cam.radius=thirdCamera.radius;cam.alpha=thirdCamera.alpha;cam.beta=thirdCamera.beta;cam.lowerBetaLimit=.22;cam.upperBetaLimit=2.42;cam.minZ=onIslandOne?.30:.10}cam.inertialAlphaOffset=cam.inertialBetaOffset=cam.inertialRadiusOffset=0;reticle.style.display=on?'block':'none';document.getElementById('camera-toggle').textContent='Camera: '+(on?'First person':'Third person');try{localStorage.setItem('game2-camera',on?'first':'third')}catch{}updateGameCamera()}
-function setPaused(on){paused=on;if(on)document.getElementById('sale-hud')?.setAttribute('hidden','');if(on){grappleTouch=grappleKey=grapplePad=false;brakeHeld=false;}window.cancelGamePickup?.();window.cancelClothingY?.();pauseOverlay.hidden=!on;pauseOverlay.style.display=on?'flex':'none';joy.x=joy.y=0;knob.style.transform='';running=false;keys={};if(on){window.gameAudioPause?.();cam.detachControl();if(drivingIslandCar)islandCarCamera.detachControl();window.batmobileCameraPause?.(true);waterSound?.suspend().catch(()=>{})}else{if(!drivingIslandCar)cam.attachControl(canvas,true);else if(s.activeCamera===islandCarCamera)islandCarCamera.attachControl(canvas,true);window.batmobileCameraPause?.(false);waterSound?.resume().catch(()=>{})}}
+function setPaused(on){if(!on&&paused&&typeof bidClock!=='undefined'&&bidClock)bidClock.deadline=performance.now()+bidClock.left*1000;paused=on;if(on)document.getElementById('sale-hud')?.setAttribute('hidden','');if(on){grappleTouch=grappleKey=grapplePad=false;brakeHeld=false;}window.cancelGamePickup?.();window.cancelClothingY?.();pauseOverlay.hidden=!on;pauseOverlay.style.display=on?'flex':'none';joy.x=joy.y=0;knob.style.transform='';running=false;keys={};if(on){window.gameAudioPause?.();cam.detachControl();if(drivingIslandCar)islandCarCamera.detachControl();window.batmobileCameraPause?.(true);waterSound?.suspend().catch(()=>{})}else{if(!drivingIslandCar)cam.attachControl(canvas,true);else if(s.activeCamera===islandCarCamera)islandCarCamera.attachControl(canvas,true);window.batmobileCameraPause?.(false);waterSound?.resume().catch(()=>{})}}
 menuButton.onclick=()=>setPaused(!paused);document.getElementById('resume-game').onclick=()=>setPaused(false);document.getElementById('camera-toggle').onclick=()=>{setCameraMode(!firstPerson);s.render(true,true)};document.getElementById('refresh-game').onclick=()=>{const url=new URL(location.href);url.searchParams.delete('build');url.searchParams.set('refresh',Date.now().toString());location.replace(url.href)};
 addEventListener('keydown',e=>{if(e.code==='Escape'&&!e.repeat){e.preventDefault();setPaused(!paused)}});
 try{if(localStorage.getItem('game2-camera')==='first')setCameraMode(true)}catch{}
@@ -1261,10 +1261,9 @@ let testCameraRadius=cam.radius,testCameraBeta=cam.beta,islandZoom=4.8,islandApp
 let trackedLocker=null, islandNotice='', islandNoticeUntil=0;
 const saleHud=document.createElement('aside');
 saleHud.id='sale-hud';saleHud.style.cssText='position:fixed;top:12%;left:50%;transform:translateX(-50%);z-index:15;max-width:64vw;width:max-content;padding:8px 13px;color:#ffebc8;background:#191627ed;border:1px solid #a48352;border-radius:10px;text-align:center;font:600 13px system-ui;pointer-events:none';
-const saleText=document.createElement('div'),salePass=document.createElement('button');
-salePass.textContent='Pass';salePass.style.cssText='pointer-events:auto;margin-top:5px;padding:7px 18px;background:#693943;color:white;border-radius:7px';
-saleHud.append(saleText,salePass);saleHud.hidden=true;document.body.append(saleHud);
-let passHeld=false,saleMessage='',saleUntil=0;
+const saleText=document.createElement('div');
+saleHud.append(saleText);saleHud.hidden=true;document.body.append(saleHud);
+let saleMessage='',saleUntil=0;
 const manifest=document.createElement('dialog');
 manifest.style.cssText='background:#172331;color:#ffebcc;max-width:min(90vw,520px);width:460px;max-height:75dvh;overflow:auto;border:1px solid #b38c51;border-radius:14px;padding:16px;font:14px system-ui';
 manifest.setAttribute('aria-label','Gates Salvage cargo');document.body.append(manifest);
@@ -1299,51 +1298,66 @@ function cargoMenu(confirmId=null){
 manifest.addEventListener('close',()=>{actionScanAt=-Infinity;keys={};});
 window.gameFindNotice=msg=>{saleMessage=msg;saleUntil=performance.now()+2400;};
 function callSale(words){
-  if(!window.speechSynthesis||!window.SpeechSynthesisUtterance)return;
+  if(window.speechSynthesis?.speaking)window.speechSynthesis.cancel();if(!window.speechSynthesis||!window.SpeechSynthesisUtterance)return;
   try{const voice=new SpeechSynthesisUtterance(words);voice.volume=.52;voice.rate=1.16;window.speechSynthesis.speak(voice);}catch{}
 }
-let closingCall=null;
-function saleAction(l,pass=false){
-  if(paused||!onIslandOne||drivingIslandCar||islandOne.nearbyLocker(player.position.x-islandOne.origin,player.position.z)!==l)return;
+let scannedValue=0,bidUntil=0,bidClock=null;
+const money=document.createElement('div'),balance=document.createElement('span'),sumButton=document.createElement('button');
+money.style.cssText='position:fixed;top:calc(55px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:13;display:flex;align-items:center;gap:12px;background:#122320db;color:#ffeac0;border-radius:9px;padding:0 10px;font:600 13px system-ui;white-space:nowrap';
+sumButton.style.cssText='background:transparent;border:0;color:#bce7d7;padding:8px 0;font:inherit;min-height:32px;margin:0';
+sumButton.title='Reset scanned total';sumButton.onclick=()=>{scannedValue=0;showMoney();};
+money.append(balance,sumButton);document.body.append(money);
+function showMoney(){
+  const cash='Cash $'+(islandOne?.lockerLoot.cash??500).toLocaleString('en-US'),scan='Scanned $'+scannedValue.toLocaleString('en-US');
+  if(balance.textContent!==cash)balance.textContent=cash;if(sumButton.textContent!==scan)sumButton.textContent=scan;
+}
+islandLocation.style.setProperty('display','none','important');
+saleHud.style.top='calc(94px + env(safe-area-inset-top))';saleHud.style.pointerEvents='auto';saleHud.style.maxWidth='88vw';
+saleHud.onclick=()=>saleAction(islandOne?.lockerLoot.current());
+function saleAction(l){
+  if(!l||paused||!onIslandOne||drivingIslandCar||document.querySelector('dialog[open]'))return;
   const loot=islandOne.lockerLoot;
-  if(!l.open){
-    if(pass||l.opening||(!loot.active&&!loot.begin(l))||loot.active!==l.label)return;
-    callSale('Lot '+l.label+'. Take a look.');islandOne.toggleLocker(l);actionScanAt=-Infinity;return;
+  if(l!==loot.current())return;
+  if(!loot.active){
+    if(!window.saleHostNear?.()||!loot.begin(l))return;
+    islandOne.toggleLocker(l);actionScanAt=-Infinity;return;
   }
-  const result=islandOne.resolveAuction(l,pass);
-  if(!result)return;
-  const q=loot.lot(l);
-  if(result==='counter')callSale(q.leader+' bids '+q.price+' dollars');
-  if(result==='lost'||result==='won'){
-    saleMessage=(result==='won'?'You won ':q.leader+' bought ')+l.label+' for $'+q.price+' · $'+q.cash+' left';
-    const next=islandOne.lockers.find(t=>loot.lot(t).status==='For bid');
-    trackedLocker=next??null;islandOne.track(trackedLocker);
-    saleMessage+=next?' · Next '+next.label:' · Sale complete';
-    closingCall={start:performance.now(),message:saleMessage,stage:0};
-    callSale('Going once. Going twice. Sold to '+q.leader+' for '+q.price+' dollars.');
-    saleUntil=performance.now()+4500;
+  if(!bidClock||bidClock.l!==l||bidClock.left<=0||performance.now()>bidClock.deadline)return;
+  if(islandOne.resolveAuction(l,'raise')==='raised'){
+    bidUntil=performance.now()+880;resetBid(l);actionScanAt=-Infinity;
   }
-  actionScanAt=-Infinity;
+}
+function resetBid(l){
+  bidClock={l,left:4,deadline:performance.now()+4000,checked:false};
+  const q=islandOne.lockerLoot.lot(l);
+  callSale((q.leader||'Opening')+', '+q.price+' dollars');
 }
 function saleDisplay(gp){
-  const down=!!gp?.buttons[13]?.pressed,pressed=down&&!passHeld;passHeld=down;
-  saleHud.hidden=true;salePass.hidden=true;
-  if(!onIslandOne||!islandOne||paused||drivingIslandCar||document.querySelector('dialog[open]'))return;
-  const loot=islandOne.lockerLoot,l=islandOne.nearbyLocker(player.position.x-islandOne.origin,player.position.z);
-  if(performance.now()<saleUntil){const age=closingCall&&closingCall.message===saleMessage?performance.now()-closingCall.start:5000;saleText.textContent=age<750?'Going once…':age<1500?'Going twice…':saleMessage;saleHud.hidden=false;return;}
-  if(islandOne.atHatch(player.position.x-islandOne.origin,player.position.z,player.position.y)){
-    saleHud.hidden=false;saleText.textContent=(window.gameControlMode?.()==='controller'?'A':'Interact')+(islandOne.furniture.carried?' · Load truck':' · Truck cargo')+' · '+loot.cargo.length+'/40';return;
+  showMoney();saleHud.hidden=true;
+  if(!onIslandOne||!islandOne||paused||document.querySelector('dialog[open]'))return;
+  const loot=islandOne.lockerLoot,l=loot.current();
+  if(!loot.active||!l){bidClock=null;if(performance.now()<saleUntil){saleHud.hidden=false;saleText.textContent=saleMessage;}return;}
+  if(!l.open&&!l.opening)islandOne.toggleLocker(l);
+  if(!l.open||l.lift<.98)return;
+  if(bidClock?.l!==l)resetBid(l);
+  const t=bidClock;t.left=Math.max(0,(t.deadline-performance.now())/1000);
+  if(!t.left){
+    const result=islandOne.resolveAuction(l,'close'),q=loot.lot(l);
+    saleMessage=q.leader==='Unsold'?'Unsold':(result==='won'?'You won':'Sold to '+q.leader)+' · $'+q.price;
+    callSale(saleMessage);saleUntil=performance.now()+1800;bidClock=null;
+    trackedLocker=loot.current()??null;islandOne.track(trackedLocker);actionScanAt=-Infinity;return;
   }
-  if(!l||!loot.available(l)||loot.owned(l))return;
-  const q=loot.lot(l),pad=window.gameControlMode?.()==='controller';
+  if(t.left<2.6&&!t.checked){t.checked=true;if(islandOne.resolveAuction(l,'rival')==='counter')resetBid(l);}
+  const q=loot.lot(l),you=q.leader==='You';
+  saleText.textContent='$'+q.price+' · '+(you?'You lead':(q.leader||'Opening')+' leads')+' · '+Math.ceil(bidClock.left)+'s'+(you?'':q.bid>q.cash?' · Over budget':' · Bid $'+q.bid);
   saleHud.hidden=false;
-  const ready=q.status==='Live'&&l.open&&l.lift>=.98;
-  const label=q.status==='Sold'?'Sold to '+q.leader+' · $'+q.price:q.status==='For bid'?(loot.active?'Finish '+loot.active+' first':(pad?'A':'Interact')+' to start · '+loot.guests.length+' bidders'):!ready?'Opening for inspection…':(q.leader??'Opening')+' $'+q.price+' · '+(q.bid>q.cash?'Over budget':(pad?'A':'Interact')+' bids $'+q.bid)+' · '+(pad?'↓':'P')+' pass';
-  const line=l.label+' · '+q.owner+' · $'+q.cash+' left | '+label;
-  if(saleText.textContent!==line)saleText.textContent=line;
-  if(ready){salePass.hidden=pad;salePass.onclick=()=>saleAction(l,true);if(pressed)saleAction(l,true);}
 }
-addEventListener('keydown',e=>{if(e.code==='KeyP'&&!e.repeat&&!saleHud.hidden&&!paused&&!document.querySelector('dialog[open]')){const l=islandOne?.nearbyLocker(player.position.x-islandOne.origin,player.position.z);if(l)saleAction(l,true);}});
+s.onAfterAnimationsObservable.add(()=>{
+  const left=bidUntil-performance.now();if(left<=0)return;
+  const ch=visuals[0]?.character,u=ch?.joint('UpperArm.R'),e=ch?.joint('Forearm.R'),h=ch?.joint('Hand.R');if(!u||!e||!h)return;
+  const goal=player.position.add(waterForward(player).scale(.23)).add(waterRight(player).scale(.32));goal.y+=1.94;
+  aimArm(u,e,h,goal,Math.min(1,left/210,(880-left)/180),player,1,.72,.96);
+});
 const passport=new Set();
 let passportDay=0,stampTime=0,stampPlace='';
 function visitLandmark(district,dt,loot){
@@ -1688,13 +1702,12 @@ function stepIsland(dt,gp,x,y,movePlayer){
     furnitureAction.hidden=true;
     const pile=moving?null:storageCards?.near();
     const loose=nearby?.cardPickup;
-    if(!moving&&!storageCards?.count&&i.atHatch(px,pz,player.position.y)){
-      updateIslandAction('Truck cargo',()=>cargoMenu(),i.lockerLoot.cargo.length+'/40 loaded');
-    }else if(locker&&i.lockerLoot.active===locker.label&&!moving&&!storageCards?.count){
+    const saleLot=i.lockerLoot.current();
+    if(saleLot&&!moving&&!storageCards?.count&&(i.lockerLoot.active||window.saleHostNear?.())){
       lockerScanTarget=null;
-      const q=i.lockerLoot.lot(locker);
-      if(locker.opening||locker.open&&(locker.lift<.98||q.bid>q.cash))updateIslandAction('',null);
-      else updateIslandAction(locker.open?'Bid $'+q.bid:'Resume auction',()=>saleAction(locker));
+      updateIslandAction(i.lockerLoot.active?'Bid':'Auctioneer',()=>saleAction(saleLot));
+    }else if(!moving&&!storageCards?.count&&i.atHatch(px,pz,player.position.y)){
+      updateIslandAction('Truck cargo',()=>cargoMenu());
     }else if(storageCards?.count){
       lockerScanTarget={definition:storageCards.held.cards.at(-1),price:0};
       const available=pile?.cards.length??(loose?1:0);
@@ -1715,7 +1728,7 @@ function stepIsland(dt,gp,x,y,movePlayer){
       const name=moving.item.definition.name;
       updateIslandAction(moving.item.definition.rug?'Place rolled rug':'Place '+name,()=>placeLockerFurniture(i,false),'A to place · Hold Y to scan');
       if(i.atHatch(px,pz,player.position.y))useFurniture('Load truck',()=>{
-        window.gameFindNotice(i.furniture.loadTruck()?'Loaded · '+i.lockerLoot.cargo.length+'/40':'Truck full');actionScanAt=-Infinity;
+        if(!i.furniture.loadTruck())window.gameFindNotice('Truck full');actionScanAt=-Infinity;
       });
       else if(moving.item.electronicProp&&!moving.item.definition.heavy)useFurniture(i.furniture.electronicLabel(moving.item),()=>i.furniture.useElectronic(moving.item));
       else if(moving.item.definition.rug)useFurniture('Place rug unrolled',()=>placeLockerFurniture(i,true));
@@ -1778,11 +1791,7 @@ function stepIsland(dt,gp,x,y,movePlayer){
     }else if(locker&&(locker.open||i.lockerLoot.available(locker))){
       const lot=i.lockerLoot.lot(locker);
       if(!i.lockerLoot.owned(locker)){
-        const live=lot.status==='Live';
-        if(lot.status==='Sold'||i.lockerLoot.active&&!live)updateIslandAction('',null);
-        else if(live&&locker.open&&locker.lift<.98)updateIslandAction('',null);
-        else if(live&&locker.open&&lot.bid>lot.cash)updateIslandAction('',null);
-        else updateIslandAction(live&&locker.open?'Bid $'+lot.bid:'Start auction',()=>saleAction(locker));
+        updateIslandAction('',null);
       }else updateIslandAction((locker.open?'Close ':'Open ')+locker.label,()=>{
         if(!paused)i.toggleLocker(locker);
       },locker.open?'Step inside to move items':'Ready to open');
@@ -1945,7 +1954,7 @@ s.onAfterAnimationsObservable.add(()=>{
   if(paused||!window.gameLockerMode()){lockerPhone.setEnabled(false);lockerScan=null;lockerReadout.hidden=true;return;}
   const t=(performance.now()-lockerScan.started)/1000;
   if(t>=.65&&!lockerScan.reported){
-    lockerScan.reported=true;lockerReadout.textContent=lockerScan.item.definition.name+(lockerScan.price===null?' · Collectible (no resale value set)':' · Estimated resale $'+Math.round(lockerScan.price).toLocaleString('en-US'));
+    lockerScan.reported=true;scannedValue+=Math.round(lockerScan.price??0);showMoney();lockerReadout.textContent=lockerScan.item.definition.name+(lockerScan.price===null?' · Collectible (no resale value set)':' · Estimated resale $'+Math.round(lockerScan.price).toLocaleString('en-US'));
     lockerScanTimeout=setTimeout(()=>{lockerReadout.hidden=true;},3000);
   }
   if(t>=1.38){lockerPhone.setEnabled(false);lockerScan=null;return;}
@@ -2333,7 +2342,9 @@ for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i
  function near(range=1.9,down=false){return people.filter(p=>!p.loading&&(!down||p.down>0)&&Math.abs(p.root.position.y-player.position.y)<1.8&&Math.hypot(p.root.position.x-player.position.x,p.root.position.z-player.position.z)<range).sort((a,b)=>B.Vector3.DistanceSquared(a.root.position,player.position)-B.Vector3.DistanceSquared(b.root.position,player.position))[0];}
  async function dress(p,index){
    const all=catalog(),shirts=all.filter(x=>x.slot==='shirt'&&x.shape!=='platform'),pants=all.filter(x=>x.slot==='pants'),shoes=all.filter(x=>x.slot==='shoes'&&x.shape!=='platform');
-   const items=[shirts[index%shirts.length],pants[(index*3+2)%pants.length],shoes[(index*5+1)%shoes.length]].filter(Boolean);
+   const looks=[[8,7,8],[0,0,1],[4,6,6],[1,2,2],[7,5,7],[6,1,5]];
+   const [a,b,c]=p.sale?looks[index]:[index%shirts.length,(index*3+2)%pants.length,(index*5+1)%shoes.length];
+   const items=[shirts[a],pants[b],shoes[c]].filter(Boolean);
    try{await loadGothamFits(items);if(p.root.isDisposed())return;
      for(const item of items){await new Promise(resolve=>requestAnimationFrame(resolve));if(p.root.isDisposed())return;const fit=p.char.fitGotham(item);if(fit?.count){p.fits.push({item,fit});fit.update(p.char);}else fit?.dispose();}
      p.char.showGothamCoverage(!p.fits.some(x=>x.item.slot==='shirt'),!p.fits.some(x=>x.item.slot==='pants'));
@@ -2354,6 +2365,84 @@ for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i
      occupied.set(cell,p);people.push(p);char.pose('idle');void dress(p,serial++);return true;
    }
  }
+ let saleSpawnAt=0;
+ const host=()=>people.find(p=>p.sale&&p.slot===0&&!p.loading&&!p.down);
+ window.saleHostNear=()=>{
+   const p=host();return !!p&&p.ready&&B.Vector3.DistanceSquared(player.position,p.root.position)<16;
+ };
+ let pressPoint=null;
+ canvas.addEventListener('pointerdown',e=>{pressPoint=[e.clientX,e.clientY];});
+ canvas.addEventListener('pointerup',e=>{
+   if(!pressPoint||Math.hypot(e.clientX-pressPoint[0],e.clientY-pressPoint[1])>9||!window.saleHostNear()||!onIslandOne||paused)return;
+   const p=host(),hit=s.pick(s.pointerX,s.pointerY,m=>m.isEnabled()&&m.isDescendantOf(p.root));
+   if(hit?.hit)saleAction(islandOne.lockerLoot.current());
+ });
+ function destination(l,j){
+   const side=j%2?1:-1,row=Math.floor((j-1)/2);
+   return [islandOne.origin+l.x+(j?side*(1.21+row*.56):Math.min(1.45,l.width*.35)),l.z+l.face*(j?2.7+row*.72:1.02)];
+ }
+ function staffSale(){
+   const loot=islandOne.lockerLoot,l=loot.current(),nearYard=Math.abs(player.position.x-islandOne.origin)<108&&Math.abs(player.position.z)<100;
+   for(let n=people.length-1;n>=0;n--){
+     const p=people[n];if(!p.sale)continue;
+     if(!nearYard||p.day!==loot.day){if(p===dragged)dragged=null;dispose(p);people.splice(n,1);}
+   }
+   if(!nearYard||!l||performance.now()<saleSpawnAt)return;
+   for(let j=0;j<=loot.guests.length;j++){
+     if(people.some(p=>p.sale&&p.slot===j))continue;
+     saleSpawnAt=performance.now()+280;
+     const root=new B.TransformNode(j?loot.guests[j-1].name:'Auctioneer',s),[x,z]=destination(l,j);root.position.set(x,0,z);
+     const char=activeCharacters.saleActor?.(root,j);
+     if(!char){root.dispose();return;}
+     const p={root,char,kind:'Seller',slot:j,sale:true,day:loot.day,cell:'lot'+j,fits:[],loading:true,down:0,stolen:false,logicTime:0,fitTime:0,path:[]};
+     if(!j){
+       const hand=char.joint('Hand.R');
+       if(hand){
+         const handle=B.MeshBuilder.CreateCylinder('Auction gavel grip',{diameter:.026,height:.24,tessellation:10},s);
+         const head=B.MeshBuilder.CreateCylinder('Auction gavel head',{diameter:.085,height:.14,tessellation:12},s);
+         const finish=new B.StandardMaterial('Auction brass',s);finish.diffuseColor=B.Color3.FromHexString('#c88438');
+         handle.material=head.material=finish;head.parent=handle;head.rotation.z=Math.PI/2;head.position.y=.105;
+         handle.parent=root;handle.rotation.x=.9;handle.onDisposeObservable.addOnce(()=>finish.dispose());p.gavel=handle;
+       }
+     }
+     people.push(p);root.setEnabled(false);char.pose('idle');
+     void dress(p,j).then(()=>{if(!root.isDisposed())root.setEnabled(true);});return;
+   }
+ }
+ function moveGuest(p,tick,d){
+   const loot=islandOne.lockerLoot,l=loot.current(),pos=p.root.position;
+   if(!l){p.char.pose('idle',tick);return;}
+   if(p.goal!==l){
+     const [x,z]=destination(l,p.slot),lane=z>0?10.4:-10.4,from=pos.z>0?10.4:-10.4;
+     const edge=islandOne.origin+((pos.x+x-2*islandOne.origin)>0?34:-34);
+     p.path=Math.hypot(x-pos.x,z-pos.z)<.3?[]:[[pos.x,from],...(lane===from?[]:[[edge,from],[edge,lane]]),[x,lane],[x,z]];
+     p.goal=l;
+   }
+   const target=p.path[0];p.ready=!target;
+   if(target){
+     const dx=target[0]-pos.x,dz=target[1]-pos.z,len=Math.hypot(dx,dz),v=2.55+p.slot*.065;
+     const step=Math.min(1,v*tick/Math.max(.001,len));pos.x+=dx*step;pos.z+=dz*step;
+     if(len<.09||step===1)p.path.shift();
+     if(len>.01)face(p.root,dx,dz,tick,6);
+     if(d<55)p.char.pose('walk',tick,Math.min(2,v/(p.char.walkSpeed||1.3)));
+   }else{
+     face(p.root,l.x+islandOne.origin-pos.x,p.slot?l.z-pos.z:l.face*1.8,tick,6);
+     if(d<55)p.char.pose('idle',tick);
+   }
+ }
+ s.onAfterAnimationsObservable.add(()=>{
+   if(!onIslandOne||!islandOne)return;
+   const loot=islandOne.lockerLoot,l=loot.current();if(!l)return;
+   const leader=loot.lot(l).leader;
+   for(const p of people){
+     if(p.gavel){p.gavel.setEnabled(!p.down);p.gavel.setAbsolutePosition(jointPoint(p.char.joint('Hand.R')).add(new B.Vector3(0,.05,0)));}
+     if(!p.sale||p.loading||p.down||!p.ready||p.slot&&(!loot.active||p.root.name!==leader))continue;
+     const u=p.char.joint('UpperArm.R'),e=p.char.joint('Forearm.R'),h=p.char.joint('Hand.R');
+     if(!u||!e||!h)continue;
+     const goal=p.root.position.add(waterForward(p.root).scale(.36)).add(waterRight(p.root).scale(.3));goal.y+=p.slot?1.87:1.31+.12*Math.sin(time*3);
+     aimArm(u,e,h,goal,1,p.root,1,.72,.96);
+   }
+ });
  let punch=null,labDown=new Map(),spineRestore=null;
  function targetForPunch(){
    const forward=waterForward(player);
@@ -2426,8 +2515,8 @@ for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i
    if(paused||drivingIslandCar||document.querySelector('dialog[open]')){yStart=0;yLong=false;return;}
    if(down){
      if(!yStart){yStart=performance.now()||1;yLong=false;}
-     if(!yLong&&performance.now()-yStart>=470){yLong=true;if(window.gameLockerMode?.()){window.gameScanLocker?.();return;}const target=window.cityLootAction();if(target)void target.hold();else if(!window.cityWearLast())window.gameHudAction?.('pickup');}
-   }else if(yStart){if(!yLong&&!window.gameLockerMode?.())window.gameHudAction?.('pickup');yStart=0;yLong=false;}
+     if(!yLong&&performance.now()-yStart>=470){yLong=true;if(window.gameLockerMode?.()&&!clothingTarget()){window.gameScanLocker?.();return;}const target=window.cityLootAction();if(target)void target.hold();else if(!window.cityWearLast())window.gameHudAction?.('pickup');}
+   }else if(yStart){if(!yLong&&(!window.gameLockerMode?.()||clothingTarget()))window.gameHudAction?.('pickup');yStart=0;yLong=false;}
  }
  window.stepClothingY=down=>clothingY(down||keyY);window.cancelClothingY=()=>{yStart=0;yLong=false;keyY=false;};
  addEventListener('keydown',e=>{if(e.code==='KeyY'&&!e.repeat){keyY=true;clothingY(true);}});
@@ -2439,15 +2528,16 @@ for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i
    if(!onIslandOne||!activeCharacters){if(people.length)removeAll();return;}
    if(lastOwner!==activeCharacters){removeAll();lastOwner=activeCharacters;}
    if(drivingIslandCar)dragged=null;
-   for(let i=people.length-1;i>=0;i--){const p=people[i],distance=Math.hypot(p.root.position.x-player.position.x,p.root.position.z-player.position.z);if(p===dragged||distance<=48)continue;if(!p.down&&!p.stolen&&!p.loading){if(drivingIslandCar)continue;if(spawnClock<=0){spawnClock=.45;if(spawn(p))break;}if(distance<=90)continue;}if(distance>60&&spawnClock<=0){dispose(p);people.splice(i,1);spawnClock=.45;break;}}
+   staffSale();
+   for(let i=people.length-1;i>=0;i--){const p=people[i],distance=Math.hypot(p.root.position.x-player.position.x,p.root.position.z-player.position.z);if(p.sale||p===dragged||distance<=48)continue;if(!p.down&&!p.stolen&&!p.loading){if(drivingIslandCar)continue;if(spawnClock<=0){spawnClock=.45;if(spawn(p))break;}if(distance<=90)continue;}if(distance>60&&spawnClock<=0){dispose(p);people.splice(i,1);spawnClock=.45;break;}}
    spawnClock-=dt;const crowded=(window.gamePerformanceTier?.()??1)>=2?(mobileBudget?2:3):maxPeople;
-   if(people.length>crowded){const far=people.filter(p=>p!==dragged&&!p.down&&!p.loading&&Math.hypot(p.root.position.x-player.position.x,p.root.position.z-player.position.z)>13).sort((a,b)=>B.Vector3.DistanceSquared(b.root.position,player.position)-B.Vector3.DistanceSquared(a.root.position,player.position))[0];if(far){dispose(far);people.splice(people.indexOf(far),1);}}
+   if(people.length>crowded){const far=people.filter(p=>!p.sale&&p!==dragged&&!p.down&&!p.loading&&Math.hypot(p.root.position.x-player.position.x,p.root.position.z-player.position.z)>13).sort((a,b)=>B.Vector3.DistanceSquared(b.root.position,player.position)-B.Vector3.DistanceSquared(a.root.position,player.position))[0];if(far){dispose(far);people.splice(people.indexOf(far),1);}}
    if(!drivingIslandCar&&spawnClock<=0&&people.length<crowded){spawnClock=1.5;spawn();}
    for(const p of people){
      if(p.loading)continue;
      const d=Math.hypot(p.root.position.x-player.position.x,p.root.position.z-player.position.z),close=d<9||p===dragged;
      // Distant rigs keep their pose and collision data, but stop skeletal animation work outside the useful pedestrian range.
-     p.char.setRuntimeActive?.(d<28||p===dragged||p.down>0);
+     p.char.setRuntimeActive?.(d<(p.sale?55:28)||p===dragged||p.down>0);
      p.logicTime+=dt;p.fitTime+=dt;
      const interval=p===dragged||p.down&&d<9?0:close?.035:d<20?.085:d<28?.15:.32;
      if(p.logicTime<interval)continue;
@@ -2457,7 +2547,7 @@ for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i
        p.char.updateRagdoll(tick,(x,z)=>floor(x,z,p.root.position.y),grab,(x,z,y)=>islandOne.canWalk(x-islandOne.origin,z,.07,true,y,true));
        if(!grab)p.down=Math.max(0,p.down-tick);
        if(!p.down){p.char.endRagdoll();p.root.position.y=floor(p.root.position.x,p.root.position.z,p.root.position.y);p.char.pose('idle',tick);}
-     }else{
+     }else if(p.sale){moveGuest(p,tick,d);}else{
        p.turn-=tick;
        if(p.rest>0){p.rest-=tick;p.char.pose('idle',tick);if(p.rest<=0)p.heading+=Math.PI;continue;}
        if(p.turn<=0){
@@ -2470,7 +2560,7 @@ for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i
        if(legal(x,z,y)&&Math.abs(y-p.root.position.y)<.18&&Math.hypot(x-player.position.x,z-player.position.z)>.85){p.root.position.set(x,y,z);face(p.root,Math.sin(p.heading),Math.cos(p.heading),tick,4);if(d<28)p.char.pose('walk',tick,p.speed/p.char.walkSpeed);}
        else{p.heading+=1.4;p.turn=1;p.char.pose('idle',tick);}
      }
-     if(d<28&&p.fitTime>=(close?.035:d<20?.085:.22)){p.fitTime=0;for(const f of p.fits)f.fit.update(p.char);}
+     if(d<(p.sale?55:28)&&p.fitTime>=(close?.035:d<20?.085:.22)){p.fitTime=0;for(const f of p.fits)f.fit.update(p.char);}
    }
  };
  let previousRT=false,previousRB=false,normalFov=null;
@@ -2963,7 +3053,7 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
  }
  const chase=new B.ArcRotateCamera('Batmobile free orbit camera',0,1.18,7.3,B.Vector3.Zero(),s);
  chase.fov=.70;chase.minZ=.32;chase.minZ=.30;chase.maxZ=840;chase.lowerBetaLimit=.22;chase.upperBetaLimit=2.42;applyCameraInversion(chase);chase.lowerRadiusLimit=.82;chase.upperRadiusLimit=13;
- chase.panningSensibility=0;chase.angularSensibilityX=760;chase.angularSensibilityY=850;
+ chase.panningSensibility=0;chase.angularSensibilityX=760;chase.angularSensibilityY=850;applyCameraInversion(chase);
  function camera(dt=0,gp=null){
    const dead=x=>Math.abs(x||0)>.15?x:0;
    const manual=!!(gp&&(dead(gp.axes[2])||dead(gp.axes[3])))||Math.abs(chase.inertialAlphaOffset)>.001||Math.abs(chase.inertialBetaOffset)>.001;
@@ -3072,7 +3162,7 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    changeIsland(undefined,!gatesTestMode);
    if(!onIslandOne||!islandOne)return;
    if(gatesTestMode){
-     const locker=islandOne.lockers.find(l=>l.label===islandOne.lockerLoot.active)??islandOne.lockers.find(l=>islandOne.lockerLoot.lot(l).status==='For bid')??islandOne.lockers.find(islandOne.lockerLoot.available);
+     const locker=islandOne.lockerLoot.current()??islandOne.lockers.find(islandOne.lockerLoot.available);
      player.position.set(islandOne.origin+locker.x,0,locker.z+locker.face*2.25);
      player.rotation.y=locker.face===1?Math.PI:0;
      if(!firstPerson){cam.radius=islandZoom=islandAppliedZoom=4.8;cam.beta=1.38;}

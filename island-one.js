@@ -1338,13 +1338,11 @@ function createIslandOne(B, scene) {
       harborMaterial.setVector3('viewer',harborViewer);
     }
     harborMaterial.setFloat('elapsed',harborTime);
-    auctionStep(dt,x,z);
+
     lockerProps.step(x,z);
     const visible=Math.hypot(x,z)<580;if(storageScenery&&visible!==storageVisible){storageVisible=visible;storageScenery.setEnabled(visible);for(const lamp of storageLights)lamp.setEnabled(visible);}
     for (const locker of lockers) {
-      if(lockerLoot.active===locker.label&&Math.hypot(x-locker.x,z-locker.z)>8){
-        locker.opening=null;locker.open=false;
-      }
+
       if(locker.opening){
         locker.opening.elapsed+=dt;
         if(locker.opening.ready&&locker.opening.elapsed>=.20){
@@ -1383,36 +1381,6 @@ function createIslandOne(B, scene) {
   for(const obj of root.getChildren())if(obj!==storageScenery&&obj!==harbor&&obj!==car.node&&obj!==truck.node)obj.parent=storageScenery;
   lockerProps=createGatesLootProps(B,scene,root,lockers,lockerLoot);
 
-  const crowd=new B.TransformNode('Sale day guests',scene);crowd.parent=root;crowd.setEnabled(false);
-  const people=[],paints=new Map();
-  function actor(index){
-    const node=new B.TransformNode(index?'Bidder':'Auctioneer',scene);node.parent=crowd;
-    function part(type,color,x,y,z,w,h,d,parent=node){
-      if(!paints.has(color)){const mat=new B.StandardMaterial('Sale '+color,scene);mat.diffuseColor=B.Color3.FromHexString(color);paints.set(color,mat);}
-      const m=type==='round'?B.MeshBuilder.CreateSphere('portrait',{segments:6,diameter:1},scene):type==='coat'?B.MeshBuilder.CreateCylinder('tailoring',{height:1,diameterTop:1,diameterBottom:.82,tessellation:12},scene):B.MeshBuilder.CreateBox('detail',{size:1},scene);
-      m.parent=parent;m.position.set(x,y,z);m.scaling.set(w,h,d);m.material=paints.get(color);m.isPickable=false;return m;
-    }
-    const suit=['#70243a','#244556','#5a4264','#87603a','#30483a','#435276'][index],skin=['#e1ab86','#965f48','#d39471'][index%3],ink='#231f2c',gold='#edbe65';
-    for(const sign of [-1,1]){
-      part('coat',ink,sign*.105,.41,0,.17,.72,.18);
-      part('round',ink,sign*.105,.085,.045,.19,.16,.32);
-    }
-    part('coat',suit,0,1,0,.49,.67,.31);
-    part('box',gold,0,1.19,.157,.06,.25,.02);
-    part('round',skin,0,1.49,0,.39,.44,.37);
-    part('round',ink,0,1.63,-.025,.415,.23,.39);
-    for(const sign of [-1,1])part('round',ink,sign*.077,1.51,.17,.038,.055,.029);
-    if(!index||index%2===0){part('coat',ink,0,1.67,0,.54,.045,.5);part('coat',suit,0,1.76,0,.37,index?.14:.25,.36);}
-    part('coat',suit,-.29,1.03,0,.14,.52,.16);
-    part('round',skin,-.29,.75,0,.13,.16,.13);
-    const arm=new B.TransformNode('Bid arm',scene);arm.parent=node;arm.position.set(.27,1.28,0);
-    part('coat',suit,0,-.23,0,.145,.48,.16,arm);
-    part('round',skin,0,-.49,0,.14,.15,.14,arm);
-    part('box',gold,0,-.52,.13,.039,.04,.34,arm);
-    part(index?'round':'coat',index?'#ffedbf':ink,0,-.52,.31,index?.21:.105,index?.21:.19,.064,arm);
-    node.scaling.setAll(index?.92+.035*(index%4):1.04);
-    return {node,arm};
-  }
   function auctionSigns(){
     for(const l of lockers){
       if(l.saleSign)l.saleSign.setEnabled(false);
@@ -1423,29 +1391,9 @@ function createIslandOne(B, scene) {
     }
   }
   auctionSigns();
-  let saleClock=0;
-  function auctionStep(dt,x,z){
-    const live=lockerLoot.active;
-    const l=live?lockers.find(q=>q.label===live):nearbyLocker(x,z);
-    const show=!!l&&Math.hypot(x-l.x,z-l.z)<32&&(live||lockerLoot.lot(l).status==='For bid');
-    if(!show){if(crowd.isEnabled(false))crowd.setEnabled(false);return;}
-    if(!crowd.isEnabled(false))crowd.setEnabled(true);
-    saleClock+=dt;
-    const guests=lockerLoot.guests,lead=lockerLoot.lot(l).leader;
-    while(people.length<=guests.length)people.push(actor(people.length));
-    for(let j=0;j<people.length;j++){
-      const {node,arm}=people[j];if(node.isEnabled(false)!==(j<=guests.length))node.setEnabled(j<=guests.length);
-      if(j>guests.length)continue;
-      const side=j?(j%2?1:-1):1,dx=side*(j?1.14+.46*Math.floor((j-1)/2):l.width*.41);
-      const dz=l.face*(j?1.65+.76*Math.floor((j-1)/2):.60);
-      node.position.set(l.x+dx,.025,l.z+dz);node.rotation.y=Math.atan2(-dx,j?-dz:l.face*1.4);
-      const raised=j?guests[j-1].name===lead:!!live;
-      arm.rotation.x+=((raised?(j?2.65:1.45+.38*Math.sin(saleClock*5)):.18)-arm.rotation.x)*(1-Math.exp(-dt*9));
-    }
-  }
-  function resolveAuction(l,pass){
+  function resolveAuction(l,action){
     if(!l.open||l.lift<.98||lockerLoot.active!==l.label)return;
-    const result=lockerLoot.bid(l,pass);
+    const result=lockerLoot.bid(l,action);
     if(result==='lost'){l.open=false;window.gameSfx?.('doorClose');}
     if(result==='won'||result==='lost')auctionSigns();
     return result;
