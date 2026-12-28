@@ -608,11 +608,10 @@ function createGotham(B, scene, origin) {
       const compatible=new Map();
       // Huge static batches used to render every triangle of a material even if only a corner was visible.
       // Build spatial batches so Babylon's normal camera-frustum culling can reject whole blocks.
-      const caveBatch=/^(Batcave headquarters|Batcave actual|Batcave lake)/.test(g.root.name);
-      const chunked=caveBatch||/^(Gotham islands|Wayne Manor mountain|Robinson Park|Wayne estate grounds|Finger Avenue municipal)/.test(g.root.name);
+      const chunked=/^(Gotham islands|Wayne Manor mountain|Robinson Park|Wayne estate grounds|Finger Avenue municipal)/.test(g.root.name);
       for(const mesh of list){
         let format=mesh.getVerticesDataKinds().sort().join(',');
-        if(chunked){mesh.computeWorldMatrix(true);const b=mesh.getBoundingInfo().boundingBox,center=b.centerWorld,span=b.maximumWorld.subtract(b.minimumWorld);const scale=caveBatch?24:64;format+=':'+((span.x>scale*2||span.z>scale*2)?'large':Math.floor(center.x/scale)+','+Math.floor(center.z/scale));}
+        if(chunked){mesh.computeWorldMatrix(true);const b=mesh.getBoundingInfo().boundingBox,center=b.centerWorld,span=b.maximumWorld.subtract(b.minimumWorld);const scale=64;format+=':'+((span.x>scale*2||span.z>scale*2)?'large':Math.floor(center.x/scale)+','+Math.floor(center.z/scale));}
         if(!compatible.has(format))compatible.set(format,[]);
         compatible.get(format).push(mesh);
       }
@@ -5604,10 +5603,8 @@ function createGotham(B, scene, origin) {
     return Math.max(sand,cut*(1-t)+nat*t+relief);
   }
   function caveLayer(u,v,y){
-    if(!cavePass(u,v)||y>=15)return false;
+    if(!cavePass(u,v))return false;
     if(u<437)return y<5;
-    // The inner HQ is carved below the flat 24m summit, not the exposed cliff.
-    if(u>=486&&u<=550&&Math.abs(v-caveV)<=23.5&&y<=10)return true;
     const surface=estateGround(u,v);
     return y<15&&y<surface-2.1;
   }
@@ -5625,7 +5622,6 @@ function createGotham(B, scene, origin) {
   const estateInside=(u,v)=>estateRooms.some(b=>u>b.u+.20&&u<b.u+b.w-.20&&v>b.v+.20&&v<b.v+b.d+.20);
   const estateHits=(u,v,r,b)=>u>b.u-r&&u<b.u+b.w+r&&v>b.v-r&&v<b.v+b.d+r;
   function estateFree(u,v,r=0,car=false,y=0,air=false){
-    if(u>=486&&u<=550&&cavePass(u,v,r)&&caveLayer(u,v,y))return hqFree(u,v,r,car,y,air);
     if(!land(u,v,r))return false;
     if(v>=213&&onBridge(u,v,r))return true;
     if(caveLayer(u,v,y)&&cavePass(u,v,r))return hqFree(u,v,r,car,y,air);
@@ -5647,11 +5643,11 @@ function createGotham(B, scene, origin) {
     if(terrain>y+(air?.48:.75))return false;
     return air||Math.abs(terrain-y)<1.25;
   }
-  function estateMesh(name,points,indices,key,flat=false){
+  function estateMesh(name,points,indices,key,flat=false,target=estateGroup){
     const p=[],ix=[],uv=[],n=[],scale=key==='asphalt'?5:3;
     if(flat){for(let j=0;j<indices.length;j+=3){const base=p.length/3;for(let k=0;k<3;k++){const q=points[indices[j+k]],[x,z]=toWorld(q[0],q[2]);p.push(x,q[1],z);uv.push(q[0]/scale,q[2]/scale);}ix.push(base,base+1,base+2);}}
     else{for(const q of points){const [x,z]=toWorld(q[0],q[2]);p.push(x,q[1],z);uv.push(q[0]/scale,q[2]/scale);}ix.push(...indices);}
-    B.VertexData.ComputeNormals(p,ix,n);const m=new B.Mesh(name,scene),data=new B.VertexData();Object.assign(data,{positions:p,indices:ix,normals:n,uvs:uv});data.applyToMesh(m);return add(estateGroup,m,-86,0,657.4,key);
+    B.VertexData.ComputeNormals(p,ix,n);const m=new B.Mesh(name,scene),data=new B.VertexData();Object.assign(data,{positions:p,indices:ix,normals:n,uvs:uv});data.applyToMesh(m);return add(target,m,-86,0,657.4,key);
   }
   const eb=(name,u,y,v,w,h,d,key)=>box(estateGroup,name,u,y,v,w,h,d,key),ec=(name,u,y,v,d,h,key,top=d)=>cylinder(estateGroup,name,u,y,v,d,h,key,top),eBeam=(name,a,b,w,h,key)=>beam(estateGroup,name,a,b,w,h,key);
   function estateRing(name,inner,outer,key){const p=[],ix=[];for(let j=0;j<inner.length;j++)p.push(inner[j],outer[j]);for(let j=0;j<inner.length;j++){const k=(j+1)%inner.length;ix.push(j*2,k*2,j*2+1,j*2+1,k*2,k*2+1);}return estateMesh(name,p,ix,key);}
@@ -6341,7 +6337,7 @@ function createGotham(B, scene, origin) {
       const a=j*n+k,b=a+1,c=a+n,d=c+1;
       if((j+k)%2)ix.push(a,b,d,a,d,c);else ix.push(a,b,c,b,d,c);
     }
-    return estateMesh(name,p,ix,key);
+    return estateMesh(name,p,ix,key,false,caveGroup);
   }
   const profileDetail=Array.from({length:33},(_,i)=>{
     const j=Math.min(7,Math.floor(i/4)),t=i/4-j,a=section[j],b=section[j+1];
@@ -6604,14 +6600,14 @@ function createGotham(B, scene, origin) {
     const a=j*(segments+1)+k,b=a+1,c=a+segments+1,d=c+1;
     ((j+k)%5===0?shellAlt:shellI).push(a,b,c,b,d,c);
   }
-  estateMesh('carved continuous vaulted headquarters rock shell',shellP,shellI,'hqRock',true);
-  estateMesh('natural alternate cavern rock facets',shellP,shellAlt,'hqRockLight',true);
+  estateMesh('carved continuous vaulted headquarters rock shell',shellP,shellI,'hqRock',true,hq);
+  estateMesh('natural alternate cavern rock facets',shellP,shellAlt,'hqRockLight',true,hq);
   hb('solid rock rear chamber boundary',577.1,6.7,caveV,.65,13.4,50.5,'hqRock');
   for(const [a,b] of [[83,98],[103,113],[118,133]])fixture('solid command bulkhead with side passages',551,6.4,(a+b)/2,.65,12.8,b-a,'hqRock');
   // The tunnel road ends flush with the new main floor. A flared junction leads
   // onto a large motor court, with polished mechanical floor and marked lanes.
   const floorP=[[474,caveFloor,caveV-caveHalf],[474,caveFloor,caveV+caveHalf],[486,caveFloor,caveV+hqHalf],[486,caveFloor,caveV-hqHalf]];
-  estateMesh('seamless flared tunnel floor extension',floorP,[0,1,2,0,2,3],'hqFloor');
+  estateMesh('seamless flared tunnel floor extension',floorP,[0,1,2,0,2,3],'hqFloor',false,hq);
   hb('main solid workshop floor',518.5,caveFloor-.16,caveV,65,.32,50,'hqFloor');
   for(const side of [-1,1]){
     hb('inlaid gold main drive lane edge',513,caveFloor+.013,caveV+side*10.5,68,.018,.13,'hqGold');
@@ -6767,7 +6763,7 @@ function createGotham(B, scene, origin) {
   function hqCrest(u,v,y,w,axis){
     const p=[[u,y,v],...batShape.map(([a,b])=>axis==='rear'?[u,y+b*w/2,v+a*w/2]:[u+a*w/2,y+b*w/2,v])],ix=[];
     for(let j=1;j<p.length;j++)ix.push(0,j,j===p.length-1?1:j+1);
-    estateMesh('sculpted golden bat headquarters emblem',p,ix,'hqGold');
+    estateMesh('sculpted golden bat headquarters emblem',p,ix,'hqGold',false,hq);
   }
   hqCrest(549.66,caveV,10.64,6.6,'rear');
   for(const side of [-1,1])hqCrest(515,caveV+side*24.4,7.9,5.8,'side');
@@ -6777,14 +6773,14 @@ function createGotham(B, scene, origin) {
     for(let j=0;j<12;j++){
       const u=488+j*5.2,v=caveV+side*24.05;
       const p=[[u-2.8,7.4,v],[u+2.5,7.2,v],[u+1.6,10.7,v-side*2.2],[u-.3,11.65,v-side*4.6],[u-2.1,9.0,v-side*2.7],[u+.15,8.9,v-side*3.25]];
-      estateMesh('angular sculpted cave rock overhang',p,[0,1,5,1,2,5,2,3,5,3,4,5,4,0,5,0,4,3,0,3,2,0,2,1],j%3?'hqRock':'hqRockLight',true);
+      estateMesh('angular sculpted cave rock overhang',p,[0,1,5,1,2,5,2,3,5,3,4,5,4,0,5,0,4,3,0,3,2,0,2,1],j%3?'hqRock':'hqRockLight',true,hq);
       // Broad ceiling stalactites, modeled as irregular tapered faceted columns.
       const center= [u+Math.sin(j*2)*.9,10.3+Math.sin(j)*.65,caveV+side*(11.0+Math.cos(j*1.9)*2.4)];
       const pts=[],ix=[],n=7;
       for(let k=0;k<n;k++){const a=k*Math.PI*2/n,r=1.1+.27*Math.sin(k*3+j);pts.push([center[0]+r*Math.cos(a),center[1]+1.1,center[2]+r*Math.sin(a)]);}
       pts.push([center[0]+.25,center[1]-1.5-(j%3)*.36,center[2]-.2]);
       for(let k=0;k<n;k++)ix.push(k,(k+1)%n,n);
-      estateMesh('sculpted suspended mineral formation',pts,ix,'hqRockLight',true);
+      estateMesh('sculpted suspended mineral formation',pts,ix,'hqRockLight',true,hq);
     }
     // Conduits and ventilation run along the industrial catwalk structure.
     for(const z of [caveV+side*16.0,caveV+side*17.15]){
@@ -7001,7 +6997,7 @@ function createGotham(B, scene, origin) {
     if(lakeAt(...mid)||lakeBridge(...mid))continue;
     ai.push(a,c,b,b,c,d);
   }
-  estateMesh('annex connected floor with carved lake opening',ap,ai,'hqFloor');
+  estateMesh('annex connected floor with carved lake opening',ap,ai,'hqFloor',false,annex);
   const lakeOutline=Array.from({length:64},(_,j)=>{const a=j*Math.PI/32;return [565+10.7*Math.cos(a),91.5+6.9*Math.sin(a)];});
   surface(annex,'underground lake dark basin',lakeOutline,-.29,'cavePoolBed');
   const lakeMat=poolMat.clone('underground moving lake water');lakeMat.diffuseTexture=pondTexture.clone();lakeMat.diffuseColor.set(.16,.35,.48);lakeMat.emissiveColor.set(.05,.13,.22);materials.hqLake=lakeMat;
@@ -7243,14 +7239,10 @@ function createGotham(B, scene, origin) {
   console.info('Batcave HQ: two distinct side modules, clear drive court, walkable mezzanines',hqFixtures.length,'fixture bounds');
   finish(caveGroup);animateCaveFalls(437,108,0);
   finish(estateGroup);
-  // The outdoor mountain and manor sculpture is independent of the underground rooms.
-  const estateSurface=node('Wayne estate surface geometry',estateGroup.root);for(const m of estateGroup.root.getChildMeshes(true))m.parent=estateSurface;
-  const CAVE_LIGHT_MASK=0x10000000;window.gameRenderZone=()=>deepCaveWas?'Batcave isolated':activeRegion;
-  function caveLit(root){if(!root)return;for(const m of root.getChildMeshes())if(!(m.layerMask&CAVE_LIGHT_MASK))m.layerMask|=CAVE_LIGHT_MASK;}
-  caveLit(hq.root);caveLit(caveGroup.root);
-  for(const light of hqLights){light.includeOnlyWithLayerMask=CAVE_LIGHT_MASK;}
-  let caveActorLightAt=-Infinity,deepCaveWas=false;const caveHiddenDistricts=new Map();
-  function setCaveIsolation(deep){if(deep===deepCaveWas)return;deepCaveWas=deep;for(const n of [estateSurface,estateDoorGroup.root,landGroup.root,skyline.root,bridgeProps.root,manorGateway.root,harborMotion.root,cityMotion.root])n.setEnabled(!deep);if(deep){for(const d of [...developments,...railDevelopments])if(d.g&&d.g.root.isEnabled(false)){caveHiddenDistricts.set(d.g.root,true);d.g.root.setEnabled(false);}}else{for(const n of caveHiddenDistricts.keys())if(!n.isDisposed())n.setEnabled(true);caveHiddenDistricts.clear();districtScan=-100;}}
+  // Static cave geometry now has explicit ownership; avoid disabling parent groups blindly.
+  window.gameRenderZone=()=>activeRegion;window.gameCaveGeometry=()=>({tunnel:caveGroup.root.getChildMeshes().length,headquarters:hq.root.getChildMeshes().length,annex:annex.root.getChildMeshes().length,visible:hq.root.isEnabled()});
+  // Freeze only direct, immutable static meshes, never animated gates, lifts, water, characters or vehicle roots.
+  for(const group of [hq,caveGroup,annex])for(const m of group.root.getChildMeshes(true))if(!estateDrips.includes(m))m.freezeWorldMatrix?.();
   console.info('Wayne Manor: new road length',el.toFixed(1),'rise',estateY,'grade',((estateY-bridgeTop)/(el-39)*100).toFixed(1)+'% average climbing grade');
   function districtBarrier(g,name,u,v,w,d,bottom,height,key){
     districtObstacles.push({u:u-w/2,v:v-d/2,w,d,bottom,top:bottom+height});
@@ -9450,7 +9442,7 @@ function createGotham(B, scene, origin) {
     return 'Downtown Gotham';
   }
   function setActive(on){
-    if(!on){setCaveIsolation(false);boardingTransit=null;streamAt=-100;streamU=streamV=Infinity;detailActive=[];}
+    if(!on){boardingTransit=null;streamAt=-100;streamU=streamV=Infinity;detailActive=[];}
     if(!on){
       for(const list of [developments,railDevelopments])for(const d of list)unloadDevelopment(d);
       if(arkhamTerrainGroup){release(arkhamTerrainGroup);arkhamTerrainGroup=null;}districtScan=-100;districtU=districtV=Infinity;streamedDevelopmentStats.loaded=developments.filter(d=>!!d.g).length;
@@ -9675,17 +9667,17 @@ function createGotham(B, scene, origin) {
     // Beyond the entrance tunnel the solid cave roof and rock walls occlude the outdoor world.
     // Retain the entrance vista if looking directly down the tunnel near its axis.
     const dir=scene.activeCamera?.getForwardRay?.().direction;
-    const deepCave=inCave&&(u>=(deepCaveWas?496:503)||u>=486&&Math.abs(v-caveV)>(deepCaveWas?10:14));
-    setCaveIsolation(deepCave);
-    const hideSurface=deepCave;
+    // Do not deactivate whole outdoor groups based on an unvalidated room-level test.
+    // Only the smaller, independently-owned ambient props can be culled after profiling.
+    const hideSurface=false;
     railClock+=dt;
-    animateBurnsideTrain(u,v,railClock);
+    if(!inCave||boardingTransit?.kind==='train')measure('rail',()=>animateBurnsideTrain(u,v,railClock));
     harborMotion.root.position.x=Math.sin(elapsed*.084)*24;
     harborMotion.root.position.z=Math.sin(elapsed*.14)*3.7;
     const inGarage=garageArea(u,v);
     const manorInterior=!inCave&&estateDoorOpen&&Math.hypot(u-514,v-85)<80;if(interiorGroup.root.isEnabled(false)!==manorInterior)interiorGroup.root.setEnabled(manorInterior);
-    updateAttractions(dt,u,v);
-    if(!inCave)streamDevelopments(u,v,elapsed);
+    measure('attractions',()=>updateAttractions(dt,u,v));
+    if(!inCave)measure('district streaming',()=>streamDevelopments(u,v,elapsed));
     if(!waterfrontSculptLoad&&Math.hypot(u-594,v-968)<287&&developments.filter(d=>d.persistent).every(d=>!!d.g)){
       waterfrontSculptLoad=loadWaterfrontSculpts().catch(error=>console.warn('Waterfront sculpt fallback retained:',error));
     }
@@ -9700,9 +9692,8 @@ function createGotham(B, scene, origin) {
     if(hideSurface){if(estateFlowGroup.root.isEnabled(false))estateFlowGroup.root.setEnabled(false);}else if(elapsed-lastFountainAt>=1/30){lastFountainAt=elapsed;measure('manor fountain',()=>animateEstateFountain(u,v,elapsed));}
     if(hideSurface){if(flowGroup.root.isEnabled(false))flowGroup.root.setEnabled(false);}else if(elapsed-lastFallsAt>=1/24){lastFallsAt=elapsed;measure('waterfall',()=>animateCaveFalls(u,v,elapsed));}
     const hqVisible=y<15&&u<579&&(u>=425&&Math.abs(v-caveV)<32||u>=406&&Math.abs(v-caveV)<9.3);
-    if(hq.root.isEnabled()!==hqVisible)hq.root.setEnabled(hqVisible);
-    if(hqVisible&&elapsed-caveActorLightAt>.5){caveActorLightAt=elapsed;for(const root of window.gameCaveLightingRoots?.()||[])caveLit(root);}
-    for(const light of hqLights){const [lx,lz]=toCity(light.position.x,light.position.z);const d=Math.hypot(u-lx,v-lz);if(light.isEnabled(false)!==hqVisible)light.setEnabled(hqVisible);light.intensity=hqVisible?.48*Math.max(0,1-d/48):0;}
+    if(hq.root.isEnabled()!==hqVisible)measure('cave activation',()=>hq.root.setEnabled(hqVisible));
+    measure('lighting',()=>{for(const light of hqLights){const [lx,lz]=toCity(light.position.x,light.position.z);const d=Math.hypot(u-lx,v-lz);const on=hqVisible&&d<(light.isEnabled(false)?49:42);if(light.isEnabled(false)!==on)light.setEnabled(on);light.intensity=on?.48*Math.max(.18,1-d/48):0;}});
     measure('estate animation',()=>animateEstateExpansion(u,v,y,elapsed,dt,hideSurface));
     if(!underground)for(const tile of streetTiles.values())for(const fish of tile.fish||[])
       if(Math.hypot(u-fish.cu,v-fish.cv)<65)poseFish(fish,elapsed);
@@ -9806,6 +9797,6 @@ function createGotham(B, scene, origin) {
     inWorld:(x,z)=>land(...toCity(x,z)),
     railLoopLength, railPose,
     get underground(){return underground;},
-    get renderZone(){return deepCaveWas?'Batcave isolated':activeRegion;},
+    get renderZone(){return activeRegion;},
   };
 }

@@ -101,9 +101,17 @@ function resizeGame() {
 }
 resizeGame();
 let lastGeometryScan=-Infinity,geometryBytes=0,geometryVerts=0,geometryStream=null;
+let enginePerf=null,scenePerf=null,perfInstrumentationAttempted=false;
+function configurePerfInstrumentation(visible){
+  if(!visible){enginePerf?.dispose();scenePerf?.dispose();enginePerf=scenePerf=null;perfInstrumentationAttempted=false;return;}
+  if(perfInstrumentationAttempted)return;perfInstrumentationAttempted=true;
+  try{if(B.EngineInstrumentation){enginePerf=new B.EngineInstrumentation(engine);enginePerf.captureShaderCompilationTime=true;if(engine.getCaps?.().timerQuery)enginePerf.captureGPUFrameTime=true;}}catch(error){console.warn('Optional GPU timing unavailable',error);}
+  try{if(B.SceneInstrumentation){scenePerf=new B.SceneInstrumentation(s);scenePerf.captureActiveMeshesEvaluationTime=true;scenePerf.captureRenderTime=true;}}catch(error){console.warn('Optional scene timing unavailable',error);}
+}
+function perfCounter(counter,scale=1){const n=counter?.current;return Number.isFinite(n)&&n>0?n/scale:null;}
 const frameSamples=new Float32Array(180),frameWork=Object.create(null);let frameCursor=0,frameCount=0,lastHitch='none',hitchCount=0;
 window.gameFrameMeasure=(name,fn)=>{const t=performance.now();try{return fn();}finally{frameWork[name]=(frameWork[name]||0)+performance.now()-t;}};
-window.gameFrameDiagnostics=()=>{const v=Array.from(frameSamples.subarray(0,frameCount)).sort((a,b)=>a-b);return {p95:v.length?v[Math.floor((v.length-1)*.95)]:0,p99:v.length?v[Math.floor((v.length-1)*.99)]:0,worst:v.at(-1)||0,hitchCount,lastHitch};};
+window.gameFrameDiagnostics=()=>{const v=Array.from(frameSamples.subarray(0,frameCount)).sort((a,b)=>a-b);return {p95:v.length?v[Math.floor((v.length-1)*.95)]:0,p99:v.length?v[Math.floor((v.length-1)*.99)]:0,worst:v.at(-1)||0,hitchCount,lastHitch,zone:window.gameRenderZone?.(),gpuMs:perfCounter(enginePerf?.gpuFrameTimeCounter,1e6),sceneMs:perfCounter(scenePerf?.renderTimeCounter),selectionMs:perfCounter(scenePerf?.activeMeshesEvaluationTimeCounter),shaderMs:perfCounter(enginePerf?.shaderCompilationTimeCounter)};};
 function trackRenderTime(seconds) {
   if(!document.hidden&&seconds>0&&seconds<2&&!paused){
     const ms=seconds*1000;frameSamples[frameCursor]=ms;frameCursor=(frameCursor+1)%frameSamples.length;frameCount=Math.min(frameCount+1,frameSamples.length);
@@ -121,14 +129,14 @@ function trackRenderTime(seconds) {
   sampleSeconds = sampleFrames = 0;
   fastWindows = fps > 54 ? fastWindows + 1 : 0;
   perfTier=1;window.gameFPS=fps;
-  const monitor=document.getElementById('game-perf-monitor');
+  const monitor=document.getElementById('game-perf-monitor');configurePerfInstrumentation(!!monitor&&!monitor.hidden);
   if(monitor&&!monitor.hidden){
     const mesh=s.getActiveMeshes(),draws=engine._drawCalls?.current,unique=new Set();
     if(performance.now()-lastGeometryScan>10000){lastGeometryScan=performance.now();let bytes=0,verts=0;
     for(const m of s.meshes){const g=m.geometry;if(!g||unique.has(g))continue;unique.add(g);const n=g.getTotalVertices?.()||0;verts+=n;for(const kind of g.getVerticesDataKinds?.()||[]){bytes+=n*(g.getVertexBuffer?.(kind)?.getSize?.()||3)*4;}bytes+=(g.getTotalIndices?.()||0)*4;}
     geometryBytes=bytes;geometryVerts=verts;geometryStream=window.gameWorldStreaming?.();}
     const stream=geometryStream,bytes=geometryBytes,verts=geometryVerts,stats=window.gameFrameDiagnostics();
-    monitor.textContent=(window.gameRenderZone?.()||'Test Island')+'\n'+Math.round(fps)+' FPS · '+(1000/Math.max(1,fps)).toFixed(1)+' ms/frame\np95 '+Math.round(stats.p95)+'ms · p99 '+Math.round(stats.p99)+'ms · max '+Math.round(stats.worst)+'ms\n'+stats.hitchCount+' hitches >50ms · last '+stats.lastHitch+'\n'+mesh.length+' active / '+s.meshes.length+' meshes · '+(Number.isFinite(draws)?draws+' draws':'draws unavailable')+'\n'+Math.round(bytes/1048576)+' MB estimated geometry · '+Math.round(verts/1000)+'k vertices\n'+(stream?stream.loaded+'/'+stream.total+' streamed districts · '+stream.unloaded+' evictions\n':'')+engine.getRenderWidth()+' × '+engine.getRenderHeight()+' render';
+    monitor.textContent=(window.gameRenderZone?.()||'Test Island')+'\n'+Math.round(fps)+' FPS · '+(1000/Math.max(1,fps)).toFixed(1)+' ms/frame\np95 '+Math.round(stats.p95)+'ms · p99 '+Math.round(stats.p99)+'ms · max '+Math.round(stats.worst)+'ms\n'+stats.hitchCount+' hitches >50ms · last ' +stats.lastHitch+'\nGPU '+(stats.gpuMs==null?'unavailable':stats.gpuMs.toFixed(1)+'ms')+' · mesh select '+(stats.selectionMs==null?'—':stats.selectionMs.toFixed(1)+'ms')+'\nRender CPU '+(stats.sceneMs==null?'—':stats.sceneMs.toFixed(1)+'ms')+' · shader '+(stats.shaderMs==null?'—':stats.shaderMs.toFixed(1)+'ms')+'\n'+mesh.length+' active / '+s.meshes.length+' meshes · '+(Number.isFinite(draws)?draws+' draws':'draws unavailable')+'\n'+Math.round(bytes/1048576)+' MB estimated geometry · '+Math.round(verts/1000)+'k vertices\n'+(stream?stream.loaded+'/'+stream.total+' streamed districts · '+stream.unloaded+' evictions\n':'')+engine.getRenderWidth()+' × '+engine.getRenderHeight()+' render';
   }
 }
 const s=new B.Scene(engine);s.skipPointerMovePicking=true;s.clearColor=new B.Color4(.57,.72,.81,1);const cam=new B.ArcRotateCamera('camera',Math.PI*.43,1.31,4.6,new B.Vector3(0,1,0),s);cam.fov=.60;cam.lowerBetaLimit=.22;cam.upperBetaLimit=2.42;cam.lowerRadiusLimit=2.8;cam.upperRadiusLimit=8;cam.attachControl(canvas,true);const light=new B.HemisphericLight('sky',new B.Vector3(.2,1,.3),s);light.intensity=.9;const sun=new B.DirectionalLight('sun',new B.Vector3(-.6,-1,.5),s);sun.intensity=1.1;
@@ -2071,7 +2079,7 @@ for(let i=1;i<actors.length;i++){const root=actors[i],rival=fighters[i],phase=(i
 /* Nearby pedestrians reuse the existing fitted rigs and clothing catalog. */
 (()=>{
  const people=[],maxPeople=mobileBudget?3:5,occupied=new Map();
- window.gameCaveLightingRoots=()=>[player,...people.map(p=>p.root),window.game2Bruce?.root,islandOne?.car?.node,window.game2BatmobileRoot];let dragged=null,lastOwner=null,spawnClock=0,attackClock=0,aimed=false,ammo=12,reload=0;
+ let dragged=null,lastOwner=null,spawnClock=0,attackClock=0,aimed=false,ammo=12,reload=0;
  const catalog=()=>typeof GOTHAM_WARDROBE==='undefined'?[]:GOTHAM_WARDROBE.flatMap(g=>g.items);
  const floor=(x,z,y=player.position.y)=>islandOne.floorHeight(x-islandOne.origin,z,y);
  const legal=(x,z,y)=>islandOne&&!islandOne.leavesForTestIsland(x-islandOne.origin,z)&&islandOne.canWalk(x-islandOne.origin,z,.28,true,y);
@@ -2373,7 +2381,7 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
 /* Batmobile body, rolling chassis and persistent inter-island driving. */
 (function(){
  const size=.89,halfX=2.5*size,halfZ=1.14*size;
- const vehicle=new B.TransformNode('Batmobile',s);window.game2BatmobileRoot=vehicle;
+ const vehicle=new B.TransformNode('Batmobile',s);
  const wheelRadius=.515;
  vehicle.scaling.setAll(size);vehicle.setEnabled(false);
  let ready=false,driving=false,speed=0,steering=0,spin=0,held=false,oldCamera=null,carOnIsland=true,transferCooldown=0,batmobilePlaced=false;
@@ -2801,8 +2809,8 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    buildCar(bytes);
  }
  const selected=new URLSearchParams(location.search).get('island')??'manor';
- const pierSpawn=selected==='pier';
- if(gatesTestMode||pierSpawn||selected==='city'||selected==='1'||selected==='manor'||selected==='arkham'){
+ const pierSpawn=selected==='pier',caveSpawn=selected==='cave',caveEntry=selected==='cave-entry';
+ if(gatesTestMode||pierSpawn||caveSpawn||caveEntry||selected==='city'||selected==='1'||selected==='manor'||selected==='arkham'){
    changeIsland(undefined,!gatesTestMode);
    if(!onIslandOne||!islandOne)return;
    if(gatesTestMode){
@@ -2817,13 +2825,13 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
      islandLocation.textContent='Island 1 · The Gates';
    }
    const arkhamSpawn=selected==='arkham',manorSpawn=selected==='manor'||selected==='city';
-   const spawn=pierSpawn?{x:-676,z:278.6,yaw:0}:arkhamSpawn?{x:-1099,z:-123.4,yaw:-Math.PI/2}:manorSpawn?{x:-600,z:-527.4,yaw:Math.PI}:islandOne.cityArrival;
+   const spawn=caveSpawn?{x:-586,z:-549.4,yaw:-Math.PI/2}:caveEntry?{x:-519,z:-549.4,yaw:-Math.PI/2}:pierSpawn?{x:-676,z:278.6,yaw:0}:arkhamSpawn?{x:-1099,z:-123.4,yaw:-Math.PI/2}:manorSpawn?{x:-600,z:-527.4,yaw:Math.PI}:islandOne.cityArrival;
    const {x,z}=spawn;
-   if(arkhamSpawn||manorSpawn||pierSpawn){
-     if(firstPerson)setCameraMode(false);cam.radius=islandZoom=islandAppliedZoom=manorSpawn?5.2:7;cam.beta=1.30;
+   if(arkhamSpawn||manorSpawn||pierSpawn||caveSpawn||caveEntry){
+     if(firstPerson)setCameraMode(false);cam.radius=islandZoom=islandAppliedZoom=caveSpawn||caveEntry?4.6:manorSpawn?5.2:7;cam.beta=1.30;
      player.position.set(islandOne.origin+x,islandOne.floorHeight(x,z,manorSpawn?24:0),z);player.rotation.y=spawn.yaw;
      cam.alpha=-Math.PI/2-player.rotation.y;cam.target.copyFrom(player.position.add(new B.Vector3(0,firstPerson?1:3.15,0)));
-     islandLocation.textContent=pierSpawn?'The Laughing Pier':arkhamSpawn?'Arkham Island':'Wayne Manor';
+     islandLocation.textContent=caveSpawn?'Batcave · Headquarters':caveEntry?'Batcave · Entrance':pierSpawn?'The Laughing Pier':arkhamSpawn?'Arkham Island':'Wayne Manor';
    }
    window.syncBatmobileIsland();
  }
