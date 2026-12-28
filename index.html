@@ -1494,7 +1494,7 @@ function startIslandDrive(){
   dancing=false;
   jumpTime=0;
   document.body.classList.add('island-driving');
-  carCameraYaw=islandOne.car.yaw;carLookYaw=0;carLookPitch=0;
+  carCameraYaw=islandOne.car.yaw;carLookYaw=0;carLookPitch=0;carLookGrace=0;islandCarCamera.beta=1.20;islandCarCamera.radius=7;
   islandCarCamera.alpha=-Math.PI/2-islandOne.car.yaw;islandCarCamera.attachControl(canvas,true);
   islandCarCamera.target.set(islandOne.origin+islandOne.car.x,islandOne.car.y+1.02,islandOne.car.z);
   s.activeCamera=islandCarCamera;
@@ -1521,7 +1521,7 @@ function stopIslandDrive(){
 const islandCarCamera=new B.ArcRotateCamera('runabout camera',-Math.PI/2,1.12,8.5,B.Vector3.Zero(),s);
 islandCarCamera.fov=.72;islandCarCamera.lowerBetaLimit=.22;islandCarCamera.upperBetaLimit=2.42;applyCameraInversion(islandCarCamera);
 islandCarCamera.maxZ=840;
-let carCameraYaw=0,carLookYaw=0,carLookPitch=0;
+let carCameraYaw=0,carLookYaw=0,carLookPitch=0,carLookGrace=0;
 let boostPressed=false;const boostButton=document.createElement('button');boostButton.id='nitro';boostButton.textContent='Nitro';boostButton.style.cssText='position:absolute;right:20px;bottom:180px;z-index:10;display:none;touch-action:none';document.body.append(boostButton);boostButton.onpointerdown=e=>{boostButton.setPointerCapture(e.pointerId);boostPressed=true;};boostButton.onpointerup=boostButton.onpointercancel=boostButton.onlostpointercapture=()=>boostPressed=false;
 let brakeHeld=false;const brakeButton=document.createElement('button');brakeButton.id='vehicle-brake';brakeButton.textContent='Brake';brakeButton.style.cssText='display:none;position:fixed;right:20px;bottom:235px;z-index:10;padding:12px;touch-action:none';document.body.append(brakeButton);const brakeCss=document.createElement('style');brakeCss.textContent='body.island-driving:not(.controller-mode) #vehicle-brake{display:block!important}';document.head.append(brakeCss);brakeButton.onpointerdown=e=>{e.preventDefault();brakeButton.setPointerCapture(e.pointerId);brakeHeld=true;};brakeButton.onpointerup=brakeButton.onpointercancel=brakeButton.onlostpointercapture=()=>brakeHeld=false;function brakeActive(gp){return brakeHeld||!!keys[' ']||!!gp?.buttons[1]?.pressed;}
 function nitroActive(gp){return boostPressed||!!keys.n||!!gp?.buttons[10]?.pressed;}
@@ -1556,16 +1556,14 @@ function stepIsland(dt,gp,x,y,movePlayer){
   if(drivingIslandCar){
     i.drive(dt,B.Scalar.Clamp(x,-1,1),B.Scalar.Clamp(-y,-1,1),nitroActive(gp),brakeActive(gp));
     player.position.set(i.origin+car.x,car.y,car.z);
-    const delta=car.yaw-carCameraYaw;
-    carCameraYaw+=Math.atan2(Math.sin(delta),Math.cos(delta))*Math.min(1,dt*5.5);
-    if(gp){carLookYaw-=(Math.abs(gp.axes[2])>.14?gp.axes[2]:0)*2.6*dt;carLookPitch+=lookY(Math.abs(gp.axes[3])>.14?gp.axes[3]:0)*1.8*dt;}
-    else {carLookYaw=islandCarCamera.alpha+Math.PI/2+carCameraYaw;carLookPitch=islandCarCamera.beta-1.12;}
-    carLookPitch=B.Scalar.Clamp(carLookPitch,-.90,1.30);islandCarCamera.alpha=-Math.PI/2-carCameraYaw+carLookYaw;
-    const covered=i.inGarage(car.x,car.z)&&car.y<6.25;
-    islandCarCamera.beta=B.Scalar.Clamp(1.12+carLookPitch,.22,2.42);
-    islandCarCamera.radius=covered?i.cameraClearance(car.x,car.z,Math.cos(islandCarCamera.alpha),
-      Math.sin(islandCarCamera.alpha),4.4,car.y):8.5;
-    islandCarCamera.target.set(player.position.x,car.y+Math.max(1.02,.30-Math.cos(islandCarCamera.beta)*islandCarCamera.radius),player.position.z);window.gameAudioDrive?.(car.speed);
+    const dead=x=>Math.abs(x||0)>.15?x:0,manual=!!(gp&&(dead(gp.axes[2])||dead(gp.axes[3])))||Math.abs(islandCarCamera.inertialAlphaOffset)>.001||Math.abs(islandCarCamera.inertialBetaOffset)>.001;
+    if(manual)carLookGrace=2.6;else carLookGrace=Math.max(0,carLookGrace-dt);
+    if(gp){islandCarCamera.alpha-=dead(gp.axes[2])*2.5*dt;islandCarCamera.beta=B.Scalar.Clamp(islandCarCamera.beta+lookY(dead(gp.axes[3]))*1.7*dt,.22,2.42);}
+    if(!carLookGrace&&Math.abs(car.speed)>1.2){const desired=-Math.PI/2-car.yaw+(car.speed<0?Math.PI:0);islandCarCamera.alpha+=Math.atan2(Math.sin(desired-islandCarCamera.alpha),Math.cos(desired-islandCarCamera.alpha))*(1-Math.exp(-dt*3.3));islandCarCamera.beta+=(1.20-islandCarCamera.beta)*(1-Math.exp(-dt*1.6));}
+    const wanted=6.8+Math.min(1.8,Math.abs(car.speed)*.045),free=i.cameraClearance(car.x,car.z,Math.cos(islandCarCamera.alpha),Math.sin(islandCarCamera.alpha),wanted,car.y);
+    islandCarCamera.radius=free<islandCarCamera.radius?free:islandCarCamera.radius+(free-islandCarCamera.radius)*(1-Math.exp(-dt*3.5));
+    const lead=Math.min(1.6,Math.abs(car.speed)*.045)*Math.sign(car.speed),target=new B.Vector3(player.position.x+Math.sin(car.yaw)*lead,car.y+Math.max(1.15,.55-Math.cos(islandCarCamera.beta)*islandCarCamera.radius),player.position.z+Math.cos(car.yaw)*lead);
+    B.Vector3.LerpToRef(islandCarCamera.target,target,1-Math.exp(-dt*13),islandCarCamera.target);islandCarCamera.fov+=(.69+Math.min(.1,Math.abs(car.speed)*.003)-islandCarCamera.fov)*(1-Math.exp(-dt*3));window.gameAudioDrive?.(car.speed);
     updateIslandAction('Exit car',stopIslandDrive,Math.abs(car.speed)>.45?(car.condition<100?'Vehicle condition '+car.condition+'%':'Stop to exit'):'Left stick or WASD to drive');
   }else{
     const ride=i.ridePosition(dt,y,x);
@@ -1888,7 +1886,7 @@ document.body.appendChild(slideButton);
 slideButton.addEventListener('pointerdown',e=>{e.preventDefault();slideRequested=true;});
 addEventListener('keydown',e=>{if(e.code==='KeyC'&&!e.repeat)slideRequested=true;});
 // Grapnel: one persistent tool, one cable, and fixed-size physics steps. No new meshes per shot.
-const grapple={owned:false,tool:null,cable:null,anchor:null,velocity:new B.Vector3(0,0,0),air:false,down:false,hold:0,detachOnRelease:false,rest:0,lastGround:null,noticeUntil:0};
+const grapple={owned:false,tool:null,cable:null,anchor:null,velocity:new B.Vector3(0,0,0),air:false,down:false,hold:0,detachOnRelease:false,rest:0,lastGround:null,noticeUntil:0,poseTime:0,poseBlend:0,poseSaved:[]};
 let grappleTouch=false,grappleKey=false,grapplePad=false,grappleTapPending=false;
 const grappleButton=document.createElement('button');grappleButton.id='grapple-fire';grappleButton.textContent='Grapple';grappleButton.title='Tap to attach or release; hold to reel toward the anchor';
 grappleButton.style.cssText='position:fixed;right:104px;bottom:126px;z-index:11;display:none;touch-action:none;padding:12px;color:#d6f9ff;border:1px solid #79b8cf;background:#202d3d;border-radius:12px';
@@ -1904,20 +1902,20 @@ window.gameGrappleOwned=()=>grappleAvailable();
 window.gameGrappleInput=fire=>{grapplePad=!!fire;};
 window.gameGrappleAcquire=()=>{
   if(grapple.owned)return true;if(heavyFurnitureHeld()||islandOne?.furniture.carried||storageCards?.count)return false;
-  grapple.owned=true;grapple.tool=makeGameGrapnel(B,s);grapple.tool.setEnabled(false);
+  grapple.owned=true;grapple.tool=makeGameGrapnel(B,s);grapple.tool.scaling.setAll(.84);grapple.tool.setEnabled(false);
   grapple.cable=B.MeshBuilder.CreateLines('Grapnel retractable cable',{points:[B.Vector3.Zero(),new B.Vector3(0,1,0)],updatable:true},s);grapple.cable.color=new B.Color3(.79,.86,.91);grapple.cable.isPickable=false;grapple.cable.setEnabled(false);
   grappleMessage('Grappling gun equipped · Tap to swing, hold to reel in');return true;
 };
-function grappleRelease(){grapple.anchor=null;grapple.cable?.setEnabled(false);grapple.detachOnRelease=false;}
-function resetGrapple(){grappleRelease();grapple.air=false;grapple.down=false;grapple.hold=0;grapple.velocity.set(0,0,0);grapplePad=grappleTouch=grappleKey=grappleTapPending=false;grapple.tool?.setEnabled(false);grappleButton.style.display='none';grappleHint.style.display='none';}
+function grappleRelease(){if(grapple.anchor&&grapple.air)grapple.velocity.y=Math.max(grapple.velocity.y,3.4);grapple.anchor=null;grapple.cable?.setEnabled(false);grapple.detachOnRelease=false;}
+function resetGrapple(){grappleRelease();grapple.air=false;grapple.poseBlend=0;grapple.poseTime=0;grapple.down=false;grapple.hold=0;grapple.velocity.set(0,0,0);grapplePad=grappleTouch=grappleKey=grappleTapPending=false;grapple.tool?.setEnabled(false);grappleButton.style.display='none';grappleHint.style.display='none';}
 window.gameGrappleReset=resetGrapple;
 window.gameGrappleAirborne=()=>grapple.air||!!grapple.anchor;
 function fireGrapple(){
   const f=firstLook(),p=player.position,hit=islandOne.grappleAnchor(p.x-islandOne.origin,p.z,p.y,f.x,f.y,f.z);
   if(!hit){grappleMessage('No anchor ahead · Look toward a roof, tree or high wall');return false;}
   const point=new B.Vector3(hit.x+islandOne.origin,hit.y,hit.z),d=point.subtract(p.add(new B.Vector3(0,1.1,0))),dist=d.length();
-  if(!grapple.air){grapple.lastGround=p.clone();const forward=new B.Vector3(f.x,0,f.z).normalize();grapple.velocity.copyFrom(forward.scale(Math.max(6,player.gaitSpeed||0)));grapple.velocity.y=5.8;grapple.air=true;}
-  grapple.anchor={point,kind:hit.kind};grapple.rest=Math.max(3,dist*.82);grapple.cable.setEnabled(true);jumpTime=0;airMove=null;vaultMove=null;slideRemaining=0;crouching=false;dancing=false;
+  if(!grapple.air){grapple.lastGround=p.clone();const forward=new B.Vector3(f.x,0,f.z).normalize();grapple.velocity.copyFrom(forward.scale(Math.max(6,player.gaitSpeed||0)));grapple.velocity.y=8.1;grapple.air=true;}
+  grapple.anchor={point,kind:hit.kind};grapple.rest=Math.max(2.6,dist*.70);grapple.velocity.y=Math.max(grapple.velocity.y,Math.min(9.2,Math.max(4.5,d.y*.36)));grapple.cable.setEnabled(true);jumpTime=0;airMove=null;vaultMove=null;slideRemaining=0;crouching=false;dancing=false;
   grappleMessage('Attached · '+hit.kind+' · Tap release / hold reel');window.gameSfx?.('pickup');return true;
 }
 function stepGrapple(dt,gp,x,y){
@@ -1939,7 +1937,7 @@ function stepGrapple(dt,gp,x,y){
   // Cap the step length as well as time to avoid crossing thin walls at high swing speeds.
   const n=Math.max(1,Math.ceil(Math.min(.085,dt)*Math.max(90,vel.length()/.24))),h=Math.min(.085,dt)/n;
   for(let j=0;j<n;j++){
-    vel.y-=17*h;vel.addInPlace(input.scale((grapple.anchor?12:5)*h));vel.scaleInPlace(Math.exp(-h*(grapple.anchor?.11:.25)));
+    vel.y-=(grapple.anchor?10.5:12.8)*h;vel.addInPlace(input.scale((grapple.anchor?14:7)*h));vel.scaleInPlace(Math.exp(-h*(grapple.anchor?.075:.13)));
     if(grapple.anchor){
       const target=grapple.anchor.point,delta=target.subtract(p.add(new B.Vector3(0,1.1,0))),len=delta.length(),dir=delta.scale(1/Math.max(.01,len));
       if(reel){
@@ -1949,16 +1947,16 @@ function stepGrapple(dt,gp,x,y){
         B.Vector3.LerpToRef(vel,desired,1-Math.exp(-h*5.7),vel);grapple.rest=Math.max(1.3,grapple.rest-18*h);
         if(dist<1.45){grappleRelease();vel.y=1.4;grappleMessage('Anchor reached');}
       }else{
-        const outward=-B.Vector3.Dot(vel,dir),tension=Math.max(0,(len-grapple.rest)*25+Math.max(0,outward)*5);
-        vel.addInPlace(dir.scale(Math.min(64,tension)*h));
+        const outward=-B.Vector3.Dot(vel,dir),tension=Math.max(0,(len-grapple.rest)*34+Math.max(0,outward)*7);
+        vel.addInPlace(dir.scale(Math.min(88,tension)*h));
         if(len>grapple.rest*.94&&outward>0)vel.addInPlace(dir.scale(outward*Math.min(1,h*10)));
         // Drive the arc in the player's chosen direction, even on short tree anchors.
         const tangent=forward.subtract(dir.scale(B.Vector3.Dot(forward,dir)));
-        if(tangent.lengthSquared()>.001)vel.addInPlace(tangent.normalize().scale(8*h));
+        if(tangent.lengthSquared()>.001)vel.addInPlace(tangent.normalize().scale(11*h));
         if(len<1.5){grappleRelease();vel.y=Math.max(vel.y,2);}
       }
     }
-    const max=grapple.anchor?32:29;if(vel.length()>max)vel.scaleInPlace(max/vel.length());
+    const max=grapple.anchor?35:32;if(vel.length()>max)vel.scaleInPlace(max/vel.length());
     const nx=p.x+vel.x*h,nz=p.z+vel.z*h,ny=p.y+vel.y*h;
     const ix=nx-islandOne.origin,iz=nz,oldY=p.y;
     const floor=islandOne.floorHeight(ix,iz,Math.max(oldY,ny));
@@ -1975,17 +1973,39 @@ function stepGrapple(dt,gp,x,y){
     }else if(ny>oldY||can(p.x,p.z,ny))p.y=Math.max(ny,actualFloor<=oldY+.52?actualFloor:ny);else vel.y=0;
     if(p.y<-4||p.y>180||!Number.isFinite(p.y)){if(grapple.lastGround)p.copyFrom(grapple.lastGround);resetGrapple();break;}
   }
-  if(grapple.air){if(Math.hypot(vel.x,vel.z)>.25)face(player,vel.x,vel.z,dt,10);player.gaitSpeed=0;visuals[0].character?.pose('jump',dt,.75);}
+  if(grapple.air){grapple.poseTime+=dt;grapple.poseBlend=Math.min(1,grapple.poseBlend+dt*6);if(Math.hypot(vel.x,vel.z)>.25)face(player,vel.x,vel.z,dt,6.5);player.gaitSpeed=0;visuals[0].character?.pose('jump',dt,.53);}
   else {visuals[0].character?.pose('idle',dt,1);grappleButton.textContent='Grapple';}
   return true;
 }
+s.onBeforeAnimationsObservable.add(()=>{for(const [node,q] of grapple.poseSaved)node.rotationQuaternion=q;grapple.poseSaved.length=0;});
 s.onAfterAnimationsObservable.add(()=>{
   if(!grapple.tool)return;const active=grappleAvailable()&&player.isEnabled();grapple.tool.setEnabled(active);if(!active){grapple.cable?.setEnabled(false);return;}
   const char=visuals[0]?.character,hand=char?.joint('Hand.R'),upper=char?.joint('UpperArm.R'),elbow=char?.joint('Forearm.R');if(!hand||!upper||!elbow)return;
-  const dir=grapple.anchor?grapple.anchor.point.subtract(jointPoint(upper)).normalize():new B.Vector3(Math.sin(player.rotation.y),-.16,Math.cos(player.rotation.y)).normalize();
-  if(grapple.anchor){const goal=jointPoint(upper).add(dir.scale(.48));aimArm(upper,elbow,hand,goal,.9,player);}
+  const f=new B.Vector3(Math.sin(player.rotation.y),0,Math.cos(player.rotation.y)),side=new B.Vector3(f.z,0,-f.x);
+  const dir=grapple.anchor?grapple.anchor.point.subtract(jointPoint(upper)).normalize():f.add(new B.Vector3(0,grapple.air?.18:-.42,0)).normalize();
+  const save=node=>{if(node)grapple.poseSaved.push([node,node.rotationQuaternion?.clone()||B.Quaternion.FromEulerAngles(node.rotation.x,node.rotation.y,node.rotation.z)]);};
+  if(grapple.air){
+    const w=grapple.poseBlend,phase=grapple.poseTime*3.1,up=B.Scalar.Clamp(grapple.velocity.y/12,-1,1);
+    // A one-handed aerial swing: torso leans with momentum, knees bend asymmetrically,
+    // the free arm balances and legs extend into the upswing/release.
+    const spine=char.joint('Spine1')||char.joint('Spine');
+    if(spine){save(spine);spine.rotationQuaternion=(spine.rotationQuaternion||B.Quaternion.FromEulerAngles(spine.rotation.x,spine.rotation.y,spine.rotation.z)).multiply(B.Quaternion.RotationYawPitchRoll(.13*w,(-.14+.18*up)*w,.12*w));}
+    for(const [s,sign] of [['R',1],['L',-1]]){
+      const thigh=char.joint('Thigh.'+s),shin=char.joint('Shin.'+s),foot=char.joint('Foot.'+s);
+      if(!thigh||!shin||!foot)continue;save(thigh);save(shin);
+      const knee=jointPoint(thigh).add(f.scale((sign===1?.16:.31)+.09*Math.sin(phase+sign))).add(side.scale(sign*.075)).add(new B.Vector3(0,-.32+.09*up,0));
+      aimJoint(thigh,shin,knee,w*.92);
+      const heel=jointPoint(shin).add(f.scale(-.19-.11*Math.sin(phase+sign))).add(side.scale(sign*.035)).add(new B.Vector3(0,-.34+.08*up,0));
+      aimJoint(shin,foot,heel,w*.92);
+    }
+    const lu=char.joint('UpperArm.L'),le=char.joint('Forearm.L'),lh=char.joint('Hand.L');
+    if(lu&&le&&lh){save(lu);save(le);aimArm(lu,le,lh,jointPoint(lu).subtract(side.scale(.35)).subtract(f.scale(.16+.07*Math.sin(phase))).add(new B.Vector3(0,-.13+.15*up,0)),w*.9,player,-1,.40,.91);}
+  }else grapple.poseBlend=0;
+  if(grapple.anchor||grapple.air){save(upper);save(elbow);const goal=jointPoint(upper).add(dir.scale(.52));aimArm(upper,elbow,hand,goal,.96,player,1,.30,.94);}
+  else {save(upper);save(elbow);aimArm(upper,elbow,hand,jointPoint(upper).add(f.scale(.18)).add(new B.Vector3(0,-.38,0)),.82,player,1,.35,.90);}
   const yaw=Math.atan2(dir.x,dir.z),pitch=Math.atan2(dir.y,Math.hypot(dir.x,dir.z));const rotation=B.Quaternion.RotationYawPitchRoll(yaw,-pitch,0);
-  const q=jointPoint(hand);grapple.tool.rotationQuaternion=rotation;grapple.tool.position.copyFrom(q.add(new B.Vector3(0,.055,0)));char.closeHand?.('R',.85);
+  const q=jointPoint(hand),grip=B.Vector3.TransformCoordinates(new B.Vector3(0,-.057*.84,-.025*.84),B.Matrix.Compose(B.Vector3.One(),rotation,B.Vector3.Zero()));
+  grapple.tool.rotationQuaternion=rotation;grapple.tool.position.copyFrom(q.subtract(grip).add(dir.scale(.025)));char.closeHand?.('R',.85);
   if(grapple.anchor&&grapple.cable){const muzzle=B.Vector3.TransformCoordinates(new B.Vector3(0,.095,.44),grapple.tool.computeWorldMatrix(true));B.MeshBuilder.CreateLines('Grapnel cable update',{points:[muzzle,grapple.anchor.point],instance:grapple.cable},s);grapple.cable.setEnabled(true);}
 });
 window.gameGrappleState=()=>({owned:grapple.owned,attached:!!grapple.anchor,airborne:grapple.air,anchor:grapple.anchor?.kind,velocity:grapple.velocity.asArray()});
@@ -2494,7 +2514,7 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
  const vehicle=new B.TransformNode('Batmobile',s);window.game2BatmobileRoot=vehicle;
  const wheelRadius=.515;
  vehicle.scaling.setAll(size);vehicle.setEnabled(false);
- let ready=false,driving=false,speed=0,steering=0,spin=0,held=false,oldCamera=null,carOnIsland=true,transferCooldown=0,batmobilePlaced=false,lookGrace=0,driveCameraRadius=7.3;
+ let ready=false,driving=false,speed=0,steering=0,spin=0,held=false,oldCamera=null,carOnIsland=true,transferCooldown=0,batmobilePlaced=false,lookGrace=0,driveCameraRadius=7.1;
  const wheels=[],clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
  const local=(x,z,cx=vehicle.position.x,cz=vehicle.position.z,yaw=vehicle.rotation.y)=>{
    const dx=x-cx,dz=z-cz,c=Math.cos(yaw),t=Math.sin(yaw);return [dx*c-dz*t,dx*t+dz*c];
@@ -2819,16 +2839,17 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    return true;
  }
  const chase=new B.ArcRotateCamera('Batmobile free orbit camera',0,1.18,7.3,B.Vector3.Zero(),s);
- chase.fov=.70;chase.minZ=.32;chase.minZ=.30;chase.maxZ=840;chase.lowerBetaLimit=.22;chase.upperBetaLimit=2.42;applyCameraInversion(chase);chase.lowerRadiusLimit=3.1;chase.upperRadiusLimit=13;
+ chase.fov=.70;chase.minZ=.32;chase.minZ=.30;chase.maxZ=840;chase.lowerBetaLimit=.22;chase.upperBetaLimit=2.42;applyCameraInversion(chase);chase.lowerRadiusLimit=.82;chase.upperRadiusLimit=13;
  chase.panningSensibility=0;chase.angularSensibilityX=760;chase.angularSensibilityY=850;
  function camera(dt=0,gp=null){
    const dead=x=>Math.abs(x||0)>.15?x:0;
    const manual=!!(gp&&(dead(gp.axes[2])||dead(gp.axes[3])))||Math.abs(chase.inertialAlphaOffset)>.001||Math.abs(chase.inertialBetaOffset)>.001;
    if(manual)lookGrace=2.5;else lookGrace=Math.max(0,lookGrace-dt);
    if(gp){chase.alpha-=dead(gp.axes[2])*2.4*dt;chase.beta=clamp(chase.beta+lookY(dead(gp.axes[3]))*1.7*dt,.22,2.42);}
-   if(!lookGrace&&Math.abs(speed)>2){const desired=-vehicle.rotation.y+(speed<-.5?Math.PI:0);chase.alpha+=Math.atan2(Math.sin(desired-chase.alpha),Math.cos(desired-chase.alpha))*(1-Math.exp(-dt*2.1));}
-   if(carOnIsland){const free=islandOne.cameraClearance(vehicle.position.x-islandOne.origin,vehicle.position.z,Math.cos(chase.alpha),Math.sin(chase.alpha),driveCameraRadius,vehicle.position.y);chase.radius+=(Math.max(2.7,free)-chase.radius)*(1-Math.exp(-dt*(free<chase.radius?12:4)));}
-   chase.target.copyFrom(vehicle.position.add(new B.Vector3(0,Math.max(.83,.3-Math.cos(chase.beta)*chase.radius),0)));
+   if(!lookGrace&&Math.abs(speed)>1.2){const desired=-vehicle.rotation.y+steering*.34+(speed<-.5?Math.PI:0);chase.alpha+=Math.atan2(Math.sin(desired-chase.alpha),Math.cos(desired-chase.alpha))*(1-Math.exp(-dt*3.4));chase.beta+=(1.20-chase.beta)*(1-Math.exp(-dt*1.6));}
+   if(carOnIsland){const wanted=driveCameraRadius+Math.min(2,Math.abs(speed)*.045),free=islandOne.cameraClearance(vehicle.position.x-islandOne.origin,vehicle.position.z,Math.cos(chase.alpha),Math.sin(chase.alpha),wanted,vehicle.position.y);chase.radius=free<chase.radius?free:chase.radius+(free-chase.radius)*(1-Math.exp(-dt*3.5));}
+   const lead=Math.min(1.7,Math.abs(speed)*.045)*Math.sign(speed),target=vehicle.position.add(new B.Vector3(-Math.cos(vehicle.rotation.y)*lead,Math.max(1.15,.55-Math.cos(chase.beta)*chase.radius),Math.sin(vehicle.rotation.y)*lead));
+   B.Vector3.LerpToRef(chase.target,target,dt>0?1-Math.exp(-dt*13):1,chase.target);chase.fov+=(.69+Math.min(.11,Math.abs(speed)*.0025)-chase.fov)*(dt>0?1-Math.exp(-dt*3):1);
  }
  window.batmobileCameraPause=on=>{if(!driving)return;if(on)chase.detachControl();else chase.attachControl(canvas,true);};
  function enter(){
@@ -2884,13 +2905,13 @@ let displayFailed=false;s.onAfterRenderObservable.add(()=>{try{draw();displayFai
    const brake=brakeActive(gp),target=brake?0:throttle>=0?throttle*(carOnIsland?42:28)*(nitroActive(gp)?1.5:1):throttle*13.5;
    const accelerating=Math.abs(target)>Math.abs(speed)&&target*speed>=0,rate=brake?8:accelerating?2.25:Math.abs(throttle)<.05?1.3:5.5;speed+=(target-speed)*(1-Math.exp(-dt*rate));if(Math.abs(speed)<.06&&Math.abs(target)<.05)speed=0;
    const steerInput=Math.abs(turn)<.08?0:Math.sign(turn)*Math.pow((Math.abs(turn)-.08)/.92,1.13);
-   const steeringLimit=.59/(1+Math.pow(Math.abs(speed)/21,1.55));
-   steering+=(steerInput*steeringLimit-steering)*(1-Math.exp(-dt*(steerInput?4.4:6.3)));
+   const steeringLimit=.66/(1+Math.pow(Math.abs(speed)/18,1.70));
+   steering+=(steerInput*steeringLimit-steering)*(1-Math.exp(-dt*(steerInput?5.4:8.5)));
    let traveled=0;
    const splits=Math.max(1,Math.ceil(Math.abs(speed*dt)/.20));
    const step=speed*dt/splits;
    for(let i=0;i<splits;i++){
-     const turnAngle=Math.tan(steering)*step/2.30;
+     const turnAngle=clamp(Math.tan(steering)*step/2.65,-dt/splits*1.55,dt/splits*1.55);
      const yaw=vehicle.rotation.y+turnAngle,mid=vehicle.rotation.y+turnAngle/2;
      const x=vehicle.position.x-Math.cos(mid)*step,z=vehicle.position.z+Math.sin(mid)*step;
      // Batmobile may travel through Gotham, but never cross into the Test Island sandbox.

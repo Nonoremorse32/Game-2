@@ -1104,7 +1104,7 @@ function createGotham(B, scene, origin) {
     };
   }
   function mountHouseOpenings(b,facade,openings,floor,leaves,material){
-    const {x,z}=facade.position,angle=facade.rotation.y;
+    const {x,z}=facade.position,angle=facade.rotation.y,allReveals=faceBuffer();
     for(const feature of openings){
       const {key,type,at,width,height,depth,y,outline}=feature;
       const {frame,panel}=hingedMaster(type);
@@ -1120,18 +1120,18 @@ function createGotham(B, scene, origin) {
         hinge.position.set(at-pivot,y,.066);
         hinge.rotation.y=b.cutoutOpen.has(key)?-1.27:0;
         sash.parent=hinge;sash.position.x=pivot;
-        leaves.push({key,type,hinge,floor,u:-86-(x+at*Math.cos(angle)),v:657.4+z-at*Math.sin(angle)});
+        leaves.push({key,type,hinge,floor,u:-86-(x+at*Math.cos(angle)),v:657.4+z-at*Math.sin(angle),angle,width,height,y});
       }else{
         sash.parent=facade;sash.position.set(at,y,.066);
       }
-      const reveal=faceBuffer();
+      const reveal=allReveals;
       for(let i=0;i<outline.length;i++){
         const [a,c]=outline[i],[x,z]=outline[(i+1)%outline.length],d=Math.hypot(x-a,z-c);
         const jamb=(s,t,depth,along)=>[s,t,depth,(z-c)/d,(a-x)/d,0,along,depth+.23];
         putFace(reveal,[jamb(a,c,-.23,0),jamb(x,z,-.23,d),jamb(x,z,.057,d),jamb(a,c,.057,0)]);
       }
-      bufferedMesh('Masonry return inside '+type+' opening',reveal,facade,material);
     }
+    if(allReveals.indices.length)bufferedMesh('Masonry opening returns',allReveals,facade,material);
   }
   function cutoutBrickFront(b,g,plan,height){
     const side=plan.sides.find(({du,dv})=>du===b.plan.d[0]&&dv===b.plan.d[1]);
@@ -1223,7 +1223,7 @@ function createGotham(B, scene, origin) {
   }
   function cutoutAction(b,u,v,y){
     if(y<(b.level||0)-.7||Math.hypot(u-b.plan.mid[0],v-b.plan.mid[1])>Math.max(b.w,b.d)*.81)return null;
-    if(!b.detail?.full){
+    if(!b.detail||cutoutHouse(b)&&!b.detail.full){
       if(b.detail)unloadShell(b);
       loadShell(b);
     }
@@ -1237,7 +1237,7 @@ function createGotham(B, scene, origin) {
     return {title:(open?'Close ':'Open ')+name,kind:'door',run(){
       if(door&&open&&nearEntrance(u,v,b,0))return {message:'Step clear of the doorway'};
       if(open)b.cutoutOpen.delete(key);else b.cutoutOpen.add(key);
-      if(door)b.open=!open;
+      if(door){b.open=!open;if(b.open&&!cutoutHouse(b))loadInterior(b);}
       return {message:(door?'Door':'Window')+(open?' closed':' open')};
     }};
   }
@@ -1261,14 +1261,14 @@ function createGotham(B, scene, origin) {
     }
   }
   // Both distance tiers keep the same storey heights and corner positions.
-  function bakedFacade(g,plan,bottom,height,rows,upper=false,skip=null){
+  function bakedFacade(g,plan,bottom,height,rows,upper=false,skip=null,streetWindows=false){
     const brick=upper&&!plan.upperStone;
     const buffers=new Map();
     for(const side of plan.sides){
       if(side===skip)continue;
       const {du,dv,span,point,limit,runs}=side;
       const part=brick?'brickWall':plan.masonry.corner+(du?'Side':'');
-      const windowPart=brick?'brickWindow':plan.masonry.wall+(upper?'Window':'');
+      const windowPart=brick?'brickWindow':plan.masonry.wall+((upper||streetWindows)?'Window':'');
       const end=brick?limit:span/2-plan.stoneWidth;
       const wallSize=wallKit[plan.masonry.wall].size;
       const count=brick?0:Math.max(1,Math.round(2*end/(height/rows*wallSize[0]/wallSize[1])));
@@ -1294,13 +1294,68 @@ function createGotham(B, scene, origin) {
       m.parent=g.root;m.isPickable=false;m.material=bakedArchitectureMaterial(brick?plan.skin:plan.masonry.skin,part);
     }
   }
-  function modularBuilding(b,shell,upper,full){
+  // Derive a repeating ground-floor bay layout from the storey rhythm above.
+  // The front centre bay is an actual door; all other bays are working sashes.
+  function modularGroundOpenings(b,plan,side){
+    const front=side.du===b.plan.d[0]&&side.dv===b.plan.d[1];
+    const usable=Math.max(1.6,side.span-2*Math.min(plan.stoneWidth*.64,side.span*.12));
+    const nominal=Math.max(2.4,plan.ground*wallKit[plan.masonry.wall].size[0]/wallKit[plan.masonry.wall].size[1]);
+    let count=Math.max(1,Math.round(usable/nominal));if(front&&count%2===0)count++;
+    const pitch=usable/count,entries=[];
+    for(let j=0;j<count;j++){
+      const at=(j-(count-1)/2)*pitch,door=front&&j===(count-1)/2;
+      const type=door?'homeDoor':'homeWindow';
+      const width=Math.min(door?2.55:2.24,pitch*.84),height=Math.min(door?3.20:2.36,plan.ground*(door?.85:.64));
+      const y=door?.035+height*.477:plan.ground*.55,depth=.285;
+      entries.push({key:'ground:'+side.du+':'+side.dv+':'+j,type,at,width,height,depth,y,outline:sashOutlines[type].map(([s,t])=>[at+s*width,y+t*height])});
+    }
+    return entries;
+  }
+  function modularGround(b,g,plan,leaves){
+    b.cutoutOpen??=new Set();
+    const material=bakedArchitectureMaterial(plan.masonry.skin,plan.masonry.wall);
+    for(const side of plan.sides){
+      const {point,span,angle}=side,[x,z]=toWorld(...point(0));
+      const facade=node('Ground floor apertures',g.root);facade.position.set(x,0,z);facade.rotation.y=angle;
+      const openings=modularGroundOpenings(b,plan,side),cut=openingCutter(openings),outer=faceBuffer(),inner=faceBuffer();
+      const p=(x,y,z)=>[x,y,z,0,0,z===0?1:-1,x/3.4,y/plan.ground];
+      const edge=span/2;
+      cut(outer,[p(-edge,0,0),p(-edge,plan.ground,0),p(edge,plan.ground,0),p(edge,0,0)]);
+      cut(inner,[p(edge,0,-.23),p(edge,plan.ground,-.23),p(-edge,plan.ground,-.23),p(-edge,0,-.23)]);
+      bufferedMesh('Stone frontage with open apertures',outer,facade,material);
+      bufferedMesh('Inner wall with open apertures',inner,facade,material);
+      mountHouseOpenings(b,facade,openings,0,leaves,material);
+      const door=openings.find(o=>o.type==='homeDoor');if(door)b.groundDoorHalf=door.width*.305;
+      // One shared cornice strip per face, instead of a solid wall mesh.
+      const [u,v]=point(0,-.035);box(g,'Ground course above openings',u,plan.ground-.05,v,side.du?.17:span,.10,side.du?span:.17,plan.masonry.skin);
+    }
+  }
+  function modularGroundProxy(b,g,plan){
+    bakedFacade(g,plan,0,plan.ground,1,false,null,true);
+    const side=plan.sides.find(s=>s.du===b.plan.d[0]&&s.dv===b.plan.d[1]),door=modularGroundOpenings(b,plan,side).find(o=>o.type==='homeDoor');
+    if(!door)return;const [u,v]=side.point(0,-.075),w=door.width,h=door.height*.9;
+    box(g,'Distant entrance casing',u,h/2,v,side.du?.13:w,h,side.du?w:.13,'stone');
+    const [x,z]=side.point(0,-.15);
+    box(g,'Distant entrance panel',x,h*.45,z,side.du?.09:w*.72,h*.85,side.du?w*.72:.09,'blueSteel');
+  }
+  function modularGroundAction(b,u,v,y){
+    if(Math.abs(y-(b.level||0))>.85)return null;
+    const plan=modularFacadePlan(b);let best=null,dist=2.45;
+    for(const s of plan.sides)for(const o of modularGroundOpenings(b,plan,s)){
+      const [a,c]=s.point(0),x=a-o.at*Math.cos(s.angle),z=c-o.at*Math.sin(s.angle),d=Math.hypot(u-x,v-z);
+      if(d<dist){dist=d;best=o;}
+    }
+    if(!best)return null;
+    return {title:'Open '+(best.type==='homeDoor'?'door':'window'),kind:'door',run(){
+      if(b.detail&&!b.detail.full)unloadShell(b);loadShell(b,true);
+      const action=cutoutAction(b,u,v,y);return action?.run()||{message:'Opening is out of reach'};
+    }};
+  }
+  function modularBuilding(b,shell,upper,full,leaves){
     const plan=modularFacadePlan(b),{u,v,ground,storey,floors,stoneFloors}=plan;
-    if(full)masonryRing(b,shell,plan,0,ground);
-    else bakedFacade(shell,plan,0,ground,1);
+    if(full)modularGround(b,shell,plan,leaves);else modularGroundProxy(b,shell,plan);
     if(stoneFloors){
-      if(full)masonryRing(b,upper,plan,ground,storey);
-      else bakedFacade(upper,plan,ground,storey,1);
+      bakedFacade(upper,plan,ground,storey,1,false,null,true);
     }
     const brickFloors=floors-stoneFloors;
     if(brickFloors){
@@ -2222,7 +2277,8 @@ function createGotham(B, scene, origin) {
     const g=group('Distant '+b.name);g.root.position.y=b.level||0;g.root.setEnabled(false);let done=false;try{
     if(usesSculptFacade(b)){
       const plan=modularFacadePlan(b),{u,v,ground,storey,floors,stoneFloors}=plan;
-      bakedFacade(g,plan,0,ground+stoneFloors*storey,1+stoneFloors);yield;
+      modularGroundProxy(b,g,plan);yield;
+      if(stoneFloors)bakedFacade(g,plan,ground,stoneFloors*storey,stoneFloors,false,null,true);
       if(floors>stoneFloors)bakedFacade(g,plan,ground+stoneFloors*storey,(floors-stoneFloors)*storey,floors-stoneFloors,true);
       box(g,'far roof',u,b.h+.12,v,b.w+.2,.25,b.d+.2,'roof');
       if(b.style==='tower'||b.kind==='tower')box(g,'far crown',u,b.h+1.7,v,b.w*.66,3.1,b.d*.62,'roof');
@@ -3370,7 +3426,7 @@ function createGotham(B, scene, origin) {
         const roof=box(upper,'Burnside pitched slate roof',plan.u,b.h+.96,plan.v+sign*b.d/4,b.w+.28,.16,Math.hypot(b.d/2,1.65)+.19,'roof');
         roof.rotation.x=sign*Math.atan2(1.65,b.d/2);
       }
-    }else if(modular)modularBuilding(b,shell,upper,full);
+    }else if(modular)modularBuilding(b,shell,upper,full,cutoutLeaves);
     else door=b.style?infillFront(b,shell,upper,full):facade(b,shell,upper);
     if(b.kind==='station')terminalFacade(b,shell,upper);yield;
     if(b.level){
@@ -3439,7 +3495,7 @@ function createGotham(B, scene, origin) {
   function advanceBuildJobs(){
     const start=performance.now();if(heavyFrame===worldFrame)return;
     let count=0;
-    while(count++<100&&performance.now()-start<2.5){
+    while(count++<100&&performance.now()-start<(window.gameFPS>48?3.8:2.5)){
       const active=[...siteJobs.values(),...(districtJob?[districtJob]:[]),...(streetJob?[{...streetJob,type:'street'}]:[]),...(plantJob?[{...plantJob,type:'plant'}]:[])];
       if(!active.length)break;const job=active[jobTurn++%active.length],before=performance.now();
       let result;try{result=measure(job.type+' construction slice',()=>job.iter.next());}
@@ -9590,7 +9646,8 @@ function createGotham(B, scene, origin) {
       total++;const du=d.u-u,dv=d.v-v,dist=Math.hypot(du,dv),dot=dist>.001?(du*fx+dv*fz)/dist:1;
       // Full 360-degree safety bubble around the player; beyond it stream in the view direction.
       const nearby=dist<145,forward=dot>-.45,show=dist<d.range;
-      const wanted=nearby||show&&forward||d.persistent&&Math.hypot(u-594,v-968)<355;
+      const approaching=Math.hypot(d.u-streamLeadU,d.v-streamLeadV)<Math.min(d.range,190)&&dist<d.range+95;
+      const wanted=nearby||approaching||show&&forward||d.persistent&&Math.hypot(u-594,v-968)<355;
       if(wanted)d.lastVisible=t;
       if(d.g){
         const discard=!d.persistent&&(dist>d.range+100||!wanted&&dist>210&&t-(d.lastVisible??t)>10);
@@ -9650,7 +9707,7 @@ function createGotham(B, scene, origin) {
     const p=b.plan;
     const transverse=(u-p.door[0])*p.side[0]+(v-p.door[1])*p.side[1];
     const out=(u-p.door[0])*p.d[0]+(v-p.door[1])*p.d[1];
-    return Math.abs(transverse)<(cutoutHouse(b)?cutoutDoorWidth*.305:doorWidth(b)/2)-radius&&Math.abs(out)<.63;
+    return Math.abs(transverse)<(cutoutHouse(b)?cutoutDoorWidth*.305:b.groundDoorHalf??doorWidth(b)/2)-radius&&Math.abs(out)<.63;
   }
   const collisionGrid=new WeakMap(),cellSize=48;
   function spatialCandidates(source,u,v,rx=0,rz=rx,bounds=x=>x){
@@ -9722,11 +9779,11 @@ function createGotham(B, scene, origin) {
     for(const b of nearbyLots){
       if(u<b.u-radius||u>b.u+b.w+radius||v<b.v-radius||v>b.v+b.d+radius)continue;
       if(y>=roofElevation(b)-.42)continue;
-      if(air)return false;
-      if(b.open&&nearEntrance(u,v,b,radius))continue;
+      if(b.open&&nearEntrance(u,v,b,radius)&&y<(b.level||0)+2.0)continue;
+      if(air&&b.detail?.cutoutLeaves?.some(l=>l.type==='homeWindow'&&b.cutoutOpen.has(l.key)&&Math.abs((u-l.u)*Math.sin(l.angle)+(v-l.v)*Math.cos(l.angle))<.70&&Math.abs((u-l.u)*Math.cos(l.angle)-(v-l.v)*Math.sin(l.angle))<l.width*.331-radius&&y>=(b.level||0)+l.floor*cutoutFloorHeight+l.y-l.height*.355-.12&&y<(b.level||0)+l.floor*cutoutFloorHeight+l.y+l.height*.374-.85))continue;
       if(b.kind==='asylum'&&b.rearOpen&&Math.abs(u-b.u-b.w)<.79&&Math.abs(v-534)<1.84-radius)continue;
       const wellInside=u>b.u+.20+radius&&u<b.u+b.w-.20-radius&&v>b.v+.20+radius&&v<b.v+b.d-.20-radius;
-      if(!wellInside)return false;
+      if(!wellInside||air&&y>(b.level||0)+3.9&&!cutoutHouse(b))return false;
       if(b.room?.fixtures.some(item=>Math.abs(u-item.u)<item.w+radius&&Math.abs(v-item.v)<item.d+radius))return false;
     }
     return true;
@@ -9777,7 +9834,7 @@ function createGotham(B, scene, origin) {
       const dx=a-u,dz=b-v,dy=h-y-1.25,d=Math.hypot(dx,dz),len=Math.hypot(d,dy);
       if(len<3.1||len>range||dy<1.0||d<1.6)return;
       const dot=(dx*du+dz*dv)/(d*flat);if(dot<.52)return;
-      const pitch=Math.atan2(dy,d),aim=Math.max(.24,Math.atan2(fy,flat)),cost=len*.43+(1-dot)*115+Math.abs(pitch-aim)*20;
+      const pitch=Math.atan2(dy,d),aim=Math.max(.24,Math.atan2(fy,flat)),cost=len*.40+(1-dot)*115+Math.abs(pitch-aim)*16-Math.min(12,dy*.44);
       if(cost>=score)return;
       // Require the line to clear other buildings and real terrain, not an invisible sky point.
       for(let t=.13;t<.92;t+=.13){const p=u+dx*t,q=v+dz*t,h0=y+1.25+dy*t;if(estateIsHere(p,q)&&!caveLayer(p,q,h0)&&estateFloor(p,q,h0)>h0+.20)return;for(const other of spatialCandidates(buildings,p,q)){if(other!==roof&&p>other.u&&p<other.u+other.w&&q>other.v&&q<other.v+other.d&&h0<roofElevation(other))return;}}
@@ -9817,10 +9874,8 @@ function createGotham(B, scene, origin) {
     return null;
   }
     for(const b of spatialCandidates(buildings,u,v,6)){
-      if(cutoutHouse(b)){
-        const action=cutoutAction(b,u,v,y);
-        if(action)return action;
-      }
+      if(cutoutHouse(b)||usesSculptFacade(b)&&b.detail?.full){const action=cutoutAction(b,u,v,y);if(action)return action;}
+      else if(usesSculptFacade(b)){const action=modularGroundAction(b,u,v,y);if(action)return action;}
       if(b.kind==='asylum'&&!b.rearOpen&&Math.hypot(u-b.u-b.w,v-534)<2.8){
         return {title:'Open courtyard gate',kind:'door',run(){
           if(b.detail&&!b.detail.full)unloadShell(b);
@@ -9843,7 +9898,7 @@ function createGotham(B, scene, origin) {
   function camera(x,z,dx,dz,radius,y=0){
     if(underground)return Math.min(5,radius);
     const [u,v]=toCity(x,z);
-    if(caveLow(u,v,y)&&u>=437)return Math.max(.82,Math.min(radius,u<480?4.6:Math.max(2,Math.min(8.4,hqWidth(u)-Math.abs(v-caveV)-.4))));
+    if(caveLayer(u,v,y)&&u>=435.6){const sideClear=(hqWidth(u)-Math.abs(v-caveV)-.45)/Math.max(.16,Math.abs(dz));return Math.max(.82,Math.min(radius,sideClear,u<480?7.0:10));}
     if(estateIsHere(u,v)&&estateInside(u,v))return Math.min(radius,6.2);
     if(garageArea(u,v)){
       const limits=[dx>0?(u-gl)/dx:dx<0?(gr-u)/-dx:Infinity,
@@ -9890,7 +9945,7 @@ function createGotham(B, scene, origin) {
   function step(dt,x,z,cutaway,driving=false,y=0){
     const [u,v]=toCity(x,z);
     worldFrame++;elapsed+=dt;
-    if(Number.isFinite(lastPlayerU)&&dt>0&&Math.hypot(u-lastPlayerU,v-lastPlayerV)<30){const weight=Math.min(1,dt*6);velocityU+=(B.Scalar.Clamp((u-lastPlayerU)/dt,-35,35)-velocityU)*weight;velocityV+=(B.Scalar.Clamp((v-lastPlayerV)/dt,-35,35)-velocityV)*weight;}else velocityU=velocityV=0;lastPlayerU=u;lastPlayerV=v;streamLeadU=u+velocityU*1.3;streamLeadV=v+velocityV*1.3;
+    if(Number.isFinite(lastPlayerU)&&dt>0&&Math.hypot(u-lastPlayerU,v-lastPlayerV)<30){const weight=Math.min(1,dt*6);velocityU+=(B.Scalar.Clamp((u-lastPlayerU)/dt,-35,35)-velocityU)*weight;velocityV+=(B.Scalar.Clamp((v-lastPlayerV)/dt,-35,35)-velocityV)*weight;}else velocityU=velocityV=0;lastPlayerU=u;lastPlayerV=v;streamLeadU=u+velocityU*(driving?3.6:2.2);streamLeadV=v+velocityV*(driving?3.6:2.2);
     const inEstate=estateIsHere(u,v),inCave=inEstate&&caveLow(u,v,y)&&u>=437;
     // Beyond the entrance tunnel the solid cave roof and rock walls occlude the outdoor world.
     // Retain the entrance vista if looking directly down the tunnel near its axis.
@@ -9934,8 +9989,8 @@ function createGotham(B, scene, origin) {
     if(dog?.root)positionActorShadow(dogShadow,dog.root.position.x-origin,dog.root.position.y,dog.root.position.z,
       !driving&&dog.ready&&dog.root.isEnabled());
     else dogShadow.setEnabled(false);
-    const current=driving?null:spatialCandidates(buildings,u,v).find(b=>y<roofElevation(b)-.65&&(cutoutHouse(b)||!usesSculptFacade(b))&&interiorPoint(u,v,b));
-    if(inEstate){ // The estate is self-contained. Unload the distant street simulation once.
+    const current=driving?null:spatialCandidates(buildings,u,v).find(b=>y<roofElevation(b)-.65&&(b.open||cutoutHouse(b)||!usesSculptFacade(b))&&interiorPoint(u,v,b));
+    if(inEstate&&!(v>194&&Math.abs(u-510)<34)){ // The estate is self-contained. Unload the distant street simulation once.
       if(siteJobs.size)cancelAllSites();if(proxyCache.size)clearProxyCache();
       if(detailActive.length||streetTiles.size||vegetationCells.size||vegetationPool.size||streetJob||plantJob){for(const b of buildings){if(b.detail)unloadShell(b);if(b.proxy){release(b.proxy);b.proxy=null;}}for(const tile of streetTiles.values())release(tile);streetTiles.clear();cancelStreet();clearVegetation();detailActive=[];streamAt=-100;streamU=streamV=Infinity;}
       for(const car of traffic)if(car.g.root.isEnabled(false))car.g.root.setEnabled(false);
@@ -9952,12 +10007,12 @@ function createGotham(B, scene, origin) {
     if(streamDue){streamAt=elapsed;streamU=u;streamV=v;streamRoom=current;streamHeading=heading;streamPending=false;for(const job of siteJobs.values())job.wanted=false;
     const view=scene.activeCamera?.getForwardRay?.().direction,viewU=view?-view.x:0,viewV=view?view.z:0;
     const targets=buildings.map(b=>[b,Math.hypot(
-      Math.max(0,b.u-u,u-b.u-b.w),Math.max(0,b.v-v,v-b.v-b.d))])
-      .sort((a,b)=>a[1]-b[1]);
+      Math.max(0,b.u-u,u-b.u-b.w),Math.max(0,b.v-v,v-b.v-b.d)),Math.hypot(Math.max(0,b.u-streamLeadU,streamLeadU-b.u-b.w),Math.max(0,b.v-streamLeadV,streamLeadV-b.v-b.d))])
+      .sort((a,b)=>Math.min(a[1],a[2]+18)-Math.min(b[1],b[2]+18));
     const low=(window.gamePerformanceTier?.()??1)>=2;
     let shellBudget=1,proxyBudget=2,interiorBudget=1;const buildDeadline=performance.now()+5;const canBuild=()=>performance.now()<buildDeadline;
     for(let rank=0;rank<targets.length;rank++){
-      const [b,d]=targets[rank];
+      const [b,d,leadD]=targets[rank];const predicted=Math.min(d,leadD+18);
       const local=b===current;
       const distanceToDoor=Math.hypot(u-b.plan.door[0],v-b.plan.door[1]);
       const fullRange=current?36:low?66:driving?108:116;
@@ -9967,23 +10022,23 @@ function createGotham(B, scene, origin) {
       const urgent=d<34;
       const modular=usesSculptFacade(b);
       const desired=cutoutHouse(b)?local||d<78:modular
-        ?rank<5&&d<(b.detail?.full?36:29)
-        :local||urgent||b.open&&distanceToDoor<18||rank<fullSlots&&d<fullRange+(b.detail?.full?27:0);
-      const exterior=local||d<64||rank<shellSlots&&d<mediumRange+(b.detail?30:0);
+        ?local||b.open&&distanceToDoor<34||rank<5&&predicted<(b.detail?.full?58:49)
+        :local||urgent||b.open&&distanceToDoor<18||rank<fullSlots&&predicted<fullRange+(b.detail?.full?27:0);
+      const exterior=local||d<64||rank<shellSlots&&predicted<mediumRange+(b.detail?30:0);
       if(b.detail&&!exterior){if(b.proxy||reuseProxy(b)){unloadShell(b);}else if(proxyBudget>0&&requestSite('proxy',b,false,true)){proxyBudget--;streamPending=true;}}
       if(b.detail&&exterior&&!local&&(b.style||modular)&&!b.room&&b.detail.full!==desired&&shellBudget>0&&elapsed-(b.detailChangedAt??-Infinity)>3){if(requestSite('detail',b,desired))shellBudget--;}
       else if(!b.detail&&exterior){if(local){measure('immediate building access',()=>loadShell(b,desired));b.detailChangedAt=elapsed;}else if(shellBudget>0&&requestSite('detail',b,desired))shellBudget--;}
       const proxyRadius=low?(b.h>58?390:305):(b.h>58?760:600);
       const du=b.u+b.w*.5-u,dv=b.v+b.d*.5-v,len=Math.hypot(du,dv),lookDot=len>.001?(du*viewU+dv*viewV)/len:1;
-      const potentiallyVisible=d<180||lookDot>-.45||!view;
+      const potentiallyVisible=d<180||leadD<110||lookDot>-.45||!view;
       if(potentiallyVisible)b.proxySeen=elapsed;
-      const showProxy=!b.detail&&d<proxyRadius&&(potentiallyVisible||!!b.proxy&&elapsed-(b.proxySeen??elapsed)<7);
+      const showProxy=!b.detail&&predicted<proxyRadius&&(potentiallyVisible||!!b.proxy&&elapsed-(b.proxySeen??elapsed)<7);
       if(showProxy&&!b.proxy&&proxyBudget>0){if(reuseProxy(b)||requestSite('proxy',b))proxyBudget--;}
       else if(b.proxy&&!showProxy){cacheProxy(b);}
       if(exterior&&!b.detail||showProxy&&!b.proxy||b.detail&&b.detail.full!==desired&&!local&&!b.room&&(b.style||modular))streamPending=true;
       if(!b.detail)continue;
       const interiorRange=b.room?19:14;
-      if(!modular&&(local||(!current&&!driving&&distanceToDoor<interiorRange))){if(!b.room){if(local)measure('immediate interior access',()=>loadInterior(b));else if(interiorBudget>0&&requestSite('interior',b))interiorBudget--;streamPending=true;}}
+      if(!cutoutHouse(b)&&(local||(!current&&!driving&&distanceToDoor<interiorRange))){if(!b.room){if(local)measure('immediate interior access',()=>loadInterior(b));else if(interiorBudget>0&&requestSite('interior',b))interiorBudget--;streamPending=true;}}
       else unloadInterior(b);
       const upper=cutoutHouse(b)||!local||!cutaway;
       if(b.detail.upper.root.isEnabled(false)!==upper)b.detail.upper.root.setEnabled(upper);
@@ -10005,7 +10060,7 @@ function createGotham(B, scene, origin) {
     if(streetJob&&(!keep.has(streetJob.key)||u<=-35))cancelStreet();
     if(u>-35&&!streetJob){const next=wanted.find(tile=>!streetTiles.has(tile.key));if(next)streetJob={key:next.key,iter:buildStreetSteps(next.key,next.x,next.z)};}
     if(u>-35&&wanted.some(tile=>!streetTiles.has(tile.key)))streamPending=true;
-    for(const [type,job] of siteJobs)if(!job.wanted)cancelSite(type);
+    for(const [type,job] of siteJobs)if(!job.wanted&&Math.hypot(job.b.plan.mid[0]-streamLeadU,job.b.plan.mid[1]-streamLeadV)>190)cancelSite(type);
     detailActive=buildings.filter(b=>b.detail);
     }
     if(current)cancelPlants();advanceBuildJobs();
