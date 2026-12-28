@@ -594,9 +594,9 @@ function toggleDrag() {
 }
 dragButton.onclick = toggleDrag;
 function jump() {
-  if(heavyFurnitureHeld())return;
+  if(heavyFurnitureHeld()||window.gameGrappleAirborne?.())return;
   if(typeof waterBusy==='function'&&waterBusy())return;
-  if (!tapSession && !hugSession && !jumpTime&&!paused&&!drivingIslandCar) { jumpTime = .001;airMove=null;vaultMove=null; }
+  if (!tapSession && !hugSession && !jumpTime&&!paused&&!drivingIslandCar) { jumpTime = .001;airMove=null;vaultMove=null;window.gameSfx?.('jump'); }
   dancing = false;
 }
 function toggleDance() {
@@ -745,7 +745,7 @@ function walk(root, visual, dx, dz, speed, dt, sprinting = speed > 2, low=false,
       root.position.set(islandOne.origin+x,Math.max(floor,y),z);
       if(distance>.10)face(root,dx,dz,dt);
       state='jump';jumpTime+=dt;
-      if(airMove.vy<=0&&y<=floor+.015){jumpTime=0;airMove=null;vaultMove=null;}
+      if(airMove.vy<=0&&y<=floor+.015){if(airMove.vy<-2.5)window.gameSfx?.('land');jumpTime=0;airMove=null;vaultMove=null;}
     }
   } else if (root === player && jumpTime) {
     const duration = .78;

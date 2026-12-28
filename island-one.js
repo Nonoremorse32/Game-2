@@ -1262,13 +1262,13 @@ function createIslandOne(B, scene) {
         Math.abs(dx*sin+dz*cos) < hd+w.w*s+w.d*c;
     });
   }
-  function drive(dt, steering, throttle, nitro=false) {
-    const target = throttle * (throttle > 0 ? (14 + 7*car.condition/100)*(nitro?1.65:1) : 8.4);
-    const change = Math.abs(target) > Math.abs(car.speed) && car.speed*target >= 0 ? 13 : 24;
+  function drive(dt, steering, throttle, nitro=false, brake=false) {
+    const target = brake?0:throttle * (throttle > 0 ? (19 + 9*car.condition/100)*(nitro?1.55:1) : 11.2);
+    const change = brake?42:Math.abs(target) > Math.abs(car.speed) && car.speed*target >= 0 ? 15 : (Math.abs(throttle)<.05?8:28);
     const delta = target-car.speed;
     car.speed += Math.sign(delta)*Math.min(Math.abs(delta),change*dt);
-    const axis=Math.abs(steering)<.08?0:Math.sign(steering)*Math.pow((Math.abs(steering)-.08)/.92,1.48);
-    const steeringLimit=.54/(1+Math.pow(Math.abs(car.speed)/12,1.65));
+    const axis=Math.abs(steering)<.08?0:Math.sign(steering)*Math.pow((Math.abs(steering)-.08)/.92,1.15);
+    const steeringLimit=.60/(1+Math.pow(Math.abs(car.speed)/19,1.55));
     car.steerAngle??=0;car.steerAngle+=(axis*steeringLimit-car.steerAngle)*(1-Math.exp(-dt*(axis?4.6:6.3)));
     const distance = car.speed*dt;
     // Integrate in short steps so thin jambs and other walls cannot be tunneled through.
@@ -1279,9 +1279,13 @@ function createIslandOne(B, scene) {
       const yaw = car.yaw+turn, mid = car.yaw+turn/2;
       const x = car.x+Math.sin(mid)*step, z = car.z+Math.cos(mid)*step;
       if (!canDrive(x,z,yaw,car.y)) {
-        if (Math.abs(car.speed) > 4) car.condition=Math.max(10,car.condition-Math.round(Math.abs(car.speed)*1.8));
-        car.speed=0;
-        break;
+        // Keep glancing contact from stopping the vehicle dead; scrape along the legal axis.
+        const old=car.speed;
+        if(canDrive(x,z,car.yaw,car.y)){Object.assign(car,{x,z,y:floorHeight(x,z,car.y)});car.speed*=.82;break;}
+        if(canDrive(x,car.z,car.yaw,car.y)){car.x=x;car.y=floorHeight(car.x,car.z,car.y);car.speed*=.55;break;}
+        if(canDrive(car.x,z,car.yaw,car.y)){car.z=z;car.y=floorHeight(car.x,car.z,car.y);car.speed*=.55;break;}
+        if(Math.abs(old)>6){car.condition=Math.max(10,car.condition-Math.round(Math.abs(old)*.65));window.gameSfx?.('impact');}
+        car.speed=0;break;
       }
       Object.assign(car, { x,z,yaw,y:inGotham(x,z)?floorHeight(x,z,car.y):0 });
     }
@@ -1500,6 +1504,6 @@ function createIslandOne(B, scene) {
 
   return { origin, root, setActive, bounds, arrival, cityArrival, lockers, rows, stations, car, canWalk, canDrive, floorHeight,
     lockerLoot, insideLocker, toggleLocker, nextLockerDay, refreshLocker:lockerProps.refresh, furniture:lockerProps,
-    inGotham, inGarage:gotham.inGarage, leavesForTestIsland, cityAction:(x,z,y=0)=>inGotham(x,z)?gotham.nearby(x,z,y):null,
+    grappleAnchor:gotham.grappleAnchor, inGotham, inGarage:gotham.inGarage, leavesForTestIsland, cityAction:(x,z,y=0)=>inGotham(x,z)?gotham.nearby(x,z,y):null,
     consumePierNotice:gotham.consumePierNotice, ridePosition:gotham.ridePosition, drive, exitCar, step, nearbyLocker, nearbyStation, track, cameraClearance };
 }

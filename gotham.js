@@ -1,4 +1,22 @@
 const GAME_GRASS_COLOR='#405b47';
+// Original compact pneumatic grapnel design; a real removable item, not a texture on the cabinet.
+function makeGameGrapnel(B,scene,parent=null){
+  const root=new B.TransformNode('Grappling launcher',scene);root.parent=parent;
+  const makeMat=(name,hex,emissive=false)=>{const m=new B.StandardMaterial('Grapnel '+name,scene);m.diffuseColor=B.Color3.FromHexString(hex);m.specularColor.set(.35,.38,.42);if(emissive)m.emissiveColor=m.diffuseColor.scale(.65);return m;};
+  const black=makeMat('blackened metal','#232634'),steel=makeMat('brushed gunmetal','#616977'),gold=makeMat('bronze accents','#ad8646'),blue=makeMat('charge indicator','#54d4ee',true),rubber=makeMat('rubber grip','#161a20');
+  function box(n,w,h,d,x,y,z,m,rz=0,rx=0){const p=B.MeshBuilder.CreateBox(n,{width:w,height:h,depth:d},scene);p.parent=root;p.position.set(x,y,z);p.rotation.z=rz;p.rotation.x=rx;p.material=m;p.isPickable=false;return p;}
+  function cyl(n,d,h,x,y,z,m,axis='z'){const p=B.MeshBuilder.CreateCylinder(n,{diameter:d,height:h,tessellation:12},scene);p.parent=root;p.position.set(x,y,z);if(axis==='z')p.rotation.x=Math.PI/2;else if(axis==='x')p.rotation.z=Math.PI/2;p.material=m;p.isPickable=false;return p;}
+  box('Grapnel receiver',.125,.135,.26,0,.055,.055,black);
+  box('Grapnel top rail',.112,.036,.25,0,.143,.05,steel);
+  cyl('Cable spool housing',.145,.111,0,.06,-.055,steel,'x');
+  for(const side of [-1,1]){cyl('Spool bronze hub',.083,.012,side*.06,.06,-.055,gold,'x');box('Vented side armor',.016,.073,.17,side*.068,.064,.095,steel);for(let j=0;j<3;j++)box('Cooling slot',.018,.011,.025,side*.077,.087,.045+j*.047,black);}
+  cyl('Launch barrel',.084,.275,0,.095,.205,steel);cyl('Muzzle collar',.112,.052,0,.095,.356,black);cyl('Muzzle aperture',.058,.013,0,.095,.389,rubber);
+  box('Angled pistol grip',.073,.145,.085,0,-.057,-.025,rubber,0,-.27);box('Grip heel',.085,.025,.10,0,-.132,-.044,steel);
+  box('Trigger guard bottom',.053,.022,.105,0,-.074,.082,steel);box('Trigger guard front',.053,.075,.025,0,-.034,.139,steel);box('Trigger',.025,.055,.022,0,-.026,.065,gold,0,-.27);
+  box('Charge strip',.054,.011,.074,0,.167,.04,blue);
+  for(const side of [-1,1]){box('Retractable hook claw',.023,.041,.075,side*.046,.094,.409,steel,0,side*.20);box('Hook tooth',.025,.047,.026,side*.046,.11,.444,gold);}
+  return root;
+}
 // Sign faces share small, reference-counted texture pages. The solid plate is a separate mesh.
 const citySignAtlases=new WeakMap();
 function citySignFace(B,scene,label,width,height,color='#ffdf95',theme='bronze'){
@@ -639,6 +657,17 @@ function createGotham(B, scene, origin) {
     const t=new B.TransformNode(name,scene);t.parent=parent;return t;
   }
   function group(name,parent=root){return {root:node(name,parent),by:new Map()};}
+  // Lightweight colliders are captured before decorative geometry is merged.
+  const solidCells=new Map(),anchorCells=new Map(),solidCellSize=16;
+  function registerSpatial(grid,g,b){
+    const cells=[];for(let x=Math.floor(b.u/solidCellSize);x<=Math.floor((b.u+b.w)/solidCellSize);x++)for(let z=Math.floor(b.v/solidCellSize);z<=Math.floor((b.v+b.d)/solidCellSize);z++){const k=x+':'+z;let s=grid.get(k);if(!s)grid.set(k,s=new Set());s.add(b);cells.push([k,s]);}
+    b.root=g.root;g.root.onDisposeObservable.addOnce(()=>{for(const [k,s] of cells){s.delete(b);if(!s.size)grid.delete(k);}});
+  }
+  function spatialLocal(grid,u,v,r){const x0=Math.floor((u-r)/solidCellSize),x1=Math.floor((u+r)/solidCellSize),z0=Math.floor((v-r)/solidCellSize),z1=Math.floor((v+r)/solidCellSize);if(x0===x1&&z0===z1)return grid.get(x0+':'+z0)||[];const out=new Set();for(let x=Math.floor((u-r)/solidCellSize);x<=Math.floor((u+r)/solidCellSize);x++)for(let z=Math.floor((v-r)/solidCellSize);z<=Math.floor((v+r)/solidCellSize);z++)for(const b of grid.get(x+':'+z)||[])out.add(b);return out;}
+  const barrierName=name=>/continuous (?:curved stone parapet|mitred bridge handrail|gold mezzanine guardrail|maritime wharf guardrail)|segmented rock-cut road parapet|curved iron bridge handrail|lake bridge gold safety rail|wrought iron park fence rail|arkham fence horizontal rails|outer fence welded horizontal crossrail|slender parapet opening rail|harbor overlook patinated railing|balcony brass top railing|sloping stair handrail|public stair handrail|ferry walk iron safety railing/i.test(name)&&!/temporary/i.test(name);
+  function addSegmentCollider(g,name,a,b,width,height){if(!barrierName(name)||/temporary/i.test(g.root.name)||Math.hypot(a[0]-b[0],a[2]-b[2])<.15)return;const pad=Math.max(.08,width*.5,height*.5);registerSpatial(solidCells,g,{u:Math.min(a[0],b[0])-pad,v:Math.min(a[2],b[2])-pad,w:Math.abs(a[0]-b[0])+2*pad,d:Math.abs(a[2]-b[2])+2*pad,a,b,pad,height,bottom:Math.min(a[1],b[1])-1.1,top:Math.max(a[1],b[1])+height*.5});}
+  function addBoxCollider(g,name,u,y,v,w,h,d){if(!/^(?:open estate gate pillar|gate wing stone wall|garden fence top rail|(?:solid )?(?:estate|manor) perimeter wall|stone boundary wall|reinforced parking perimeter|street-facing safety parapet|containment cell (?:rear solid|side solid) wall)$/i.test(name))return;registerSpatial(solidCells,g,{u:u-w/2,v:v-d/2,w,d,bottom:y-h/2-(name==='garden fence top rail'?.8:0),top:y+h/2});}
+  function solidBlocked(u,v,r,y,body=1.35){for(const b of spatialLocal(solidCells,u,v,r+.2)){if(b.root.isDisposed()||!b.root.isEnabled())continue;const dy=b.root.getAbsolutePosition().y;if(y+body<=b.bottom+dy||y>=b.top+dy+.025)continue;if(b.a){const dx=b.b[0]-b.a[0],dz=b.b[2]-b.a[2],t=Math.max(0,Math.min(1,((u-b.a[0])*dx+(v-b.a[2])*dz)/(dx*dx+dz*dz))),h=b.a[1]+(b.b[1]-b.a[1])*t+dy;if(y+body>h-1.1&&y<h+b.height*.5+.025&&Math.hypot(u-b.a[0]-t*dx,v-b.a[2]-t*dz)<r+b.pad)return true;}else if(Math.hypot(Math.max(0,b.u-u,u-b.u-b.w),Math.max(0,b.v-v,v-b.v-b.d))<r+.012)return true;}return false;}
   function add(g,mesh,u,y,v,key,batched=true){
     const [x,z]=toWorld(u,v);
     mesh.parent=g.root;mesh.position.set(x,y,z);mesh.material=materials[key];mesh.isPickable=false;
@@ -1295,6 +1324,7 @@ function createGotham(B, scene, origin) {
     }
   }
   function box(g,name,u,y,v,w,h,d,key,batched=true){
+    addBoxCollider(g,name,u,y,v,w,h,d);
     if(batched&&!masonryRepeats.has(key)&&v>265&&u<940&&/wall|ground floor masonry|ground-level base course|stone head above shopfront|recessed street facade|street-level frontage/i.test(name)&&!/glass|lamp|light|mirror|sconce|seawall|cap|coping|rail|lining|glazing|clock|asylum|arkham|manor/i.test(name)&&!glazingKeys.includes(key)){
       const replacement=sculptWall(g,name,u,y,v,w,h,d,key);
       if(replacement)return replacement;
@@ -1329,6 +1359,7 @@ function createGotham(B, scene, origin) {
     return m;
   }
   function beam(g,name,a,b,width,height,key){
+    addSegmentCollider(g,name,a,b,width,height);
     const [u,y,v]=[(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2];
     const dx=-(b[0]-a[0]),dy=b[1]-a[1],dz=b[2]-a[2];
     const t=new B.Vector3(dx,dy,dz).normalize();
@@ -1398,6 +1429,7 @@ function createGotham(B, scene, origin) {
   function onBridge(u,v,w=0){for(const q of bridgeSegments){const limit=q.half-w;if(limit<=0||u<Math.min(q.a[0],q.b[0])-limit||u>Math.max(q.a[0],q.b[0])+limit||v<Math.min(q.a[1],q.b[1])-limit||v>Math.max(q.a[1],q.b[1])+limit)continue;if(distance(u,v,q.a,q.b)<limit)return true;}return false;}
   function land(u,v,w=0){
     if(onBridge(u,v,w))return true;
+    if(manorShore(u,v,w))return true;
     if(harborDeckAt(u,v))return w===0||[[-w,-w],[-w,w],[w,-w],[w,w]].every(([x,z])=>
       harborDeckAt(u+x,v+z)||inside(u+x,v+z,main));
     for(const p of islands){const bounds=islandBounds.get(p);if(u<bounds[0]||u>bounds[1]||v<bounds[2]||v>bounds[3]||!inside(u,v,p))continue;if(!w)return true;let blocked=false;for(let j=0;j<p.length;j++){const a=p[j],b=p[(j+1)%p.length];if(u<Math.min(a[0],b[0])-w||u>Math.max(a[0],b[0])+w||v<Math.min(a[1],b[1])-w||v>Math.max(a[1],b[1])+w)continue;if(distance(u,v,a,b)<w){blocked=true;break;}}if(!blocked)return true;}return false;
@@ -3498,6 +3530,7 @@ function createGotham(B, scene, origin) {
     }catch(error){console.warn('Tree trial kept original:',error);}
   }
   function streetTree(g,u,v,scale,base=.04){
+    registerSpatial(anchorCells,g,{u,v,w:0,d:0,y:base+3.2*scale,kind:'tree'});
     const distance=Math.hypot(u-518.9,v-284.4);
     if(distance<100){
       const original=g, isolated=group('Trial candidate tree',g.root);
@@ -5518,7 +5551,8 @@ function createGotham(B, scene, origin) {
   }
   function estateRoadAt(u,v){let best={d:Infinity,y:0};for(const j of estateRoadBuckets.get(Math.floor(u/estateRoadCell)+':'+Math.floor(v/estateRoadCell))||[]){const a=estatePath[j-1],b=estatePath[j],dx=b[0]-a[0],dz=b[1]-a[1],t=ecl(((u-a[0])*dx+(v-a[1])*dz)/(dx*dx+dz*dz),0,1),d=Math.hypot(u-a[0]-t*dx,v-a[1]-t*dz);if(d<best.d)best={d,y:eh[j-1]+(eh[j]-eh[j-1])*t};}return best;}
   const estateBounds=islandBounds.get(manor);
-  const estateIsHere=(u,v)=>u>=estateBounds[0]&&u<=estateBounds[1]&&v>=estateBounds[2]&&v<=estateBounds[3]&&inside(u,v,manor);
+  function manorShore(u,v,r=0){const du=u-514,dv=v-107;if(Math.abs(du)>157||Math.abs(dv)>129)return false;const a=Math.atan2(dv,du);return Math.hypot(du/147,dv/118)+r/118<=manorCoastScale(a)*1.012;}
+  const estateIsHere=(u,v)=>manorShore(u,v);
   const estatePlaza=(u,v)=>u>=451&&u<=577&&v>=42&&v<=141;
   // Reuse the six original cliff face profiles and Arkham's layered reconstruction.
   // Translate Arkham's actual stepped bed sequence to Manor's 24m height.
@@ -5699,23 +5733,26 @@ function createGotham(B, scene, origin) {
     const key=u+':'+v;let surface=caveHeightMemo.get(key);if(surface===undefined){surface=estateGround(u,v);if(caveHeightMemo.size>=512)caveHeightMemo.clear();caveHeightMemo.set(key,surface);}
     return y<15&&y<surface-2.1;
   }
+  function manorRoofAt(u,v){let best=-Infinity;for(const q of estateRoofShapes){const x=Math.abs(u-q.u),z=Math.abs(v-q.v);if(x>q.w/2||z>q.d/2)continue;const rings=[[0,q.w/2,q.d/2],[.16,q.w*.47,q.d*.47],[.86,q.w*.29,.55],[1,q.w*.27,.24]];let f=1;for(let k=1;k<rings.length;k++){const a=rings[k-1],b=rings[k];if(x>b[1]||z>b[2]){const tx=(a[1]-x)/Math.max(.001,a[1]-b[1]),tz=(a[2]-z)/Math.max(.001,a[2]-b[2]);f=a[0]+(b[0]-a[0])*Math.max(0,Math.min(1,tx,tz));break;}}best=Math.max(best,q.y+q.h*f+.08);}return best;}
   function estateFloor(u,v,y=0){
+    if(y>estateY+7){const roof=manorRoofAt(u,v);if(y>=roof-.60&&Number.isFinite(roof))return roof;}
     if(caveLayer(u,v,y))return hqFloor(u,v,y);
     if(v>=213&&onBridge(u,v))return bridgeTop;
     const road=estateRoadAt(u,v);if(road.d<=roadHalf+.12)return road.y;
     if(estatePlaza(u,v))return estateY;
     return Math.max(0,estateGround(u,v));
   }
-  const estateWalls=[],estateFixtures=[],estateDoorway={u:514,v:102.57,w:5.5},estateRooms=[
+  const estateRoofShapes=[],estateWalls=[],estateFixtures=[],estateDoorway={u:514,v:102.57,w:5.5},estateRooms=[
     {u:485,v:50.5,w:58,d:49},{u:462.5,v:54.5,w:25,d:43},{u:540.5,v:54.5,w:25,d:43},{u:506,v:98.9,w:16,d:3.75}
   ];
   let estateDoorOpen=false;
   const estateInside=(u,v)=>estateRooms.some(b=>u>b.u+.20&&u<b.u+b.w-.20&&v>b.v+.20&&v<b.v+b.d+.20);
   const estateHits=(u,v,r,b)=>u>b.u-r&&u<b.u+b.w+r&&v>b.v-r&&v<b.v+b.d+r;
   function estateFree(u,v,r=0,car=false,y=0,air=false){
-    if(!land(u,v,r))return false;
+    if(!land(u,v,r)||solidBlocked(u,v,r,y,car?1.05:1.35))return false;
     if(v>=213&&onBridge(u,v,r))return true;
-    if(caveLayer(u,v,y)&&cavePass(u,v,r))return hqFree(u,v,r,car,y,air);
+    if(!car&&y>estateY+7){const roof=manorRoofAt(u,v);if(Number.isFinite(roof)&&y>=roof-.47)return true;if(air&&Number.isFinite(roof)&&y<roof-.47)return false;}
+    if(caveLayer(u,v,y))return cavePass(u,v,r)&&hqFree(u,v,r,car,y,air);
     if(y<15&&cavePool(u,v,r))return false;
     const terrain=estatePlaza(u,v)&&y>=estateY-1?estateY:estateGround(u,v);
     if(y<terrain-2.1&&(caveLow(u,v,y)||(u>=474&&u<=579&&v>=80&&v<=136)))return false;
@@ -5728,7 +5765,7 @@ function createGotham(B, scene, origin) {
       if(Math.hypot(u-514,v-122)<5.7+r)return false;
       return true;
     }
-    if(car)return terrain<.11;
+    if(car)return Math.abs(terrain-y)<1.05; // graded sand, low rocks and road shoulders; steep cliff faces still stop the car
     // Actual terrain slope rather than a blanket mountain collision wall.
     if(estatePlaza(u,v)&&spatialCandidates(estateWalls,u,v,r).some(b=>estateHits(u,v,r,b)))return false;
     if(terrain>y+(air?.48:.75))return false;
@@ -6050,7 +6087,7 @@ function createGotham(B, scene, origin) {
     // Sill is physically below the face, not intersecting the glass or trim.
     eb('projecting carved stone window sill',u+d[0]*.40,y-.36,v+d[1]*.40,d[1]?w+.83:.99,.24,d[1]?.99:w+.83,'estateTrim');
   }
-  function hipRoof(name,u,v,y,w,d,h){const p=[],ix=[],rings=[[y,w/2,d/2],[y+h*.16,w*.47,d*.47],[y+h*.86,w*.29,.55],[y+h,w*.27,.24]];for(const [a,b,c] of rings)p.push([u-b,a,v-c],[u+b,a,v-c],[u+b,a,v+c],[u-b,a,v+c]);for(let k=0;k<3;k++)for(let j=0;j<4;j++){const a=k*4+j,b=k*4+(j+1)%4;ix.push(a,b,a+4,b,b+4,a+4);}ix.push(12,13,14,12,14,15);estateMesh(name,p,ix,'estateRoof',true);eb('gold roof cornice',u,y+.04,v,w+.24,.24,d+.24,'estateGold');eBeam('gold roof ridge',[u-w*.27,y+h+.16,v],[u+w*.27,y+h+.16,v],.21,.21,'estateGold');for(const side of [-1,1])ec('gilded roof finial',u+side*w*.27,y+h+.76,v,.46,1.5,'estateGold',.05);}
+  function hipRoof(name,u,v,y,w,d,h){estateRoofShapes.push({u,v,y,w,d,h});const p=[],ix=[],rings=[[y,w/2,d/2],[y+h*.16,w*.47,d*.47],[y+h*.86,w*.29,.55],[y+h,w*.27,.24]];for(const [a,b,c] of rings)p.push([u-b,a,v-c],[u+b,a,v-c],[u+b,a,v+c],[u-b,a,v+c]);for(let k=0;k<3;k++)for(let j=0;j<4;j++){const a=k*4+j,b=k*4+(j+1)%4;ix.push(a,b,a+4,b,b+4,a+4);}ix.push(12,13,14,12,14,15);estateMesh(name,p,ix,'estateRoof',true);eb('gold roof cornice',u,y+.04,v,w+.24,.24,d+.24,'estateGold');eBeam('gold roof ridge',[u-w*.27,y+h+.16,v],[u+w*.27,y+h+.16,v],.21,.21,'estateGold');for(const side of [-1,1])ec('gilded roof finial',u+side*w*.27,y+h+.76,v,.46,1.5,'estateGold',.05);}
   function estateWall(name,u,v,w,d,height=8.1,bottom=0,key='estateStone',block=true){
     eb(name,u,EY+bottom+height/2,v,w,height,d,key);
     if(block&&bottom<2.2)estateWalls.push({u:u-w/2,v:v-d/2,w,d});
@@ -7246,6 +7283,9 @@ function createGotham(B, scene, origin) {
     part('warm concealed cabinet light',0,.21,2.60,2.10,.08,.16,'hqAmber');
     part('lower cabinet brass pull',0,.70,.76,.62,.10,.11,'hqGold');
   }
+  const grapnelDisplay=makeGameGrapnel(B,scene,annex.root);
+  {const [x,z]=toWorld(552.32,119.65);grapnelDisplay.position.set(x,1.67,z);grapnelDisplay.rotation.y=Math.PI*.06;grapnelDisplay.scaling.setAll(1.45);}
+  let grapnelTaken=false;
   // Four unmistakable jail cells: masonry/steel walls, a full fixed barred frontage,
   // and a distinct framed barred door with actual hinge cylinders, handle and lock.
   // Doors are currently locked; invisible blocking volumes exactly follow the visible bars.
@@ -9619,7 +9659,9 @@ function createGotham(B, scene, origin) {
     if(x0===x1&&z0===z1)return entry.cells.get(x0+':'+z0)??[];
     const result=new Set();for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++)for(const b of entry.cells.get(x+':'+z)??[])result.add(b);return [...result];
   }
+  function roofElevation(b){return (b.level||0)+b.h+.25;}
   function cityFloor(u,v,y=0){
+    if(y>5){const roof=spatialCandidates(buildings,u,v).find(b=>u>=b.u+.12&&u<=b.u+b.w-.12&&v>=b.v+.12&&v<=b.v+b.d-.12&&y>=roofElevation(b)-.55);if(roof)return roofElevation(roof);}
     if(estateIsHere(u,v))return estateFloor(u,v,y);
     const house=spatialCandidates(buildings,u,v).find(b=>cutoutHouse(b)&&interiorPoint(u,v,b));
     if(house)return cutoutFloor(house,u,v,y);
@@ -9655,6 +9697,7 @@ function createGotham(B, scene, origin) {
   }
   function playerCanWalk(x,z,radius=.29,y=0,air=false){
     const [u,v]=toCity(x,z);
+    if(solidBlocked(u,v,radius,y))return false;
     if(estateIsHere(u,v))return estateFree(u,v,radius,false,y,air);
     if(!waterRaised&&Math.abs(u-554.7)<.98+radius&&Math.abs(v-930.99)<.10+radius)return false;
     if((!theaterStarted||attractionClock-theaterAt<1.15)&&Math.abs(u-614)<1.12+radius&&Math.abs(v-1000.2)<.22+radius)return false;
@@ -9663,7 +9706,7 @@ function createGotham(B, scene, origin) {
     if(Math.abs(u-550)<1.23&&v>920.6&&v<925.4&&(!waterLift||waterLift.position.y<.07))return false;
     const nearbyLots=spatialCandidates(buildings,u,v,radius);
     const insideTestHouse=nearbyLots.some(b=>cutoutHouse(b)&&interiorPoint(u,v,b));
-    if(!land(u,v,radius)||parkWalkBlocked(u,v,radius,y,air)||(!air&&!insideTestHouse&&raisedEdge(u,v,y)))return false;
+    if(!land(u,v,radius)||(!air||y<2.4)&&parkWalkBlocked(u,v,radius,y,air)||(!air&&!insideTestHouse&&raisedEdge(u,v,y)))return false;
     if(!air&&inside(u,v,arkham)&&(arkhamGrade(u,v)>.58||Math.abs(arkhamHeight(u,v)-y)>1.1||(u<1007&&Math.abs(v-arkhamLane(u))>7.50)))return false;
     if(spatialCandidates(districtObstacles,u,v,radius).some(b=>y>=b.bottom-.15&&y<b.top&&overlap(b,{u,v,w:0,d:0},radius)))return false;
     for(const court of [...alleyCourts,...residentialCourts]){
@@ -9677,6 +9720,8 @@ function createGotham(B, scene, origin) {
     if(spatialCandidates(parked,u,v,radius,radius,parkingBounds).some(spot=>overlap({u,v,w:0,d:0},parkingBounds(spot),radius)))return false;
     for(const b of nearbyLots){
       if(u<b.u-radius||u>b.u+b.w+radius||v<b.v-radius||v>b.v+b.d+radius)continue;
+      if(y>=roofElevation(b)-.42)continue;
+      if(air)return false;
       if(b.open&&nearEntrance(u,v,b,radius))continue;
       if(b.kind==='asylum'&&b.rearOpen&&Math.abs(u-b.u-b.w)<.79&&Math.abs(v-534)<1.84-radius)continue;
       const wellInside=u>b.u+.20+radius&&u<b.u+b.w-.20-radius&&v>b.v+.20+radius&&v<b.v+b.d-.20-radius;
@@ -9687,16 +9732,16 @@ function createGotham(B, scene, origin) {
   }
   function carCanDrive(x,z,yaw,hw,hd,y=0){
     const [u,v]=toCity(x,z), sc=Math.sin(yaw),cc=Math.cos(yaw);
-    const garage=garageArea(u,v,3.2), estate=estateIsHere(u,v);
+    const garage=garageArea(u,v,3.2), estate=estateIsHere(u,v),centerY=estate?estateFloor(u,v,y):y;
     for(const side of [-1,0,1])for(const end of [-1,0,1]){
       const a=u-side*cc*hw-end*sc*hd,b=v-side*sc*hw+end*cc*hd;
-      if(civicStairAt(a,b)||!land(a,b)||parkContains(a,b)||raisedEdge(a,b,y)||harborDeckAt(a,b)?.drive===false)return false;
+      if(civicStairAt(a,b)||!land(a,b)||(!estateIsHere(a,b)&&parkWalkBlocked(a,b,.07,y,false))||raisedEdge(a,b,y)||harborDeckAt(a,b)?.drive===false||solidBlocked(a,b,.07,y,1.05))return false;
        if(inside(a,b,arkham)&&(arkhamGrade(a,b)>.42||Math.abs(arkhamHeight(a,b)-y)>1.55||
           (a<1007&&Math.abs(b-arkhamLane(a))>7.40)))return false;
       const rise=ridgeLevel(a,b,y);
       if(rise!==null&&Math.abs(rise-y)>1.4)return false;
       if(estateIsHere(a,b)&&!estateFree(a,b,0,true,y))return false;
-      if(estate&&estateIsHere(a,b)&&Math.abs(estateFloor(a,b,y)-estateFloor(u,v,y))>1.2)return false;
+      if(estate&&estateIsHere(a,b)&&Math.abs(estateFloor(a,b,y)-centerY)>1.50)return false;
       if(garage){
         const level=parkingStatus(a,b,y,.69);
         if(level===null||garageWall(a,b,.03,level))return false;
@@ -9711,7 +9756,25 @@ function createGotham(B, scene, origin) {
     if(garage&&garageObstacles.some(b=>y+.42<b.top&&y+.24>=b.bottom&&hits(b)))return false;
     if(spatialCandidates(districtObstacles,u,v,xReach,zReach).some(b=>y+1.05>=b.bottom&&y<b.top&&hits(b)))return false;
     return !spatialCandidates(buildings,u,v,xReach,zReach).some(hits)&&!spatialCandidates(parked,u,v,xReach,zReach,parkingBounds).some(p=>hits(parkingBounds(p)))&&
-      !alleyCourts.some(c=>hits(c.rect)&&c.blockers.some(hits))&&!residentialCourts.some(c=>hits(c.rect));
+      !alleyCourts.some(c=>hits(c.rect)&&c.blockers.some(hits))&&!residentialCourts.some(c=>hits(c.rect)&&c.blockers.some(hits));
+  }
+  function grappleAnchor(x,z,y,fx,fy,fz){
+    const [u,v]=toCity(x,z),du=-fx,dv=fz,flat=Math.hypot(du,dv)||1,range=76;let best=null,score=Infinity;
+    function consider(a,b,h,kind,roof=null){
+      const dx=a-u,dz=b-v,dy=h-y-1.25,d=Math.hypot(dx,dz),len=Math.hypot(d,dy);
+      if(len<3.1||len>range||dy<1.0||d<1.6)return;
+      const dot=(dx*du+dz*dv)/(d*flat);if(dot<.52)return;
+      const pitch=Math.atan2(dy,d),aim=Math.max(.24,Math.atan2(fy,flat)),cost=len*.43+(1-dot)*115+Math.abs(pitch-aim)*20;
+      if(cost>=score)return;
+      // Require the line to clear other buildings and real terrain, not an invisible sky point.
+      for(let t=.13;t<.92;t+=.13){const p=u+dx*t,q=v+dz*t,h0=y+1.25+dy*t;if(estateIsHere(p,q)&&!caveLayer(p,q,h0)&&estateFloor(p,q,h0)>h0+.20)return;for(const other of spatialCandidates(buildings,p,q)){if(other!==roof&&p>other.u&&p<other.u+other.w&&q>other.v&&q<other.v+other.d&&h0<roofElevation(other))return;}}
+      const [wx,wz]=toWorld(a,b);best={x:wx,y:h,z:wz,kind};score=cost;
+    }
+    for(const b of spatialCandidates(buildings,u,v,range)){const h=roofElevation(b)+.18,au=ecl(u,b.u+.6,b.u+b.w-.6),av=ecl(v,b.v+.6,b.v+b.d-.6);consider(au,av,h,'roof',b);consider(b.u+b.w*.5,b.v+b.d*.5,h,'roof',b);}
+    for(const b of spatialLocal(anchorCells,u,v,range))if(!b.root.isDisposed()&&b.root.isEnabled())consider(b.u,b.v,b.y+b.root.getAbsolutePosition().y,'tree');
+    if(estateIsHere(u,v)&&!caveLayer(u,v,y)){for(const q of estateRoofShapes){consider(q.u,q.v,q.y+q.h+.12,'manor roof');const a=ecl(u,q.u-q.w*.42,q.u+q.w*.42),b=ecl(v,q.v-q.d*.42,q.v+q.d*.42);consider(a,b,manorRoofAt(a,b)+.13,'manor roof');}for(let d=10;d<=54;d+=11){const a=u+du/flat*d,b=v+dv/flat*d;if(estateIsHere(a,b)){const h=estateGround(a,b);if(h>y+3)consider(a,b,h+.1,'cliff');}}}
+    if(estateIsHere(u,v)&&caveLayer(u,v,y)&&u>479){for(const d of [9,17,25]){const a=u+du/flat*d,b=v+dv/flat*d;if(cavePass(a,b,2))consider(a,b,8.0,'cave ceiling');}}
+    return best;
   }
   function nearby(x,z,y=0){const [u,v]=toCity(x,z);
     if(boardingTransit)return transitAction();
@@ -9732,6 +9795,7 @@ function createGotham(B, scene, origin) {
     const attraction=attractionAction(u,v,y);
     if(attraction)return attraction;
     if(estateIsHere(u,v)){
+    if(!grapnelTaken&&y<2&&Math.hypot(u-553.15,v-119.65)<2.9)return {title:'Pick up Grappling gun',kind:'gear',run(){if(!window.gameGrappleAcquire?.())return {message:'Put down what you are carrying first'};grapnelTaken=true;grapnelDisplay.setEnabled(false);return {message:'Grappling gun equipped · Tap RT to swing, tap again to release, hold RT to reel in'};}};
     const from=y>15?upperLift:lowerLift,to=y>15?lowerLift:upperLift;
     if(Math.hypot(u-from.arrivalU,v-from.arrivalV)<2.0&&(y<15||estateDoorOpen&&estateInside(u,v))){return {title:y>15?'Take lift to Batcave':'Take lift to manor',kind:'lift',run(){const [x,z]=toWorld(to.arrivalU,to.arrivalV);if(to===upperLift&&!estateDoorOpen){estateOpenDoor();interiorGroup.root.setEnabled(true);}return {position:[x,z,to.y],elevator:true,message:y>15?'Batcave · Collection Wing':'Wayne Manor · Grand Hall'};}};}
     if(y<15&&Math.hypot(u-531,v-117)<3)return {title:'Rotate Batmobile turntable',kind:'station',run(){return {message:startTurntable()};}};
@@ -9773,7 +9837,7 @@ function createGotham(B, scene, origin) {
         dz>0?(gs-v)/dz:dz<0?(v-gn)/-dz:Infinity];
       return Math.max(.82,Math.min(radius,y<e2-.30?3.7:7,...limits)-.23);
     }
-    const b=spatialCandidates(buildings,u,v).find(k=>interiorPoint(u,v,k));
+    const b=spatialCandidates(buildings,u,v).find(k=>y<roofElevation(k)-.45&&interiorPoint(u,v,k));
     if(b){
       const limits=[dx>0?(u-b.u)/dx:dx<0?(b.u+b.w-u)/-dx:Infinity,
         dz>0?(b.v+b.d-v)/dz:dz<0?(v-b.v)/-dz:Infinity];
@@ -9782,6 +9846,7 @@ function createGotham(B, scene, origin) {
     // Clip the camera against nearby street walls when orbiting in a narrow alley.
     let clearance=radius;
     for(const lot of spatialCandidates(buildings,u,v,radius)){
+      if(y>=roofElevation(lot)-.30)continue;
       if(u<lot.u-radius||u>lot.u+lot.w+radius||v<lot.v-radius||v>lot.v+lot.d+radius)continue;
       let enter=0,exit=clearance;
       for(const [p,d,min,max] of [[u,-dx,lot.u,lot.u+lot.w],[v,dz,lot.v,lot.v+lot.d]]){
@@ -9856,7 +9921,7 @@ function createGotham(B, scene, origin) {
     if(dog?.root)positionActorShadow(dogShadow,dog.root.position.x-origin,dog.root.position.y,dog.root.position.z,
       !driving&&dog.ready&&dog.root.isEnabled());
     else dogShadow.setEnabled(false);
-    const current=driving?null:spatialCandidates(buildings,u,v).find(b=>(cutoutHouse(b)||!usesSculptFacade(b))&&interiorPoint(u,v,b));
+    const current=driving?null:spatialCandidates(buildings,u,v).find(b=>y<roofElevation(b)-.65&&(cutoutHouse(b)||!usesSculptFacade(b))&&interiorPoint(u,v,b));
     if(inEstate){ // The estate is self-contained. Unload the distant street simulation once.
       if(siteJobs.size)cancelAllSites();if(proxyCache.size)clearProxyCache();
       if(detailActive.length||streetTiles.size||vegetationCells.size||vegetationPool.size||streetJob||plantJob){for(const b of buildings){if(b.detail)unloadShell(b);if(b.proxy){release(b.proxy);b.proxy=null;}}for(const tile of streetTiles.values())release(tile);streetTiles.clear();cancelStreet();clearVegetation();detailActive=[];streamAt=-100;streamU=streamV=Infinity;}
@@ -9936,7 +10001,7 @@ function createGotham(B, scene, origin) {
   }
   return {
     masonryFinishes:{stone:materials.harborBlocks,brick:materials.harborBrick,cornerBrick:materials.harborBrickTrim},
-    setActive, playerCanWalk, carCanDrive, floorHeight:(x,z,y=0)=>cityFloor(...toCity(x,z),y),
+    setActive, playerCanWalk, carCanDrive, grappleAnchor, floorHeight:(x,z,y=0)=>cityFloor(...toCity(x,z),y),
     inGarage:(x,z)=>garageArea(...toCity(x,z)),
     nearby, step, camera, ridePosition,
     consumePierNotice(){const notice=afterHours.notice;afterHours.notice=null;return notice;}, isBridge:(x,z)=>onBridge(...toCity(x,z)),
