@@ -211,6 +211,7 @@ function createGotham(B, scene, origin) {
   }
   function arkhamGrade(u,v){return Math.hypot(arkhamHeight(u+.5,v)-arkhamHeight(u-.5,v),arkhamHeight(u,v+.5)-arkhamHeight(u,v-.5));}
   const islands = [main,manor,arkham];
+  const islandBounds=new Map(islands.map(p=>[p,[Math.min(...p.map(q=>q[0])),Math.max(...p.map(q=>q[0])),Math.min(...p.map(q=>q[1])),Math.max(...p.map(q=>q[1]))]]));
   const bridges = [
     { name:'Storage Causeway', path:[[-16,647],[33,648],[91,654]], width:15, brass:true },
     { name:'Manor Bridge', path:[[508,272],[508,239],[510,222],[510,213]], width:15, brass:true },
@@ -607,10 +608,11 @@ function createGotham(B, scene, origin) {
       const compatible=new Map();
       // Huge static batches used to render every triangle of a material even if only a corner was visible.
       // Build spatial batches so Babylon's normal camera-frustum culling can reject whole blocks.
-      const chunked=/^(Gotham islands|Wayne Manor mountain|Robinson Park|Wayne estate grounds|Finger Avenue municipal)/.test(g.root.name);
+      const caveBatch=/^(Batcave headquarters|Batcave actual|Batcave lake)/.test(g.root.name);
+      const chunked=caveBatch||/^(Gotham islands|Wayne Manor mountain|Robinson Park|Wayne estate grounds|Finger Avenue municipal)/.test(g.root.name);
       for(const mesh of list){
         let format=mesh.getVerticesDataKinds().sort().join(',');
-        if(chunked){mesh.computeWorldMatrix(true);const b=mesh.getBoundingInfo().boundingBox,center=b.centerWorld,span=b.maximumWorld.subtract(b.minimumWorld);const scale=64;format+=':'+((span.x>scale*2||span.z>scale*2)?'large':Math.floor(center.x/scale)+','+Math.floor(center.z/scale));}
+        if(chunked){mesh.computeWorldMatrix(true);const b=mesh.getBoundingInfo().boundingBox,center=b.centerWorld,span=b.maximumWorld.subtract(b.minimumWorld);const scale=caveBatch?24:64;format+=':'+((span.x>scale*2||span.z>scale*2)?'large':Math.floor(center.x/scale)+','+Math.floor(center.z/scale));}
         if(!compatible.has(format))compatible.set(format,[]);
         compatible.get(format).push(mesh);
       }
@@ -1322,8 +1324,8 @@ function createGotham(B, scene, origin) {
   function inside(u,v,p){
     let value=false;
     for(let i=0,j=p.length-1;i<p.length;j=i++){
-      const [a,b]=p[i],[c,d]=p[j];
-      if((b>v)!==(d>v)&&u<(c-a)*(v-b)/(d-b)+a)value=!value;
+      const a=p[i],b=p[j],az=a[1],bz=b[1];
+      if((az>v)!==(bz>v)&&u<(b[0]-a[0])*(v-az)/(bz-az)+a[0])value=!value;
     }
     return value;
   }
@@ -1332,14 +1334,13 @@ function createGotham(B, scene, origin) {
     const t=Math.max(0,Math.min(1,((u-a[0])*dx+(v-a[1])*dz)/(dx*dx+dz*dz)));
     return Math.hypot(u-a[0]-t*dx,v-a[1]-t*dz);
   }
-  function onBridge(u,v,w=0){
-    return bridges.some(b=>b.path.slice(1).some((p,i)=>distance(u,v,b.path[i],p)<b.width/2-w));
-  }
+  const bridgeSegments=bridges.flatMap(b=>b.path.slice(1).map((q,i)=>({a:b.path[i],b:q,half:b.width/2})));
+  function onBridge(u,v,w=0){for(const q of bridgeSegments){const limit=q.half-w;if(limit<=0||u<Math.min(q.a[0],q.b[0])-limit||u>Math.max(q.a[0],q.b[0])+limit||v<Math.min(q.a[1],q.b[1])-limit||v>Math.max(q.a[1],q.b[1])+limit)continue;if(distance(u,v,q.a,q.b)<limit)return true;}return false;}
   function land(u,v,w=0){
     if(onBridge(u,v,w))return true;
     if(harborDeckAt(u,v))return w===0||[[-w,-w],[-w,w],[w,-w],[w,w]].every(([x,z])=>
       harborDeckAt(u+x,v+z)||inside(u+x,v+z,main));
-    return islands.some(p=>inside(u,v,p)&&(!w||p.every((q,i)=>distance(u,v,q,p[(i+1)%p.length])>=w)));
+    for(const p of islands){const bounds=islandBounds.get(p);if(u<bounds[0]||u>bounds[1]||v<bounds[2]||v>bounds[3]||!inside(u,v,p))continue;if(!w)return true;let blocked=false;for(let j=0;j<p.length;j++){const a=p[j],b=p[(j+1)%p.length];if(u<Math.min(a[0],b[0])-w||u>Math.max(a[0],b[0])+w||v<Math.min(a[1],b[1])-w||v>Math.max(a[1],b[1])+w)continue;if(distance(u,v,a,b)<w){blocked=true;break;}}if(!blocked)return true;}return false;
   }
   const districtProfiles={
     townhouse:{skins:['brownstone','brickRed','limestone','terracotta'], width:[9,14], depth:[18,24], height:[10,21], names:['Residences','House','Terrace','Apartments']},
@@ -5427,7 +5428,8 @@ function createGotham(B, scene, origin) {
     }
   }
   function estateRoadAt(u,v){let best={d:Infinity,y:0};for(const j of estateRoadBuckets.get(Math.floor(u/estateRoadCell)+':'+Math.floor(v/estateRoadCell))||[]){const a=estatePath[j-1],b=estatePath[j],dx=b[0]-a[0],dz=b[1]-a[1],t=ecl(((u-a[0])*dx+(v-a[1])*dz)/(dx*dx+dz*dz),0,1),d=Math.hypot(u-a[0]-t*dx,v-a[1]-t*dz);if(d<best.d)best={d,y:eh[j-1]+(eh[j]-eh[j-1])*t};}return best;}
-  const estateIsHere=(u,v)=>inside(u,v,manor);
+  const estateBounds=islandBounds.get(manor);
+  const estateIsHere=(u,v)=>u>=estateBounds[0]&&u<=estateBounds[1]&&v>=estateBounds[2]&&v<=estateBounds[3]&&inside(u,v,manor);
   const estatePlaza=(u,v)=>u>=451&&u<=577&&v>=42&&v<=141;
   // Reuse the six original cliff face profiles and Arkham's layered reconstruction.
   // Translate Arkham's actual stepped bed sequence to Manor's 24m height.
@@ -5602,8 +5604,10 @@ function createGotham(B, scene, origin) {
     return Math.max(sand,cut*(1-t)+nat*t+relief);
   }
   function caveLayer(u,v,y){
-    if(!cavePass(u,v))return false;
+    if(!cavePass(u,v)||y>=15)return false;
     if(u<437)return y<5;
+    // The inner HQ is carved below the flat 24m summit, not the exposed cliff.
+    if(u>=486&&u<=550&&Math.abs(v-caveV)<=23.5&&y<=10)return true;
     const surface=estateGround(u,v);
     return y<15&&y<surface-2.1;
   }
@@ -5621,6 +5625,7 @@ function createGotham(B, scene, origin) {
   const estateInside=(u,v)=>estateRooms.some(b=>u>b.u+.20&&u<b.u+b.w-.20&&v>b.v+.20&&v<b.v+b.d+.20);
   const estateHits=(u,v,r,b)=>u>b.u-r&&u<b.u+b.w+r&&v>b.v-r&&v<b.v+b.d+r;
   function estateFree(u,v,r=0,car=false,y=0,air=false){
+    if(u>=486&&u<=550&&cavePass(u,v,r)&&caveLayer(u,v,y))return hqFree(u,v,r,car,y,air);
     if(!land(u,v,r))return false;
     if(v>=213&&onBridge(u,v,r))return true;
     if(caveLayer(u,v,y)&&cavePass(u,v,r))return hqFree(u,v,r,car,y,air);
@@ -7017,7 +7022,7 @@ function createGotham(B, scene, origin) {
   const fallP=[],fallI=[],fallUV=[];
   for(let j=0;j<=14;j++)for(let k=0;k<=12;k++){const t=j/14,q=k/12;fallP.push([565+(q-.5)*5.2,7.8*(1-t)+.07*t,84.1+.75*t]);fallUV.push(q*1.5,1-t*2);}
   for(let j=0;j<14;j++)for(let k=0;k<12;k++){const a=j*13+k,b=a+1,c=a+13,d=c+1;fallI.push(a,b,c,b,d,c);}
-  const lakeFalls=waterSurface('subterranean water running down rock into lake',fallP,fallI,fallUV,'caveFalls');
+  const lakeFalls=waterSurface('subterranean water running down rock into lake',fallP,fallI,fallUV,'caveFalls');lakeFalls.parent=annex.root;
   // 6. Functional motor turntable controls and lift animation. Move only a parked Batmobile.
   const rotor=group('rotating turntable directional markers',hq.root),[tx,tz]=toWorld(531,108);rotor.root.position.set(tx,0,tz);
   for(let j=0;j<4;j++){
@@ -7211,10 +7216,10 @@ function createGotham(B, scene, origin) {
     cylinder(annex,'suit display mannequin head support',u-.30,3.01,v,.24,.48,'hqTrim');
   }
   finish(servicePlatform);finish(exteriorDetail);finish(annex);
-  function animateEstateExpansion(u,v,y,t,dt){
+  function animateEstateExpansion(u,v,y,t,dt,hideSurface=false){
     const outside=y>=15||u<437||!caveLow(u,v,y),near=Math.hypot(u-514,v-107)<210;
-    if(exteriorDetail.root.isEnabled()!==near)exteriorDetail.root.setEnabled(near);
-    if(exteriorMotion.root.isEnabled()!==near)exteriorMotion.root.setEnabled(near);
+    const showExterior=near&&!hideSurface;if(exteriorDetail.root.isEnabled(false)!==showExterior)exteriorDetail.root.setEnabled(showExterior);
+    if(exteriorMotion.root.isEnabled(false)!==showExterior)exteriorMotion.root.setEnabled(showExterior);
     if(near&&outside&&Math.abs(u-caveMouth)>12&&Math.floor(t*12)!==Math.floor((t-dt)*12)){
       surfTex.vOffset=(t*.26)%1;
       for(const fish of tidePools)if(fish?.f&&!fish.f.isDisposed())poseFish(fish,t);
@@ -7223,8 +7228,8 @@ function createGotham(B, scene, origin) {
     for(const {l,u:lu,v:lv} of gardenLights){const on=outside&&Math.hypot(u-lu,v-lv)<(l.isEnabled(false)?40:32);if(l.isEnabled(false)!==on)l.setEnabled(on);}
     const inHQ=!outside&&u>=449;
     if(inHQ){
-      lakeMat.diffuseTexture.uOffset=(t*.027)%1;lakeMat.diffuseTexture.vOffset=(t*.014)%1;
-      for(const {bat,wings,phase} of animatedBats){const a=t*.55+phase,[x,z]=toWorld(526+22*Math.cos(a),108+13*Math.sin(a*1.13));bat.root.position.set(x,8.2+1.0*Math.sin(a*2.1),z);bat.root.rotation.y=-a;for(const {hinge,side} of wings)hinge.rotation.z=side*Math.sin(t*12+phase)*.7;}
+      lakeMat.diffuseTexture.uOffset=(t*.027)%1;lakeMat.diffuseTexture.vOffset=(t*.014)%1;waterTex.vOffset=(t*.64)%1;
+      for(const {bat,wings,phase} of animatedBats){const a=t*.55+phase,bu=526+22*Math.cos(a),bv=108+13*Math.sin(a*1.13),visible=Math.hypot(u-bu,v-bv)<45;if(bat.root.isEnabled(false)!==visible)bat.root.setEnabled(visible);if(!visible)continue;const [x,z]=toWorld(bu,bv);bat.root.position.set(x,8.2+1.0*Math.sin(a*2.1),z);bat.root.rotation.y=-a;for(const {hinge,side} of wings)hinge.rotation.z=side*Math.sin(t*12+phase)*.7;}
       for(let j=0;j<estateDrips.length;j++)estateDrips[j].position.y=.12+7.6*(1-((t*.64+j*.17)%1)**2);
       if(turnRemaining>0){const d=Math.min(turnRemaining,dt*.64);if(window.game2ParkedVehicle?.('rotate',531,108,d)){rotor.root.rotation.y+=d;turnRemaining-=d;}else turnRemaining=0;}
       if(Math.abs(liftTarget-serviceLiftHeight)>.001){const d=Math.sign(liftTarget-serviceLiftHeight)*Math.min(Math.abs(liftTarget-serviceLiftHeight),dt*.55);if(window.game2ParkedVehicle?.('lift',535,127.7,d)){serviceLiftHeight+=d;servicePlatform.root.position.y=serviceLiftHeight;}else liftTarget=serviceLiftHeight;}
@@ -7238,6 +7243,14 @@ function createGotham(B, scene, origin) {
   console.info('Batcave HQ: two distinct side modules, clear drive court, walkable mezzanines',hqFixtures.length,'fixture bounds');
   finish(caveGroup);animateCaveFalls(437,108,0);
   finish(estateGroup);
+  // The outdoor mountain and manor sculpture is independent of the underground rooms.
+  const estateSurface=node('Wayne estate surface geometry',estateGroup.root);for(const m of estateGroup.root.getChildMeshes(true))m.parent=estateSurface;
+  const CAVE_LIGHT_MASK=0x10000000;window.gameRenderZone=()=>deepCaveWas?'Batcave isolated':activeRegion;
+  function caveLit(root){if(!root)return;for(const m of root.getChildMeshes())if(!(m.layerMask&CAVE_LIGHT_MASK))m.layerMask|=CAVE_LIGHT_MASK;}
+  caveLit(hq.root);caveLit(caveGroup.root);
+  for(const light of hqLights){light.includeOnlyWithLayerMask=CAVE_LIGHT_MASK;}
+  let caveActorLightAt=-Infinity,deepCaveWas=false;const caveHiddenDistricts=new Map();
+  function setCaveIsolation(deep){if(deep===deepCaveWas)return;deepCaveWas=deep;for(const n of [estateSurface,estateDoorGroup.root,landGroup.root,skyline.root,bridgeProps.root,manorGateway.root,harborMotion.root,cityMotion.root])n.setEnabled(!deep);if(deep){for(const d of [...developments,...railDevelopments])if(d.g&&d.g.root.isEnabled(false)){caveHiddenDistricts.set(d.g.root,true);d.g.root.setEnabled(false);}}else{for(const n of caveHiddenDistricts.keys())if(!n.isDisposed())n.setEnabled(true);caveHiddenDistricts.clear();districtScan=-100;}}
   console.info('Wayne Manor: new road length',el.toFixed(1),'rise',estateY,'grade',((estateY-bridgeTop)/(el-39)*100).toFixed(1)+'% average climbing grade');
   function districtBarrier(g,name,u,v,w,d,bottom,height,key){
     districtObstacles.push({u:u-w/2,v:v-d/2,w,d,bottom,top:bottom+height});
@@ -9419,6 +9432,7 @@ function createGotham(B, scene, origin) {
     return u>b.u+.25&&u<b.u+b.w-.25&&v>b.v+.25&&v<b.v+b.d-.25;
   }
   function layout(u,v,y=0) {
+    if(estateIsHere(u,v))return caveLow(u,v,y)&&u>=437?(u>=551?'Batcave · Lake & Collection Wing':u>=474?'Batcave · Headquarters':'Batcave · Entrance Tunnel'):estateInside(u,v)?'Wayne Manor · Grand Hall':'Wayne Manor';
     if(u>701&&u<762&&v>442&&v<478)return 'Gotham Central Station';
     if(isLaughingPier(harborDeckAt(u,v)))return 'The Laughing Pier';
     if(u>=524&&u<=576&&v>=902&&v<=942)return 'Gotham Botanical Conservatory';
@@ -9427,7 +9441,6 @@ function createGotham(B, scene, origin) {
     if(harborDeckAt(u,v))return 'Gotham Port';
     if(ridgeLevel(u,v,y)>2.5)return 'Burnside Ridge';
     if(u < 89)return u< -18?'The Gates':'Storage Causeway';
-    if(inside(u,v,manor))return caveLow(u,v,y)&&u>=437?(u>=551?'Batcave · Lake & Collection Wing':u>=474?'Batcave · Headquarters':'Batcave · Entrance Tunnel'):estateInside(u,v)?'Wayne Manor · Grand Hall':'Wayne Manor';
     if(Math.abs(u-508)<28&&v>=272&&v<309)return 'Wayne Manor Approach';
     if(inside(u,v,arkham))return 'Arkham Island';
     if(onBridge(u,v))return v<272?'Manor Bridge':'Arkham Bridge';
@@ -9437,7 +9450,7 @@ function createGotham(B, scene, origin) {
     return 'Downtown Gotham';
   }
   function setActive(on){
-    if(!on){boardingTransit=null;streamAt=-100;streamU=streamV=Infinity;detailActive=[];}
+    if(!on){setCaveIsolation(false);boardingTransit=null;streamAt=-100;streamU=streamV=Infinity;detailActive=[];}
     if(!on){
       for(const list of [developments,railDevelopments])for(const d of list)unloadDevelopment(d);
       if(arkhamTerrainGroup){release(arkhamTerrainGroup);arkhamTerrainGroup=null;}districtScan=-100;districtU=districtV=Infinity;streamedDevelopmentStats.loaded=developments.filter(d=>!!d.g).length;
@@ -9466,6 +9479,7 @@ function createGotham(B, scene, origin) {
     const result=new Set();for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++)for(const b of entry.cells.get(x+':'+z)??[])result.add(b);return [...result];
   }
   function cityFloor(u,v,y=0){
+    if(estateIsHere(u,v))return estateFloor(u,v,y);
     const house=spatialCandidates(buildings,u,v).find(b=>cutoutHouse(b)&&interiorPoint(u,v,b));
     if(house)return cutoutFloor(house,u,v,y);
     if(u>643.8&&u<682.2&&v>=905.78&&v<928.5)return signalDeck;
@@ -9480,7 +9494,6 @@ function createGotham(B, scene, origin) {
     const stair=civicStairAt(u,v);
     if(stair&&Math.abs(stair.level-y)<1.65)return stair.level;
     if(y>6.75&&onStationDeck(u,v))return stationDeck.y;
-    if(estateIsHere(u,v))return estateFloor(u,v,y);
     if(inside(u,v,arkham))return arkhamHeight(u,v);
     const harbor=harborDeckAt(u,v);
     if(harbor===ferryBoarding[0])return .10+.71*arkhamClamp((u-924.85)/6.35);
@@ -9654,18 +9667,25 @@ function createGotham(B, scene, origin) {
     release(b.detail.shell);
     b.detail=null;
   }
-  let streamAt=-100,streamU=Infinity,streamV=Infinity,streamRoom=null,detailActive=[],sceneryAt=-100,sceneryU=Infinity,sceneryV=Infinity,lastFountainAt=-100,lastFallsAt=-100;
+  let streamAt=-100,streamU=Infinity,streamV=Infinity,streamRoom=null,streamPending=true,streamHeading=Infinity,detailActive=[],sceneryAt=-100,sceneryU=Infinity,sceneryV=Infinity,lastFountainAt=-100,lastFallsAt=-100;
   function step(dt,x,z,cutaway,driving=false,y=0){
     const [u,v]=toCity(x,z);
     worldFrame++;elapsed+=dt;
+    const inEstate=estateIsHere(u,v),inCave=inEstate&&caveLow(u,v,y)&&u>=437;
+    // Beyond the entrance tunnel the solid cave roof and rock walls occlude the outdoor world.
+    // Retain the entrance vista if looking directly down the tunnel near its axis.
+    const dir=scene.activeCamera?.getForwardRay?.().direction;
+    const deepCave=inCave&&(u>=(deepCaveWas?496:503)||u>=486&&Math.abs(v-caveV)>(deepCaveWas?10:14));
+    setCaveIsolation(deepCave);
+    const hideSurface=deepCave;
     railClock+=dt;
     animateBurnsideTrain(u,v,railClock);
     harborMotion.root.position.x=Math.sin(elapsed*.084)*24;
     harborMotion.root.position.z=Math.sin(elapsed*.14)*3.7;
     const inGarage=garageArea(u,v);
-    const manorInterior=estateDoorOpen&&Math.hypot(u-514,v-85)<80;if(interiorGroup.root.isEnabled(false)!==manorInterior)interiorGroup.root.setEnabled(manorInterior);
+    const manorInterior=!inCave&&estateDoorOpen&&Math.hypot(u-514,v-85)<80;if(interiorGroup.root.isEnabled(false)!==manorInterior)interiorGroup.root.setEnabled(manorInterior);
     updateAttractions(dt,u,v);
-    streamDevelopments(u,v,elapsed);
+    if(!inCave)streamDevelopments(u,v,elapsed);
     if(!waterfrontSculptLoad&&Math.hypot(u-594,v-968)<287&&developments.filter(d=>d.persistent).every(d=>!!d.g)){
       waterfrontSculptLoad=loadWaterfrontSculpts().catch(error=>console.warn('Waterfront sculpt fallback retained:',error));
     }
@@ -9677,12 +9697,13 @@ function createGotham(B, scene, origin) {
       const estateVisible=Math.hypot(u-estateU,v-estateV)<600;if(estateGroup.root.isEnabled(false)!==estateVisible)estateGroup.root.setEnabled(estateVisible);
     }
     animatePark(u,v);
-    if(elapsed-lastFountainAt>=1/30){lastFountainAt=elapsed;measure('manor fountain',()=>animateEstateFountain(u,v,elapsed));}
-    if(elapsed-lastFallsAt>=1/24){lastFallsAt=elapsed;animateCaveFalls(u,v,elapsed);}
+    if(hideSurface){if(estateFlowGroup.root.isEnabled(false))estateFlowGroup.root.setEnabled(false);}else if(elapsed-lastFountainAt>=1/30){lastFountainAt=elapsed;measure('manor fountain',()=>animateEstateFountain(u,v,elapsed));}
+    if(hideSurface){if(flowGroup.root.isEnabled(false))flowGroup.root.setEnabled(false);}else if(elapsed-lastFallsAt>=1/24){lastFallsAt=elapsed;measure('waterfall',()=>animateCaveFalls(u,v,elapsed));}
     const hqVisible=y<15&&u<579&&(u>=425&&Math.abs(v-caveV)<32||u>=406&&Math.abs(v-caveV)<9.3);
     if(hq.root.isEnabled()!==hqVisible)hq.root.setEnabled(hqVisible);
-    for(const light of hqLights){const [lx,lz]=toCity(light.position.x,light.position.z);const d=Math.hypot(u-lx,v-lz);const on=hqVisible&&d<(light.isEnabled(false)?49:42);if(light.isEnabled(false)!==on)light.setEnabled(on);light.intensity=on?.48*Math.max(.18,1-d/48):0;}
-    measure('estate animation',()=>animateEstateExpansion(u,v,y,elapsed,dt));
+    if(hqVisible&&elapsed-caveActorLightAt>.5){caveActorLightAt=elapsed;for(const root of window.gameCaveLightingRoots?.()||[])caveLit(root);}
+    for(const light of hqLights){const [lx,lz]=toCity(light.position.x,light.position.z);const d=Math.hypot(u-lx,v-lz);if(light.isEnabled(false)!==hqVisible)light.setEnabled(hqVisible);light.intensity=hqVisible?.48*Math.max(0,1-d/48):0;}
+    measure('estate animation',()=>animateEstateExpansion(u,v,y,elapsed,dt,hideSurface));
     if(!underground)for(const tile of streetTiles.values())for(const fish of tile.fish||[])
       if(Math.hypot(u-fish.cu,v-fish.cv)<65)poseFish(fish,elapsed);
     const showShadows=!underground&&u>20;if(actorShadows.root.isEnabled(false)!==showShadows)actorShadows.root.setEnabled(showShadows);
@@ -9693,7 +9714,7 @@ function createGotham(B, scene, origin) {
       !driving&&dog.ready&&dog.root.isEnabled());
     else dogShadow.setEnabled(false);
     const current=driving?null:spatialCandidates(buildings,u,v).find(b=>(cutoutHouse(b)||!usesSculptFacade(b))&&interiorPoint(u,v,b));
-    if(estateIsHere(u,v)){ // The estate is self-contained. Unload the distant street simulation once.
+    if(inEstate){ // The estate is self-contained. Unload the distant street simulation once.
       if(detailActive.length||streetTiles.size||vegetationCells.size||vegetationPool.size||streetJob||plantJob){for(const b of buildings){if(b.detail)unloadShell(b);if(b.proxy){release(b.proxy);b.proxy=null;}}for(const tile of streetTiles.values())release(tile);streetTiles.clear();cancelStreet();clearVegetation();detailActive=[];streamAt=-100;streamU=streamV=Infinity;}
       for(const car of traffic)if(car.g.root.isEnabled(false))car.g.root.setEnabled(false);
       return activeRegion;
@@ -9704,8 +9725,9 @@ function createGotham(B, scene, origin) {
     projection.position.x=toWorld(747,594)[0]+Math.sin(elapsed*.31)*9;
     projection.position.y=77+Math.sin(elapsed*.18)*4;
     projection.visibility=.76+Math.sin(elapsed*.47)*.2;
-    const streamDue=elapsed-streamAt>(driving?.12:.16)||Math.hypot(u-streamU,v-streamV)>6||streamRoom!==current;
-    if(streamDue){streamAt=elapsed;streamU=u;streamV=v;streamRoom=current;
+    const heading=dir?Math.atan2(dir.x,dir.z):0,turn=Math.abs(Math.atan2(Math.sin(heading-streamHeading),Math.cos(heading-streamHeading)));
+    const streamDue=elapsed-streamAt>(streamPending?(driving?.12:.16):.8)||Math.hypot(u-streamU,v-streamV)>5||turn>.30||streamRoom!==current;
+    if(streamDue){streamAt=elapsed;streamU=u;streamV=v;streamRoom=current;streamHeading=heading;streamPending=false;
     const view=scene.activeCamera?.getForwardRay?.().direction,viewU=view?-view.x:0,viewV=view?view.z:0;
     const targets=buildings.map(b=>[b,Math.hypot(
       Math.max(0,b.u-u,u-b.u-b.w),Math.max(0,b.v-v,v-b.v-b.d))])
@@ -9743,11 +9765,12 @@ function createGotham(B, scene, origin) {
       }else if(b.proxy&&!showProxy){
         release(b.proxy);b.proxy=null;
       }
+      if(exterior&&!b.detail||showProxy&&!b.proxy||b.detail&&b.detail.full!==desired&&!local&&!b.room&&(b.style||modular))streamPending=true;
       if(!b.detail)continue;
       const interiorRange=b.room?19:14;
       if(!modular&&(local||(!current&&!driving&&distanceToDoor<interiorRange&&(b.room||interiorBudget>0&&canBuild()&&claimHeavy(true))))){
         measure('interior construction',()=>loadInterior(b));interiorBudget--;
-      }else unloadInterior(b);
+      }else{if(!modular&&!current&&!driving&&distanceToDoor<interiorRange&&!b.room)streamPending=true;unloadInterior(b);}
       const upper=cutoutHouse(b)||!local||!cutaway;
       if(b.detail.upper.root.isEnabled(false)!==upper)b.detail.upper.root.setEnabled(upper);
       if(b.room){const visible=local||b.open;if(b.room.group.root.isEnabled(false)!==visible)b.room.group.root.setEnabled(visible);}
@@ -9767,6 +9790,7 @@ function createGotham(B, scene, origin) {
     }
     if(streetJob&&(!keep.has(streetJob.key)||u<=-35))cancelStreet();
     if(u>-35&&!streetJob){const next=wanted.find(tile=>!streetTiles.has(tile.key));if(next)streetJob={key:next.key,iter:buildStreetSteps(next.key,next.x,next.z)};}
+    if(u>-35&&wanted.some(tile=>!streetTiles.has(tile.key)))streamPending=true;
     detailActive=buildings.filter(b=>b.detail);
     }
     if(current)cancelPlants();advanceBuildJobs();
@@ -9782,5 +9806,6 @@ function createGotham(B, scene, origin) {
     inWorld:(x,z)=>land(...toCity(x,z)),
     railLoopLength, railPose,
     get underground(){return underground;},
+    get renderZone(){return deepCaveWas?'Batcave isolated':activeRegion;},
   };
 }

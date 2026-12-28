@@ -368,8 +368,8 @@ const GatesLoot = (() => {
     }
     function taken(locker,id){ return state.units[locker.label]?.taken.includes(id)??false; }
     function moved(locker,id){return state.units[locker.label]?.positions?.[id];}
-    function hasMoved(locker,x,z){
-      return Object.values(state.units[locker.label]?.positions??{}).some(p=>Math.hypot(x-p.x,z-p.z)<24);
+    function hasMoved(locker,x,z,range=24){
+      return Object.values(state.units[locker.label]?.positions??{}).some(p=>Math.hypot(x-p.x,z-p.z)<range);
     }
     function move(locker,id,position){
       const unit=state.units[locker.label];
@@ -741,6 +741,7 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
     refresh(locker);
     return ready;
   }
+  let lootScanAt=-Infinity,lootScanX=Infinity,lootScanZ=Infinity;
   function step(x,z){
     const delta=Math.min(.05,scene.getEngine().getDeltaTime()/1000);
     electronics.step(delta);
@@ -759,16 +760,19 @@ function createGatesLootProps(B, scene, root, lockers, loot) {
       visual.node.rotation.x=Math.sin(a*Math.PI)*.47;
       if(a===1)tossing.delete(visual);
     }
+    const now=performance.now();if(now-lootScanAt<180&&Math.hypot(x-lootScanX,z-lootScanZ)<3)return;lootScanAt=now;lootScanX=x;lootScanZ=z;
+    let loaded=0,evicted=0;
     for(const locker of lockers){
-      const closeEnough=Math.hypot(x-locker.x,z-locker.z)<24;
-      const keep=carried?.locker===locker||loot.hasMoved(locker,x,z);
+      const existing=units.has(locker),radius=existing?30:24;
+      const closeEnough=Math.hypot(x-locker.x,z-locker.z)<radius;
+      const keep=carried?.locker===locker||loot.hasMoved(locker,x,z,radius);
       if(keep||locker.opening||closeEnough&&(locker.open||locker.lift>.025)){
-        show(locker);
+        if(existing||locker.opening||carried?.locker===locker||loaded++===0)show(locker);
         const unit=units.get(locker);
         const visible=locker.open||locker.lift>.025;
         if(unit&&unit.visible!==visible){unit.visible=visible;refresh(locker);}
       }
-      else clear(locker);
+      else if(existing&&evicted++===0)clear(locker);
     }
   }
   function blocked(x,z,radius,y){
